@@ -109,6 +109,12 @@ const wait = (ms: number) =>
     vi.advanceTimersByTime(ms);
   });
 const fakeTimers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+/** The clock too: a close's ms_open, and the guard after the statistics open, read it. */
+const fakeClock = () =>
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "Date"],
+    now: new Date("2026-12-19T09:00:00.000Z"),
+  });
 const draft = () =>
   JSON.parse(localStorage.getItem("loveiq-survey-answers") ?? "{}") as {
     answers: Record<string, unknown>;
@@ -146,11 +152,46 @@ describe("an echo question in the micro-rewards half", () => {
     onQuestion("11003", 6, "on", { "11002": 5 });
     engine();
     await opened("11003");
-    fakeTimers();
+    fakeClock();
     fireEvent.click(next());
+    wait(400);
     fireEvent.click(next());
     shows("11002");
     wait(5000);
+    shows("11002");
+  });
+
+  it("keeps the statistics on a double tap: a second Next within 0.4 s moves nothing", async () => {
+    onQuestion("11003", 6, "on", { "11002": 5 });
+    engine();
+    await opened("11003");
+    fakeClock();
+    fireEvent.click(next());
+    wait(399);
+    fireEvent.click(next());
+    shows("11003");
+    // The 4 seconds still move it on, one question.
+    wait(3601);
+    shows("11002");
+    expect(trackSurveyAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps them while Enter is held down: its repeats move nothing, a new press does", async () => {
+    onQuestion("11003", 6, "on", { "11002": 5 });
+    engine();
+    await opened("11003");
+    fakeClock();
+    fireEvent.keyDown(window, { key: "Enter" });
+    shows("11003");
+    wait(600);
+    fireEvent.keyDown(window, { key: "Enter", repeat: true });
+    fireEvent.keyDown(window, { key: "ArrowRight", repeat: true });
+    shows("11003");
+    // On a focused Next the browser turns each repeat into a press: the repeat is cancelled.
+    next().focus();
+    expect(fireEvent.keyDown(next(), { key: "Enter", repeat: true })).toBe(false);
+    shows("11003");
+    fireEvent.keyDown(window, { key: "Enter" });
     shows("11002");
   });
 
@@ -209,7 +250,7 @@ describe("an echo question in the micro-rewards half", () => {
     onQuestion("11003", 6, "on", { "11002": 5 });
     engine();
     await opened("11003");
-    fakeTimers();
+    fakeClock();
     fireEvent.click(next());
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     wait(5000);
@@ -301,7 +342,9 @@ describe("an echo question in the micro-rewards half", () => {
     onQuestion("11003", 6, "on", { "11002": 5 });
     engine();
     await opened("11003");
+    fakeClock();
     fireEvent.click(next());
+    wait(400);
     fireEvent.click(next());
     shows("11002");
     fireEvent.change(screen.getByLabelText("Jump to question"), {
@@ -316,8 +359,10 @@ describe("an echo question in the micro-rewards half", () => {
     onQuestion(qId, answerFor(qId));
     engine();
     await opened(qId);
+    fakeClock();
     fireEvent.click(next());
     shows(qId);
+    wait(400);
     fireEvent.click(next());
     shows(after(MICRO, qId).qId);
   });
@@ -397,7 +442,9 @@ describe("what the statistics show", () => {
     onQuestion("11003", 6, "on", { "11002": 5 });
     engine();
     await opened("11003");
+    fakeClock();
     fireEvent.click(next());
+    wait(400);
     fireEvent.click(next());
     shows("11002");
     expect(card("64% put their partner’s pleasure first too.")).toBeNull();
@@ -423,7 +470,12 @@ describe("what the statistics show", () => {
     expect(
       screen.getByRole("heading", { level: 3, name: "How 2,960 people answered this" })
     ).toBeTruthy();
-    expect(spoken()).toContain("How 2,960 people answered this");
+    // A screen reader hears the shares too, not only the line under them.
+    const said = spoken().join(" ");
+    expect(said).toContain("How 2,960 people answered this.");
+    for (const [option, share] of Object.entries(reward.shares)) {
+      expect(said).toContain(`${option}: ${share}%.`);
+    }
     expect(fill()?.style.animationDuration).toBe("4000ms");
   });
 
@@ -434,6 +486,10 @@ describe("what the statistics show", () => {
     fireEvent.click(next());
     expect(radio("I make the first move", 12)).toBeTruthy();
     expect(radio("it just happens, no one has to start", 45)).toBeTruthy();
+    // Read out on the same words, in the order shown.
+    expect(spoken().join(" ")).toContain(
+      "How 2,960 people answered this. I make the first move: 12%. they make the first move: 37%. we planned it ahead: 6%. it just happens, no one has to start: 45%."
+    );
   });
 
   it("shows nothing before Next, and nothing in the half without them", async () => {
@@ -451,12 +507,6 @@ describe("what AP is told", () => {
     sheet: MICRO_REWARDS.find((r) => r.qId === qId)!.apId,
     question_id: qId,
   });
-  /** The clock too, so a close's ms_open counts the time the statistics showed. */
-  const fakeClock = () =>
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout", "Date"],
-      now: new Date("2026-12-19T09:00:00.000Z"),
-    });
 
   it("tells the sheets' event when the statistics show, as Micro-Reward 1", async () => {
     onQuestion("11003", 6);
@@ -591,9 +641,12 @@ describe("what AP is told", () => {
     onQuestion("11003", 6, "on", { "11002": 5 });
     engine();
     await opened("11003");
+    fakeClock();
     fireEvent.click(next());
+    wait(400);
     fireEvent.click(next());
     shows("11002");
+    vi.useRealTimers();
     // Moving on pushed a history entry: Previous goes through the browser's Back.
     fireEvent.click(screen.getByRole("button", { name: /previous/i }));
     await opened("11003");
@@ -637,8 +690,10 @@ describe("the Science sheet in the micro-rewards half", () => {
     onQuestion("02004", answerFor("02004"));
     engine(["science"]);
     await opened("02004");
+    fakeClock();
     fireEvent.click(next());
     shows("02004");
+    wait(400);
     fireEvent.click(next());
     shows(after(MICRO, "02004").qId);
     expect(trackSurveySheetShown).not.toHaveBeenCalledWith(

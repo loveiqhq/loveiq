@@ -530,10 +530,21 @@ test.describe("Survey 2.0's micro-rewards", () => {
     await resumeOn(page, "11001", { "11001": "Not sure / depends on the situation" });
     await next(page).click();
     await expect(page.getByRole("heading", { name: BARS, exact: true })).toBeVisible();
+    // A press a reader means: the first 0.4 s after the statistic opens take a press for a
+    // double tap's (OPEN_GUARD_MS).
+    await page.waitForTimeout(500);
     await next(page).click();
     await expect(headingOf(page, after("11001"))).toBeVisible();
     // Closed by the tap: its 4 seconds would have said "timer".
     await expectKept(page, "microReward2", "11001", "keep_going");
+  });
+
+  test("a double click on Next keeps the statistic", async ({ page }) => {
+    test.setTimeout(90_000);
+    const q = await resumeOn(page, "11001", { "11001": "Not sure / depends on the situation" });
+    await next(page).dblclick();
+    await expect(page.getByRole("heading", { name: BARS, exact: true })).toBeVisible();
+    await expect(headingOf(page, q)).toBeVisible();
   });
 
   for (const [qId, answer, asked, picked, expected] of [

@@ -626,12 +626,14 @@ its switch is on.
   `?details=` works.
   - **What the reader sees.** After the answer, Next turns the same screen into the statistic: the
     answers lock and Next fills from left to right over 4 seconds, then the next question comes.
-    Next pressed again moves on at once; Previous and the phone's Back work as on any question.
-    With Auto-advance on, it waits 1 second (not 350 ms) before a statistic still to come. Pause
-    stops the 4 seconds; after Continue the statistic stays and Next moves on. Each shows once per
-    run (`loveiq-survey-echoes`, keyed by the run's start), so going back and forward again, or a
-    reload, shows the question without it; the staging jump menu forgets them, as it does the
-    sheets. Under reduced motion nothing moves and the 4 seconds still run.
+    Next pressed again moves on at once, but not in the statistic's first 0.4 seconds, when a press
+    is a double tap's (`OPEN_GUARD_MS`, as on the sheets), and a key held down doesn't skip it.
+    Previous and the phone's Back work as on any question. Screen readers hear the statistic, Echo
+    B's shares included. With Auto-advance on, it waits 1 second (not 350 ms) before a statistic
+    still to come. Pause stops the 4 seconds; after Continue the statistic stays and Next moves on.
+    Each shows once per run (`loveiq-survey-echoes`, keyed by the run's start), so going back and
+    forward again, or a reload, shows the question without it; the staging jump menu forgets them,
+    as it does the sheets. Under reduced motion nothing moves and the 4 seconds still run.
   - **The six** ([`microRewards.ts`](../features/survey/survey2/microRewards.ts), drawn by
     [`MicroRewardEcho.tsx`](../features/survey/ui/MicroRewardEcho.tsx)): on the scale questions
     11003, 01002 and 09013, a card under the answers, its words picked by the answer (5 to 7, 4, or

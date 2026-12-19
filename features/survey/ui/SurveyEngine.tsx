@@ -10,7 +10,7 @@ import SurveyPauseModal from "./SurveyPauseModal";
 import OptInSheet from "./OptInSheet";
 import SurveySheetHost from "./sheets/SurveySheetHost";
 import { trustpilotSheetReady } from "./sheets/InfoSheets";
-import type { SheetDismissVia } from "./sheets/SurveySheetShell";
+import { OPEN_GUARD_MS, type SheetDismissVia } from "./sheets/SurveySheetShell";
 import SurveyProgress, { minutesLeft } from "./SurveyProgress";
 import GuidancePanel from "./GuidancePanel";
 import OpenResponseQuestion from "./questions/OpenResponseQuestion";
@@ -922,8 +922,12 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     // Mark's micro-rewards hold the move once on each of their questions (offerEcho). The next
     // way on, a tap or their 4 seconds, goes on from here, sheets included. Every way on lands
     // here (Next, Auto-advance, Enter, ArrowRight, a swipe), so this one check holds them all.
-    if (echoRef.current) clearEcho(echoTimedOut.current ? "timer" : "keep_going");
-    else if (offerEcho()) return;
+    // A second way on this soon after they open is the first one's double (a double tap, or a
+    // tap as Auto-advance moves), not a choice to move on: as with a sheet, it changes nothing.
+    if (echoRef.current) {
+      if (!echoTimedOut.current && Date.now() - echoOpenedAt.current < OPEN_GUARD_MS) return;
+      clearEcho(echoTimedOut.current ? "timer" : "keep_going");
+    } else if (offerEcho()) return;
     // A sheet after this question (Mark's placements, features/survey/surveySheets.ts) holds
     // the move, once per run. Every way on lands here (Next, Auto-advance, Enter, ArrowRight,
     // a swipe), so this one check holds them all.
@@ -1356,6 +1360,13 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     if (surveyOver) return;
     const handleKey = (e: KeyboardEvent) => {
       if (showPauseModal || optInSheetOpen || openSheet) return; // the dialog has the keyboard
+      // A key held down repeats, and past the micro-rewards' statistics it would skip them
+      // unread. Before the focused-control check below: on a focused Next the browser makes each
+      // repeat a press of its own, unless the repeat is cancelled.
+      if (e.repeat && echoRef.current && (e.key === "Enter" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        return;
+      }
       // Enter on a focused control is that control's own press: a scale point, an
       // option, Previous/Next, a guidance row. Taking it here moved the survey on AND
       // cancelled the press, so a changed answer was never saved, and Enter on Next
@@ -1596,6 +1607,20 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       ? reward.lines[echoBand(currentAnswer)]
       : null;
   const echoShares = reward?.kind === "bars" ? reward.shares : undefined;
+  // What a screen reader hears: Echo A's sentence, or Echo B's line and each answer's share, on
+  // the words shown, in their order.
+  const echoSpoken = echoLine
+    ? echoLineText(echoLine)
+    : echoShares
+      ? [
+          `${BARS_HEADING_TEXT}.`,
+          ...question.options
+            .filter((option) => echoShares[option] !== undefined)
+            .map(
+              (option) => `${question.optionLabels?.[option] ?? option}: ${echoShares[option]}%.`
+            ),
+        ].join(" ")
+      : "";
 
   return (
     // The question screen, Figma 11303:174 (ready for dev 2026-10-06): one card holding
@@ -1646,7 +1671,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
             {/* And the statistics as they show: a region already in the page is read out when
                 its words change; one added with them often is not. */}
             <p className="sr-only" aria-live="polite">
-              {echoLine ? echoLineText(echoLine) : echoShares ? BARS_HEADING_TEXT : ""}
+              {echoSpoken}
             </p>
             {/* Auto-advance and Pause, top right as the old header had them (Marcus,
                 20.10). Inside the card, so placing the card counts them. */}
