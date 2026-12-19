@@ -33,7 +33,9 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   Media API was receive-only and shuts on 15 Jan 2027).
 - `server/transcript.ts`: caption snapshots become finished turns (Meet rewrites and scrolls). Meet
   fixes a sentence's last words only when its speaker talks again, often 20 s later: a rewritten last
-  word, or a lowercase ending of a sentence already said, is not new speech (19 Dec).
+  word, or a lowercase ending of a sentence already said, is not new speech (19 Dec). A turn waits
+  while the call's audio says someone is still talking (`__jm.voice()`, WebRTC levels, when Meet
+  sends them), and 1.6 s when it stops on a word nobody ends on ("the", "to", "How's").
 - `server/addressing.ts`: is the bot being spoken to, and is it a command.
 - `server/policy.ts`: when a correction may be said: two turns for the group to fix it,
   2 s of silence, 3 minutes between interruptions, at most 5 a call; stop after 0.5 s of
@@ -49,6 +51,9 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
 - `server/occasions.ts`: a birthday or work-anniversary wish in someone's hello, from a private
   file on the Studio (`~/.config/jarvis-meet/people.json`: name, birthday as MM-DD, first working
   day), never this public repository. Never an age; never with guests.
+- `scripts/jarvis-meet-selftest.ts`: the daily test call (07:00 on the Studio). Its speaker is the
+  bot's own account on a second device, called Sam (`--own-account-as`), with faint room noise: with
+  a digitally silent mic, Meet left out a sentence's last word until more sound came.
 
 ## Measured
 
@@ -56,6 +61,10 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
 the first sound came 2.7 to 4.3 s after the question's last word. Claude's first words came
 after about 0.5 s and the voice after 0.2 to 0.3 s. The brain search (1.5 to 3 s) starts
 while the question is still being said.
+
+19 Dec 2026, live self-test on the Studio (`turnGapMs` in each answer's log): from the end of
+the captions to the first sound, 0.92 s for a data question (a filler first), 1.31 s for small talk
+and 1.40 s for a follow-up. Meet's captions trail the voice by more, not measured.
 
 ## Where it runs
 
