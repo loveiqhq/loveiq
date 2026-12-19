@@ -1,7 +1,8 @@
 /**
  * POST /api/libido-blueprint — a finished Libido Blueprint survey: { answers, consent: true,
- * consentAt, contact }. consentAt is when "I agree" was pressed (L14); contact is the details screen,
- * stored apart from the answers. Answers { success, reportUrl }: the private link to the report.
+ * consentAt, contact, stateOfDesire? }. consentAt is when "I agree" was pressed (L14); contact is the
+ * details screen, stored apart from the answers, and so is stateOfDesire: true, the tick on the State
+ * of Desire sheet after C7. Answers { success, reportUrl }: the private link to the report.
  *
  * Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true": staging only until launch. Keys that are not
  * questions (or Mira's follow-up questions) are dropped, and so are answers to questions the person
@@ -11,6 +12,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { CONSENT_MAX_AGE_MS } from "@features/libido-blueprint/logic/draft";
 import {
   ITEM,
   invalidAnswers,
@@ -44,8 +46,6 @@ const value = z.union([
   z.string().max(600),
   z.array(z.string().max(20)).max(9),
 ]);
-/** Consent older than this is from another visit: the survey takes about 10 minutes. */
-const CONSENT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const schema = z.object({
   answers: z.record(z.string().max(20), value).refine((a) => Object.keys(a).length <= 100),
   consent: z.literal(true),
@@ -57,6 +57,8 @@ const schema = z.object({
     name: z.string().trim().max(80).nullish(),
     optin: z.boolean(),
   }),
+  // The State of Desire tick ("Email me a 5€ off code"): consent, so anything but true is none.
+  stateOfDesire: z.literal(true).optional().catch(undefined),
 });
 
 export async function POST(request: Request) {
@@ -110,6 +112,7 @@ export async function POST(request: Request) {
       email: contact.email,
       name: contact.name ?? null,
       optin: contact.optin,
+      stateOfDesire: parsed.data.stateOfDesire === true,
     });
     const reportPath = `/libido-blueprint/report/${token}`;
     // The link by email, once the reader has their answer (off unless LIBIDO_BLUEPRINT_EMAILS).

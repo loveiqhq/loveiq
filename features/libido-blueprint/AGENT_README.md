@@ -62,9 +62,12 @@ before building on any core file.
   without anything that identifies the person, may be used for research and published statistics
   (`CONSENT_VERSION` libido-consent-2026-12-17).
   Mark checks those words against the privacy policy update on the canvas, which must be live first.
-- Not built yet: the review and State of Desire short screens, Pause with a saved draft, the intro
-  wizard (the official instructions stay in the survey until it has a place), and the sources list
-  (it needs the Evidence sheet as private rows).
+- Not built yet: the review short screen (its Trustpilot words are still placeholders) and the intro
+  wizard (not designed; the official instructions stay in the survey until it has a place). Open
+  questions for Mark and Sanjin, each with what the build does until answered, are in the doc
+  "Libido Blueprint: questions for Mark and Sanjin" (19 Dec 2026).
+- Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen, consent time and the
+  State of Desire tick), for 7 days after consent; Start over and a sent survey clear it.
 - Mira's prompt still says "LoveIQ's AI" (Sanjin's fix list asks for Applied Psychometrics): kept word
   for word until the AI Prompt changes.
 - Before production: load the wording into its table there, and add the survey to `docs/compliance/ROPA.md`

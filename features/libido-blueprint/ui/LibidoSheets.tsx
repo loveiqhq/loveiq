@@ -6,9 +6,11 @@
  * expert's words before C.4. They ask nothing: Keep going, the scrim, Esc or a swipe down all
  * carry on. Built on the main survey's sheet shell, so they move and close as its sheets do.
  *
- * And the report map right before the details screen (Flow 9b, board RW-SC-6). Not built yet, on
- * purpose: the review (its Trustpilot words are still placeholders on the canvas) and the State of
- * Desire offer (its tick needs the details screen to email the code).
+ * And the report map right before the details screen (Flow 9b, board RW-SC-6), and the State of
+ * Desire offer after C7 (board RW-SC-4): the main survey's own sheet, whose board this one copies,
+ * with its true numbers (2,369 participants, where the board says +2.500). Its tick is consent to an
+ * email with a 5€ off code: it goes with the answers and is kept with the details. Not built yet, on
+ * purpose: the review (its Trustpilot words are still placeholders on the canvas).
  */
 import Image from "next/image";
 import { useId, useRef, type FC, type ReactNode, type RefObject } from "react";
@@ -19,15 +21,19 @@ import SurveySheetShell, {
   type SheetDismissVia,
 } from "@features/survey/ui/sheets/SurveySheetShell";
 
-export type LibidoSheetId = "research" | "expert" | "reportmap";
+export { DesireSheet } from "@features/survey/ui/sheets/InfoSheets";
+
+export type LibidoSheetId = "research" | "expert" | "desire" | "reportmap";
 
 /**
- * Which sheet opens as a person moves on from a question: after B1.2, after C.3 (so before C.4), and
- * after END.3, the last closing question (so right before the details screen).
+ * Which sheet opens as a person moves on from a question: after B1.2, after C.3 (so before C.4),
+ * after C7 (the body-worry question), and after END.3, the last closing question (so right before
+ * the details screen).
  */
 export const SHEET_AFTER: Readonly<Record<string, LibidoSheetId>> = {
   "B1.2": "research",
   "C.3": "expert",
+  C7: "desire",
   "END.3": "reportmap",
 };
 

@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
  * footer shows progress now.
  */
 interface SurveyControlsProps {
-  /** Absent where there is no draft to save (the Libido Blueprint): no Pause button then. */
+  /** Absent where there is no draft to save: no Pause button then. */
   onPause?: () => void;
   autoAdvance: boolean;
   onToggleAutoAdvance: () => void;

@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 
 import { POST } from "@/app/api/libido-blueprint/route";
 import { supabaseFetch } from "@features/admin/server/supabase";
+import { DESIRE_SHEET_COPY_VERSION } from "@features/survey/surveySheetsCopy";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
 
@@ -179,6 +180,36 @@ describe("POST /api/libido-blueprint", () => {
       newsletter_optin: true,
       optin_terms_version: "libido-optin-2026-12-16",
     });
+  });
+
+  it("keeps the State of Desire tick with the details, with its time and the words' version", async () => {
+    const res = await post({
+      answers: MIA,
+      consent: true,
+      consentAt: consentAt(),
+      stateOfDesire: true,
+    });
+    expect(res.status).toBe(200);
+    const row = sent("libido_blueprint_contact");
+    // The words are the main survey's sheet's, so their version is too.
+    expect(row.state_of_desire_opt_in_version).toBe(DESIRE_SHEET_COPY_VERSION);
+    expect(Date.now() - Date.parse(row.state_of_desire_opt_in_at)).toBeLessThan(60_000);
+    // Apart from the answers.
+    expect(JSON.stringify(sent("libido_blueprint_response"))).not.toContain("state_of_desire");
+
+    // No tick, or anything but true, stamps nothing and still saves the survey.
+    for (const stateOfDesire of [undefined, false, "yes"]) {
+      vi.mocked(supabaseFetch).mockClear();
+      const again = await post({
+        answers: MIA,
+        consent: true,
+        consentAt: consentAt(),
+        stateOfDesire,
+      });
+      expect(again.status).toBe(200);
+      expect(sent("libido_blueprint_contact")).not.toHaveProperty("state_of_desire_opt_in_at");
+      expect(sent("libido_blueprint_contact")).not.toHaveProperty("state_of_desire_opt_in_version");
+    }
   });
 
   it("ties a retake to the earlier report of the same email", async () => {
