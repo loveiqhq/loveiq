@@ -1,6 +1,7 @@
 import type { SurveyQuestion } from "@/data/survey-data";
 import { OPTION_GROUPS } from "@features/survey/optionGroups";
 import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
+import type { MicroRewardsArm } from "@shared/experiments/microRewardsArm";
 
 import { withSurvey2Copy } from "./copy";
 import { B_DETAILS } from "./details";
@@ -73,10 +74,11 @@ export function areasStep(topics: SurveyQuestion): SurveyQuestion {
  */
 export function survey2Screens(
   questions: readonly SurveyQuestion[],
-  details: DetailsQuestionsArm | null = null
+  details: DetailsQuestionsArm | null = null,
+  rewards: MicroRewardsArm | null = null
 ): SurveyQuestion[] {
   const byId = new Map(questions.map((q) => [q.qId, q]));
-  return survey2Order(details).flatMap((qId): SurveyQuestion[] => {
+  return survey2Order(details, rewards).flatMap((qId): SurveyQuestion[] => {
     if (qId === SURVEY_2_DETAILS_QID) return [DETAILS_STEP];
     if (qId === SURVEY_2_DETAILS_B_QID) return [DETAILS_STEP_B];
     if (qId === SURVEY_2_AREAS_QID) {
