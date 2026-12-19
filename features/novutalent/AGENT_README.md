@@ -32,7 +32,8 @@ A model or PDF failure never blocks a brief: the email goes without flags or wit
 buttons and dropdowns in the site's `public/start.html`, and `profile-pdf.ts` reads the answers by
 the form's question labels. Change both together. The privacy page's section 7 names Anthropic.
 
-**Tests:** `__tests__/api/novutalent-jd.test.ts`, `__tests__/api/novutalent-brief.test.ts`.
+**Tests:** `__tests__/api/novutalent-jd.test.ts`, `__tests__/api/novutalent-brief.test.ts`,
+`__tests__/api/novutalent-profile-pdf.test.ts` (the PDF keeps every answer on its pages).
 
 **Does NOT belong:** the brief email itself (`app/api/novutalent/brief/route.ts`) and the site's
 pages.
