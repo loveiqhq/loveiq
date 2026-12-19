@@ -94,6 +94,7 @@ const ALLOWED_EVENTS = [
   // went, and a checkout it could not open
   "initial_gate_amount_invalid",
   "initial_gate_zero_sheet_price",
+  "initial_gate_zero_sheet_opened",
   "initial_gate_zero_sheet_closed",
   "initial_gate_checkout_failed",
   // The paygate's exit pages (pre: the gate's way out; full: the full report's, after the
@@ -163,6 +164,7 @@ function entityTypeFor(event: AllowedEvent): string {
     case "initial_gate_browser_back":
     case "initial_gate_amount_invalid":
     case "initial_gate_zero_sheet_price":
+    case "initial_gate_zero_sheet_opened":
     case "initial_gate_zero_sheet_closed":
     case "paygate_exit_viewed":
     case "paygate_exit_reason":
