@@ -45,6 +45,7 @@ import { SURVEY_2_AREAS_QID, SURVEY_2_MINUTES } from "@features/survey/survey2/o
 import { detailsLayout, NAME_QID, type DetailsField } from "@features/survey/survey2/details";
 import { EXPERT_QID, expertPhoneValid, isExpertYes } from "@features/survey/survey2/expert";
 import {
+  echoBand,
   echoesShownFor,
   forgetEchoesShown,
   MICRO_REWARD_AUTO_ADVANCE_MS,
@@ -52,6 +53,7 @@ import {
   microRewardFor,
   rememberEchoShown,
 } from "@features/survey/survey2/microRewards";
+import { BarsHeading, BARS_HEADING_TEXT, EchoCard, echoLineText } from "./MicroRewardEcho";
 import DetailsStep, { DETAILS_NEXT_HINT_ID, type DetailsStepHandle } from "./questions/DetailsStep";
 
 /** 16016, whose topics Survey 2.0 asks inside the areas picked on `16016a`. */
@@ -348,10 +350,12 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const sheetOpenedAt = useRef(0);
   /**
    * Mark's micro-rewards (features/survey/survey2/microRewards.ts): the echo question whose
-   * statistics are on screen, if any, and their 4 seconds. Refs, as openSheetRef, so handlers
-   * running in the same tick see them at once. Shown: once per run each, also across a reload
-   * (echoesShownFor), keyed by the run.
+   * statistics are on screen, if any, and whether their 4 seconds run (Pause stops them). The
+   * state draws them; the refs answer at once for the handlers that run in the same tick, as
+   * openSheetRef does. Shown: once per run each, also across a reload (echoesShownFor), keyed
+   * by the run.
    */
+  const [echo, setEcho] = useState<{ qId: string; timed: boolean } | null>(null);
   const echoRef = useRef<string | null>(null);
   const echoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const echoesShown = useRef<{ run: string; shown: Set<string> } | null>(null);
@@ -653,12 +657,15 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     if (echoTimer.current === null) return;
     clearTimeout(echoTimer.current);
     echoTimer.current = null;
+    setEcho((e) => (e?.timed ? { ...e, timed: false } : e));
   }, []);
 
   /** The statistics go with the question they were shown over: every move drops them. */
   const clearEcho = useCallback(() => {
     stopEchoTimer();
+    if (echoRef.current === null) return;
     echoRef.current = null;
+    setEcho(null);
   }, [stopEchoTimer]);
 
   /** This run's shown sheets, read from storage once per run. */
@@ -824,6 +831,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     rememberEchoShown(startedAt, question.qId);
     cancelAutoAdvance();
     echoRef.current = question.qId;
+    setEcho({ qId: question.qId, timed: true });
     echoTimer.current = setTimeout(() => {
       echoTimer.current = null;
       goNextRef.current();
@@ -1550,6 +1558,14 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // explained at the field.
   const blockedHint =
     blocked === "missing" && !hasAnswer ? "Answer this question to continue." : null;
+  // Mark's micro-rewards on this question: Echo A's sentence for the answer given, or Echo B's
+  // shares for the answers, while the statistics show.
+  const reward = echo?.qId === question.qId ? microRewardFor(echo.qId) : undefined;
+  const echoLine =
+    reward?.kind === "card" && typeof currentAnswer === "number"
+      ? reward.lines[echoBand(currentAnswer)]
+      : null;
+  const echoShares = reward?.kind === "bars" ? reward.shares : undefined;
 
   return (
     // The question screen, Figma 11303:174 (ready for dev 2026-10-06): one card holding
@@ -1597,6 +1613,11 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
             <p className="sr-only" aria-live="polite">
               {`Question ${currentIndex + 1} of ${totalQuestions}: ${question.question}`}
             </p>
+            {/* And the statistics as they show: a region already in the page is read out when
+                its words change; one added with them often is not. */}
+            <p className="sr-only" aria-live="polite">
+              {echoLine ? echoLineText(echoLine) : echoShares ? BARS_HEADING_TEXT : ""}
+            </p>
             {/* Auto-advance and Pause, top right as the old header had them (Marcus,
                 20.10). Inside the card, so placing the card counts them. */}
             <div className="px-[18.4px] pt-3 sm:px-[35px] sm:pt-[22px]">
@@ -1641,6 +1662,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   question={question}
                   value={currentAnswer as number | null}
                   onChange={handleChange}
+                  locked={!!echo}
                 />
               )}
               {question.answerType === "single" && (
@@ -1651,6 +1673,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   otherText={otherText}
                   onOtherTextChange={handleOtherTextChange}
                   forceValidation={blocked === "invalid"}
+                  shares={echoShares}
+                  locked={!!echo}
                 />
               )}
               {question.answerType === "multiple" && (
@@ -1682,6 +1706,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   layout={detailsLayout(question.qId)}
                 />
               )}
+
+              {echoLine ? <EchoCard line={echoLine} /> : null}
+              {echoShares ? <BarsHeading /> : null}
 
               <GuidancePanel question={question} />
             </div>
@@ -1728,6 +1755,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                 onPrevious={goPrev}
                 onNext={goNext}
                 nextHintId={question.answerType === "details" ? DETAILS_NEXT_HINT_ID : NEXT_HINT_ID}
+                fillMs={echo?.timed ? MICRO_REWARD_HOLD_MS : undefined}
                 progress={
                   <SurveyProgress
                     index={currentIndex}

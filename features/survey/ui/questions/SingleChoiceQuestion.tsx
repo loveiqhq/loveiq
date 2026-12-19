@@ -23,6 +23,10 @@ interface SingleChoiceQuestionProps {
   onOtherTextChange?: (text: string) => void;
   /** Next was refused here: a field under an option says what is missing. */
   forceValidation?: boolean;
+  /** Mark's micro-rewards, Echo B: each answer's share (keyed as stored) while they show. */
+  shares?: Readonly<Record<string, number>>;
+  /** The statistics show: the answers are locked. */
+  locked?: boolean;
 }
 
 const SingleChoiceQuestion: FC<SingleChoiceQuestionProps> = ({
@@ -32,6 +36,8 @@ const SingleChoiceQuestion: FC<SingleChoiceQuestionProps> = ({
   otherText,
   onOtherTextChange,
   forceValidation = false,
+  shares,
+  locked = false,
 }) => {
   const white = useSurveyTheme() === "white";
   const options = useOrderedOptions(question);
@@ -57,8 +63,11 @@ const SingleChoiceQuestion: FC<SingleChoiceQuestionProps> = ({
                 if (expert && !isExpertYes(option) && otherText) onOtherTextChange?.("");
                 onChange(option);
               }}
-              dimmed={value !== null && value !== option}
+              // The others' shares are read too, so they are not faded while they show.
+              dimmed={!shares && value !== null && value !== option}
               badge={expert && isExpertYes(option) ? EXPERT_COPY.freeTag : undefined}
+              share={shares?.[option]}
+              locked={locked}
             />
             {expert && value === option && isExpertYes(option) && (
               <ExpertPhoneField
