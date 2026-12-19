@@ -21,6 +21,9 @@ type Screen = (typeof SCREENS)[number];
 const DETAILS = "Last step to your report to become a more intelligent lover";
 const NAME = "E2E";
 const EMAIL = "e2e-survey2@loveiq.org";
+// A Berlin browser wherever the walk runs: the details page sends the browser's own time zone
+// (survey_submission.time_zone, for the newsletter), checked against this at the submit.
+test.use({ timezoneId: "Europe/Berlin" });
 /** The newsletter switch under the email (Mark's board 2b). */
 const SWITCH = "Keep learning after your report";
 
