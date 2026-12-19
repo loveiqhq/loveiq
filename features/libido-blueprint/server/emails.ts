@@ -6,6 +6,7 @@
  * The private link's token is never stored (only its sha256), so only the first email can carry it.
  * The paid email says where that link is.
  */
+import { isUndeliverable } from "@shared/emails/suppression";
 import { getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { EMAIL_FONT, escapeHtml, renderCtaButton, wrapEmailShell } from "@shared/emails/shared";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -112,6 +113,15 @@ async function send(
   responseId: string
 ): Promise<boolean> {
   if (!libidoEmailsEnabled()) return false;
+  // Transactional, as the reader just asked for it: only a hard bounce or a spam complaint stops
+  // it, not an unsubscribe from marketing (shared/emails/suppression.ts says why).
+  if (await isUndeliverable(to)) {
+    logger.info(
+      { template, responseId },
+      "libido-blueprint: email not sent, address undeliverable"
+    );
+    return false;
+  }
   const { error } = await getMailer().emails.send(
     {
       from: from(),
