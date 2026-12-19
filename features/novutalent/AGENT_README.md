@@ -22,7 +22,8 @@ Everything here is off until `NOVUTALENT_LLM_KEY` is set.
    a brief also the client's own details wherever an answer repeats them. Each visitor (IP) gets
    at most 20 model calls a day (`novutalent-ai-ip-day`), checked first, and all visitors
    together 200 a UTC day (`novutalent-ai-day`); past either, both jobs answer as on a model
-   failure.
+   failure. A brief Google's reCAPTCHA couldn't check (its circuit open) gets no flags and no PDF,
+   and its email says it wasn't checked.
 3. **Profile brief PDF.** `server/profile-pdf.ts` draws Mark's three-page ProfileBriefPDF with
    `pdf-lib` and the brief email attaches it, for the team to check and send to the client.
 
