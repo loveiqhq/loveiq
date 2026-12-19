@@ -623,6 +623,49 @@ describe("POST /api/novutalent/jd", () => {
     );
   });
 
+  it("refuses a .docx with more parts than any Word file has", () => {
+    const parts = (n: number) =>
+      zipOf(
+        Array.from({ length: n }, (_, i) => ({
+          name: `word/p${i}.xml`,
+          data: Buffer.from("<a/>"),
+          deflate: true,
+        }))
+      );
+    expect(unpackDocx(parts(1_000))).not.toBeNull();
+    // Each part is a zlib call that keeps its own output buffer: 65,534 of them held 1.4 GB.
+    expect(unpackDocx(parts(1_001))).toBeNull();
+  });
+
+  it("measures every read from when reading began, so a second read gets no fresh 256 MB", async () => {
+    let fake = 1e12;
+    const rss = vi.spyOn(process.memoryUsage, "rss").mockImplementation(() => fake);
+    vi.mocked(logger.warn).mockClear();
+    const pdf = await pdfWith([JD_TEXT]);
+    const first = readText(pdf, "pdf", "ip-first");
+    fake += 300 * 1024 * 1024; // the first read has grown the server 300 MB
+    const second = readText(pdf, "pdf", "ip-second");
+    expect(await first).toBeNull();
+    expect(await second).toBeNull();
+    const memory = vi
+      .mocked(logger.warn)
+      .mock.calls.filter(([o]) => (o as { stopped?: string }).stopped === "memory");
+    expect(memory).toHaveLength(2);
+    rss.mockRestore();
+  });
+
+  it("stops a read from inside its worker too, where a busy event loop can't watch", async () => {
+    // The main thread's watch sees no growth at all; only the worker's own check can stop it.
+    const rss = vi.spyOn(process.memoryUsage, "rss").mockReturnValue(-1e12);
+    vi.mocked(logger.warn).mockClear();
+    expect(await readText(await pdfWith([JD_TEXT]), "pdf", "ip-inside")).toBeNull();
+    expect(logger.warn).toHaveBeenCalledWith(
+      { kind: "pdf", stopped: "memory" },
+      "novutalent jd: stopped reading a file"
+    );
+    rss.mockRestore();
+  });
+
   it("gives mammoth only stored entries: nothing for it to inflate", async () => {
     workers.length = 0;
     const word = zipOf([

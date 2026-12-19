@@ -38,6 +38,8 @@ const MAX_TEXT = 40_000;
 /** A .docx unpacked: all its entries together, and the compression no real one reaches. */
 const MAX_UNZIPPED = 20 * 1024 * 1024;
 const MAX_RATIO = 100;
+/** More parts than a Word file has: each is a zlib call, whose result can keep 64 KB. */
+const MAX_ENTRIES = 1_000;
 const READ_MS = 5_000;
 const MAX_READING = 2;
 /** How much the server's memory may grow while one file is read. */
@@ -105,14 +107,14 @@ function storedZip(entries: Array<{ name: Buffer; utf8: number; data: Buffer }>)
 /**
  * A .docx unpacked here, so mammoth never inflates anything: every entry inflated with a
  * budget (zlib throws past it, so a size the zip declares falsely gets no further), then packed
- * again as stored entries, which is what mammoth gets. null for a zip that would unpack past
- * MAX_UNZIPPED or past MAX_RATIO on an entry over 1 MB, or that is built so mammoth's zip reader
- * (JSZip) could see other entries than this does: JSZip finds the end record from the file's end,
- * then reads entry headers from the directory's offset while their signature runs, and shifts the
- * offsets when the directory doesn't end at the end record. So this walks the same way and also
- * requires one disk, no Zip64, the directory exactly [offset, offset + size) ending at the end
- * record, as many entries as it counts, no encryption, local headers where the directory says,
- * and all data before the directory.
+ * again as stored entries, which is what mammoth gets. null for a zip of over MAX_ENTRIES entries,
+ * that would unpack past MAX_UNZIPPED or past MAX_RATIO on an entry over 1 MB, or that is built so
+ * mammoth's zip reader (JSZip) could see other entries than this does: JSZip finds the end record
+ * from the file's end, then reads entry headers from the directory's offset while their signature
+ * runs, and shifts the offsets when the directory doesn't end at the end record. So this walks the
+ * same way and also requires one disk, no Zip64, the directory exactly [offset, offset + size)
+ * ending at the end record, as many entries as it counts, no encryption, local headers where the
+ * directory says, and all data before the directory.
  */
 export function unpackDocx(buf: Uint8Array): Uint8Array | null {
   const zip = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -129,7 +131,7 @@ export function unpackDocx(buf: Uint8Array): Uint8Array | null {
     const dirSize = zip.readUInt32LE(end + 12);
     const dirStart = zip.readUInt32LE(end + 16);
     if (zip.readUInt16LE(end + 4) !== 0 || zip.readUInt16LE(end + 6) !== 0) return null;
-    if (zip.readUInt16LE(end + 8) !== count || count === 0 || count === 0xffff) return null;
+    if (zip.readUInt16LE(end + 8) !== count || count === 0 || count > MAX_ENTRIES) return null;
     if (dirSize === 0xffffffff || dirStart === 0xffffffff || dirStart + dirSize !== end) {
       return null;
     }
@@ -154,7 +156,10 @@ export function unpackDocx(buf: Uint8Array): Uint8Array | null {
       const data =
         method === 0
           ? Buffer.from(raw)
-          : inflateRawSync(raw, { maxOutputLength: Math.max(1, MAX_UNZIPPED - inflated) });
+          : // Copied: the result is a slice of zlib's whole output buffer, which it would keep.
+            Buffer.from(
+              inflateRawSync(raw, { maxOutputLength: Math.max(1, MAX_UNZIPPED - inflated) })
+            );
       inflated += data.length;
       if (inflated > MAX_UNZIPPED) return null;
       const biggest = Math.max(size, data.length);
@@ -173,6 +178,9 @@ export function unpackDocx(buf: Uint8Array): Uint8Array | null {
   }
 }
 
+/** The exit code of a worker that stopped itself on the server's memory. */
+const OVER = 70;
+
 /**
  * Reads a file's text in a worker thread: at most the first MAX_PAGES pages of a PDF and
  * MAX_CHARS characters of either kind. unpdf and mammoth load there from node_modules
@@ -181,6 +189,10 @@ export function unpackDocx(buf: Uint8Array): Uint8Array | null {
 const READER = `
 const { parentPort, workerData } = require("node:worker_threads");
 const load = require("node:module").createRequire(process.cwd() + "/");
+// The server's memory, checked here too: the main thread's watch can't run while it is busy.
+const over = () => process.memoryUsage.rss() > workerData.ceiling && process.exit(${OVER});
+over();
+setInterval(over, 10).unref();
 (async () => {
   const { buf, kind, maxPages, maxChars } = workerData;
   let text = null;
@@ -209,11 +221,14 @@ const load = require("node:module").createRequire(process.cwd() + "/");
 /** The visitors whose file is being read: one each, MAX_READING in all (BUSY past either). */
 const readers = new Set<string>();
 export const BUSY = "busy";
+/** The server's memory when the reads now running began: together they may grow it MAX_GROWTH. */
+let baseRss = 0;
 
 /**
  * A file's text, read in a worker that is terminated after `ms`, or once the server's memory
- * has grown MAX_GROWTH since it started: a heap limit can't see the ArrayBuffers pdf.js inflates
- * a PDF's streams into, and from here only the whole process's RSS can. null when it can't be
+ * has grown MAX_GROWTH since the reads now running began, checked here and in the worker itself
+ * (its loop still turns when this one is busy): a heap limit can't see the ArrayBuffers pdf.js
+ * inflates a PDF's streams into, and only the whole process's RSS can. null when it can't be
  * read; BUSY when `who` is reading a file already, or MAX_READING files are being read.
  */
 export async function readText(
@@ -223,14 +238,16 @@ export async function readText(
   ms = READ_MS
 ): Promise<string | null | typeof BUSY> {
   if (readers.has(who) || readers.size >= MAX_READING) return BUSY;
+  if (readers.size === 0) baseRss = process.memoryUsage.rss();
   readers.add(who);
+  const ceiling = baseRss + MAX_GROWTH;
   try {
     return await new Promise<string | null>((resolve) => {
       let text: string | null = null;
       let stopped: "time" | "memory" | null = null;
       const worker = new Worker(READER, {
         eval: true,
-        workerData: { buf, kind, maxPages: MAX_PAGES, maxChars: MAX_CHARS },
+        workerData: { buf, kind, maxPages: MAX_PAGES, maxChars: MAX_CHARS, ceiling },
         resourceLimits: { maxOldGenerationSizeMb: 256 },
       });
       const stop = (why: "time" | "memory") => {
@@ -238,9 +255,8 @@ export async function readText(
         void worker.terminate();
       };
       const timer = setTimeout(() => stop("time"), ms);
-      const startRss = process.memoryUsage.rss();
       const watch = setInterval(() => {
-        if (process.memoryUsage.rss() - startRss > MAX_GROWTH) stop("memory");
+        if (process.memoryUsage.rss() > ceiling) stop("memory");
       }, 20);
       worker.once("message", (t: unknown) => {
         text = typeof t === "string" ? t : null;
@@ -248,7 +264,8 @@ export async function readText(
       });
       // Out of memory or crashed: unreadable. Listening keeps it from taking the server down.
       worker.on("error", () => {});
-      worker.once("exit", () => {
+      worker.once("exit", (code) => {
+        if (code === OVER) stopped ??= "memory";
         clearTimeout(timer);
         clearInterval(watch);
         if (stopped) logger.warn({ kind, stopped }, "novutalent jd: stopped reading a file");
