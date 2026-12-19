@@ -250,6 +250,7 @@ async function main() {
             answered(/how many reports/i) && /\d/.test(heard),
           ],
           ["it answered the follow-up, no name needed", answered(/month before/i)],
+          ["its answers reached the chat", !events.some((e) => e.type === "chat_failed")],
         ];
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
         const failed = checks.filter(([, ok]) => !ok).map(([n]) => n);
