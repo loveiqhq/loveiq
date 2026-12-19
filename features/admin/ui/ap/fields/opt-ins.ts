@@ -18,7 +18,7 @@ const CALL_FROM = addDays(S2_DAY, 1);
  * CALL_OPT_IN_TO; ap-opt-ins.test.ts holds them equal).
  */
 const EMAIL_FROM = "2026-05-22";
-const CALL_TO = "2026-12-17";
+const CALL_TO = "2026-12-18";
 /** A day Survey 2.0 asked for a call on. */
 const CALL_ASKED = `f.day between date '${CALL_FROM}' and date '${CALL_TO}'`;
 

@@ -48,7 +48,7 @@ export const CALL_OPT_IN_FROM = addDays(SURVEY_2_DAY, 1);
  * The last whole day Survey 2.0 asked for a call: the expert question was retired after it (sync of
  * 16 Dec 2026; HIDDEN_QIDS). A rate over later days is blank, never 0%.
  */
-export const CALL_OPT_IN_TO = "2026-12-17";
+export const CALL_OPT_IN_TO = "2026-12-18";
 
 /** What the page reads beside the finishers, for the same range. */
 export interface OptInReads {

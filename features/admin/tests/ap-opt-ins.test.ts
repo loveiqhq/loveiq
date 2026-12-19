@@ -342,7 +342,7 @@ describe("User opt-ins' info cards", () => {
     expect(EMAIL_OPT_IN_FROM).toBe("2026-05-22");
     expect(CALL_OPT_IN_FROM).toBe("2026-11-29");
     // The expert question was retired in the release after it.
-    expect(CALL_OPT_IN_TO).toBe("2026-12-17");
+    expect(CALL_OPT_IN_TO).toBe("2026-12-18");
     for (const k of ["optins.email", "optins.over-time"])
       expect(FIELDS[k]!.query.text, k).toContain(`date '${EMAIL_OPT_IN_FROM}'`);
     for (const k of ["optins.call", "optins.over-time"])
