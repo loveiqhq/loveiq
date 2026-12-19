@@ -53,7 +53,7 @@ export const COMPANY_SITES: readonly StaticSite[] = [
     id: "NovuTalent",
     domain: "novutalent.com",
     githubSubject: deploySubject("novutalent-website", 1452812479),
-    csp: "default-src 'none'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.google-analytics.com https://www.googletagmanager.com; media-src 'self'; connect-src https://www.loveiq.org https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    csp: "default-src 'none'; script-src 'self' https://www.googletagmanager.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.google-analytics.com https://www.googletagmanager.com; media-src 'self'; connect-src https://www.loveiq.org https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com; frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     redirects: {
       "/impressum": { to: "/imprint", status: 308 },
       "/datenschutz": { to: "/privacy", status: 307 },
