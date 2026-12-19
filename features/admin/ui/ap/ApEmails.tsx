@@ -645,6 +645,34 @@ function EveryEmail({ data }: { data: Data }) {
   );
 }
 
+/** Mark's holdout on the Choose to Pay emails: the readers each went to against those kept back. */
+function SentVsKeptBack({ data }: { data: Data }) {
+  return (
+    <Card id="sent-vs-kept-back" labelledBy="h-holdout">
+      <SectionHead
+        id="h-holdout"
+        title="Sent vs. kept back"
+        info="emails.holdout"
+        description="Do these emails add sales? 2 in 10 readers of each, drawn at random, don’t get it. The gap between the two rates is what the email adds."
+      />
+      {data.holdout ? (
+        <DataTable table={data.holdout} minWidth={1080} />
+      ) : (
+        <p className={NOTE}>
+          The readers kept back couldn’t be loaded just now. The rest of the page is complete.
+        </p>
+      )}
+      <p className={NOTE}>
+        Bought means a paid purchase of what the email sells in the 7 days after it went or, for a
+        reader kept back, would have gone. Opening the Core Archetype for €0 isn’t one. As under
+        Every email, buyers, rates and results count only readers whose 7 days are over. To read the
+        whole test, choose a range from the email’s first send. “You choose the price” goes to
+        everyone, so it isn’t here.
+      </p>
+    </Card>
+  );
+}
+
 function ByTemplate({ data }: { data: Data }) {
   return (
     <Card id="by-template" labelledBy="h-template">
@@ -1287,6 +1315,7 @@ function toCsv(d: Data): Array<{ name: string; table: Table }> {
         })),
       },
     },
+    ...(d.holdout ? [{ name: "Sent vs. kept back", table: d.holdout }] : []),
     ...(d.templates ? [{ name: "All emails by template", table: d.templates }] : []),
     {
       name: "Week by week",
@@ -1321,6 +1350,7 @@ export default function ApEmails({ scope }: { scope: Scope }) {
         ]
       : []),
     { id: "every-email", label: "Every email" },
+    { id: "sent-vs-kept-back", label: "Sent vs. kept back" },
     ...(overall ? [{ id: "by-template", label: "By template" }] : []),
     { id: "weeks", label: "Week by week" },
   ];
@@ -1367,6 +1397,7 @@ export default function ApEmails({ scope }: { scope: Scope }) {
           {overall && <ByAssessment data={data} />}
           {overall && <ByNewsletter data={data} />}
           <EveryEmail data={data} />
+          <SentVsKeptBack data={data} />
           {overall && <ByTemplate data={data} />}
           <Weeks data={data} />
           <p className={NOTE}>

@@ -36,6 +36,24 @@ const CAMPAIGNS = EMAILS.flatMap((d) => {
 }).join(", ");
 const NO_READER_KEYS = NO_READER.map(q).join(", ");
 const REASONS = UNLOCK_REASONS.map(q).join(", ");
+/**
+ * The emails with Mark's holdout, as features/email-journeys/logic/holdout.ts names them (written
+ * out here: that file reads the switches, which pages in the browser can't; a test holds the two
+ * lists equal).
+ */
+export const HOLDOUT_STAGES = [
+  "price_reminder",
+  "rest_of_your_report",
+  "chapter_teaser",
+  "credit_reminder",
+] as const;
+const HELD_OUT = HOLDOUT_STAGES.map(q).join(", ");
+/** Those of them that sell the Core Archetype; the others sell the full report. */
+const HELD_OUT_CORE = HOLDOUT_STAGES.filter((s) =>
+  EMAILS.some((d) => d.stages.includes(s) && d.goalKind === "buy_core")
+)
+  .map(q)
+  .join(", ");
 
 /**
  * The emails the page counts per reader, by the day they were sent: the team and our probes left
@@ -489,6 +507,84 @@ select date_trunc('week', d)::date as week, sum(sent) as sent, sum(kept) as sent
  group by 1 order by 1;`,
     },
     related: ["emails.sent", "emails.clicked"],
+  },
+  "emails.holdout": {
+    label: "Sent vs. kept back",
+    what: "Whether an email adds sales. 2 in 10 readers of each of these emails, drawn at random, don't get it. Nothing else differs between the two groups, so the gap between their rates is the email's own doing.",
+    stat: "Share",
+    per: "per reader the email went to, or would have gone to",
+    formula: {
+      num: "Readers who bought what the email sells in the 7 days after it went, or would have gone",
+      den: "Readers of that group whose 7 days are over",
+      mult: "× 100, once for each group",
+    },
+    caveat:
+      "Each email draws on its own, so a reader kept back from one can still get the others, and both groups of an email get those alike. A purchase is a paid one: opening the Core Archetype for €0 isn't. Sent and Kept back count every reader in the range; buyers, rates and the result only those whose 7 days are over. A result needs 30 such readers in each group, then 5 who bought and 5 who didn't, and a gap chance alone would give less than 1 time in 20. An email that was refused on its way out is in neither group.",
+    tables: [
+      PROD(
+        "email_journey_send",
+        "email_key, status ('sent', 'held'), claimed_at, survey_submission_id",
+        "Period: by the Berlin day the email went, or would have gone (claimed_at)",
+        "The emails' own log: one row per email and reader. A reader kept back has a 'held' row and gets nothing, and stays kept back."
+      ),
+      PROD(
+        "payment",
+        "personal_report_id, status, is_test, amount, metadata (plan), payment_date_time",
+        "The 7 days after each row's claimed_at; succeeded, paid, not a test",
+        "Plan 'initial' is the Core Archetype; 'full_report' and 'all_reports' are the full report."
+      ),
+      PROD(
+        "personal_report",
+        "id, survey_submission_id",
+        "The reader's report: joins their payments"
+      ),
+      PROD(
+        "survey_submission",
+        "id, user_id, utm_tracker",
+        "The team's accounts and our own probes are left out"
+      ),
+    ],
+    query: {
+      lang: "SQL",
+      text: `with r as (
+    select g.email_key, g.status = 'held' as held, g.claimed_at, g.survey_submission_id as sid,
+           g.claimed_at + interval '${GOAL_DAYS} days' <= now() as done
+      from email_journey_send g
+      join survey_submission s on s.id = g.survey_submission_id
+     where g.email_key in (${HELD_OUT}) and g.status in ('sent', 'held')
+       and (g.claimed_at at time zone 'Europe/Berlin')::date between :from::date and :to::date
+       and not exists (select 1 from ap_team_user t where t.id = s.user_id)
+       and not coalesce(pg_input_is_valid(s.utm_tracker, 'jsonb')
+             and jsonb_typeof(s.utm_tracker::jsonb) = 'object'
+             and (lower(btrim(s.utm_tracker::jsonb->>'utm_medium')) = 'probe'
+                  or lower(btrim(s.utm_tracker::jsonb->>'utm_source')) in
+                     ('prod-verification', 'prod-e2e-check', 'staging-e2e-check', 'verify')), false)),
+  b as (
+    select r.*, exists (
+             select 1 from personal_report pr
+               join payment pm on pm.personal_report_id = pr.id
+              where pr.survey_submission_id = r.sid and pm.status = 'succeeded'
+                and coalesce(pm.is_test, false) = false and pm.amount > 0
+                and case when r.email_key in (${HELD_OUT_CORE}) then pm.metadata->>'plan' = 'initial'
+                         else pm.metadata->>'plan' in ('full_report', 'all_reports') end
+                and coalesce(pm.payment_date_time, pm.created_date_time) >= r.claimed_at
+                and coalesce(pm.payment_date_time, pm.created_date_time)
+                    < r.claimed_at + interval '${GOAL_DAYS} days') as bought
+      from r)
+select email_key,
+       count(*) filter (where not held) as sent,
+       count(*) filter (where done and bought and not held) as bought_with_it,
+       round(100.0 * count(*) filter (where done and bought and not held)
+             / nullif(count(*) filter (where done and not held), 0), 1) as rate_with_it,
+       count(*) filter (where held) as kept_back,
+       count(*) filter (where done and bought and held) as bought_without_it,
+       round(100.0 * count(*) filter (where done and bought and held)
+             / nullif(count(*) filter (where done and held), 0), 1) as rate_without_it
+  from b
+ group by email_key
+ order by email_key;`,
+    },
+    related: ["emails.conversions", "emails.goal"],
   },
   "emails.byTemplate": {
     label: "All emails by template",

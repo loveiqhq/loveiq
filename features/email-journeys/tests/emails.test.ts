@@ -123,7 +123,10 @@ const ALL = {
     email: choosePriceEmail({ ...reader, answeredYesterday: true, surveyMinutes: 14 }),
     link: REPORT,
   },
-  "I4 Price reminder": { email: priceReminderEmail(reader), link: REPORT },
+  "I4 Price reminder": {
+    email: priceReminderEmail({ ...reader, wroteYesterday: true }),
+    link: REPORT,
+  },
   U2: { email: restOfReportEmail(reader), link: REPORT },
   U3: {
     email: chapterTeaserEmail({ ...reader, teaser: TEASER }),
@@ -799,6 +802,15 @@ describe("Mark's Choose to Pay journey: his plain-text versions, on the report's
     expect(text).toContain(PRICE_STEPS_TEXT);
     expect(text).toContain("You get this email because you finished the LoveIQ test.");
     for (const part of [subject, html, text]) expect(part).not.toContain("1.99");
+  });
+
+  // It can go up to 48 hours after You choose the price (Eman, 17 Dec 2026).
+  it("I4 Price reminder says Yesterday only when You choose the price went yesterday", () => {
+    const { html, text } = priceReminderEmail(reader);
+    const wrote = "We wrote that you decide what your Core Archetype is worth to you.";
+    expect(text).toContain(`Hi Alex,\n\n${wrote} It’s still waiting:`);
+    expect(html).toContain(`Hi Alex,<br>${wrote}<br>It’s still waiting:`);
+    for (const part of [html, text]) expect(part).not.toContain("esterday");
   });
 
   it("U2 The rest of your report: the questions it answers, €19.99 with the credit", () => {
