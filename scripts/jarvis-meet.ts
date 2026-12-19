@@ -41,6 +41,7 @@ import { buildBrief, parseCommitments } from "@features/meet/server/brief";
 import { weatherLine } from "@features/meet/server/weather";
 import { occasionFor, type Occasion } from "@features/meet/server/occasions";
 import { callSummary } from "@features/meet/server/calls";
+import { createEot } from "@features/meet/server/eot";
 import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
@@ -523,6 +524,15 @@ async function main() {
         .then((c) => cache.set(s, c))
         .catch(() => {});
 
+  // The end-of-turn model, in shadow (19 Dec): only where its files are, on the Studio.
+  const EOT_DIR = join(homedir(), ".cache", "jarvis-meet", "eot", "anyreach");
+  const eotModel = existsSync(join(EOT_DIR, "model_q8.onnx"))
+    ? createEot(EOT_DIR).catch((err: unknown) => {
+        log({ type: "eot_failed", error: String(err).slice(0, 200) });
+        return null;
+      })
+    : null;
+
   // A fix asked for in the call, after a yes: scripts/jarvis-work.ts makes it in its own clone, and
   // its result comes back here for the chat (19 Dec).
   const queueWork = async (r: {
@@ -535,10 +545,10 @@ async function main() {
     mkdirSync(dir, { recursive: true });
     const job = join(dir, id + ".json");
     writeFileSync(job, JSON.stringify({ id, ...r, meeting: values.topic ?? "ad hoc" }, null, 2));
-    spawn(join(process.cwd(), "node_modules", ".bin", "tsx"), ["scripts/jarvis-work.ts", job], {
-      detached: true,
-      stdio: "ignore",
-    }).unref();
+    const worker = join(process.cwd(), "scripts", "jarvis-work.ts");
+    if (!existsSync(worker)) throw new Error("the pull-request worker is not on this Mac");
+    // its result goes in the chat while the call is on; a worker that never answers is said too
+    const deadline = Date.now() + 20 * 60_000;
     const poll = setInterval(() => {
       let result: string | undefined;
       try {
@@ -546,12 +556,24 @@ async function main() {
       } catch {
         return;
       }
-      if (!result) return;
+      if (!result && Date.now() < deadline) return;
       clearInterval(poll);
-      log({ type: "work_done", result: result.slice(0, 300) });
-      void meet.chat(result).catch(() => {});
+      const said = result ?? "That change didn't finish.";
+      log({ type: "work_done", result: said.slice(0, 300) });
+      void meet.chat(said).catch(() => {});
     }, 10_000);
     poll.unref();
+    const child = spawn(join(process.cwd(), "node_modules", ".bin", "tsx"), [worker, job], {
+      detached: true,
+      stdio: "ignore",
+    });
+    // a worker that cannot start must never take the bot down mid-call
+    child.on("error", (err) => {
+      clearInterval(poll);
+      log({ type: "work_failed", error: String(err).slice(0, 200) });
+      void meet.chat("I couldn't start that change.").catch(() => {});
+    });
+    child.unref();
   };
 
   const agent = createAgent({
@@ -597,6 +619,10 @@ async function main() {
     preferences: people(),
     writeback: values["write-back"],
     work: values.work ? queueWork : undefined,
+    eot: eotModel
+      ? (text, before) =>
+          eotModel.then((f) => (f ? f(text, before) : Promise.reject(new Error("no model"))))
+      : undefined,
     mutedKinds: mutedKinds(),
     onFeedback: noteFeedback,
   });

@@ -515,6 +515,14 @@ describe("meet agent: a chart on its screen", () => {
       days: 30,
     });
     expect(chartFor("how many visitors did we have?", "2026-12-15")).toBeNull();
+    // a draft or a written answer is asked for, not a chart (review, 19 Dec)
+    expect(chartFor("show us a landing page that would get more traffic", "2026-12-15")).toBeNull();
+    expect(chartFor("show me the revenue for this month in the chat", "2026-12-15")).toBeNull();
+    // the kind said first wins
+    expect(chartFor("chart ad spend against sales", "2026-12-15")).toEqual({
+      metrics: ["ad_spend"],
+      days: 30,
+    });
     expect(chartFor("show us the new checkout", "2026-12-15")).toBeNull();
   });
 

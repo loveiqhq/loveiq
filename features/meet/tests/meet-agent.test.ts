@@ -25,6 +25,7 @@ function harness(
     preferences?: Record<string, string>;
     writeback?: boolean;
     work?: (r: { request: string; speaker: string }) => Promise<void>;
+    eot?: (text: string, context: ["a" | "u", string][]) => Promise<number>;
     screen?: string;
     mutedKinds?: string[];
     answerError?: string;
@@ -36,6 +37,7 @@ function harness(
   const said: string[] = [];
   const chats: string[] = [];
   const events: string[] = [];
+  const logs: Record<string, unknown>[] = [];
   const io = {
     chat: vi.fn(async (text: string) => {
       chats.push(text);
@@ -98,6 +100,10 @@ function harness(
     preferences: o.preferences,
     writeback: o.writeback,
     work: o.work,
+    eot: o.eot,
+    log: (e: Record<string, unknown>) => {
+      logs.push(e);
+    },
     mutedKinds: o.mutedKinds,
     onFeedback: o.onFeedback,
   });
@@ -110,6 +116,7 @@ function harness(
     said,
     chats,
     events,
+    logs,
     caption: (id: string, speaker: string, text: string) =>
       agent.onCaptions([{ id, speaker, text }], t),
     advance: async (ms: number) => {
@@ -1018,5 +1025,93 @@ describe("meet agent: what's said becomes a pull request, after a yes", () => {
     await h.advance(2000);
     expect([...h.said, ...h.chats].join(" ")).not.toContain("pull request");
     expect(h.answerer.ask).toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: the end-of-turn model, in shadow", () => {
+  it("scores each finished turn with the turns before it, logs the score, and changes nothing", async () => {
+    const eot = vi.fn(async () => 0.93);
+    const h = harness({ eot });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(eot).toHaveBeenCalledWith(
+      "Jarvis, how many reports did we sell in November?",
+      expect.any(Array)
+    );
+    expect(h.logs).toContainEqual(expect.objectContaining({ type: "eot", score: 0.93 }));
+    expect(h.answerer.ask).toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: a yes is a yes (review, 19 Dec)", () => {
+  const TODOS = JSON.stringify({
+    todos: [{ owner: "Eman", task: "Draft the 3.99 price email" }],
+    decisions: [{ decision: "We test the 3.99 price next week.", by: "Mark" }],
+  });
+  const writes = (h: ReturnType<typeof harness>) =>
+    h.brain.call.mock.calls.filter((c: unknown[]) =>
+      ["record_decision", "write_to_notion"].includes(c[0] as string)
+    ) as unknown[][];
+  const offer = async (h: ReturnType<typeof harness>) => {
+    h.answerer.ask.mockImplementation((async (p: string, onText?: (t: string) => void) => {
+      const text = p.includes("Reply with JSON only") ? TODOS : "Recap: test 3.99 next week.";
+      onText?.(text);
+      return { text, isError: false, ms: 10, firstTextMs: 5 };
+    }) as never);
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "write_to_notion"
+        ? "Created in Board: x\nhttps://app.notion.com/p/t1\nid: t1"
+        : "Recorded.") as never);
+    for (let i = 0; i < 4; i++) {
+      h.caption(
+        "r" + i,
+        i % 2 ? "Mark" : "Eman",
+        "point number " + i + " about the 3.99 price test"
+      );
+      await h.advance(1200);
+    }
+    h.caption("rq", "Mark", "Jarvis, recap");
+    await h.advance(3000);
+  };
+
+  it("does not take a remark that starts with okay for a yes", async () => {
+    const h = harness({ writeback: true });
+    await offer(h);
+    h.caption("y1", "Mark", "Okay, thanks everyone, see you Monday");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([]);
+  });
+
+  it("takes a yes said with the name, and 'Jarvis, add them'", async () => {
+    for (const yes of ["Yes, Jarvis.", "Jarvis, add them"]) {
+      const h = harness({ writeback: true });
+      await offer(h);
+      h.caption("y1", "Mark", yes);
+      await h.advance(2000);
+      expect(writes(h).length).toBe(2);
+    }
+  });
+
+  it("offers no pull request for a question about a fix", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, when did we fix the bug in the survey?");
+    await h.advance(2000);
+    expect([...h.said, ...h.chats].join(" ")).not.toContain("pull request");
+  });
+
+  it("starts no pull request on a yes said before the question is asked", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, fix the typo in the pricing section on the landing page");
+    h.caption("b2", "Mark", "Yeah, the one in the hero");
+    await h.advance(3000);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it("posts no agenda when the model says NONE.", async () => {
+    const h = harness({ answer: "NONE." });
+    await h.agenda("LoveIQ Sync", "");
+    expect(h.chats).toEqual([]);
   });
 });

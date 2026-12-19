@@ -57,7 +57,14 @@ export function parseCommitments(text: string): Commitment[] {
       line.trim()
     );
     // done in the notes, or a board task marked Done
-    if (!m || !owner || /^done\b|\(done\)/i.test(m[5] ?? "")) continue;
+    if (
+      !m ||
+      !owner ||
+      /^done\b|\((?:done|complete|completed|shipped|cancell?ed|archived|published|in use|won'?t do)\b/i.test(
+        m[5] ?? ""
+      )
+    )
+      continue;
     out.push({
       key: `${owner}|${m[1]}|${m[3]}`,
       owner,

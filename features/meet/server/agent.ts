@@ -113,6 +113,8 @@ export interface AgentOptions {
     speaker: string;
     context: { speaker: string; text: string }[];
   }) => Promise<void>;
+  /** The end-of-turn model's score for what someone said, given the turns before; shadow only (19 Dec). */
+  eot?: (text: string, before: ["a" | "u", string][]) => Promise<number>;
   /** Offer a draft, unasked, when the team talks through a design idea (correct mode only). */
   drafts?: boolean;
   mode: Mode;
@@ -247,10 +249,17 @@ export const BOARD = "398e0cbe-f1a3-8060-bba4-e2e14e170454";
 
 /** "Open a pull request to …", "fix the typo in the pricing section on the landing page". */
 const WORK_ASK =
-  /\b(?:open|make|create|raise|start) (?:a |an )?(?:pr|pull request)\b|\b(?:fix|change|update|correct|rename|reword|replace) .{3,100}? (?:on|in) (?:the |our )?(?:site|website|landing page|homepage|page|survey|report|checkout|code|repo|readme|footer|header|email)\b/i;
+  /^(?:please |can you |could you |would you )?(?:(?:open|make|create|raise|start) (?:a |an )?(?:pr|pull request)\b|(?:fix|change|update|correct|rename|reword|replace) .{3,100}? (?:on|in) (?:the |our )?(?:site|website|landing page|homepage|page|survey|report|checkout|code|repo|readme|footer|header|email)\b)/i;
+/** A yes and nothing else ("Yes, Jarvis.", "Jarvis, add them"), and a no: a remark that only starts
+ *  with "okay" is neither (review, 19 Dec). Matched on the words without the name or punctuation. */
+const YES_ONLY =
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|of course|absolutely)(?: (?:please|go ahead|do it|thanks|thank you))?$/i;
+const NO_ONLY =
+  /^(?:(?:no|nope)(?: (?:not now|not yet|thanks|thank you|leave (?:them|it)))?|not now|not yet|later|skip it|no thanks|leave (?:them|it))$/i;
 
 /** "Show us visitors this month", "chart revenue against ad spend": the brain's chart, on screen (19 Dec). */
-const CHART_ASK = /\b(?:chart|graph|plot|trend|show (?:us|me))\b/i;
+const CHART_ASK =
+  /\b(?:chart|graph|plot|trend)\b|\bshow (?:us|me) (?:the |our )?(?:daily |weekly )?(?:visitors|traffic|sessions|surveys?|submissions|reports?|sales|revenue|ad spend)\b/i;
 const CHART_WORDS: [RegExp, string][] = [
   [/\b(?:visitors?|traffic)\b/i, "visitors"],
   [/\bsessions?\b/i, "sessions"],
@@ -268,8 +277,13 @@ export function chartFor(
   request: string,
   today: string
 ): { metrics: string[]; days: number } | null {
-  if (!CHART_ASK.test(request)) return null;
-  const found = CHART_WORDS.filter(([re]) => re.test(request)).map(([, id]) => id);
+  // a chart is asked for by name, or "show us" with a number right after; not a draft or a chat answer
+  if (!CHART_ASK.test(request) || CHAT_REQUEST.test(request)) return null;
+  // in the order they were said: the first one decides the kind
+  const found = CHART_WORDS.map(([re, id]) => ({ id, at: request.search(re) }))
+    .filter((m) => m.at >= 0)
+    .sort((a, z) => a.at - z.at)
+    .map((m) => m.id);
   if (!found.length) return null;
   // two numbers share one axis, so they must be the same kind
   const metrics = found.filter((m) => MONEY.has(m) === MONEY.has(found[0]!)).slice(0, 2);
@@ -521,6 +535,13 @@ export function createAgent(o: AgentOptions) {
     Object.entries(o.preferences ?? {}).find(([name]) =>
       speaker.toLowerCase().startsWith(name.toLowerCase())
     )?.[1];
+  /** What was said without the name and punctuation, for a yes or a no. */
+  const bare = (text: string) =>
+    text
+      .replace(new RegExp(`\\b(?:${o.names.join("|")})\\b`, "gi"), " ")
+      .replace(/[^\p{L}\p{N}'\s]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   const isSelf = (speaker: string) =>
     o.selfLabels.some((l) => l.toLowerCase() === speaker.trim().toLowerCase());
   const voiced = () => (o.voice ?? true) && policy.mode() !== "quiet";
@@ -1042,8 +1063,10 @@ export function createAgent(o: AgentOptions) {
       log({ type: "chart_withheld" });
       return;
     }
+    // two numbers have no headline line: say what there is
+    const spoken = [title, headline].filter(Boolean).join(". ");
     if (!png || !o.io.board) {
-      await sayOrChat(headline ? `${title}. ${headline}.` : "I couldn't draw that chart just now.");
+      await sayOrChat(spoken ? spoken + "." : "I couldn't draw that chart just now.");
       return;
     }
     const esc = (s: string) =>
@@ -1053,7 +1076,7 @@ export function createAgent(o: AgentOptions) {
       `<!doctype html><html><head><title>${esc(title)}</title><style>html,body{margin:0;height:100%;background:#fff}body{display:flex;align-items:center;justify-content:center}img{height:92vh;width:auto;max-width:96vw}</style></head><body><img alt="${esc(title)}" src="data:image/png;base64,${Buffer.from(png).toString("base64")}"></body></html>`
     );
     log({ type: "chart", metrics: c.metrics, days: c.days });
-    await startSharing({ spoken: `${title}. ${headline}.`, why: [], html: "" });
+    await startSharing({ spoken: spoken + ".", why: [], html: "" });
   }
 
   async function startSharing(d: Draft) {
@@ -1189,7 +1212,7 @@ export function createAgent(o: AgentOptions) {
     log({ type: "writeback", kind: wb.kind });
   }
 
-  async function offerWork(request: string) {
+  async function offerWork(speaker: string, request: string) {
     // never with guests on the call: the change and its context are company work
     if (await o.io.hasOutsiders?.().catch(() => true)) {
       pendingWork = null;
@@ -1199,12 +1222,20 @@ export function createAgent(o: AgentOptions) {
       return;
     }
     await sayOrChat(`Shall I open a pull request for this: ${request}?`);
+    // a yes counts only once the question has been asked
+    pendingWork = { request, speaker, until: now() + 90_000 };
     log({ type: "work_offered", request });
   }
 
   async function startWork(speaker: string, request: string) {
     if (!o.work || (await o.io.hasOutsiders?.().catch(() => true))) return;
-    await o.work({ request, speaker, context: recent() });
+    try {
+      await o.work({ request, speaker, context: recent() });
+    } catch (err) {
+      log({ type: "work_failed", error: String(err).slice(0, 200) });
+      await o.io.chat("I couldn't start that change.");
+      return;
+    }
     await o.io.chat("I've started on it. The pull request link comes here when it's ready.");
     log({ type: "work_started", request });
   }
@@ -1243,11 +1274,17 @@ export function createAgent(o: AgentOptions) {
       ].join("\n")
     );
     if (voiced()) await sayAll("I've put the to-dos and decisions in the chat. Shall I add them?");
-    pendingFollowUps = { f, until: now() + 5 * 60_000 };
+    // the window opens once the question is asked, and stays short
+    pendingFollowUps = { f, until: now() + 90_000 };
     log({ type: "followups_offered", todos: f.todos.length, decisions: f.decisions.length });
   }
 
   async function addFollowUps(speaker: string, f: FollowUps) {
+    // a guest may have joined since the question
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      await o.io.chat("Someone from outside LoveIQ is on this call, so I'll leave them for now.");
+      return;
+    }
     const added: string[] = [];
     const missed: string[] = [];
     for (const t of f.todos) {
@@ -1454,6 +1491,25 @@ export function createAgent(o: AgentOptions) {
     if (isSelf(u.speaker)) return;
     seen.add(u.speaker.toLowerCase());
     policy.heard(u);
+    // the end-of-turn model, in shadow: its score for each finished turn, so its thresholds can be
+    // set on our own calls before it decides anything (19 Dec)
+    if (o.eot) {
+      const before = transcript
+        .history()
+        .slice(-5, -1)
+        .map((x): ["a" | "u", string] => [isSelf(x.speaker) ? "a" : "u", x.text]);
+      const at = now();
+      void o.eot(u.text, before).then(
+        (score) =>
+          log({
+            type: "eot",
+            score: Math.round(score * 1000) / 1000,
+            ms: now() - at,
+            text: u.text.slice(0, 160),
+          }),
+        () => {}
+      );
+    }
     if (lastRemark && now() - lastRemark.at < 20_000) {
       const score = LIKED.test(u.text) ? 1 : DISLIKED.test(u.text) ? -1 : 0;
       if (score) {
@@ -1495,14 +1551,14 @@ export function createAgent(o: AgentOptions) {
     // "Shall I add them?" after a recap: a yes or a no from anyone, with or without the name
     if (pendingFollowUps && t > pendingFollowUps.until) pendingFollowUps = null;
     if (pendingFollowUps && !paused) {
-      const reply = (addr.addressed ? addr.request : u.text).trim();
-      if (SHARE_OK.test(reply)) {
+      const reply = bare(u.text);
+      if (YES_ONLY.test(reply)) {
         const f = pendingFollowUps.f;
         pendingFollowUps = null;
         later(() => addFollowUps(u.speaker, f));
         return;
       }
-      if (SHARE_NO.test(reply)) {
+      if (NO_ONLY.test(reply)) {
         pendingFollowUps = null;
         later(() => o.io.chat("Okay, I'll leave them."));
         return;
@@ -1510,14 +1566,14 @@ export function createAgent(o: AgentOptions) {
     }
     if (pendingWork && t > pendingWork.until) pendingWork = null;
     if (pendingWork && !paused) {
-      const reply = (addr.addressed ? addr.request : u.text).trim();
-      if (SHARE_OK.test(reply)) {
+      const reply = bare(u.text);
+      if (YES_ONLY.test(reply)) {
         const w = pendingWork;
         pendingWork = null;
         later(() => startWork(w.speaker, w.request));
         return;
       }
-      if (SHARE_NO.test(reply)) {
+      if (NO_ONLY.test(reply)) {
         pendingWork = null;
         later(() => sayOrChat("Okay, I'll leave it."));
         return;
@@ -1597,9 +1653,9 @@ export function createAgent(o: AgentOptions) {
           ? { endedAt: t - voice.quietMs, by: "voice" as const }
           : { endedAt: u.endedAt, by: "captions" as const };
       // "Jarvis, fix the typo on the landing page": a pull request, after a yes (19 Dec)
-      if (o.work && WORK_ASK.test(r)) {
-        pendingWork = { request: r, speaker: u.speaker, until: t + 2 * 60_000 };
-        later(() => offerWork(r));
+      if (o.work && !sharing && WORK_ASK.test(r)) {
+        const who = u.speaker;
+        later(() => offerWork(who, r));
         return;
       }
       later(() => answer(u.speaker, r, false, turn));

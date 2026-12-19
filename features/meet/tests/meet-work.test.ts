@@ -7,6 +7,18 @@ describe("meet work: what a pull request from a call may change", () => {
     expect(refuseChange(["README.md", "docs/runbooks/DEVELOPMENT.md"], 4)).toBeNull();
   });
 
+  it("refuses instruction files for agents in any case, and other top-level notes", () => {
+    // macOS does not tell Claude.md from CLAUDE.md, and CLAUDE.local.md is read by Claude Code too
+    for (const f of [
+      "claude.local.md",
+      "Claude.md",
+      "features/meet/AGENT_README.md",
+      ".GitHub/workflows/x.yml",
+      "NOTES.md",
+    ])
+      expect(refuseChange([f], 1)).toContain(f);
+  });
+
   it("refuses CI, secrets, git, hooks, migrations, infra, packages and instructions, anywhere", () => {
     for (const f of [
       ".github/workflows/ci.yml",

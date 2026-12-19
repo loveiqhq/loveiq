@@ -36,6 +36,11 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   word, or a lowercase ending of a sentence already said, is not new speech (19 Dec). A turn waits
   while the call's audio says someone is still talking (`__jm.voice()`, WebRTC levels, when Meet
   sends them), and 1.6 s when it stops on a word nobody ends on ("the", "to", "How's").
+- `server/eot.ts`: the end-of-turn model, anyreach-ai/semantic-turn-taking at `e3a3738` (Apache-2.0,
+  int8 ONNX), in shadow: each finished turn's score goes to the call's log as `eot`, so its thresholds
+  can be set on our own calls before it decides anything. It runs only on the Studio, which needs
+  `npm install onnxruntime-node @huggingface/transformers` in `~/jarvis-meet` and the model's files in
+  `~/.cache/jarvis-meet/eot/anyreach`. About 2 s to load, 0.1 to 0.3 s a turn.
 - `server/addressing.ts`: is the bot being spoken to, and is it a command.
 - `server/policy.ts`: when a correction may be said: two turns for the group to fix it,
   2 s of silence, 3 minutes between interruptions, at most 5 a call; stop after 0.5 s of

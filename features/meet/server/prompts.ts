@@ -532,7 +532,7 @@ export const agendaPrompt = (topic: string, records: string) =>
 
 /** The agenda's lines, without bullets or numbers; none for NONE. */
 export function agendaItems(text: string): string[] {
-  if (/^\s*NONE\s*$/i.test(text)) return [];
+  if (/^\s*NONE\b/i.test(text)) return [];
   return text
     .split("\n")
     .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())

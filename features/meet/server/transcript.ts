@@ -137,7 +137,7 @@ const NOISY_ROOM_MS = 2_500;
  * showed "How's" and "how many?" for a second mid-sentence (19 Dec self-tests).
  */
 const OPEN_END =
-  /(?:,|\b(?:the|a|an|to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if|my|your|our|their|many|last|every|each)\W*|\w['’](?:s|re|ve|ll|d|m)\W*)\s*$/i;
+  /(?:,|\b(?:the|a|an|to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if|every|each)|\w['’](?:s|re|ve|ll|d|m))\s*$|\b(?:my|your|our|their|many|last)\W*\s*$/i;
 const OPEN_SETTLE_MS = 1_600;
 const ENDS_SENTENCE = /[.?!…]["')\]]*\s*$/;
 

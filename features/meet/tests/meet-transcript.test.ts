@@ -227,9 +227,7 @@ describe("meet transcript: Meet moves its own question mark (19 Dec self-test)",
     t.push(
       snap("b1", "Admin", "How many reports did we sell last month and the month before?", 21_000)
     );
-    // "and?" leaves the sentence open, so the in-between caption is never said: the late "month"
-    // comes with the follow-up, still one answer (the model reads it right, 19 Dec 18:31 run)
-    expect(t.tick(21_600).map((u) => u.text)).toEqual(["month and the month before?"]);
+    expect(t.tick(21_600).map((u) => u.text)).toEqual(["the month before?"]);
   });
 });
 
@@ -281,6 +279,12 @@ describe("meet transcript: a sentence left open waits longer", () => {
     expect(t.tick(2550).map((u) => u.text)).toEqual([
       "Jarvis, how many reports did we sell last month?",
     ]);
+  });
+
+  it("does not hold a whole question that ends on a preposition", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Sam", "What is it for?", 0));
+    expect(t.tick(450).map((u) => u.text)).toEqual(["What is it for?"]);
   });
 
   it("still takes a short question that is whole, a little later", () => {
