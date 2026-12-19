@@ -169,7 +169,7 @@ describe("the User opt-ins page", () => {
     render(<ApOptIns />);
     expect(
       screen.getByText(
-        "Email: the survey's last question (16015), first asked on the evening of 21 May 2026, so it counts from 22 May 2026. Call: Survey 2.0's expert question (17004) took a phone number on a Yes. Survey 2.0 went live on the evening of 28 Nov 2026 for half of the new surveys (test #14) and no longer asks it, so it counts from 29 Nov 2026 to 17 Dec 2026. WhatsApp: not asked yet. Mira's sign-up asks for none of the three. The team and our own test runs are left out, as on every AP page."
+        "Email: the survey's last question (16015), first asked on the evening of 21 May 2026, so it counts from 22 May 2026. Call: Survey 2.0's expert question (17004) took a phone number on a Yes. Survey 2.0 went live on the evening of 28 Nov 2026 for half of the new surveys (test #14) and no longer asks it, so it counts from 29 Nov 2026 to 18 Dec 2026. WhatsApp: not asked yet. Mira's sign-up asks for none of the three. The team and our own test runs are left out, as on every AP page."
       )
     ).toBeTruthy();
   });

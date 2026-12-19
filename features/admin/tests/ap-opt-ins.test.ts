@@ -99,7 +99,7 @@ describe("User opt-ins: email", () => {
 
 describe("User opt-ins: call and WhatsApp", () => {
   const CALL_NOTE =
-    "Call opt-ins count from 29 Nov 2026 to 17 Dec 2026, the whole days Survey 2.0 asked for them: finished surveys outside those days are left out of the call rate.";
+    "Call opt-ins count from 29 Nov 2026 to 18 Dec 2026, the whole days Survey 2.0 asked for them: finished surveys outside those days are left out of the call rate.";
   const YES = "Yes, I'd like a free talk with an expert";
   const LATER = "Maybe later, after I've read my report";
   const NO = "No, thanks";
@@ -157,14 +157,14 @@ describe("User opt-ins: call and WhatsApp", () => {
   // Retired at the sync of 16 Dec 2026: the days after its last whole day are blank, never 0%.
   it("stops at the last whole day it was asked", () => {
     const after = page(
-      "2026-12-14",
-      "2026-12-27",
+      "2026-12-15",
+      "2026-12-28",
       [
-        fin(20, "2026-12-16"),
-        fin(21, "2026-12-17"),
+        fin(20, "2026-12-17"),
+        fin(21, "2026-12-18"),
         // Begun before it was retired, finished the day after: answered, but past its last day.
-        fin(22, "2026-12-18"),
-        fin(23, "2026-12-19"),
+        fin(22, "2026-12-19"),
+        fin(23, "2026-12-20"),
       ],
       reads(
         [],
@@ -175,12 +175,12 @@ describe("User opt-ins: call and WhatsApp", () => {
         ]
       ),
       {},
-      "2026-12-28"
+      "2026-12-29"
     );
     const call = after.tiles.find((t) => t.key === "call")!;
     expect(call).toMatchObject({
       value: 1 / 2,
-      foot: "1 of 2 finished surveys to 17 Dec 2026",
+      foot: "1 of 2 finished surveys to 18 Dec 2026",
       share: "Asked in Survey 2.0 only: 1 of the 2 asked said yes (50.0%)",
       blocked: null,
     });
@@ -194,16 +194,16 @@ describe("User opt-ins: call and WhatsApp", () => {
     expect(after.notes).toContain(CALL_NOTE);
 
     const later = page(
-      "2026-12-18",
-      "2026-12-27",
-      [fin(23, "2026-12-19")],
+      "2026-12-19",
+      "2026-12-28",
+      [fin(23, "2026-12-20")],
       reads([]),
       {},
-      "2026-12-28"
+      "2026-12-29"
     );
     expect(later.tiles.find((t) => t.key === "call")).toMatchObject({
       value: null,
-      blocked: "Survey 2.0 asked for it until 17 Dec 2026: pick a range that reaches it.",
+      blocked: "Survey 2.0 asked for it until 18 Dec 2026: pick a range that reaches it.",
     });
     expect(later.notes).not.toContain(CALL_NOTE);
   });
