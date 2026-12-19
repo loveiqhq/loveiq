@@ -13,6 +13,8 @@ export type RunnerConfig = {
   companyDomains: string[];
   /** Save decisions, tasks and research requests from its calls (on after the team knows). */
   writeback?: boolean;
+  /** Offer a pull request for a small fix asked for in a call (scripts/jarvis-work.ts). */
+  work?: boolean;
 };
 export type Join = { key: string; url: string; args: string[] };
 
@@ -43,7 +45,42 @@ export function toJoin(
     );
     if (outsiders) args.push("--outsiders");
     if (cfg.writeback && !outsiders) args.push("--write-back");
+    if (cfg.work && !outsiders) args.push("--work");
     out.push({ key, url: m.meetUrl, args });
   }
   return out;
+}
+
+/** One self-test's result, as scripts/jarvis-meet-selftest.ts appends it to selftest-history.jsonl. */
+export type SelfTestRun = { at: string; suite: "daily" | "full"; pass: boolean; result: string };
+
+const HOUR_MS = 3_600_000;
+const berlinTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Berlin",
+  });
+
+/**
+ * What AP's "Right now" shows while no call runs (19 Dec): a failed daily self-test is "stuck" for
+ * two hours, which alerts the team once; after that, and for a failed nightly full test, the failure
+ * stays in the detail for a day. A later pass of the same test clears it.
+ */
+export function selfTestStatus(
+  runs: SelfTestRun[],
+  now: Date
+): { state: "idle" | "stuck"; detail?: string } {
+  const age = (r: SelfTestRun) => now.getTime() - Date.parse(r.at);
+  const failed = (["daily", "full"] as const)
+    .map((suite) => runs.filter((r) => r.suite === suite).at(-1))
+    .filter((r): r is SelfTestRun => !!r && !r.pass && age(r) < 26 * HOUR_MS);
+  if (!failed.length) return { state: "idle" };
+  const say = (r: SelfTestRun) =>
+    `${r.suite === "daily" ? "Daily" : "Nightly full"} self-test failed at ${berlinTime(r.at)}: ` +
+    r.result.replace(/^fail:\s*/, "");
+  const daily = failed.find((r) => r.suite === "daily");
+  if (daily && age(daily) < 2 * HOUR_MS)
+    return { state: "stuck", detail: say(daily).slice(0, 300) };
+  return { state: "idle", detail: failed.map(say).join(" ").slice(0, 300) };
 }

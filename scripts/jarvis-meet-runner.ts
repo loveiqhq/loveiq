@@ -18,7 +18,12 @@ import { dirname, join } from "node:path";
 import { createBrainClient } from "@features/meet/server/brain";
 import { claimCall, releaseCall } from "@features/meet/server/busy";
 import { meetingsBetween } from "@features/meet/server/calendar";
-import { toJoin, type RunnerConfig } from "@features/meet/server/runner";
+import {
+  selfTestStatus,
+  toJoin,
+  type RunnerConfig,
+  type SelfTestRun,
+} from "@features/meet/server/runner";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
 const STATE = join(homedir(), ".local", "share", "jarvis-meet", "joined.json");
@@ -73,13 +78,35 @@ const switchedOff = async () => {
 /** AP's live state while no call runs, every 5 minutes: a quiet Mac Studio shows there as "No signal". */
 const report = (state: string, detail?: string) =>
   void brain.call("report_meet_status", { state, detail }).catch(() => {});
+/** The self-tests' results, newest last (scripts/jarvis-meet-selftest.ts appends them). */
+const selfTests = (): SelfTestRun[] => {
+  try {
+    return readFileSync(
+      join(homedir(), ".local", "share", "jarvis-meet", "selftest-history.jsonl"),
+      "utf8"
+    )
+      .trim()
+      .split("\n")
+      .slice(-50)
+      .flatMap((l) => {
+        try {
+          return [JSON.parse(l) as SelfTestRun];
+        } catch {
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
+};
 const heartbeat = () => {
   if (call) return;
   const paused = existsSync(join(DIR, "paused"));
-  report(
-    paused || saidOff ? "paused" : "idle",
-    paused ? "paused on the Mac Studio" : saidOff ? "switched off in AP" : undefined
-  );
+  if (paused || saidOff)
+    return report("paused", paused ? "paused on the Mac Studio" : "switched off in AP");
+  // a failed self-test shows in AP, and a failed daily one alerts the team (19 Dec)
+  const s = selfTestStatus(selfTests(), new Date());
+  report(s.state, s.detail);
 };
 
 async function readCalendar(from: Date, to: Date) {

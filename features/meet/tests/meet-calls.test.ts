@@ -146,3 +146,21 @@ describe("meet calls: the bot's call summaries for AP", () => {
     );
   });
 });
+
+describe("meet calls: what people hear, in AP", () => {
+  it("times an answer from the end of their turn to Jarvis's first sound, and counts a failed chat as an error", () => {
+    const s = callSummary(
+      [
+        { type: "answer", firstSoundMs: 3000, turnGapMs: 900 },
+        { type: "answer", firstSoundMs: 2000, turnGapMs: 1300 },
+        { type: "answer", firstSoundMs: 2500 },
+        { type: "chat_failed" },
+      ],
+      "Weekly sync",
+      "2026-12-19T09:00:00.000Z"
+    );
+    // a log from before turnGapMs keeps its old measure
+    expect(s.median_first_sound_ms).toBe(1300);
+    expect(s.errors).toBe(1);
+  });
+});

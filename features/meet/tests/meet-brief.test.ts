@@ -63,7 +63,29 @@ describe("meet brief: open promises from the meeting notes", () => {
         day: "2026-12-14",
         meeting: "Weekly sync",
         text: "Check the wizard test: in the test repository today.",
+        status: "not on the board",
       },
+    ]);
+  });
+
+  it("keeps where each one stands on the board, and skips the board's done ones", () => {
+    const text = [
+      "Alex Example (2):",
+      '- 2026-12-16 Master File sync: Review the landing page: in the master file. (https://docs.google.com/document/d/z/edit) → board: "Landing Page 3.0" (Hana-WIP) https://app.notion.com/p/abc',
+      '- 2026-12-15 Weekly sync: Ship the fix: today. (https://docs.google.com/document/d/w/edit) → board: "The fix" (Done) https://app.notion.com/p/def',
+    ].join("\n");
+    // the board's other finished states too (review, 19 Dec)
+    expect(
+      parseCommitments(
+        [
+          "Alex Example (2):",
+          '- 2026-12-14 Weekly sync: Ship it: today. (https://x/a) → board: "Ship it" (Done, due 2026-12-01) https://app.notion.com/p/a',
+          '- 2026-12-13 Weekly sync: Post it: today. (https://x/b) → board: "Post it" (Published) https://app.notion.com/p/b',
+        ].join("\n")
+      )
+    ).toEqual([]);
+    expect(parseCommitments(text).map((c) => c.status)).toEqual([
+      'board: "Landing Page 3.0" (Hana-WIP) https://app.notion.com/p/abc',
     ]);
   });
 });

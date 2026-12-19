@@ -9,8 +9,15 @@ import {
   whatIfPrompt,
   deeperPrompt,
   missingFigures,
+  agendaItems,
+  agendaPrompt,
+  parseTodos,
   recapPrompt,
-  FILLER,
+  todosPrompt,
+  type FollowUps,
+  FILLERS,
+  freshLine,
+  THINK_FILLERS,
   MODE_LINES,
   answerPrompt,
   briefMessage,
@@ -42,13 +49,19 @@ import { createTranscript, type Utterance } from "./transcript";
  * Both are kept only when the quote is in the brain's text word for word, and a correction
  * also needs the strong reviewer to agree. The policy decides when, if ever, either is said.
  */
+/** Others on the call: ms since anyone made a sound, ms their current sound has lasted, and the
+ *  loudest level (0 to 1) of the last two seconds. */
+export type Voice = { quietMs: number; speakingMs: number; peak: number };
+
 export interface MeetIO {
   chat(text: string): Promise<void>;
-  /** Say one sentence; resolves once its audio is queued. */
-  say(sentence: string): Promise<void>;
+  /** Say one sentence; resolves once its audio is queued, and calls onSound once its first sound is. */
+  say(sentence: string, onSound?: () => void): Promise<void>;
   stopSpeaking(): Promise<void>;
   /** Seconds of the bot's speech still to play. */
   speakingFor(): Promise<number>;
+  /** Others' voices from the call's audio; null when the page can't tell. */
+  othersVoice?(): Promise<Voice | null>;
   leave(): Promise<void>;
   /** Raise or lower its hand in Meet, when the page supports it. */
   raiseHand?(up: boolean): Promise<void>;
@@ -94,6 +107,14 @@ export interface AgentOptions {
   drafter?: Asker;
   /** False: never share its screen (drafts are described in the chat instead). */
   share?: boolean;
+  /** A pull request for a small fix asked for in the call, after a yes (19 Dec); off when unset. */
+  work?: (r: {
+    request: string;
+    speaker: string;
+    context: { speaker: string; text: string }[];
+  }) => Promise<void>;
+  /** The end-of-turn model's score for what someone said, given the turns before; shadow only (19 Dec). */
+  eot?: (text: string, before: ["a" | "u", string][]) => Promise<number>;
   /** Offer a draft, unasked, when the team talks through a design idea (correct mode only). */
   drafts?: boolean;
   mode: Mode;
@@ -103,6 +124,8 @@ export interface AgentOptions {
   selfLabels: string[];
   /** Live tests: log every line heard from others (debug mode only). */
   debug?: boolean;
+  /** Today's birthday or work anniversary for someone, for their hello (occasions.ts). */
+  occasion?: (name: string) => string | null;
   /** False: never speak, answer in the chat. */
   voice?: boolean;
   settleMs?: number;
@@ -221,6 +244,59 @@ const SHOW_NOW =
 const SHARE_OK =
   /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|go for it|please|please do|do it|of course|absolutely|share it|show (?:us|me|it)|let'?s see(?: it)?|why not)\b/i;
 const SHARE_NO = /^(?:no|nope|not now|not yet|later|don'?t|skip it|no thanks)\b/i;
+/** The team's task board, Notion's "Board": two databases share that name, so it goes by id (19 Dec). */
+export const BOARD = "398e0cbe-f1a3-8060-bba4-e2e14e170454";
+
+/** "Open a pull request to …", "fix the typo in the pricing section on the landing page". */
+const WORK_ASK =
+  /^(?:please |can you |could you |would you )?(?:(?:open|make|create|raise|start) (?:a |an )?(?:pr|pull request)\b|(?:fix|change|update|correct|rename|reword|replace) .{3,100}? (?:on|in) (?:the |our )?(?:site|website|landing page|homepage|page|survey|report|checkout|code|repo|readme|footer|header|email)\b)/i;
+/** A yes and nothing else ("Yes, Jarvis.", "Jarvis, add them"), and a no: a remark that only starts
+ *  with "okay" is neither (review, 19 Dec). Matched on the words without the name or punctuation. */
+const YES_ONLY =
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|of course|absolutely)(?: (?:please|go ahead|do it|thanks|thank you))?$/i;
+const NO_ONLY =
+  /^(?:(?:no|nope)(?: (?:not now|not yet|thanks|thank you|leave (?:them|it)))?|not now|not yet|later|skip it|no thanks|leave (?:them|it))$/i;
+
+/** "Show us visitors this month", "chart revenue against ad spend": the brain's chart, on screen (19 Dec). */
+const CHART_ASK =
+  /\b(?:chart|graph|plot|trend)\b|\bshow (?:us|me) (?:the |our )?(?:daily |weekly )?(?:visitors|traffic|sessions|surveys?|submissions|reports?|sales|revenue|ad spend)\b/i;
+const CHART_WORDS: [RegExp, string][] = [
+  [/\b(?:visitors?|traffic)\b/i, "visitors"],
+  [/\bsessions?\b/i, "sessions"],
+  [/\b(?:surveys? start(?:ed|s)?|survey starts)\b/i, "survey_starts"],
+  [/\b(?:finished surveys?|surveys? finished|submissions?)\b/i, "submissions"],
+  [/\b(?:reports? opened|report opens?)\b/i, "report_opens"],
+  [/\b(?:sales|reports? (?:sold|paid))\b/i, "reports_paid"],
+  [/\brevenue\b/i, "revenue"],
+  [/\bads? spend\b/i, "ad_spend"],
+];
+const MONEY = new Set(["revenue", "ad_spend"]);
+
+/** The chart a request asks for: one or two of show_chart's metrics and how many days, or null. */
+export function chartFor(
+  request: string,
+  today: string
+): { metrics: string[]; days: number } | null {
+  // a chart is asked for by name, or "show us" with a number right after; not a draft or a chat answer
+  if (!CHART_ASK.test(request) || CHAT_REQUEST.test(request)) return null;
+  // in the order they were said: the first one decides the kind
+  const found = CHART_WORDS.map(([re, id]) => ({ id, at: request.search(re) }))
+    .filter((m) => m.at >= 0)
+    .sort((a, z) => a.at - z.at)
+    .map((m) => m.id);
+  if (!found.length) return null;
+  // two numbers share one axis, so they must be the same kind
+  const metrics = found.filter((m) => MONEY.has(m) === MONEY.has(found[0]!)).slice(0, 2);
+  const n = /\b(\d{1,3}) days\b/i.exec(request);
+  const days = n
+    ? Math.min(180, Math.max(7, Number(n[1])))
+    : /\bthis month\b/i.test(request)
+      ? Math.max(7, Number(today.slice(8, 10)) - 1)
+      : /\b(?:this|last) week\b/i.test(request)
+        ? 7
+        : 30;
+  return { metrics, days };
+}
 const STOP_SHARE =
   /\b(?:stop (?:sharing|presenting|showing|the share)|(?:close|hide|take down) (?:it|that|the (?:screen|share|draft))|we'?re done with (?:it|that|the draft))\b/i;
 /** A change to the draft on screen, said without the name ("make the button bigger"). */
@@ -229,7 +305,6 @@ const CHANGE_START =
 /** Talk that sounds like a design idea, for an unasked draft. */
 const DESIGN_IDEA =
   /\b(?:we could|what if|how about|let'?s|maybe|idea|instead|redesign|new version|different|i'?d like|imagine|it should|it would be (?:nice|cool|better))\b/i;
-const THINK_FILLER = "Let me look into that.";
 const MAX_DRAFT_OFFERS = 2;
 const SHARING_IDLE_MS = 5 * 60_000;
 const SHARING_FOLLOW_MS = 90_000;
@@ -282,6 +357,8 @@ const RETURN_QUESTION =
   /\b(how about you|and you|what about you|how'?s yours|how is yours|how was yours|how'?s your (?:day|morning|week|evening)|how are you(?: doing)?)\b/i;
 /** After a short "thanks", a moment more for the rest of the reply ("Thanks." "It's good, how's yours?"). */
 const CLOSING_GRACE_MS = 6_000;
+/** When the open promises of the people here go in the chat: a minute and a half into the talk. */
+const CHECK_IN_AFTER_MS = 90_000;
 /** People gathering: one light line once the room has been quiet this long, in the call's first minutes. */
 const GATHER_QUIET_MS = 20_000;
 const GATHER_WINDOW_MS = 5 * 60_000;
@@ -336,11 +413,12 @@ export function gatheringPrompt(): string {
   );
 }
 
-export function greetingPrompt(name: string): string {
+export function greetingPrompt(name: string, occasion?: string | null): string {
   const first = name.trim().split(/\s+/)[0]!;
   return [
     `GREETING. ${first} just joined the call; the picture is their camera.`,
     `Say one short, warm hello to ${first} by first name, like a friendly colleague: spoken, at most 20 words.`,
+    ...(occasion ? [occasion] : []),
     "If something in their background or setting is nice to notice, or they clearly have a new look, add one light, kind remark about it.",
     "Never comment on their body, face, weight, age, health or anything that could embarrass them, and nothing negative.",
     "If nothing stands out, just greet them and ask how their day is going. Reply with the spoken line only.",
@@ -374,9 +452,14 @@ export function createAgent(o: AgentOptions) {
   let paused = false;
   let gone = false;
   let lastHumanAt = now();
+  let firstHumanAt: number | null = null;
+  let checkedIn = false;
   const bornAt = now();
   let awaiting: { speaker: string; until: number } | null = null;
   let engaged: { speaker: string; until: number; closing?: boolean } | null = null;
+  // the last fillers said, so the next one is a different line
+  let lastFiller: string | null = null;
+  let lastThink: string | null = null;
   let lastAnswer: string | null = null;
   let floor: { d: Delivery; since: number } | null = null;
   let toldMuted = false;
@@ -414,6 +497,10 @@ export function createAgent(o: AgentOptions) {
   };
   /** A draft waiting for "yes" before it is shared, and the one on screen. */
   let pendingShare: { draft: Draft; until: number } | null = null;
+  /** "Shall I add them?": the call's to-dos and decisions, waiting for a yes. */
+  let pendingFollowUps: { f: FollowUps; until: number } | null = null;
+  /** "Shall I open a pull request?": a fix asked for, waiting for a yes. */
+  let pendingWork: { request: string; speaker: string; until: number } | null = null;
   let sharing: { draft: Draft; since: number; lastAt: number } | null = null;
   let stoppingShare = false;
   let lastGuestCheckAt = -Infinity;
@@ -448,6 +535,13 @@ export function createAgent(o: AgentOptions) {
     Object.entries(o.preferences ?? {}).find(([name]) =>
       speaker.toLowerCase().startsWith(name.toLowerCase())
     )?.[1];
+  /** What was said without the name and punctuation, for a yes or a no. */
+  const bare = (text: string) =>
+    text
+      .replace(new RegExp(`\\b(?:${o.names.join("|")})\\b`, "gi"), " ")
+      .replace(/[^\p{L}\p{N}'\s]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   const isSelf = (speaker: string) =>
     o.selfLabels.some((l) => l.toLowerCase() === speaker.trim().toLowerCase());
   const voiced = () => (o.voice ?? true) && policy.mode() !== "quiet";
@@ -545,7 +639,7 @@ export function createAgent(o: AgentOptions) {
       let line = plain;
       if (img) {
         const a = await o.answerer
-          .ask(greetingPrompt(names[0]!), undefined, [img])
+          .ask(greetingPrompt(names[0]!, o.occasion?.(names[0]!)), undefined, [img])
           .catch(() => null);
         if (a && !a.isError && a.text.trim()) line = a.text.trim();
       }
@@ -583,6 +677,45 @@ export function createAgent(o: AgentOptions) {
     });
   };
 
+  /** One open promise for the chat: whose, when, the gist, and where it stands. */
+  const promiseLine = (c: Commitment) => {
+    const day = new Date(c.day + "T12:00:00Z").toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+    const what = c.text.split(": ")[0]!.replace(/[.!]?$/, "");
+    const where = /^board:/i.test(c.status)
+      ? " On the Board: " +
+        c.status.replace(/^board:\s*/i, "").replace(/\s+https?:\/\/\S+$/, "") +
+        "."
+      : /not on the board/i.test(c.status)
+        ? " Not on the Board."
+        : "";
+    return `- ${c.owner.split(" ")[0]}, ${day} (${c.meeting}): ${what}.${where}`;
+  };
+
+  /** The open promises of the people here, from earlier meetings' notes: newest first, three each (19 Dec). */
+  async function checkIn() {
+    if (paused || gone || !commitments.length) return;
+    if (await o.io.hasOutsiders?.().catch(() => true)) return;
+    const here = new Set([...seen].map((n) => n.split(" ")[0]!));
+    const per = new Map<string, number>();
+    const picked = commitments
+      .filter((c) => here.has(c.owner.split(" ")[0]!.toLowerCase()) && !reminded.has(c.key))
+      .sort((a, z) => z.day.localeCompare(a.day))
+      .filter((c) => {
+        const n = per.get(c.owner) ?? 0;
+        per.set(c.owner, n + 1);
+        return n < 3;
+      })
+      .slice(0, 6);
+    if (!picked.length) return;
+    for (const c of picked) reminded.add(c.key);
+    await o.io.chat(["Open from earlier meetings:", ...picked.map(promiseLine)].join("\n"));
+    log({ type: "check_in", items: picked.length });
+  }
+
   async function sayAll(text: string, card?: { title: string; lines: string[] }) {
     const token = ++speechToken;
     show("speaking", card);
@@ -604,10 +737,18 @@ export function createAgent(o: AgentOptions) {
     return false;
   }
 
-  async function answer(speaker: string, request: string, viaChat = false) {
+  async function answer(
+    speaker: string,
+    request: string,
+    viaChat = false,
+    turn?: { endedAt: number; by: "voice" | "captions" }
+  ) {
     const started = now();
     // Guests on the call: general questions get a general answer; company ones get nothing.
-    const guests = (await o.io.hasOutsiders?.().catch(() => true)) ?? false;
+    const [guests, muted] = await Promise.all([
+      o.io.hasOutsiders?.().catch(() => true) ?? false,
+      o.io.isMuted?.().catch(() => false) ?? false,
+    ]);
     if (guests && COMPANY.test(request)) {
       await o.io.chat(
         "Someone from outside LoveIQ is on this call, so I won't share company records here."
@@ -615,10 +756,15 @@ export function createAgent(o: AgentOptions) {
       log({ type: "refused_outsiders", speaker });
       return;
     }
-    const muted = (await o.io.isMuted?.().catch(() => false)) ?? false;
     if (muted && !toldMuted) {
       toldMuted = true;
       await o.io.chat("I'm muted, so I'll answer here in the chat.");
+    }
+    // "Show us visitors this month": the chart on its own screen, said in one line (19 Dec)
+    const chart = !guests && o.io.board ? chartFor(request, today()) : null;
+    if (chart) {
+      await showChart(chart);
+      return;
     }
     // A draft for its own screen, or a change to the one on screen: made in the background.
     if (
@@ -647,12 +793,14 @@ export function createAgent(o: AgentOptions) {
     let filler2: ReturnType<typeof setTimeout> | null = null;
     /** When the first sentence of the answer itself (not the filler) was ready to say. */
     let firstSpokenAt: number | null = null;
+    /** When its first sound, a filler too, was queued to play. */
+    let firstHeardAt: number | null = null;
     let speech: Promise<void> = Promise.resolve();
     // Wait for a moment when nobody else is mid-sentence; if none comes, the answer stays in the chat.
     let gap: Promise<boolean> | null = null;
     const speak = (s: string) => {
       if (!voiced() || muted) return;
-      if (s !== FILLER && firstSpokenAt === null) firstSpokenAt = now();
+      if (!FILLERS.includes(s) && firstSpokenAt === null) firstSpokenAt = now();
       gap ??= waitForGap();
       if (!started_talking) {
         started_talking = true;
@@ -660,12 +808,17 @@ export function createAgent(o: AgentOptions) {
       }
       speech = speech.then(async () => {
         if (token !== speechToken || !(await gap)) return;
-        await o.io.say(s);
+        await o.io.say(s, () => (firstHeardAt ??= now()));
       });
     };
+    const smallTalk = isSmallTalk(request);
+    // small talk needs no "one sec": its answer comes about as soon as a filler would (19 Dec)
     const filler =
-      voiced() && !muted && !viaChat
-        ? setTimeout(() => !started_talking && speak(FILLER), o.fillerAfterMs ?? 900)
+      voiced() && !muted && !viaChat && !smallTalk
+        ? setTimeout(
+            () => !started_talking && speak((lastFiller = freshLine(FILLERS, lastFiller))),
+            o.fillerAfterMs ?? 450
+          )
         : null;
     try {
       const pre = prefetched.get(speaker);
@@ -675,7 +828,6 @@ export function createAgent(o: AgentOptions) {
       // the period ("...last month?"), and a search without them gets the wrong numbers.
       const usable = pre && started - pre.at < PREFETCH_FRESH_MS && sameWords(pre.request, request);
       const whatIf = !guests && WHAT_IF.test(request);
-      const smallTalk = isSmallTalk(request);
       const base =
         guests || smallTalk ? [] : await (usable ? pre.sources : gather(withContext(request)));
       // a what-if also reads past experiments and decisions
@@ -715,7 +867,7 @@ export function createAgent(o: AgentOptions) {
       const asker = deepThink ? o.thinker! : o.answerer;
       if (deepThink && voiced() && !muted)
         filler2 = setTimeout(() => {
-          if (!gotText) speak(THINK_FILLER);
+          if (!gotText) speak((lastThink = freshLine(THINK_FILLERS, lastThink)));
         }, 6_000);
       const splitter = createSentenceSplitter();
       const a = await asker.ask(
@@ -806,6 +958,10 @@ export function createAgent(o: AgentOptions) {
         request,
         ms: now() - started,
         firstSoundMs: firstSpokenAt === null ? null : firstSpokenAt - started,
+        // from the end of their voice to Jarvis's first sound: the gap people hear
+        ...(turn && firstHeardAt !== null
+          ? { turnGapMs: firstHeardAt - turn.endedAt, turnEnd: turn.by }
+          : {}),
         firstTextMs: a.firstTextMs,
         gatherMs,
         sources: ids,
@@ -883,6 +1039,44 @@ export function createAgent(o: AgentOptions) {
   async function sayOrChat(text: string) {
     if (voiced()) await sayAll(text);
     else await o.io.chat(text);
+  }
+
+  /** A chart on its own screen, said in one line. The board's browser reaches nothing outside, so
+   *  the picture is fetched here, only from our own chart address, and goes in as data. */
+  async function showChart(c: { metrics: string[]; days: number }) {
+    const text = await o.brain.call("show_chart", c).then(String, (err: unknown) => {
+      log({ type: "chart_failed", error: String(err).slice(0, 200) });
+      return "";
+    });
+    const pic = /Picture: (https:\/\/www\.loveiq\.org\/api\/admin\/digest-image\/\S+)/.exec(
+      text
+    )?.[1];
+    const title = (text.split("\n")[0] ?? "").replace(/\.$/, "");
+    const headline = (/^Over the .+$/m.exec(text)?.[0] ?? "").replace(/\.$/, "");
+    const png = pic
+      ? await fetch(pic, { signal: AbortSignal.timeout(10_000) })
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .catch(() => null)
+      : null;
+    // a guest may have joined while it was made: company numbers stay off screen and unsaid
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      log({ type: "chart_withheld" });
+      return;
+    }
+    // two numbers have no headline line: say what there is
+    const spoken = [title, headline].filter(Boolean).join(". ");
+    if (!png || !o.io.board) {
+      await sayOrChat(spoken ? spoken + "." : "I couldn't draw that chart just now.");
+      return;
+    }
+    const esc = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    await o.io.board(
+      // eslint-disable-next-line no-secrets/no-secrets -- page markup, not a secret
+      `<!doctype html><html><head><title>${esc(title)}</title><style>html,body{margin:0;height:100%;background:#fff}body{display:flex;align-items:center;justify-content:center}img{height:92vh;width:auto;max-width:96vw}</style></head><body><img alt="${esc(title)}" src="data:image/png;base64,${Buffer.from(png).toString("base64")}"></body></html>`
+    );
+    log({ type: "chart", metrics: c.metrics, days: c.days });
+    await startSharing({ spoken: spoken + ".", why: [], html: "" });
   }
 
   async function startSharing(d: Draft) {
@@ -1008,18 +1202,122 @@ export function createAgent(o: AgentOptions) {
         (await ask(
           `Name the task just agreed for ${wb.owner} as a short title. Reply with only the title.`
         ));
-      const page = {
-        parent: "Board",
-        title,
-        content: `For ${wb.owner}. Agreed in a call on ${today()}.`,
-      };
-      const res = await o.brain
-        .call("write_to_notion", { ...page, properties: { Status: "Backlog" } })
-        .catch((err: unknown) => String(err));
-      if (/accept|refus|error/i.test(res)) await o.brain.call("write_to_notion", page);
-      await o.io.chat(`Added to the Board: ${title} (for ${wb.owner}).`);
+      const url = await addTask(title, wb.owner);
+      await o.io.chat(
+        url === null
+          ? `I couldn't add that to the Board, so it's only here: ${title} (for ${wb.owner}).`
+          : `Added to the Board: ${title} (for ${wb.owner}).${url ? " " + url : ""}`
+      );
     }
     log({ type: "writeback", kind: wb.kind });
+  }
+
+  async function offerWork(speaker: string, request: string) {
+    // never with guests on the call: the change and its context are company work
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      pendingWork = null;
+      await sayOrChat(
+        "Someone from outside LoveIQ is on this call, so I'll leave code changes for later."
+      );
+      return;
+    }
+    await sayOrChat(`Shall I open a pull request for this: ${request}?`);
+    // a yes counts only once the question has been asked
+    pendingWork = { request, speaker, until: now() + 90_000 };
+    log({ type: "work_offered", request });
+  }
+
+  async function startWork(speaker: string, request: string) {
+    if (!o.work || (await o.io.hasOutsiders?.().catch(() => true))) return;
+    try {
+      await o.work({ request, speaker, context: recent() });
+    } catch (err) {
+      log({ type: "work_failed", error: String(err).slice(0, 200) });
+      await o.io.chat("I couldn't start that change.");
+      return;
+    }
+    await o.io.chat("I've started on it. The pull request link comes here when it's ready.");
+    log({ type: "work_started", request });
+  }
+
+  /** A task in the team's Board backlog: its link, or null when Notion refused it. */
+  async function addTask(title: string, owner: string): Promise<string | null> {
+    try {
+      const res = await o.brain.call("write_to_notion", {
+        parent: BOARD,
+        title,
+        content: `For ${owner}. Agreed in a call on ${today()}.`,
+        properties: { Status: "Backlog" },
+      });
+      return /https:\/\/\S+/.exec(String(res))?.[0] ?? "";
+    } catch (err) {
+      log({ type: "task_failed", title, error: String(err).slice(0, 200) });
+      return null;
+    }
+  }
+
+  /** After a recap: the call's to-dos and decisions in the chat, added only after a yes (19 Dec). */
+  async function offerFollowUps(said: string[]) {
+    const a = await o.answerer.ask(todosPrompt(said.join("\n").slice(-8_000)));
+    const f = a.isError ? null : parseTodos(a.text);
+    if (!f || (!f.todos.length && !f.decisions.length)) return;
+    await o.io.chat(
+      [
+        ...(f.todos.length
+          ? [
+              "To-dos for the Board:",
+              ...f.todos.map((t, i) => `${i + 1}. ${t.owner ? t.owner + ": " : ""}${t.task}`),
+            ]
+          : []),
+        ...(f.decisions.length ? ["Decisions:", ...f.decisions.map((d) => `- ${d.decision}`)] : []),
+        'Say "yes" and I\'ll add them, or "no" to leave them.',
+      ].join("\n")
+    );
+    if (voiced()) await sayAll("I've put the to-dos and decisions in the chat. Shall I add them?");
+    // the window opens once the question is asked, and stays short
+    pendingFollowUps = { f, until: now() + 90_000 };
+    log({ type: "followups_offered", todos: f.todos.length, decisions: f.decisions.length });
+  }
+
+  async function addFollowUps(speaker: string, f: FollowUps) {
+    // a guest may have joined since the question
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      await o.io.chat("Someone from outside LoveIQ is on this call, so I'll leave them for now.");
+      return;
+    }
+    const added: string[] = [];
+    const missed: string[] = [];
+    for (const t of f.todos) {
+      const owner = t.owner || speaker;
+      const url = await addTask(t.task, owner);
+      (url === null ? missed : added).push(`${t.task} (${owner})${url ? " " + url : ""}`);
+    }
+    let recorded = 0;
+    for (const d of f.decisions)
+      await o.brain.call("record_decision", { decision: d.decision, actor: d.by || speaker }).then(
+        () => recorded++,
+        (err: unknown) => {
+          missed.push(d.decision);
+          log({ type: "decision_failed", error: String(err).slice(0, 200) });
+        }
+      );
+    await o.io.chat(
+      [
+        ...(added.length ? ["Added to the Board:", ...added.map((x) => "- " + x)] : []),
+        ...(recorded
+          ? [`Recorded ${recorded} decision${recorded > 1 ? "s" : ""} in the decision log.`]
+          : []),
+        ...(missed.length
+          ? ["I couldn't add these, so they're only here:", ...missed.map((x) => "- " + x)]
+          : []),
+      ].join("\n")
+    );
+    log({
+      type: "followups_added",
+      tasks: added.length,
+      decisions: recorded,
+      missed: missed.length,
+    });
   }
 
   /** A question the brain had nothing on goes to the Night Shift, answered in the brain by morning. */
@@ -1083,6 +1381,8 @@ export function createAgent(o: AgentOptions) {
     for (const chunk of chatChunks(a.text)) await o.io.chat(chunk);
     if (why === "asked" && voiced()) await sayAll("I've put a recap in the chat.");
     log({ type: "recap", why });
+    // what was agreed goes on the Board and in the decision log, once someone says yes (19 Dec)
+    if (o.writeback && !(await o.io.hasOutsiders?.().catch(() => true))) await offerFollowUps(said);
   }
 
   async function review(item: { u: Utterance; kind: "claim" | "proposal" }) {
@@ -1180,12 +1480,36 @@ export function createAgent(o: AgentOptions) {
     lastRemark = { kind: f.kind ?? "correction", at: now() };
   }
 
-  function handle(u: Utterance) {
+  function handle(u: Utterance, voice?: Voice | null) {
     if (o.debug && !isSelf(u.speaker))
-      log({ type: "heard", speaker: u.speaker, text: u.text.slice(0, 300) });
+      log({
+        type: "heard",
+        speaker: u.speaker,
+        text: u.text.slice(0, 300),
+        ...(voice ? { quietMs: voice.quietMs, peak: voice.peak } : {}),
+      });
     if (isSelf(u.speaker)) return;
     seen.add(u.speaker.toLowerCase());
     policy.heard(u);
+    // the end-of-turn model, in shadow: its score for each finished turn, so its thresholds can be
+    // set on our own calls before it decides anything (19 Dec)
+    if (o.eot) {
+      const before = transcript
+        .history()
+        .slice(-5, -1)
+        .map((x): ["a" | "u", string] => [isSelf(x.speaker) ? "a" : "u", x.text]);
+      const at = now();
+      void o.eot(u.text, before).then(
+        (score) =>
+          log({
+            type: "eot",
+            score: Math.round(score * 1000) / 1000,
+            ms: now() - at,
+            text: u.text.slice(0, 160),
+          }),
+        () => {}
+      );
+    }
     if (lastRemark && now() - lastRemark.at < 20_000) {
       const score = LIKED.test(u.text) ? 1 : DISLIKED.test(u.text) ? -1 : 0;
       if (score) {
@@ -1221,6 +1545,37 @@ export function createAgent(o: AgentOptions) {
         const d = pendingShare.draft;
         pendingShare = null;
         later(() => o.io.chat(`No problem. The gist: ${d.spoken}`));
+        return;
+      }
+    }
+    // "Shall I add them?" after a recap: a yes or a no from anyone, with or without the name
+    if (pendingFollowUps && t > pendingFollowUps.until) pendingFollowUps = null;
+    if (pendingFollowUps && !paused) {
+      const reply = bare(u.text);
+      if (YES_ONLY.test(reply)) {
+        const f = pendingFollowUps.f;
+        pendingFollowUps = null;
+        later(() => addFollowUps(u.speaker, f));
+        return;
+      }
+      if (NO_ONLY.test(reply)) {
+        pendingFollowUps = null;
+        later(() => o.io.chat("Okay, I'll leave them."));
+        return;
+      }
+    }
+    if (pendingWork && t > pendingWork.until) pendingWork = null;
+    if (pendingWork && !paused) {
+      const reply = bare(u.text);
+      if (YES_ONLY.test(reply)) {
+        const w = pendingWork;
+        pendingWork = null;
+        later(() => startWork(w.speaker, w.request));
+        return;
+      }
+      if (NO_ONLY.test(reply)) {
+        pendingWork = null;
+        later(() => sayOrChat("Okay, I'll leave it."));
         return;
       }
     }
@@ -1292,7 +1647,18 @@ export function createAgent(o: AgentOptions) {
     if (request) {
       awaiting = null;
       const r = request;
-      later(() => answer(u.speaker, r));
+      // the end of their turn: when their voice stopped, if the call's audio says so
+      const turn =
+        voice && voice.quietMs < 10_000
+          ? { endedAt: t - voice.quietMs, by: "voice" as const }
+          : { endedAt: u.endedAt, by: "captions" as const };
+      // "Jarvis, fix the typo on the landing page": a pull request, after a yes (19 Dec)
+      if (o.work && !sharing && WORK_ASK.test(r)) {
+        const who = u.speaker;
+        later(() => offerWork(who, r));
+        return;
+      }
+      later(() => answer(u.speaker, r, false, turn));
       return;
     }
     // The team talking through a design idea: a draft, unasked, offered once it is ready.
@@ -1356,8 +1722,12 @@ export function createAgent(o: AgentOptions) {
         if (lastText.get(b.id) === b.text) continue;
         lastText.set(b.id, b.text);
         transcript.push({ blockId: b.id, speaker: b.speaker, text: b.text, at });
+        // live tests only (debug): every change to a caption block, to see how Meet splits a sentence
+        if (o.debug)
+          log({ type: "caption", block: b.id, speaker: b.speaker, tail: b.text.slice(-80) });
         if (isSelf(b.speaker)) continue;
         lastHumanAt = at;
+        firstHumanAt ??= at;
         if (paused) continue;
         // Start the brain search while they are still talking.
         const addr = parseAddress(b.text, o.names);
@@ -1404,6 +1774,29 @@ export function createAgent(o: AgentOptions) {
     },
 
     /** Load the meeting brief into the models before the call, so most answers need no search. */
+    /** A suggested agenda as a scheduled meeting starts, in the chat (19 Dec): the Board's "To
+     *  discuss" items, the open promises and the records on its topic. Never with guests. */
+    async agenda(topic: string, brief: string) {
+      if (paused || gone || (await o.io.hasOutsiders?.().catch(() => true))) return;
+      const toDiscuss = await o.brain
+        .call("search_company_context", {
+          query: topic,
+          sources: ["notion"],
+          meta: { status: "To discuss" },
+          limit: 8,
+        })
+        .then(String, () => "");
+      const a = await (o.deep ?? o.answerer).ask(
+        agendaPrompt(topic, [toDiscuss.slice(0, 6_000), brief.slice(0, 4_000)].join("\n\n"))
+      );
+      const items = a.isError ? [] : agendaItems(a.text);
+      if (!items.length || (await o.io.hasOutsiders?.().catch(() => true))) return;
+      await o.io.chat(
+        [`Suggested agenda for ${topic}:`, ...items.map((x, i) => `${i + 1}. ${x}`)].join("\n")
+      );
+      log({ type: "agenda", items });
+    },
+
     async prime(brief: string, open: Commitment[] = []) {
       commitments.push(...open);
       if (!brief) return;
@@ -1412,13 +1805,14 @@ export function createAgent(o: AgentOptions) {
       log({ type: "brief", chars: brief.length });
     },
 
-    /** Run often (every 250 ms): finish turns, yield to talk-over, review, deliver. */
+    /** Run often (every 100 ms): finish turns, yield to talk-over, review, deliver. */
     async tick() {
       if (gone || ticking) return;
       ticking = true;
       try {
         const t = now();
-        for (const u of transcript.tick(t)) handle(u);
+        const voice = (await o.io.othersVoice?.().catch(() => null)) ?? null;
+        for (const u of transcript.tick(t, voice?.quietMs)) handle(u, voice);
         // a moment after the last arrival, so people who join together get one hello
         if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)
           await greetArrivals(t);
@@ -1430,6 +1824,11 @@ export function createAgent(o: AgentOptions) {
           t - lastHumanAt >= GATHER_QUIET_MS
         )
           await gatheringLine();
+        // open promises from earlier meetings, of the people here: once, in the chat (19 Dec)
+        if (!checkedIn && firstHumanAt !== null && t - firstHumanAt >= CHECK_IN_AFTER_MS) {
+          checkedIn = true;
+          later(() => checkIn());
+        }
         if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
           toldTime = true;
           void o.io.chat("About 5 minutes left in this meeting.").catch(() => {});
@@ -1448,7 +1847,9 @@ export function createAgent(o: AgentOptions) {
           for (const l of transcript.live()) {
             if (isSelf(l.speaker)) continue;
             if (!talkingOver.has(l.speaker)) talkingOver.set(l.speaker, l.changedAt);
-            if (policy.shouldYield({ humanSpeechMs: t - talkingOver.get(l.speaker)! })) {
+            // their voice says how long they have been talking; the captions come later (19 Dec)
+            const humanSpeechMs = Math.max(t - talkingOver.get(l.speaker)!, voice?.speakingMs ?? 0);
+            if (policy.shouldYield({ humanSpeechMs })) {
               speechToken++;
               await o.io.stopSpeaking();
               show("listening");

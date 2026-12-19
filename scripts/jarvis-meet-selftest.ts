@@ -1,15 +1,18 @@
 /**
  * The daily self-test, run on the Mac Studio by the LaunchAgent org.loveiq.jarvis-meet.selftest
- * at 07:00. The bot starts a meeting of its own (no one else is invited), a second bot joins it
- * as a guest named "Test Speaker" and asks a question out loud, and the test passes when the
- * bot's answer, with a number in it, shows up in the guest's captions. It checks the real Meet
+ * at 07:00. The bot starts a meeting of its own (no one else is invited), a second copy of its
+ * account joins it as Sam and asks a question out loud, and the test passes when the bot's
+ * answer, with a number in it, shows up in Sam's captions. It checks the real Meet
  * page end to end: joining, captions, the voice, the brain and Claude. About 200 ElevenLabs
- * credits a day. Result: ~/.local/share/jarvis-meet/selftest.log, plus a ping to
- * runner.json's "healthcheckUrl" when one is set (".../fail" on a failure).
+ * credits a day. Result: ~/.local/share/jarvis-meet/selftest.log and selftest-history.jsonl, which
+ * the runner shows in AP (a failed daily test is "stuck" for two hours, which alerts the team
+ * once), plus a ping to runner.json's "healthcheckUrl" when one is set (".../fail" on a failure).
  *
- * `--suite full` (by hand, not daily) walks the whole conversation end to end: small talk, a joke,
- * an opinion about a page the test speaker shares (its eyes), a draft it makes, asks to share and
- * shares, a question about the draft, a change to it, and stopping. Each step is checked from the
+ * `--suite full` (nightly at 03:30, LaunchAgent org.loveiq.jarvis-meet.selftest-full, about 700
+ * credits) walks the whole conversation end to end: small talk, a joke, an opinion about a page the
+ * test speaker shares (its eyes), a draft it makes, asks to share and shares, a question about the
+ * draft, a change to it, and stopping; then a chart on its screen, the weather, a question typed in
+ * the chat, and talking over Jarvis, which must stop. Each step is checked from the
  * test speaker's side: what it heard in the captions and what it saw on Jarvis's shared screen.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -33,7 +36,7 @@ const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 const QUESTION = "Jarvis, how many reports did we sell last month?";
 /** The daily run: its hello by name, a reply to it without the name, a question, a follow-up without the name. */
 const QUICK = [
-  "[wait:Admin]",
+  "[wait:Sam]",
   "[sleep:2]",
   "Thanks, it's good. How's yours?",
   "[sleep:10]",
@@ -55,7 +58,8 @@ body{margin:0;font-family:Helvetica,Arial,sans-serif;background:#fff;color:#1a15
 <div class="dots">• ◦ ◦</div><div class="cta">Get your report</div></body></html>`;
 const fullScript = (slide: string) =>
   [
-    "[sleep:3]",
+    "[wait:Sam]",
+    "[sleep:2]",
     "Jarvis, how are you?",
     "Jarvis, tell us a joke.",
     "[shot:start]",
@@ -76,6 +80,20 @@ const fullScript = (slide: string) =>
     "[shot:draft2]",
     "Stop sharing.",
     "[sleep:8]",
+    "Jarvis, show us visitors this month.",
+    "[sleep:20]",
+    "[shot:chart]",
+    "Stop sharing.",
+    "[sleep:6]",
+    "Jarvis, what's the weather in Sarajevo tomorrow?",
+    "[sleep:15]",
+    "[chat:Jarvis, how many surveys were finished last week?]",
+    "[sleep:25]",
+    "Jarvis, walk us through how our pricing tests went this year, in detail.",
+    // talk over its answer once it is well under way: nine new words is past any filler
+    "[wait-new:(\\S+\\s+){9}]",
+    "Sorry, sorry, let me jump in here for a second.",
+    "[sleep:10]",
   ].join("|");
 
 const log = (m: string) => {
@@ -173,7 +191,16 @@ async function main() {
     filter: (src) => !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton)/.test(src),
   });
   const bot = start(
-    ["new", "--admit", "--mode", "correct", ...(FULL ? [] : ["--greet-own-account"])],
+    [
+      "new",
+      "--admit",
+      "--mode",
+      "correct",
+      "--own-account-as",
+      "Sam",
+      // a scheduled meeting's title: its agenda goes in the chat (test calls are never counted in AP)
+      ...(FULL ? ["--topic", "LoveIQ Sync"] : []),
+    ],
     "bot"
   );
   let tester: Child | null = null;
@@ -188,20 +215,22 @@ async function main() {
       const slide = join(LOG_DIR, "selftest-slide.html");
       if (FULL) writeFileSync(slide, SLIDE);
       tester = start(
-        [
-          url,
-          "--name",
-          "Test Speaker",
-          "--say",
-          FULL ? fullScript(slide) : QUICK,
-          "--listen",
-          "45",
-        ],
+        [url, "--name", "Sam", "--say", FULL ? fullScript(slide) : QUICK, "--listen", "45"],
         "speaker"
       );
       await ended(tester, (FULL ? 16 : 6) * 60_000);
       const text = tester.out.join("\n");
       const seen = text.split("CAPTIONS SEEN:")[1]?.split("\n").filter(Boolean) ?? [];
+      // what it did, from its own log of the call; that it was heard, from the captions (Meet merges
+      // caption blocks, so their order says little)
+      const events = botEvents(t0);
+      const answered = (re: RegExp, smallTalk?: boolean) =>
+        events.some(
+          (e) =>
+            e.type === "answer" &&
+            re.test(String(e.request ?? "")) &&
+            (smallTalk === undefined || e.smallTalk === smallTalk)
+        );
       if (FULL) {
         const botLines = seen.filter((l) => BOT_NAMES.test(l));
         const checks: [string, boolean][] = [
@@ -219,6 +248,17 @@ async function main() {
               /shot saved: .*draft\.jpg/.test(text),
           ],
           ["its changed draft was on screen", /shot saved: .*draft2\.jpg/.test(text)],
+          [
+            "it showed a chart on its screen",
+            events.some((e) => e.type === "chart") && /shot saved: .*chart\.jpg/.test(text),
+          ],
+          ["it posted an agenda for the meeting", events.some((e) => e.type === "agenda")],
+          ["it answered the weather", answered(/weather/i)],
+          [
+            "it answered a question typed in the chat",
+            events.some((e) => e.type === "written_answer"),
+          ],
+          ["it stopped when talked over", events.some((e) => e.type === "yield")],
         ];
         log("full suite bot said: " + botLines.join(" ").slice(0, 1500));
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
@@ -231,16 +271,6 @@ async function main() {
               .join("; ") +
             ")";
       } else {
-        // what it did, from its own log of the call; that it was heard, from the captions (Meet merges
-        // caption blocks, so their order says little)
-        const events = botEvents(t0);
-        const answered = (re: RegExp, smallTalk?: boolean) =>
-          events.some(
-            (e) =>
-              e.type === "answer" &&
-              re.test(String(e.request ?? "")) &&
-              (smallTalk === undefined || e.smallTalk === smallTalk)
-          );
         const heard = seen
           .filter((l) => BOT_NAMES.test(l))
           .map((l) => l.replace(BOT_NAMES, ""))
@@ -248,7 +278,8 @@ async function main() {
         const checks: [string, boolean][] = [
           [
             "it greeted the newcomer by name",
-            events.some((e) => e.type === "greeting") && /\badmin\b/i.test(heard),
+            // its own log says whom it greeted (the speaker is its own account, called Sam)
+            events.some((e) => e.type === "greeting" && /\bsam\b/i.test(String(e.line ?? ""))),
           ],
           [
             "it answered the reply to its hello, no name needed",
@@ -259,6 +290,7 @@ async function main() {
             answered(/how many reports/i) && /\d/.test(heard),
           ],
           ["it answered the follow-up, no name needed", answered(/month before/i)],
+          ["its answers reached the chat", !events.some((e) => e.type === "chat_failed")],
         ];
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
         const failed = checks.filter(([, ok]) => !ok).map(([n]) => n);
@@ -279,6 +311,16 @@ async function main() {
     releaseCall("selftest");
   }
   log(result);
+  // the runner shows the last results in AP, and a failed daily test as "stuck" (19 Dec)
+  appendFileSync(
+    join(LOG_DIR, "selftest-history.jsonl"),
+    JSON.stringify({
+      at: new Date().toISOString(),
+      suite: FULL ? "full" : "daily",
+      pass: result.startsWith("pass"),
+      result,
+    }) + "\n"
+  );
   if (!result.startsWith("pass")) {
     log("bot said: " + bot.out.slice(-12).join(" | ").slice(-1500));
     if (tester) log("test speaker said: " + tester.out.slice(-12).join(" | ").slice(-1500));
