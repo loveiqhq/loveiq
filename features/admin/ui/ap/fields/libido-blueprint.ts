@@ -53,30 +53,42 @@ const PROD = (table: string, columns: string, filters: string, watch?: string): 
   filters,
   ...(watch ? { watch } : {}),
 });
-const T_RESPONSE = PROD(
-  "libido_blueprint_response",
-  "id, created_at, unlocked_at, previous_response_id",
-  "Period: by the Berlin day each survey was finished (created_at). No other filter reaches it: the Libido Blueprint is a product of its own.",
-  "One row per finished survey; a retake is a row of its own. unlocked_at is set by the first payment and cleared by a full refund or an opened dispute."
-);
-const T_CONTACT = PROD(
-  "libido_blueprint_contact",
-  "response_id, email, newsletter_optin",
-  "The details screen of each survey. The email is read only to leave the team out, and never shown.",
-  "One row per survey, kept apart from the answers."
-);
+/** The team's copy leaves these out (`LIBIDO_PRIVATE_TABLES`), so the cards link to neither. */
+const PRIVATE =
+  "Not in the catalog or the raw data explorer: the team's copy of the data leaves the Libido Blueprint's answers, details and requests out.";
+const T_RESPONSE: FieldTable = {
+  ...PROD(
+    "libido_blueprint_response",
+    "id, created_at, unlocked_at, previous_response_id",
+    "Period: by the Berlin day each survey was finished (created_at). No other filter reaches it: the Libido Blueprint is a product of its own.",
+    "One row per finished survey; a retake is a row of its own. unlocked_at is set by the first payment and cleared by a full refund or an opened dispute."
+  ),
+  unlisted: PRIVATE,
+};
+const T_CONTACT: FieldTable = {
+  ...PROD(
+    "libido_blueprint_contact",
+    "response_id, email, newsletter_optin",
+    "The details screen of each survey. The email is read only to leave the team out, and never shown.",
+    "One row per survey, kept apart from the answers."
+  ),
+  unlisted: PRIVATE,
+};
 const T_PAYMENT = PROD(
   "libido_blueprint_payment",
   "response_id, created_at, paid_at, status, price_option, amount_paid_cents, is_test",
   "Period: a checkout by the Berlin day it started (created_at), a payment by the day it was paid (paid_at). A test payment (is_test) leaves its whole run out.",
   "One row per Stripe checkout: a press at a new price opens a new one. status is pending, paid, expired, failed or refunded."
 );
-const T_REQUEST = PROD(
-  "libido_blueprint_request",
-  "response_id, kind, price, cancelled_at",
-  "The requests of the range's finished surveys that are still on (cancelled_at empty).",
-  "One row per report and kind. Turning one off stamps cancelled_at; turning it on again clears it."
-);
+const T_REQUEST: FieldTable = {
+  ...PROD(
+    "libido_blueprint_request",
+    "response_id, kind, price, cancelled_at",
+    "The requests of the range's finished surveys that are still on (cancelled_at empty).",
+    "One row per report and kind. Turning one off stamps cancelled_at; turning it on again clears it."
+  ),
+  unlisted: PRIVATE,
+};
 
 const LEFT_OUT =
   "The team's own runs are left out: a details email of ours (ADMIN_TEST_EMAIL_REGEX, @loveiq.org by default) or a payment made with one (is_test). The Libido Blueprint has no accounts, so the address is all there is.";

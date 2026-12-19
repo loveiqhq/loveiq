@@ -89,7 +89,13 @@ describe("the field info cards", () => {
     );
     expect(unlisted).toEqual([]);
     const said = Object.values(FIELDS).flatMap((d) => d.tables.filter((t) => t.unlisted));
-    expect(said.map((t) => t.table)).toEqual(["system_flags"]);
+    // The switches, and the Libido Blueprint's private tables (LIBIDO_PRIVATE_TABLES).
+    expect([...new Set(said.map((t) => t.table))].sort()).toEqual([
+      "libido_blueprint_contact",
+      "libido_blueprint_request",
+      "libido_blueprint_response",
+      "system_flags",
+    ]);
   });
 
   it("name each table once", () => {
