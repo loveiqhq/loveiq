@@ -255,7 +255,14 @@ export async function readText(
         eval: true,
         workerData: { buf, kind, maxPages: MAX_PAGES, maxChars: MAX_CHARS, ceiling },
         resourceLimits: { maxOldGenerationSizeMb: 256 },
+        // The parsers read untrusted files: they get none of the app's secrets, and what they
+        // print (pdf.js warnings quote text from the file) is dropped instead of logged.
+        env: {},
+        stdout: true,
+        stderr: true,
       });
+      worker.stdout.resume();
+      worker.stderr.resume();
       const stop = (why: "time" | "memory") => {
         stopped ??= why;
         void worker.terminate();
