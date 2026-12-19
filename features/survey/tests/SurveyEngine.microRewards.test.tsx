@@ -319,6 +319,129 @@ describe("an echo question in the micro-rewards half", () => {
   });
 });
 
+describe("what the statistics show", () => {
+  /** The polite live regions' words: a screen reader hears the statistic as it shows. */
+  const spoken = () =>
+    [...document.querySelectorAll('[aria-live="polite"]')].map((el) => el.textContent ?? "");
+  /** Echo A's sentence, whose number sits in a span of its own, on the card (not the live line). */
+  const card = (text: string) =>
+    screen.queryByText((_, el) => el?.textContent === text, { selector: "p:not([aria-live])" });
+  const fill = () => next().querySelector('span[aria-hidden="true"]') as HTMLElement | null;
+  const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const radio = (label: string, share?: number) =>
+    screen.getByRole("radio", {
+      name: new RegExp(`^${esc(label)}${share === undefined ? "" : `\\s*${share}%`}$`),
+    });
+
+  it.each([
+    [6, "64% put their partner’s pleasure first too."],
+    [4, "22% sit right in the middle, like you."],
+    [2, "Only 14% see it like you. You’re in rarer company."],
+  ])("words Echo A's card by the answer: %s", async (answer, text) => {
+    onQuestion("11003", answer);
+    engine();
+    await opened("11003");
+    expect(card(text)).toBeNull();
+    fireEvent.click(next());
+    expect(card(text)).not.toBeNull();
+    expect(spoken()).toContain(text);
+  });
+
+  it("draws the card under the answers, above Why we ask this", async () => {
+    onQuestion("11003", 6);
+    engine();
+    await opened("11003");
+    fireEvent.click(next());
+    const drawn = card("64% put their partner’s pleasure first too.")!;
+    const scale = screen.getByRole("button", { name: "7 of 7" });
+    const why = screen.getByRole("button", { name: /why we ask this/i });
+    expect(scale.compareDocumentPosition(drawn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(drawn.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith(
+      expect.objectContaining({ block: "nearest" })
+    );
+  });
+
+  it("locks the scale and fills Next over the 4 seconds, its name still Next", async () => {
+    onQuestion("11003", 6);
+    engine();
+    await opened("11003");
+    expect(fill()).toBeNull();
+    expect(screen.getByRole("button", { name: "6 of 7" })).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(next());
+    for (let v = 1; v <= 7; v++) {
+      expect(screen.getByRole("button", { name: `${v} of 7` })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      );
+    }
+    expect(screen.getByRole("button", { name: "Next" })).toBe(next());
+    expect(fill()?.style.animationDuration).toBe("4000ms");
+  });
+
+  it("takes the fill away on Pause: Next no longer moves on by itself", async () => {
+    onQuestion("11003", 6);
+    engine();
+    await opened("11003");
+    fireEvent.click(next());
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(fill()).toBeNull();
+    expect(card("64% put their partner’s pleasure first too.")).not.toBeNull();
+  });
+
+  it("goes with the move: the next question has no card and its answers are free", async () => {
+    onQuestion("11003", 6, "on", { "11002": 5 });
+    engine();
+    await opened("11003");
+    fireEvent.click(next());
+    fireEvent.click(next());
+    shows("11002");
+    expect(card("64% put their partner’s pleasure first too.")).toBeNull();
+    expect(screen.getByRole("button", { name: "5 of 7" })).not.toHaveAttribute("aria-disabled");
+    expect(fill()).toBeNull();
+  });
+
+  it("puts each option's share in Echo B's options, with how many people answered", async () => {
+    const reward = MICRO_REWARDS.find((r) => r.qId === "11001");
+    if (reward?.kind !== "bars") throw new Error("11001 draws bars");
+    onQuestion(
+      "11001",
+      "Letting the other person take charge — following, surrendering, being led"
+    );
+    engine();
+    await opened("11001");
+    for (const option of Object.keys(reward.shares)) expect(radio(option)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "How 2,960 people answered this" })).toBeNull();
+    fireEvent.click(next());
+    for (const [option, share] of Object.entries(reward.shares)) {
+      expect(radio(option, share)).toHaveAttribute("aria-disabled", "true");
+    }
+    expect(
+      screen.getByRole("heading", { level: 3, name: "How 2,960 people answered this" })
+    ).toBeTruthy();
+    expect(spoken()).toContain("How 2,960 people answered this");
+    expect(fill()?.style.animationDuration).toBe("4000ms");
+  });
+
+  it("puts 02004's shares on the words it shows, not the stored answers", async () => {
+    onQuestion("02004", "I'm the one who starts things — I make the first move");
+    engine();
+    await opened("02004");
+    fireEvent.click(next());
+    expect(radio("I make the first move", 12)).toBeTruthy();
+    expect(radio("it just happens, no one has to start", 45)).toBeTruthy();
+  });
+
+  it("shows nothing before Next, and nothing in the half without them", async () => {
+    onQuestion("11001", "Switching — sometimes leading, sometimes letting go", "off");
+    engine();
+    await screen.findByRole("heading", { level: 2, name: screenOf(PLAIN, "11001").question });
+    expect(screen.queryByText(/\d+%$/)).toBeNull();
+    fireEvent.click(next());
+    expect(screen.queryByRole("heading", { name: "How 2,960 people answered this" })).toBeNull();
+  });
+});
+
 describe("the half without micro-rewards", () => {
   it("moves on at once, as Survey 2.0 does today", async () => {
     onQuestion("11003", 6, "off");

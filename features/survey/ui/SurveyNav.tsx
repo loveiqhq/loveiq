@@ -12,6 +12,11 @@ interface SurveyNavProps {
   nextHintId?: string;
   /** The progress strip, drawn between the two buttons (Figma 11303:219). */
   progress?: ReactNode;
+  /**
+   * Mark's micro-rewards: Next fills dark from the left over this many ms, the time before the
+   * survey moves on by itself (boards P3-*-stats). Without motion it stays unfilled, as there.
+   */
+  fillMs?: number;
 }
 
 // 14px chevrons with a 1.4px stroke (Figma 11303:221 / 11303:226).
@@ -46,6 +51,7 @@ const SurveyNav: FC<SurveyNavProps> = ({
   onNext,
   nextHintId,
   progress,
+  fillMs,
 }) => (
   <nav className="flex items-center gap-3 border-t border-[rgba(22,16,33,0.09)] px-[18.4px] pb-[max(17.6px,env(safe-area-inset-bottom))] pt-[15px] sm:gap-5 sm:px-[35px] sm:pb-[16.6px]">
     <button
@@ -68,7 +74,7 @@ const SurveyNav: FC<SurveyNavProps> = ({
       onClick={onNext}
       aria-disabled={!canGoNext || undefined}
       aria-describedby={!canGoNext ? nextHintId : undefined}
-      className={`flex shrink-0 items-center gap-[7.2px] rounded-full bg-[#e8511f] px-6 py-[11.5px] font-sans text-[15px] font-bold leading-[21px] text-white transition-[opacity,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-white max-[390px]:px-4 ${
+      className={`relative flex shrink-0 items-center gap-[7.2px] overflow-hidden rounded-full bg-[#e8511f] px-6 py-[11.5px] font-sans text-[15px] font-bold leading-[21px] text-white transition-[opacity,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-white max-[390px]:px-4 ${
         !canGoNext
           ? "cursor-default opacity-40 shadow-none"
           : hasAnswer
@@ -76,8 +82,18 @@ const SurveyNav: FC<SurveyNavProps> = ({
             : "opacity-60"
       }`}
     >
-      Next
-      <Chevron d="m9 18 6-6-6-6" />
+      {/* No text in it, so the button's name stays exactly "Next". */}
+      {fillMs === undefined ? null : (
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 origin-left scale-x-0 bg-[#b8401c] motion-safe:animate-[survey-echo-grow_linear_forwards]"
+          style={{ animationDuration: `${fillMs}ms` }}
+        />
+      )}
+      <span className="relative flex items-center gap-[7.2px]">
+        Next
+        <Chevron d="m9 18 6-6-6-6" />
+      </span>
     </button>
   </nav>
 );
