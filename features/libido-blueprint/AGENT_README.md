@@ -66,9 +66,11 @@ before building on any core file.
   wizard (not designed; the official instructions stay in the survey until it has a place). Open
   questions for Mark and Sanjin, each with what the build does until answered, are in the doc
   "Libido Blueprint: questions for Mark and Sanjin" (19 Dec 2026).
-- Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen, consent time and the
-  State of Desire tick), for 7 days after consent; Start over and a sent survey clear it.
+- Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen and consent time), for
+  7 days after consent; Start over and a sent survey clear it. Continue asks for consent again and
+  the State of Desire tick isn't kept: on a shared device the next person gave neither.
 - Mira's prompt still says "LoveIQ's AI" (Sanjin's fix list asks for Applied Psychometrics): kept word
   for word until the AI Prompt changes.
-- Before production: load the wording into its table there, and add the survey to `docs/compliance/ROPA.md`
-  and the DPIA (special-category data, explicit consent, the research use).
+- Before production: load the wording into its table there, and settle the open points of the
+  survey's DPIA section (`docs/compliance/DPIA.md` §8: export and erasure, withdrawal, retention, the
+  research use). It is activity 30 in `docs/compliance/ROPA.md`.
