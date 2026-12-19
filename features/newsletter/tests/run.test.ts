@@ -326,6 +326,22 @@ describe("runNewsletter: the switches", () => {
 });
 
 describe("runNewsletter: enrolling", () => {
+  it("times a reader by the zone their browser sent, over their country answer (19 Dec 2026)", async () => {
+    switches.add("email_nl_1");
+    person(1, { optedInAt: FRI - H });
+    db.survey_submission!.find((s) => s.id === 1001)!.time_zone = "America/Denver";
+    db.survey_submission_answer!.push({
+      survey_submission_id: 1001,
+      answer_text: null,
+      survey_question: { frontend_qid: "15001" },
+      answer_option: { option_text: "Germany" },
+    });
+    await run(FRI + 10 * MIN);
+    expect(db.newsletter_subscriber).toEqual([
+      expect.objectContaining({ user_id: 501, time_zone: "America/Denver" }),
+    ]);
+  });
+
   it("enrols a fresh opt-in once, by their newest survey, and welcomes them once", async () => {
     switches.add("email_nl_1");
     person(1, { optedInAt: FRI - H });

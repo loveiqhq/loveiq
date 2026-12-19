@@ -167,7 +167,6 @@ describe("Survey 2.0's details screen", () => {
   const { yes: YES, no: NO } = optInLabels(OPT_IN.options);
   /** Mark's board 2b: the newsletter switch that opens under the email. */
   const SWITCH = { name: "Keep learning after your report" };
-  const COUNTRY = { name: "Which country do you live in?" };
   const onDetails = (answers: Record<string, unknown>) =>
     localStorage.setItem(
       "loveiq-survey-answers",
@@ -184,7 +183,7 @@ describe("Survey 2.0's details screen", () => {
   /** The miss-out sheet ignores taps for its first 400 ms. */
   const pastTapGuard = () => new Promise((r) => setTimeout(r, 450));
 
-  it("steps through the fields on Next, the switch under the email, and submits the five answers under today's ids", async () => {
+  it("steps through the fields on Next, the switch under the email, and submits the three answers under today's ids", async () => {
     run.submit.mockClear();
     onDetails({});
     const user = userEvent.setup();
@@ -196,22 +195,20 @@ describe("Survey 2.0's details screen", () => {
     await user.click(await screen.findByRole("switch", SWITCH));
     await next(user);
     expect(screen.queryByRole("dialog")).toBeNull(); // switched on: no miss-out sheet
-    await user.type(await screen.findByRole("combobox", COUNTRY), "Germany");
-    await user.click(await screen.findByRole("option", { name: /Germany/ }));
-    await user.type(await screen.findByPlaceholderText("e.g. 10115"), "101");
-    await next(user);
 
+    // No country or postal code since 19 Dec 2026: the Next that leaves the email submits.
     await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
-    expect(run.submit.mock.calls[0]![0]).toMatchObject({
+    const submitted = run.submit.mock.calls[0]![0] as Record<string, unknown>;
+    expect(submitted).toMatchObject({
       "00001": "Sam",
       "00000": "sam.private@example.com",
-      "15001": "Germany",
-      "15002": "101",
       "16015": YES,
     });
+    expect(submitted).not.toHaveProperty("15001");
+    expect(submitted).not.toHaveProperty("15002");
   });
 
-  it("asks 'Sure you want to miss out?' when the email is left with the switch off; Not now opens the country", async () => {
+  it("asks 'Sure you want to miss out?' when the email is left with the switch off; Not now keeps the No and submits", async () => {
     run.submit.mockClear();
     const { trackSurveyFormError } = await import("@features/analytics/client");
     vi.mocked(trackSurveyFormError).mockClear();
@@ -219,7 +216,7 @@ describe("Survey 2.0's details screen", () => {
     const user = userEvent.setup();
     render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.type(await screen.findByLabelText("Email"), "sam.private@example.com");
-    expect(screen.queryByRole("combobox", COUNTRY)).toBeNull(); // the country opens through Next only
+    expect(screen.queryByRole("combobox", { name: /country/i })).toBeNull(); // no country search
     await next(user);
 
     const sheet = await screen.findByRole("dialog");
@@ -228,13 +225,13 @@ describe("Survey 2.0's details screen", () => {
     await user.click(within(sheet).getByRole("button", { name: "Not now" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    expect(await screen.findByRole("combobox", COUNTRY)).toBeTruthy();
-    await waitFor(() => expect(draft().answers["16015"]).toBe(NO));
+    await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
+    expect((run.submit.mock.calls[0]![0] as Record<string, unknown>)["16015"]).toBe(NO);
     expect(vi.mocked(trackSurveyFormError)).not.toHaveBeenCalled();
-    expect(run.submit).not.toHaveBeenCalled();
   });
 
-  it("takes the sheet's Yes as the switch turned on, and opens the country", async () => {
+  it("takes the sheet's Yes as the switch turned on, and submits", async () => {
+    run.submit.mockClear();
     onDetails({ "00001": "Sam" });
     const user = userEvent.setup();
     render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
@@ -246,11 +243,12 @@ describe("Survey 2.0's details screen", () => {
     await user.click(within(sheet).getByRole("button", { name: "Yes, I want to keep learning" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    expect(await screen.findByRole("combobox", COUNTRY)).toBeTruthy();
-    await waitFor(() => expect(draft().answers["16015"]).toBe(YES));
+    await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
+    expect((run.submit.mock.calls[0]![0] as Record<string, unknown>)["16015"]).toBe(YES);
   });
 
-  it("offers the miss-out sheet once: closed, the next Next opens the country", async () => {
+  it("offers the miss-out sheet once: closed, the next Next submits with today's No", async () => {
+    run.submit.mockClear();
     onDetails({ "00001": "Sam", "00000": "sam.private@example.com" });
     const user = userEvent.setup();
     render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
@@ -262,8 +260,9 @@ describe("Survey 2.0's details screen", () => {
     expect(screen.getByRole("switch", SWITCH)).toBeTruthy(); // still on the email
 
     await next(user);
-    expect(await screen.findByRole("combobox", COUNTRY)).toBeTruthy();
+    await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect((run.submit.mock.calls[0]![0] as Record<string, unknown>)["16015"]).toBe(NO);
   });
 
   /**

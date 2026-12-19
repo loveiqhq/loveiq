@@ -11,12 +11,9 @@ import {
   type FC,
   type Ref,
 } from "react";
-import type { SurveyQuestion } from "@/data/survey-data";
-import { getCountryFlagUrl } from "@/data/countries";
 import { isOptInYes } from "@features/survey/optInSheet";
 import {
   advanceDetails,
-  COUNTRY_QID,
   DETAILS_COPY,
   DETAILS_FIELDS,
   EMAIL_QID,
@@ -26,19 +23,17 @@ import {
   NAME_QID,
   OPT_IN_QID,
   optInLabels,
-  POSTAL_QID,
   type DetailsField,
   type DetailsStep as DetailsStepResult,
 } from "@features/survey/survey2/details";
 import { GRADIENT_RING, GRADIENT_TEXT } from "../sheets/parts";
-import CountryQuestion from "./CountryQuestion";
 
 /**
- * Survey 2.0's details screen (`00010`): name, email, then country with its postal code, one at
- * a time on one page (Mark's boards "Details · 1 · Name", "2a · Email", "2b · Email entered ·
- * opt-in opens", "3 · Country picked · postal code opens"). Once there is an email, the
- * newsletter switch opens under it, and the country opens only on the Next that passes it (Mark,
- * 24 Nov). Every answer goes to the engine under today's ids (features/survey/survey2/details.ts).
+ * Survey 2.0's details screen (`00010`): name, then email, one at a time on one page (Mark's
+ * boards "Details · 1 · Name", "2a · Email", "2b · Email entered · opt-in opens"). Once there is
+ * an email, the newsletter switch opens under it. No country or postal code since 19 Dec 2026: the
+ * survey route takes the country from the reader's network. Every answer goes to the engine under
+ * today's ids (features/survey/survey2/details.ts).
  *
  * The engine's Next (and Enter in a box, which the engine reads as Next) calls `advance`: it opens
  * the next step, says what is missing, holds the page while the miss-out sheet is up, or reports
@@ -61,8 +56,6 @@ interface DetailsStepProps {
   onOptInOff: () => boolean;
   /** 16015's options: the stored Yes and No. */
   optInOptions: readonly string[];
-  /** 15001, for the country search. */
-  countryQuestion: SurveyQuestion;
   /** Open this field: the email, after the server refused it. */
   focusField?: DetailsField;
   /**
@@ -143,7 +136,7 @@ const StepRing: FC<{ n: number; state: "active" | "done" | "pending" }> = ({ n, 
 
 /**
  * The newsletter switch under the email (Mark's board "Details · 2b"), hung off the email's ring
- * by the same line as the postal code under the country. The whole title row is the switch, so a
+ * by a line. The whole title row is the switch, so a
  * tap anywhere on it turns it; its points and fine print describe it to a screen reader.
  */
 const OptInSwitch: FC<{ on: boolean; onToggle: () => void }> = ({ on, onToggle }) => {
@@ -222,19 +215,16 @@ const DetailsStep: FC<DetailsStepProps> = ({
   onAnswer,
   onOptInOff,
   optInOptions,
-  countryQuestion,
   focusField,
   onReadyChange,
 }) => {
   const [active, setActive] = useState<DetailsField>(
-    () => focusField ?? firstOpenStep(answers) ?? "country"
+    () => focusField ?? firstOpenStep(answers) ?? "email"
   );
   const [blocked, setBlocked] = useState<DetailsField | null>(null);
   /** Refused Nexts so far: each one draws the line afresh, so it scrolls back and is read again. */
   const [refusals, setRefusals] = useState(0);
   const lineId = useId();
-  /** The country search reopened over a picked country (a tap on its row). */
-  const [changingCountry, setChangingCountry] = useState(false);
   const moved = useRef(false);
   const inputs = useRef<Partial<Record<DetailsField, HTMLInputElement | null>>>({});
   /**
@@ -315,7 +305,6 @@ const DetailsStep: FC<DetailsStepProps> = ({
     onAnswer(qId, value);
   };
 
-  const country = text(answers[COUNTRY_QID]);
   const emailDone = fieldDone("email", answers);
   const optInOn = isOptInYes(answers[OPT_IN_QID]);
 
@@ -332,42 +321,8 @@ const DetailsStep: FC<DetailsStepProps> = ({
       </p>
     ) : null;
 
-  /** A country picked and not being searched again: Mark's board "3 · Country picked". */
-  const countryPicked = Boolean(country) && !changingCountry;
-
   const activeBody = (field: DetailsField) => {
     const copy = DETAILS_COPY.fields[field];
-    if (field === "country") {
-      // Picked: the country as a quiet row, a tap on it searches again (the postal code hangs
-      // under the row, postalCode below).
-      return countryPicked ? (
-        <button
-          type="button"
-          onClick={() => setChangingCountry(true)}
-          className="focus-visible-ring block w-full text-left"
-        >
-          <span className="block font-sans text-[12px] text-[#6b6678]">{copy.row}</span>
-          <span className="block truncate font-sans text-[15.5px] font-semibold text-[#161021]">
-            {country}
-          </span>
-        </button>
-      ) : (
-        <>
-          <div className="font-serif text-[18px] leading-[24px] text-[#161021]">{copy.prompt}</div>
-          <div className="mt-[10px]">
-            <CountryQuestion
-              question={countryQuestion}
-              value={country || null}
-              onChange={(value) => {
-                edit("country", COUNTRY_QID, value);
-                if (value) setChangingCountry(false);
-              }}
-              heading={false}
-            />
-          </div>
-        </>
-      );
-    }
     const email = field === "email";
     return (
       <>
@@ -405,52 +360,6 @@ const DetailsStep: FC<DetailsStepProps> = ({
       </>
     );
   };
-
-  /**
-   * The postal code under a picked country, hung off the step's ring by a line as on Mark's
-   * board 3 (the newsletter switch hangs under the email the same way); the underline runs under
-   * the flag too. Says what is missing here, under the field it is about.
-   */
-  const postalCode = () => (
-    <div className="-mt-[2px] ml-[14px] border-l-2 border-[#e4dcf5] pb-[14px] pl-[26px] pt-[2px]">
-      <label className="block">
-        <span className="font-sans text-[12.5px] font-bold text-[#413b4d]">
-          {DETAILS_COPY.postalLabel(country)}
-        </span>
-        <span className="mt-2 flex items-center gap-[10px] border-b-2 border-[#6b5b95] pb-[9px]">
-          {getCountryFlagUrl(country) && (
-            // eslint-disable-next-line @next/next/no-img-element -- tiny decorative external flag icon
-            <img
-              aria-hidden="true"
-              src={getCountryFlagUrl(country)}
-              alt=""
-              width={22}
-              height={15}
-              className="flex-none rounded-[3px] shadow-[0_0_0_1px_rgba(22,16,33,0.12)]"
-            />
-          )}
-          <input
-            ref={(el) => {
-              inputs.current.country = el;
-            }}
-            type="text"
-            inputMode="text"
-            autoComplete="postal-code"
-            value={text(answers[POSTAL_QID])}
-            onChange={(e) => edit("country", POSTAL_QID, e.target.value)}
-            aria-invalid={blocked === "country" || undefined}
-            aria-describedby={blocked === "country" ? lineId : undefined}
-            placeholder={DETAILS_COPY.postalExample[country] ?? ""}
-            className="w-full border-0 bg-transparent p-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none"
-          />
-        </span>
-        <span className="mt-[6px] block font-sans text-[12px] leading-[16px] text-[#6b5b95]">
-          {DETAILS_COPY.postalHelper}
-        </span>
-      </label>
-      {missing("country")}
-    </div>
-  );
 
   return (
     <div className="flex flex-col" data-survey-details>
@@ -491,20 +400,19 @@ const DetailsStep: FC<DetailsStepProps> = ({
         {DETAILS_FIELDS.map((field, i) => {
           const copy = DETAILS_COPY.fields[field];
           if (field === active) {
-            // Mark's boards: the email row (2a/2b) and a picked country's row (3) sit tighter.
-            const picked = field === "country" && countryPicked;
+            // Mark's boards: the email row (2a/2b) sits tighter.
             return (
               <Fragment key={field}>
                 <div
                   data-details-field={field}
                   className={`flex gap-3 border-t border-[#f1eef5] ${
-                    field === "email" ? "py-3" : picked ? "items-center py-[9px]" : "pb-4 pt-[14px]"
+                    field === "email" ? "py-3" : "pb-4 pt-[14px]"
                   }`}
                 >
                   <StepRing n={i + 1} state="active" />
                   <div className="min-w-0 flex-1">
                     {activeBody(field)}
-                    {!picked && missing(field)}
+                    {missing(field)}
                   </div>
                 </div>
                 {field === "email" && emailDone && (
@@ -513,13 +421,11 @@ const DetailsStep: FC<DetailsStepProps> = ({
                     onToggle={() => onAnswer(OPT_IN_QID, optInOn ? no : yes)}
                   />
                 )}
-                {picked && postalCode()}
               </Fragment>
             );
           }
           if (!fieldDone(field, answers)) {
-            // A step still to come opens only through Next (Mark: the country only after the
-            // click that passes the newsletter switch), so its row takes no tap.
+            // A step still to come opens only through Next, so its row takes no tap.
             return (
               <div
                 key={field}
@@ -531,12 +437,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
               </div>
             );
           }
-          const value =
-            field === "name"
-              ? text(answers[NAME_QID])
-              : field === "email"
-                ? text(answers[EMAIL_QID])
-                : text(answers[COUNTRY_QID]);
+          const value = text(answers[field === "name" ? NAME_QID : EMAIL_QID]);
           return (
             <button
               key={field}

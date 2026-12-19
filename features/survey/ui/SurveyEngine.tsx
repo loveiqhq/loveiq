@@ -52,7 +52,6 @@ const TOPICS_QID = "16016";
  * Looked up when used, never at import: the survey data is read at render (a test swaps it).
  */
 const optInQuestion = () => surveyQuestions.find((q) => q.qId === OPT_IN_QID);
-const countryQuestion = () => surveyQuestions.find((q) => q.qId === "15001");
 import { askedScreens, EMAIL_QID, OPT_IN_QID } from "./questionOrder";
 import {
   forgetOptInSheetShown,
@@ -1545,7 +1544,6 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   onAnswer={setAnswer}
                   onOptInOff={offerOptInSheet}
                   optInOptions={optInQuestion()?.options ?? []}
-                  countryQuestion={countryQuestion() ?? question}
                   focusField={detailsFocus}
                   onReadyChange={setDetailsReady}
                 />

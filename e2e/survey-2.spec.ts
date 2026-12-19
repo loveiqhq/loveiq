@@ -21,6 +21,9 @@ type Screen = (typeof SCREENS)[number];
 const DETAILS = "Last step to your report to become a more intelligent lover";
 const NAME = "E2E";
 const EMAIL = "e2e-survey2@loveiq.org";
+// A Berlin browser wherever the walk runs: the details page sends the browser's own time zone
+// (survey_submission.time_zone, for the newsletter), checked against this at the submit.
+test.use({ timezoneId: "Europe/Berlin" });
 /** The newsletter switch under the email (Mark's board 2b). */
 const SWITCH = "Keep learning after your report";
 
@@ -183,8 +186,8 @@ test.describe("Survey 2.0", () => {
     ]);
     for (const [after, id] of opened) if (id === "trustpilot") expect(after).toBe("03013");
 
-    // The details page: one field at a time, each opened by Next. The newsletter switch opens
-    // under the email, off, and the country only on the Next that leaves the email.
+    // The details page: the name, then the email with the newsletter switch under it, off. No
+    // country or postal code since 19 Dec 2026: the Next that leaves the email submits.
     await expect(page.getByRole("heading", { name: DETAILS })).toBeVisible();
     await page.getByLabel("Name or nickname").fill(NAME);
     await next(page).click();
@@ -199,11 +202,6 @@ test.describe("Survey 2.0", () => {
     await page.waitForTimeout(450);
     await missOut.getByRole("button", { name: "Not now" }).click();
     await expect(missOut).toBeHidden();
-    await expect(optIn).toBeHidden(); // it goes with the email row (Mark's board 3)
-    await page.getByPlaceholder(/search for a country/i).fill("Germany");
-    await page.getByRole("option", { name: "Germany" }).first().click();
-    await page.getByLabel(/^Postal code in Germany/).fill("101");
-    await next(page).click();
 
     await expect.poll(() => submitted(), { timeout: 20_000 }).not.toBeNull();
     const body = submitted()!;
@@ -212,8 +210,6 @@ test.describe("Survey 2.0", () => {
     expect(answers).toMatchObject({
       "00001": NAME,
       "00000": EMAIL,
-      "15001": "Germany",
-      "15002": "101",
       "17001": 4,
       "17002": 4,
     });
@@ -224,5 +220,10 @@ test.describe("Survey 2.0", () => {
     expect(answers).not.toHaveProperty("00010");
     expect(answers).not.toHaveProperty("16009");
     expect(answers).not.toHaveProperty("17004");
+    // No country or postal code: the server takes the country from the network, and the browser
+    // sends its time zone for the newsletter.
+    expect(answers).not.toHaveProperty("15001");
+    expect(answers).not.toHaveProperty("15002");
+    expect(body.timeZone).toBe("Europe/Berlin");
   });
 });
