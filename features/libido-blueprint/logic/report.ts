@@ -52,6 +52,8 @@ export interface EngineProfile {
 export interface TextRow {
   w: string;
   m?: string | null;
+  /** Another gender's version, where the row has one (a `:people` key; S1, 19 Dec 2026). */
+  o?: string | null;
 }
 /** A Rarity table row (key `Women|18-39|low/middle`): its share in % and its text. */
 export interface RarityRow {
@@ -337,8 +339,9 @@ const low1 = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 type Vars = Readonly<Record<string, string | number>>;
 
+/** Another gender is compared with women and men together: "other people" (Sanjin, 19 Dec 2026, S1). */
 const peopleWord = (g: EngineProfile["gender"]) =>
-  g === "W" ? "women" : g === "M" ? "men" : "people";
+  g === "W" ? "women" : g === "M" ? "men" : "other people";
 
 /**
  * One Text Library row for this person: the men's version where it differs (a cell in brackets is a
@@ -354,6 +357,7 @@ export function resolveText(
   if (!row) throw new Error(`Libido Blueprint text missing: ${id}`);
   let t = row.w;
   if (gender === "M" && row.m && !row.m.startsWith("(")) t = row.m;
+  if (gender === "O" && row.o && !row.o.startsWith("(")) t = row.o;
   t = replaceAll(t, "{women_men}", peopleWord(gender));
   for (const [k, v] of Object.entries(vars)) t = replaceAll(t, `{${k}}`, String(v));
   return t;
@@ -973,7 +977,7 @@ function pickMyth(
 
 /**
  * R4, from the Text Library's Rarity table. Another gender reads the mean of the women's and men's
- * shares (Survey Spec R4), in the table's own words, for "people".
+ * shares (Survey Spec R4), in the table's own words, for "other people" (S1, 19 Dec 2026).
  */
 function rarity(
   P: EngineProfile,
@@ -1005,12 +1009,12 @@ function rarity(
   const ofAge = w.text.includes("your age") && m.text.includes("your age") ? " your age" : "";
   const n = (x: number) => (x < 20 ? rhu(x) : x <= 50 ? rhu(x / 5) * 5 : rhu(x / 10) * 10);
   const text = key.includes("beyond")
-    ? `This mix is rare. Only about 1 in ${n(100 / share)} people${ofAge} have it.`
+    ? `This mix is rare. Only about 1 in ${n(100 / share)} ${people}${ofAge} have it.`
     : share < 10
-      ? `This mix is less common. About 1 in ${n(100 / share)} people${ofAge} have it.`
+      ? `This mix is less common. About 1 in ${n(100 / share)} ${people}${ofAge} have it.`
       : share < 20
-        ? `About 1 in ${n(100 / share)} people${ofAge} have this mix.`
-        : `This mix is common. About ${rhu(share / 10)} in 10 people${ofAge} have it.`;
+        ? `About 1 in ${n(100 / share)} ${people}${ofAge} have this mix.`
+        : `This mix is common. About ${rhu(share / 10)} in 10 ${people}${ofAge} have it.`;
   return { text, key };
 }
 

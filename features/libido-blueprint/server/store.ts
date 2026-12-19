@@ -124,8 +124,11 @@ export function reportTextsFromRows(rows: readonly TextDbRow[]): ReportTexts & {
     } else if (k.startsWith("mythev|")) mythEvidence.set(k.slice("mythev|".length), text);
     else if (k.endsWith(":men")) {
       const id = k.slice(0, -":men".length);
-      blocks.set(id, { w: blocks.get(id)?.w ?? "", m: text });
-    } else blocks.set(k, { w: text, m: blocks.get(k)?.m ?? null });
+      blocks.set(id, { ...blocks.get(id), w: blocks.get(id)?.w ?? "", m: text });
+    } else if (k.endsWith(":people")) {
+      const id = k.slice(0, -":people".length);
+      blocks.set(id, { ...blocks.get(id), w: blocks.get(id)?.w ?? "", o: text });
+    } else blocks.set(k, { m: null, ...blocks.get(k), w: text });
   }
   evidence.sort(([a], [b]) => a.localeCompare(b));
   return { blocks, rarity, version, evidence: evidence.map(([, row]) => row), mythEvidence };

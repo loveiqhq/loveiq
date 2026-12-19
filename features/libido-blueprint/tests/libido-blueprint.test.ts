@@ -273,23 +273,33 @@ describe("bands, levels and mixes at their edges (S9, S11, R3)", () => {
   });
 });
 
-describe("another gender (L8)", () => {
-  it("dial norms are the mean of women's and men's, desire lines use women's, rarity is the mean share", () => {
+describe("another gender (L8; Sanjin, 19 Dec 2026)", () => {
+  it("dial norms, desire lines and rarity are the mean of women's and men's, worded as other people", () => {
     expect(dialNorms("other", "18-39").acc).toEqual({
       mean: (2.45 + 2.65) / 2,
       sd: (0.39 + 0.35) / 2,
     });
-    expect(lineNorms("other")).toEqual(lineNorms("women"));
+    // Desire lines too (Sanjin, 19 Dec): partner 37.08 (10.43), other people 9.28 (3.87), on your own
+    // 16.57 (8.11), his numbers rounded from the same means.
+    const lines = lineNorms("other");
+    for (const [line, mean, sd] of [
+      ["P", 37.08, 10.43],
+      ["O", 9.28, 3.87],
+      ["S", 16.57, 8.11],
+    ] as const) {
+      expect(lines[line].mean, line).toBeCloseTo(mean, 1);
+      expect(lines[line].sd, line).toBeCloseTo(sd, 1);
+    }
     // Mia as another gender: high/high, not a rare corner. Women 18-39 7.3%, men all ages 4.8% (R4 fallback).
     expect(scoreLibidoBlueprint({ ...MIA, "INT.G": "other" }).rarity).toMatchObject({
       share: expect.closeTo(6.05),
       n: 17,
       allAges: true,
-      text: "This mix is less common: about 1 in 17 people have it.",
+      text: "This mix is less common: about 1 in 17 other people have it.",
     });
-    // Sanjin's example (2 Dec): women 1 in 30, men 1 in 50 → about 1 in 40 people your age.
-    expect(rarityLine((100 / 30 + 100 / 50) / 2, false, false, "people").text).toBe(
-      "This mix is less common: about 1 in 40 people your age have it."
+    // Sanjin's example (2 Dec): women 1 in 30, men 1 in 50 → about 1 in 40 other people your age.
+    expect(rarityLine((100 / 30 + 100 / 50) / 2, false, false, "other people").text).toBe(
+      "This mix is less common: about 1 in 40 other people your age have it."
     );
   });
 });

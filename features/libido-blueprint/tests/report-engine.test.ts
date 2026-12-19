@@ -10,11 +10,13 @@ import { scoreLibidoBlueprint } from "@features/libido-blueprint/logic/score";
 import {
   buildReport,
   engineProfile,
+  resolveText,
   type EngineProfile,
   type ReportTexts,
   type TextRow,
 } from "@features/libido-blueprint/logic/report";
 
+import { reportTextsFromRows, type TextDbRow } from "@features/libido-blueprint/server/store";
 import PEOPLE from "./fixtures/report-profiles.json";
 import { MIA } from "./mia";
 
@@ -76,7 +78,7 @@ describe("a finished survey into the engine", () => {
     expect(mia.ch3.rarity).toBe("rarity Women|18-39|on high · off high (both beyond ±1 SD) women");
   });
 
-  it("men read the men's rows, and another gender the women's rows as people", () => {
+  it("men read the men's rows, and another gender the women's rows as other people", () => {
     const man = buildReport(
       engineProfile({ ...MIA, "INT.G": "man" }, scoreLibidoBlueprint({ ...MIA, "INT.G": "man" })),
       IDS
@@ -90,9 +92,43 @@ describe("a finished survey into the engine", () => {
       IDS
     );
     expect(other.ch3.dial).not.toMatch(/:men$/);
-    expect(other.ch2.norm_label).toBe("Compared with people aged 18 to 39");
+    expect(other.ch2.norm_label).toBe("Compared with other people aged 18 to 39");
     // The mean of 8% and 12%: 1 in 10.
-    expect(other.ch3.rarity).toMatch(/1 in 10 people/);
+    expect(other.ch3.rarity).toMatch(/1 in 10 other people/);
+  });
+
+  it("another gender reads a row's people version where it has one, and {women_men} as other people (S1)", () => {
+    const texts: ReportTexts = {
+      ...IDS,
+      blocks: new Map<string, TextRow>([
+        [
+          "C02-LINES-NORM",
+          { w: "Compared with women", m: "Compared with men", o: "Compared with other people" },
+        ],
+        ["C02-X", { w: "as most {women_men} do", m: null }],
+      ]),
+    };
+    expect(resolveText("W", texts, "C02-LINES-NORM")).toBe("Compared with women");
+    expect(resolveText("M", texts, "C02-LINES-NORM")).toBe("Compared with men");
+    expect(resolveText("O", texts, "C02-LINES-NORM")).toBe("Compared with other people");
+    expect(resolveText("O", texts, "C02-X")).toBe("as most other people do");
+  });
+
+  it("loads a row's :people text as its people version, in any order of rows", () => {
+    const W = { key: "report:C02-LINES-NORM", text: "Compared with women" };
+    const M = { key: "report:C02-LINES-NORM:men", text: "Compared with men" };
+    const O = { key: "report:C02-LINES-NORM:people", text: "Compared with other people" };
+    for (const rows of [
+      [W, M, O],
+      [O, M, W],
+      [M, O, W],
+    ]) {
+      expect(reportTextsFromRows(rows as TextDbRow[]).blocks.get("C02-LINES-NORM")).toEqual({
+        w: "Compared with women",
+        m: "Compared with men",
+        o: "Compared with other people",
+      });
+    }
   });
 
   it("without a partner, Part 6 never reaches the rules, and no gap question is read", () => {
