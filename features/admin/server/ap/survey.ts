@@ -130,6 +130,13 @@ export interface SurveyQuestions {
   /** When it went off again, or null: on, or never on. */
   detailsUntil: string | null;
   /**
+   * When the micro-rewards' switch first went on (switchSpell), kept once it is off, or null:
+   * never on, or unread. The Sheets section lists them from that day.
+   */
+  rewardsSince: string | null;
+  /** When it went off again, or null: on, or never on. */
+  rewardsUntil: string | null;
+  /**
    * What each question's median time, went back and skipped are read over beyond a funnel's own
    * runs (ap_survey_steps reads them per version, never per run), or null. "both orders": the old
    * and new orders' funnels in a range with runs in both, as a step doesn't record which order a
@@ -222,6 +229,10 @@ interface Steps {
   detailsSince?: string | null;
   /** When it went off again (switchSpell), or null: on, or never on. */
   detailsUntil?: string | null;
+  /** When the micro-rewards' switch first went on (switchSpell), or null. */
+  rewardsSince?: string | null;
+  /** When it went off again (switchSpell), or null: on, or never on. */
+  rewardsUntil?: string | null;
 }
 
 /** Version A's and B's own last screens: the newsletter question (16015) is both's. */
@@ -438,7 +449,7 @@ export function furthestAlong(
 async function fetchSteps(from: string, to: string): Promise<Steps> {
   const { since, until } = windowOf({ from, to });
   const s2From = Math.max(since.getTime(), Date.parse(SURVEY_2_TEST_START));
-  const [res, questions, buyers, answeredQ1, finishers, details] = await Promise.all([
+  const [res, questions, buyers, answeredQ1, finishers, details, rewards] = await Promise.all([
     supabaseFetch("/rest/v1/rpc/ap_survey_steps", {
       method: "POST",
       body: JSON.stringify({ p_from: from, p_to: to }),
@@ -496,6 +507,8 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
         }),
     // When the test of Survey 2.0's last questions was on (null: never, or unread).
     switchSpell("survey_2_details"),
+    // And the micro-rewards' (survey_2_micro_rewards).
+    switchSpell("survey_2_micro_rewards"),
   ]);
   if (!res.ok) throw new Error(`ap_survey_steps failed (${res.status})`);
   const raw = (await res.json()) as Partial<Steps> | null;
@@ -511,6 +524,8 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
       finishers && finishers.filter((r) => r.marketing_opt_in === true).map((r) => r.session_id),
     detailsSince: details?.since ?? null,
     detailsUntil: details?.until ?? null,
+    rewardsSince: rewards?.since ?? null,
+    rewardsUntil: rewards?.until ?? null,
   };
 }
 
@@ -810,6 +825,8 @@ export function buildSurveyQuestions(
       : null,
     detailsSince: steps.detailsSince ?? null,
     detailsUntil: steps.detailsUntil ?? null,
+    rewardsSince: steps.rewardsSince ?? null,
+    rewardsUntil: steps.rewardsUntil ?? null,
     pooled: pooledOver(new Set(armOf.values()), Boolean(steps.versions)),
     segment,
     blocked,

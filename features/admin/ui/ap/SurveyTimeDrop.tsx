@@ -198,24 +198,28 @@ export default function TimeDropSection({
           rows: [
             ...tip.rows,
             ...c.sheets.flatMap((s) =>
-              sheetTipRows(
-                s,
-                seen?.bySheet[s.id],
-                known,
-                data.sheets.from && sheetCountedFrom(s.id, data.range.from)
-              )
+              sheetTipRows(s, seen?.bySheet[s.id], known, sheetCountedFrom(s.id, data))
             ),
           ],
         };
+  // A micro-reward's pin has no number: it shows on its question once answered, before the next.
+  const micro = chart.cols.some((c) => c.sheets.some((s) => s.n === null));
   const pinKey = chart.cols.some((c) => c.sheets.length > 0)
-    ? [{ label: "Sheet, between questions", color: PIN, pin: true, info: "survey.sheets" }]
+    ? [
+        {
+          label: micro ? "Sheet or micro-reward, between questions" : "Sheet, between questions",
+          color: PIN,
+          pin: true,
+          info: "survey.sheets",
+        },
+      ]
     : [];
   return (
     <Card id="time-drop" labelledBy="h-td">
       <SectionHead
         id="h-td"
         title="Time and drop-out per question"
-        description={`Every question in ${ORDER_IN_WORDS[order ?? "survey"]}${pinKey.length ? ", with the numbered sheets where they sit between questions" : ""}. Hover a bar to see the question; click it to open it in Question detail.`}
+        description={`Every question in ${ORDER_IN_WORDS[order ?? "survey"]}${pinKey.length ? `, with the numbered sheets${micro ? " and the micro-rewards" : ""} where they sit between questions` : ""}. Hover a bar to see the question; click it to open it in Question detail.`}
       />
       {order && q && hasOrderChoice(q) && (
         <div className="flex flex-wrap items-center gap-2">
@@ -363,10 +367,11 @@ export function sheetTipRows(
   from: string | null = null
 ): Tip["rows"] {
   const meta = SHEET_NAMES[spot.id];
+  const label = spot.n === null ? `Then ${meta.name}` : `Then sheet ${spot.n} · ${meta.name}`;
   if (!known)
     return [
       {
-        label: `Then sheet ${spot.n} · ${meta.name}`,
+        label,
         value: "—",
         color: PIN,
         mark: "dashed",
@@ -376,7 +381,7 @@ export function sheetTipRows(
     ];
   return [
     {
-      label: `Then sheet ${spot.n} · ${meta.name}`,
+      label,
       value: `${fmt("count", f ? f.saw : 0)} saw it`,
       color: PIN,
       mark: "dashed",

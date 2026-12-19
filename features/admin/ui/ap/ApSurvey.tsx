@@ -1748,7 +1748,7 @@ function FunnelSection({
                     spot={spot}
                     figures={sheetsSeen?.bySheet[spot.id]}
                     known={sheetsKnown}
-                    from={data.sheets.from && sheetCountedFrom(spot.id, data.range.from)}
+                    from={sheetCountedFrom(spot.id, data)}
                   />
                 ))}
               </Fragment>
@@ -1947,6 +1947,8 @@ function SheetFunnelRow({
   const meta = SHEET_NAMES[spot.id];
   const bounce = sheetBounce(figures);
   const count = (n: number | undefined) => (known ? fmt("count", n ?? 0) : "—");
+  // A micro-reward has no number and isn't a sheet: it shows on its question once answered.
+  const what = spot.n === null ? "it" : "the sheet";
   return (
     <div
       role="row"
@@ -1959,22 +1961,23 @@ function SheetFunnelRow({
       </span>
       <span role="rowheader" className="flex flex-col gap-px px-3 py-2">
         <span className="text-[13px] font-bold leading-snug text-ap-ink">
-          Sheet {spot.n} · {meta.name}
+          {spot.n === null ? meta.name : `Sheet ${spot.n} · ${meta.name}`}
         </span>
         <a href="#sheets" className="text-[11px] font-semibold text-ap-violet">
-          Sheet {spot.where.charAt(0).toLowerCase() + spot.where.slice(1)}
+          {spot.n === null ? "Shown" : "Sheet"}{" "}
+          {spot.where.charAt(0).toLowerCase() + spot.where.slice(1)}
         </a>
         {from && <span className="text-[11px] text-ap-muted">Counted from {from}</span>}
       </span>
       <span
         role="cell"
-        title="Saw the sheet (it opened)"
+        title={spot.n === null ? "Saw it (it showed)" : "Saw the sheet (it opened)"}
         className="px-3 py-2 text-right text-[13px] tabular-nums"
       >
         {count(figures?.saw)}
       </span>
       <span role="cell" className="px-3 py-2 text-xs text-ap-muted">
-        saw the sheet
+        saw {what}
       </span>
       <span role="cell" className="px-3 py-2 text-right text-[13px] text-ap-muted">
         —
@@ -1984,14 +1987,14 @@ function SheetFunnelRow({
       </span>
       <span
         role="cell"
-        title="Left while the sheet was open"
+        title={`Left while ${what} showed`}
         className="px-3 py-2 text-right text-[13px] font-bold tabular-nums"
       >
         {count(figures?.leftOpen)}
       </span>
       <span
         role="cell"
-        title="Bounce rate: left while the sheet was open, of those it opened for"
+        title={`Bounce rate: left while ${what} showed, of those it showed for`}
         // The ink: the brighter red reads 4.49:1 on the sheet row's lilac (review, 22 Nov 2026).
         className={`px-3 py-2 text-right text-[13px] tabular-nums ${overFive(bounce) ? "font-bold text-ap-bad-ink" : "text-ap-body"}`}
       >
@@ -1999,7 +2002,7 @@ function SheetFunnelRow({
       </span>
       <span
         role="cell"
-        title="Median time the sheet stayed open"
+        title={`Median time ${what} showed`}
         className="px-3 py-2 text-right text-[13px] tabular-nums"
       >
         {fmt("mmss", figures?.medianMs ?? null)}
