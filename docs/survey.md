@@ -663,13 +663,14 @@ its switch is on.
     counts at that question.
   - **AP-Analytics.** The Survey page's "Micro-rewards test" section
     ([`micro-rewards-test.ts`](../features/admin/server/ap/micro-rewards-test.ts)) reads With
-    against Without, from the switch's first switch-on to its switch-off. Its main number is the
-    share of the runs that answered question 1 that reached question 10 (questions 1 to 10 are the
-    same in both halves), with lift, chance to beat, confidence and a verdict. Completion and the
-    paid pre-unlock rate of each half's finished surveys sit beside it. The runs with micro-rewards
-    get funnels in their own order, as pills in a "Micro-rewards test" row; Survey 2.0's and the
-    versions' pills keep the runs without them. The Sheets section lists the six from the switch-on,
-    and Science only in the funnels without them.
+    against Without over the runs begun while its switch was on: from its first switch-on to its
+    switch-off, leaving out each time it was off in between (`switchSpell` reads every change from
+    the admin page). Its main number is the share of the runs that answered question 1 that reached
+    question 10 (questions 1 to 10 are the same in both halves), with lift, chance to beat,
+    confidence and a verdict. Completion and the paid pre-unlock rate of each half's finished
+    surveys sit beside it. The runs with micro-rewards get funnels in their own order, as pills in a
+    "Micro-rewards test" row; Survey 2.0's and the versions' pills keep the runs without them. The
+    Sheets section lists the six from the switch-on, and Science only in the funnels without them.
   - **Apply before deploying.** `20261219120000_survey_2_micro_rewards.sql`: the switch's row (off)
     and `micro_rewards_arm()`. Its rollback is in `supabase/rollbacks/`.
 - **Sheets.** The same, at Mark's spots: Science after 02004, Trustpilot after 03013, the expert

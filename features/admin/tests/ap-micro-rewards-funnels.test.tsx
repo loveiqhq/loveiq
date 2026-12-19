@@ -55,7 +55,7 @@ const run = (sessionId: string, reached: string[], startedAt = BEGAN): DropoffRu
   device: null,
 });
 
-type Spell = { since: string; until: string | null } | null;
+type Spell = { since: string; until: string | null; gaps?: Array<[string, string]> } | null;
 const questionsOf = (
   runs: DropoffRun[],
   rewards: Spell = { since: ON, until: null },
@@ -69,6 +69,7 @@ const questionsOf = (
       orders: runs.map((r) => ({ s: r.sessionId, q: r.reached.slice(0, 6) })),
       rewardsSince: rewards?.since ?? null,
       rewardsUntil: rewards?.until ?? null,
+      rewardsGaps: rewards?.gaps ?? [],
       detailsSince: details?.since ?? null,
       detailsUntil: details?.until ?? null,
     },
@@ -91,6 +92,17 @@ describe("a Survey 2.0 run's half of the micro-rewards test", () => {
     expect(rewardsHalf(at("2026-12-24T11:59:00Z"), on, off)).toBe("on");
     expect(rewardsHalf(at(BEGAN), null)).toBe("off");
   });
+
+  it("is none for a run begun while the switch was off in between", () => {
+    const on = Date.parse(ON);
+    const gaps: Array<[number, number]> = [
+      [Date.parse("2026-12-22T09:00:00Z"), Date.parse("2026-12-23T09:00:00Z")],
+    ];
+    expect(rewardsHalf(at("2026-12-22T12:00:00Z"), on, null, gaps)).toBe("off");
+    // Before its switch-off, and from its switch-on again: the half its session draws.
+    expect(rewardsHalf(at("2026-12-22T08:59:00Z"), on, null, gaps)).toBe("on");
+    expect(rewardsHalf(at("2026-12-23T09:00:00Z"), on, null, gaps)).toBe("on");
+  });
 });
 
 describe("the funnels with micro-rewards", () => {
@@ -106,6 +118,16 @@ describe("the funnels with micro-rewards", () => {
 
   it("keep a run begun before the switch-on with Survey 2.0's, whatever it draws", () => {
     const q = questionsOf([run(ON1!, s2.slice(0, 20), "2026-12-21T08:00:00Z")]);
+    expect(q.survey2Rewards).toBeNull();
+    expect(q.survey2?.people).toBe(1);
+  });
+
+  it("keep a run begun while the switch was off in between with Survey 2.0's", () => {
+    const q = questionsOf([run(ON1!, s2.slice(0, 20), "2026-12-22T12:00:00Z")], {
+      since: ON,
+      until: null,
+      gaps: [["2026-12-22T09:00:00Z", "2026-12-23T09:00:00Z"]],
+    });
     expect(q.survey2Rewards).toBeNull();
     expect(q.survey2?.people).toBe(1);
   });

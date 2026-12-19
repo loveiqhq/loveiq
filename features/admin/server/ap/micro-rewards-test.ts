@@ -25,7 +25,13 @@ import { windowOf, type ApFilters } from "./filters";
 import { fmt } from "./format";
 import { switchSpell } from "./guide";
 import { ratio } from "./metrics";
-import { rewardsHalf, type RewardsTestCounts, type SurveyQuestions } from "./survey";
+import {
+  gapTimes,
+  rewardsHalf,
+  switchedOnAt,
+  type RewardsTestCounts,
+  type SurveyQuestions,
+} from "./survey";
 import { SURVEY_2_DAY } from "./survey2-test";
 import { proportionTest } from "./traffic";
 
@@ -108,7 +114,8 @@ function preOf(
   subs: SubFact[] | null,
   rows: RewardsRow[] | null,
   since: string,
-  until: string | null
+  until: string | null,
+  gaps: Array<[string, string]> | undefined
 ): Pick<MicroRewardsReadout, "pre" | "preWhy"> {
   if (!subs) return { pre: null, preWhy: "The finished surveys could not be read just now." };
   if (!rows)
@@ -118,18 +125,18 @@ function preOf(
     };
   const from = Date.parse(since);
   const to = until ? Date.parse(until) : null;
+  const offTimes = gapTimes(gaps);
   const rowOf = new Map(rows.map((r) => [r.id, r]));
-  const on: SubFact[] = [];
-  const off: SubFact[] = [];
+  const withThem: SubFact[] = [];
+  const without: SubFact[] = [];
   for (const s of subs) {
     const r = rowOf.get(s.id);
     if (r?.terms_version !== CONSENT_TERMS_VERSION_SURVEY_2) continue;
     if (s.pts || isPayToStartTracker(r.utm_tracker)) continue;
     const startedAt = Date.parse(s.startAt ?? "");
-    if (!(startedAt >= from && (to === null || startedAt < to))) continue;
-    (rewardsHalf({ sessionId: r.session_id ?? "", startedAt }, from, to) === "on" ? on : off).push(
-      s
-    );
+    if (!switchedOnAt(startedAt, from, to, offTimes)) continue;
+    const half = rewardsHalf({ sessionId: r.session_id ?? "", startedAt }, from, to, offTimes);
+    (half === "on" ? withThem : without).push(s);
   }
   const row = (label: string, xs: SubFact[]) => {
     const paid = xs.filter((s) => preBuysOf(s).length > 0).length;
@@ -143,7 +150,7 @@ function preOf(
         { label: "Paid pre-unlock", unit: "count", info: "survey.rewardsPreUnlock" },
         { label: "Paid pre-unlock rate", unit: "pct", info: "survey.rewardsPreUnlock" },
       ],
-      rows: [row(WITHOUT, off), row(WITH, on)],
+      rows: [row(WITHOUT, without), row(WITH, withThem)],
     },
     preWhy: null,
   };
@@ -157,7 +164,7 @@ function preOf(
 export function buildMicroRewardsTest(input: {
   questions: Pick<
     SurveyQuestions,
-    "rewardsTest" | "rewardsSince" | "rewardsUntil" | "blocked"
+    "rewardsTest" | "rewardsSince" | "rewardsUntil" | "rewardsGaps" | "blocked"
   > | null;
   questionsError: string | null;
   /** The finished surveys from the switch-on's day under the page's filters (subsIn); null when unread. */
@@ -232,6 +239,6 @@ export function buildMicroRewardsTest(input: {
     readoutWhy: null,
     verdict: `${WITH}: ${pctOf(on)} ${REACHED} ${countOf(on)}. Without: ${pctOf(off)} ${countOf(off)}. ${gapCall(t)}`,
     beside,
-    ...preOf(input.subs, input.rows, q.rewardsSince, q.rewardsUntil),
+    ...preOf(input.subs, input.rows, q.rewardsSince, q.rewardsUntil, q.rewardsGaps),
   };
 }
