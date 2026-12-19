@@ -223,14 +223,25 @@ export function dialNorms(g: Gender, age: AgeGroup): Record<DialOrSource, Norm> 
 export const itemNorm = (id: string, g: Gender, age: AgeGroup): Norm =>
   g === "other" ? mean2(n3(id, "women", age), n3(id, "men", age)) : n3(id, g, age);
 
-/** Desire-line norms, no age split. Another gender: the women's (L8). */
-export function lineNorms(g: Gender): Record<Line, Norm> {
-  const row = N2.find((r) => r[0] === (g === "men" ? "men" : "women"))!;
+function n2(g: NormGender): Record<Line, Norm> {
+  const row = N2.find((r) => r[0] === g)!;
   return {
     P: { mean: row[1]!, sd: row[2]! },
     O: { mean: row[3]!, sd: row[4]! },
     S: { mean: row[5]!, sd: row[6]! },
   };
+}
+
+/**
+ * Desire-line norms, no age split. Another gender: the mean of the women's and men's, as for the
+ * dials (Sanjin, 19 Dec 2026, S1: partner 37.08 (10.43), other people 9.28 (3.87), on your own
+ * 16.57 (8.11), rounded).
+ */
+export function lineNorms(g: Gender): Record<Line, Norm> {
+  if (g !== "other") return n2(g);
+  const w = n2("women");
+  const m = n2("men");
+  return { P: mean2(w.P, m.P), O: mean2(w.O, m.O), S: mean2(w.S, m.S) };
 }
 
 export interface RarityRow {

@@ -327,7 +327,8 @@ export function scoreLibidoBlueprint(answers: Answers): LibidoResult {
     off: mixLevel(brk.z),
     rareCorner: Math.abs(acc.z) > 1 && Math.abs(brk.z) > 1,
   };
-  // Another gender: the mean of the women's and men's shares, and "people" in the line (L8, R4).
+  // Another gender: the mean of the women's and men's shares, and "other people" in the line (L8, R4;
+  // Sanjin, 19 Dec 2026, S1).
   const rows = N4B.filter(
     (r) =>
       (gender === "other" || r.gender === gender) &&
@@ -341,7 +342,7 @@ export function scoreLibidoBlueprint(answers: Answers): LibidoResult {
         rows.reduce((sum, r) => sum + r.share, 0) / rows.length,
         mix.rareCorner,
         rows.some((r) => r.allAges),
-        gender === "other" ? "people" : gender
+        gender === "other" ? "other people" : gender
       )
     : null;
 

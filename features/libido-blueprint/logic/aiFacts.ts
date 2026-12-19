@@ -113,7 +113,7 @@ const PROTECT = [
 ];
 const OFF_KINDS = Object.keys(TURN_OFF);
 
-const people = (g: Gender) => (g === "W" ? "women" : g === "M" ? "men" : "people");
+const people = (g: Gender) => (g === "W" ? "women" : g === "M" ? "men" : "other people");
 const cap1 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const low1 = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -152,7 +152,15 @@ function rowText(texts: ReportTexts, g: Gender, id: string): string | null {
   const w = row?.w?.trim();
   if (!w || NOTE.test(w)) return null;
   const m = row?.m?.trim();
-  const t = g === "M" && m && !m.startsWith("(") ? (m.includes("…") ? menFragments(w, m) : m) : w;
+  const o = row?.o?.trim();
+  const t =
+    g === "M" && m && !m.startsWith("(")
+      ? m.includes("…")
+        ? menFragments(w, m)
+        : m
+      : g === "O" && o && !o.startsWith("(")
+        ? o
+        : w;
   return t.split("{women_men}").join(people(g));
 }
 
