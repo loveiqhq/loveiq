@@ -9,7 +9,9 @@ vi.mock("@shared/emails/mailer", () => ({
   getMailer: () => ({ emails: { send } }),
   sesKeysSet: () => true,
 }));
-vi.mock("@shared/observability/logger", () => ({ default: { error: vi.fn() } }));
+vi.mock("@shared/observability/logger", () => ({ default: { error: vi.fn(), info: vi.fn() } }));
+const undeliverable = vi.hoisted(() => vi.fn(async (_email: string) => false));
+vi.mock("@shared/emails/suppression", () => ({ isUndeliverable: undeliverable }));
 
 import {
   reportPaidEmail,
@@ -36,6 +38,17 @@ describe("Libido Blueprint emails", () => {
       await sendReportPaidEmail({ to: "a@b.co", name: null, amountText: "€6.99", responseId: "r1" })
     ).toBe(false);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("send nothing to an address that bounced hard or marked our mail as spam", async () => {
+    vi.stubEnv("LIBIDO_BLUEPRINT_EMAILS", "true");
+    undeliverable.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    expect(await sendReportReadyEmail(READY)).toBe(false);
+    expect(
+      await sendReportPaidEmail({ to: "a@b.co", name: null, amountText: "€6.99", responseId: "r1" })
+    ).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(undeliverable).toHaveBeenCalledWith("mia@example.com");
   });
 
   it("the first email carries the private link, from Applied Psychometrics, tagged", async () => {
