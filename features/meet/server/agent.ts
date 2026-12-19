@@ -10,7 +10,9 @@ import {
   deeperPrompt,
   missingFigures,
   recapPrompt,
-  FILLER,
+  FILLERS,
+  freshLine,
+  THINK_FILLERS,
   MODE_LINES,
   answerPrompt,
   briefMessage,
@@ -103,6 +105,8 @@ export interface AgentOptions {
   selfLabels: string[];
   /** Live tests: log every line heard from others (debug mode only). */
   debug?: boolean;
+  /** Today's birthday or work anniversary for someone, for their hello (occasions.ts). */
+  occasion?: (name: string) => string | null;
   /** False: never speak, answer in the chat. */
   voice?: boolean;
   settleMs?: number;
@@ -229,7 +233,6 @@ const CHANGE_START =
 /** Talk that sounds like a design idea, for an unasked draft. */
 const DESIGN_IDEA =
   /\b(?:we could|what if|how about|let'?s|maybe|idea|instead|redesign|new version|different|i'?d like|imagine|it should|it would be (?:nice|cool|better))\b/i;
-const THINK_FILLER = "Let me look into that.";
 const MAX_DRAFT_OFFERS = 2;
 const SHARING_IDLE_MS = 5 * 60_000;
 const SHARING_FOLLOW_MS = 90_000;
@@ -336,11 +339,12 @@ export function gatheringPrompt(): string {
   );
 }
 
-export function greetingPrompt(name: string): string {
+export function greetingPrompt(name: string, occasion?: string | null): string {
   const first = name.trim().split(/\s+/)[0]!;
   return [
     `GREETING. ${first} just joined the call; the picture is their camera.`,
     `Say one short, warm hello to ${first} by first name, like a friendly colleague: spoken, at most 20 words.`,
+    ...(occasion ? [occasion] : []),
     "If something in their background or setting is nice to notice, or they clearly have a new look, add one light, kind remark about it.",
     "Never comment on their body, face, weight, age, health or anything that could embarrass them, and nothing negative.",
     "If nothing stands out, just greet them and ask how their day is going. Reply with the spoken line only.",
@@ -377,6 +381,9 @@ export function createAgent(o: AgentOptions) {
   const bornAt = now();
   let awaiting: { speaker: string; until: number } | null = null;
   let engaged: { speaker: string; until: number; closing?: boolean } | null = null;
+  // the last fillers said, so the next one is a different line
+  let lastFiller: string | null = null;
+  let lastThink: string | null = null;
   let lastAnswer: string | null = null;
   let floor: { d: Delivery; since: number } | null = null;
   let toldMuted = false;
@@ -545,7 +552,7 @@ export function createAgent(o: AgentOptions) {
       let line = plain;
       if (img) {
         const a = await o.answerer
-          .ask(greetingPrompt(names[0]!), undefined, [img])
+          .ask(greetingPrompt(names[0]!, o.occasion?.(names[0]!)), undefined, [img])
           .catch(() => null);
         if (a && !a.isError && a.text.trim()) line = a.text.trim();
       }
@@ -652,7 +659,7 @@ export function createAgent(o: AgentOptions) {
     let gap: Promise<boolean> | null = null;
     const speak = (s: string) => {
       if (!voiced() || muted) return;
-      if (s !== FILLER && firstSpokenAt === null) firstSpokenAt = now();
+      if (!FILLERS.includes(s) && firstSpokenAt === null) firstSpokenAt = now();
       gap ??= waitForGap();
       if (!started_talking) {
         started_talking = true;
@@ -665,7 +672,10 @@ export function createAgent(o: AgentOptions) {
     };
     const filler =
       voiced() && !muted && !viaChat
-        ? setTimeout(() => !started_talking && speak(FILLER), o.fillerAfterMs ?? 900)
+        ? setTimeout(
+            () => !started_talking && speak((lastFiller = freshLine(FILLERS, lastFiller))),
+            o.fillerAfterMs ?? 900
+          )
         : null;
     try {
       const pre = prefetched.get(speaker);
@@ -715,7 +725,7 @@ export function createAgent(o: AgentOptions) {
       const asker = deepThink ? o.thinker! : o.answerer;
       if (deepThink && voiced() && !muted)
         filler2 = setTimeout(() => {
-          if (!gotText) speak(THINK_FILLER);
+          if (!gotText) speak((lastThink = freshLine(THINK_FILLERS, lastThink)));
         }, 6_000);
       const splitter = createSentenceSplitter();
       const a = await asker.ask(
@@ -1356,6 +1366,9 @@ export function createAgent(o: AgentOptions) {
         if (lastText.get(b.id) === b.text) continue;
         lastText.set(b.id, b.text);
         transcript.push({ blockId: b.id, speaker: b.speaker, text: b.text, at });
+        // live tests only (debug): every change to a caption block, to see how Meet splits a sentence
+        if (o.debug)
+          log({ type: "caption", block: b.id, speaker: b.speaker, tail: b.text.slice(-80) });
         if (isSelf(b.speaker)) continue;
         lastHumanAt = at;
         if (paused) continue;

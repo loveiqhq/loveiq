@@ -39,12 +39,14 @@ import { createAgent } from "@features/meet/server/agent";
 import { createBrainClient } from "@features/meet/server/brain";
 import { buildBrief, parseCommitments } from "@features/meet/server/brief";
 import { weatherLine } from "@features/meet/server/weather";
+import { occasionFor, type Occasion } from "@features/meet/server/occasions";
 import { callSummary } from "@features/meet/server/calls";
 import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
   followUpPrompt,
-  FILLER,
+  FILLERS,
+  THINK_FILLERS,
   INTRO_CHAT,
   INTRO_SPOKEN,
   answerSystemPrompt,
@@ -57,6 +59,17 @@ import { speakable } from "@features/meet/server/speakable";
 import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
+/** Birthdays and work anniversaries: a private file on this Mac, never in the repository. */
+const occasions = ((): Occasion[] => {
+  try {
+    return (
+      (JSON.parse(readFileSync(join(DIR, "people.json"), "utf8")) as { people?: Occasion[] })
+        .people ?? []
+    );
+  } catch {
+    return [];
+  }
+})();
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 const BRAIN_URL = "https://www.loveiq.org/api/mcp";
 /** ElevenLabs "Sarah": American, reassuring and confident; a female voice (Eman, 15 Dec). */
@@ -64,7 +77,8 @@ const VOICE = "EXAVITQu4vr4xnSDxMaL";
 const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
 /** Said often: made once at start, played from memory with no wait. */
 const CACHED = [
-  FILLER,
+  ...FILLERS,
+  ...THINK_FILLERS,
   "Yes?",
   "Sure, I'll put it in the chat.",
   "Hi!",
@@ -73,7 +87,6 @@ const CACHED = [
   "Give me a minute.",
   "Done.",
   "May I share my screen?",
-  "Let me look into that.",
 ];
 
 const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
@@ -526,6 +539,7 @@ async function main() {
     mode,
     names: ["jarvis"],
     debug: existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")),
+    occasion: (n: string) => occasionFor(n, new Date(), occasions),
     selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
     voice,
     log,
