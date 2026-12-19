@@ -298,6 +298,8 @@ export default function LibidoBlueprintSurvey({
   const [stage, setStage] = useState<Stage>("intro");
   /** When "I agree" was pressed: stored with the answers (L14). */
   const [consentAt, setConsentAt] = useState<string | null>(null);
+  /** The kept draft "Continue" picks up once its reader has agreed again. */
+  const [resumeFrom, setResumeFrom] = useState<Draft | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
   /** Mira's support words, by the AI question they answer, when she asked nothing. */
   const [notes, setNotes] = useState<Notes>({});
@@ -379,7 +381,8 @@ export default function LibidoBlueprintSurvey({
   }, []);
 
   // Once Pause was pressed, the draft keeps up: the answers, the screen (past Mira's words, which it
-  // doesn't keep), when consent was given and the State of Desire tick. Nothing else.
+  // doesn't keep) and when consent was given. Nothing else: not the State of Desire tick, which on a
+  // shared device the next person never gave.
   useEffect(() => {
     if (!keepDraft || !consentAt || (stage !== "survey" && stage !== "paused")) return;
     const at = screens.slice(pos).find((s) => s.kind !== "note");
@@ -387,9 +390,8 @@ export default function LibidoBlueprintSurvey({
       answers,
       at: at ? keyOf(at) : "details",
       consentAt,
-      ...(stateOfDesire && { stateOfDesire: true as const }),
     });
-  }, [keepDraft, stage, screens, pos, answers, consentAt, stateOfDesire]);
+  }, [keepDraft, stage, screens, pos, answers, consentAt]);
 
   const stopTimer = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -565,7 +567,7 @@ export default function LibidoBlueprintSurvey({
     track("libido_blueprint_resume", { via: "pause" });
   }
 
-  /** "Continue" on a draft kept on this device: its answers, consent, tick and screen. */
+  /** "Continue" on a draft kept on this device, once its reader agreed again: its answers and screen. */
   function pickUp(d: Draft) {
     const restored = screensFor(items, d.answers, {});
     const at = Math.max(
@@ -578,8 +580,6 @@ export default function LibidoBlueprintSurvey({
       if (seen) seenSheets.current.add(seen);
     }
     setAnswers(d.answers);
-    setConsentAt(d.consentAt);
-    setStateOfDesire(d.stateOfDesire === true);
     setPos(at);
     setKeepDraft(true);
     setDraft(null);
@@ -614,11 +614,19 @@ export default function LibidoBlueprintSurvey({
         onView={() => track("libido_blueprint_consent_view")}
         onAgree={() => {
           setConsentAt(new Date().toISOString());
+          if (resumeFrom) {
+            pickUp(resumeFrom);
+            setResumeFrom(null);
+            return;
+          }
           setStage("survey");
           setPos(0);
           track("libido_blueprint_start");
         }}
-        onReturn={() => setStage("intro")}
+        onReturn={() => {
+          setResumeFrom(null);
+          setStage("intro");
+        }}
       />
     );
 
@@ -805,10 +813,22 @@ export default function LibidoBlueprintSurvey({
             </ul>
             {draft ? (
               <div className="flex flex-col gap-3">
-                <p className="text-[15px] font-semibold text-ap-ink">
-                  Your answers so far are kept on this device.
+                <p className="text-[15px] text-ap-ink">
+                  <span className="font-semibold">
+                    Your answers so far are kept on this device.
+                  </span>{" "}
+                  Not yours? Start over removes them.
                 </p>
-                <button type="button" className={cta} onClick={() => pickUp(draft)}>
+                {/* Whoever continues agrees first: on a shared device it may be someone else. */}
+                <button
+                  type="button"
+                  className={cta}
+                  onClick={() => {
+                    setResumeFrom(draft);
+                    setStage("consent");
+                    window.scrollTo(0, 0);
+                  }}
+                >
                   Continue
                   <ArrowRight />
                 </button>
@@ -841,7 +861,7 @@ export default function LibidoBlueprintSurvey({
               Paused
             </h1>
             <p id="lb-paused-kept" className="text-[17px]">
-              Your answers so far are kept on this device for up to 7 days.
+              Your answers so far are kept on this device, so you can pick up within 7 days.
             </p>
             {/* Focus on Resume: the Pause button that had it is gone. */}
             <button

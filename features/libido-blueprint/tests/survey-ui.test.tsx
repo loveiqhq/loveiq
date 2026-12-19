@@ -480,15 +480,20 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
 
-  it("coming back offers Continue, which restores the screen and the answers", async () => {
+  it("coming back offers Continue, which asks for consent again, then restores the screen and the answers", async () => {
     keep({ answers: { "T.G": "woman", "INT.A": 30 }, at: "T.P" });
     const user = userEvent.setup();
     render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
     expect(await screen.findByText("Your answers so far are kept on this device.")).toBeVisible();
+    // On a shared device the next person may not be the one who paused.
+    expect(screen.getByText("Not yours? Start over removes them.")).toBeVisible();
     expect(screen.queryByRole("button", { name: /^start$/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(screen.getByText("Do you have a regular sexual partner?")).toBeInTheDocument();
+    // Whoever continues gives their own consent: the draft's isn't reused.
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    expect(await screen.findByText("Do you have a regular sexual partner?")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Question 3 of 5" })).toBeInTheDocument();
     expect(track).toHaveBeenCalledWith("libido_blueprint_resume", { via: "draft", item: "T.P" });
     await user.click(screen.getByRole("button", { name: "Previous" }));
@@ -522,8 +527,9 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
   });
 
-  it("a submit with a picked-up draft sends its consent time and tick, then clears it", async () => {
-    const consentAt = keep({ answers: {}, at: "details", stateOfDesire: true });
+  it("a submit with a picked-up draft sends the new consent time, never the draft's or its tick, then clears it", async () => {
+    // A tick kept by an older page: whoever continues didn't give it.
+    const oldConsentAt = keep({ answers: {}, at: "details", stateOfDesire: true });
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ success: true, reportUrl: "/libido-blueprint/report/abc" }), {
         status: 200,
@@ -541,9 +547,17 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
       const user = userEvent.setup();
       render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
       await user.click(await screen.findByRole("button", { name: "Continue" }));
+      for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+      await user.click(screen.getByRole("button", { name: "I agree" }));
+      await screen.findByRole("textbox", {
+        name: "What’s your email? Feel free to use an anonymous one.",
+      });
       await fillDetails(user);
       await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/libido-blueprint/report/abc"));
-      expect(sentBody(fetchMock)).toMatchObject({ consentAt, stateOfDesire: true });
+      const sent = sentBody(fetchMock);
+      expect(sent.consentAt).not.toBe(oldConsentAt);
+      expect(Date.now() - Date.parse(sent.consentAt)).toBeLessThan(60_000);
+      expect(sent).not.toHaveProperty("stateOfDesire");
       expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
     } finally {
       Object.defineProperty(window, "location", { value: original, configurable: true });
