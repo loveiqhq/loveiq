@@ -1,0 +1,273 @@
+"use client";
+
+/**
+ * The Libido Blueprint's short screens between questions (Survey Spec v1.4, Flow "Short screens";
+ * words and layout from the survey beta on the Master File): a research fact after B1.2 and an
+ * expert's words before C.4. They ask nothing: Keep going, the scrim, Esc or a swipe down all
+ * carry on. Built on the main survey's sheet shell, so they move and close as its sheets do.
+ *
+ * And the report map right before the details screen (Flow 9b, board RW-SC-6), and the State of
+ * Desire offer after C7 (board RW-SC-4): the main survey's own sheet, whose board this one copies,
+ * with its true numbers (2,369 participants, where the board says +2.500). Its tick is consent to an
+ * email with a 5€ off code: it goes with the answers and is kept with the details. Not built yet, on
+ * purpose: the review (its Trustpilot words are still placeholders on the canvas).
+ */
+import Image from "next/image";
+import { useId, useRef, type FC, type ReactNode, type RefObject } from "react";
+
+import { GradientText, IconTile, KeepGoingButton } from "@features/survey/ui/sheets/parts";
+import SurveySheetShell, {
+  SheetGrabber,
+  type SheetDismissVia,
+} from "@features/survey/ui/sheets/SurveySheetShell";
+
+export { DesireSheet } from "@features/survey/ui/sheets/InfoSheets";
+
+export type LibidoSheetId = "research" | "expert" | "desire" | "reportmap";
+
+/**
+ * Which sheet opens as a person moves on from a question: after B1.2, after C.3 (so before C.4),
+ * after C7 (the body-worry question), and after END.3, the last closing question (so right before
+ * the details screen).
+ */
+export const SHEET_AFTER: Readonly<Record<string, LibidoSheetId>> = {
+  "B1.2": "research",
+  "C.3": "expert",
+  C7: "desire",
+  "END.3": "reportmap",
+};
+
+interface SheetProps {
+  open: boolean;
+  onClose: (via: SheetDismissVia | "keep_going") => void;
+}
+
+const HEADING =
+  "font-serif text-[20px] font-medium leading-[1.2] tracking-[-0.2px] text-[#161021] outline-none [text-wrap:balance]";
+
+function Frame({
+  open,
+  onClose,
+  sheet,
+  titleId,
+  headingRef,
+  children,
+}: SheetProps & {
+  sheet: LibidoSheetId;
+  titleId: string;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  children: ReactNode;
+}) {
+  return (
+    <SurveySheetShell
+      open={open}
+      rootAttributes={{ "data-libido-sheet": sheet }}
+      labelledBy={titleId}
+      initialFocusRef={headingRef}
+      scrimLabel="Continue the survey"
+      onDismiss={(via) => onClose(via)}
+      exitOnClose
+      panelClassName="gap-[14px]"
+    >
+      <SheetGrabber />
+      {children}
+      <KeepGoingButton onPress={() => onClose("keep_going")} />
+    </SurveySheetShell>
+  );
+}
+
+const FlaskIcon: FC = () => (
+  <svg
+    width="15"
+    height="15"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <path d="M9 3h6" />
+    <path d="M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21.5h11.6a2 2 0 0 0 1.7-3L14 9V3" />
+    <path d="M7 15h10" />
+  </svg>
+);
+
+/** Short screen 1, after B1.2: low desire is common, so people feel normal and keep going. */
+export const ResearchSheet: FC<SheetProps> = (props) => {
+  const titleId = useId();
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  return (
+    <Frame {...props} sheet="research" titleId={titleId} headingRef={headingRef}>
+      <div className="flex items-center gap-[10px]">
+        <IconTile>
+          <FlaskIcon />
+        </IconTile>
+        <h2 id={titleId} ref={headingRef} tabIndex={-1} className={HEADING}>
+          Low desire can be <GradientText>situational</GradientText>
+        </h2>
+      </div>
+      <p className="font-serif text-[19px] leading-[26px] text-[#161021]">
+        <GradientText>34%</GradientText> of women and <GradientText>15%</GradientText> of men went 3
+        months or more without interest in sex in the past year.
+        <span className="mt-2 block font-sans text-[12px] leading-[17px] text-[#6b6678]">
+          Mitchell, Natsal-3, The Lancet · 15,000 people
+        </span>
+      </p>
+    </Frame>
+  );
+};
+
+/** Short screen 3, before C.4: an expert says the questions connect in the end, for the long middle. */
+export const ExpertSheet: FC<SheetProps> = (props) => {
+  const titleId = useId();
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  return (
+    <Frame {...props} sheet="expert" titleId={titleId} headingRef={headingRef}>
+      <div className="flex items-center gap-[14px]">
+        <div className="h-16 w-16 flex-none rounded-full bg-gradient-to-br from-[#fe6839] via-[#bf66d9] to-[#958ef6] p-[2.5px]">
+          <div className="h-full w-full overflow-hidden rounded-full border-[3px] border-white bg-[#f4effd]">
+            <Image
+              src="/academic/dijana-avatar.jpg"
+              alt="Dr. Dijana Galijašević"
+              width={64}
+              height={64}
+              className="h-full w-full object-cover"
+            />
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2
+            id={titleId}
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-[15px] font-bold leading-5 text-[#161021] outline-none"
+          >
+            Dr. Dijana Galijašević
+          </h2>
+          <p className="text-[13px] leading-[18px] text-[#4a4558]">
+            Business Ethics &amp; Social Science
+          </p>
+          <p className="text-[12px] leading-4 text-[#6b6678]">HHL &amp; ESADE</p>
+        </div>
+      </div>
+      <blockquote className="border-l-2 border-[#9d8ad7] pl-[14px] font-serif text-[18px] leading-[26px] text-[#161021]">
+        “Not every question made sense to me at first, but in the end{" "}
+        <GradientText>all the dots connected</GradientText>.”
+      </blockquote>
+    </Frame>
+  );
+};
+
+const LockIcon: FC<{ size?: number; color?: string }> = ({ size = 11, color = "#795fc8" }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke={color}
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    focusable="false"
+    className="flex-none"
+  >
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </svg>
+);
+
+/** The report's chapters as the map lists them (Flow 9b; the reasons chapter's name since 17 Dec). */
+const MAP_FREE = [
+  "Your profile",
+  "How your libido works",
+  "Where your desire goes",
+  "What’s getting in the way",
+];
+const MAP_LOCKED = [
+  "What turns you on",
+  "What turns you off",
+  "What’s behind it",
+  "What it doesn’t point to",
+  "What’s in the way",
+  "Your next step",
+  "Track your change",
+  "Sources",
+];
+
+/** Short screen 5, right before the details screen: what the free and the full report hold. */
+export const ReportMapSheet: FC<SheetProps> = (props) => {
+  const titleId = useId();
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  return (
+    <Frame {...props} sheet="reportmap" titleId={titleId} headingRef={headingRef}>
+      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={`${HEADING} text-[22px]`}>
+        Only <GradientText>3 questions left</GradientText> to unlock your results.{" "}
+        <GradientText>This is waiting:</GradientText>
+      </h2>
+      <div className="flex items-center gap-4">
+        <div className="w-[176px] flex-none rounded-[18px] border border-[#e9e6ee] bg-white px-[10px] pb-3 pt-3 shadow-[0_10px_32px_rgba(22,16,33,0.14)]">
+          <p className="text-[7.5px] font-bold uppercase leading-[13px] tracking-[0.8px] text-[#5f6675]">
+            Your desire profile
+          </p>
+          <div className="relative mt-1 rounded-[10px] border border-[#e9e6ee] bg-[#f3ecff] py-1">
+            <span className="absolute -top-[7px] right-2 rounded-full bg-[#e3f3ea] px-1.5 py-0.5 text-[8px] font-bold leading-[11px] text-[#2e7d5b]">
+              Free
+            </span>
+            <ul>
+              {MAP_FREE.map((c) => (
+                <li
+                  key={c}
+                  className="flex h-[27px] items-center pl-[14px] text-[10px] font-semibold text-[#161021]"
+                >
+                  {c}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <p className="mt-3 text-[7.5px] font-bold uppercase leading-[13px] tracking-[0.8px] text-[#5f6675]">
+            Full report
+          </p>
+          <ul>
+            {MAP_LOCKED.map((c, i) => (
+              <li
+                key={c}
+                className={`flex h-[30px] items-center justify-between gap-1.5 pl-[14px] pr-[7px] text-[10px] text-[#3f3a4d] ${i ? "border-t border-[#e9e6ee]" : ""}`}
+              >
+                <span>{c}</span>
+                <LockIcon />
+                <span className="sr-only">(in the full report)</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-5">
+          <p className="font-serif text-[#161021]">
+            <span className="block text-[24px] font-medium leading-[28px]">2 parts,</span>
+            <span className="block text-[18px] leading-[23px]">12 sections</span>
+          </p>
+          <div className="flex flex-col gap-1.5">
+            <span className="self-start rounded-full bg-[#e3f3ea] px-2.5 py-[3px] text-[11px] font-bold text-[#2e7d5b]">
+              Free
+            </span>
+            <p className="text-[13px] leading-[19px] text-[#4a4558]">
+              Your profile, how your desire compares with others, where it’s heading now and what
+              may be holding it back.
+            </p>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <LockIcon size={18} color="#6b6678" />
+            <p className="text-[13px] leading-[19px] text-[#4a4558]">
+              The <strong className="font-bold text-[#161021]">full report</strong> shows exactly
+              what turns you on and off, reveals the reasons behind what’s holding your desire back,
+              and shows you the next steps that fit you.
+            </p>
+          </div>
+        </div>
+      </div>
+    </Frame>
+  );
+};

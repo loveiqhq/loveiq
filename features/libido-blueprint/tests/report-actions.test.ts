@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+/**
+ * The report's last-page buttons (ui/report/actions.ts): the Body Confidence card opens the guide that
+ * exists, a promise is stored against this report by its own address, and every press is an event.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
+vi.mock("@shared/http/csrf-client", () => ({ getCsrfToken: () => "csrf" }));
+
+import { track } from "@features/analytics/client";
+import {
+  BODY_CONFIDENCE_GUIDE,
+  EXPLORE_ASSESSMENTS,
+  nextStepAction,
+  remindAction,
+} from "@features/libido-blueprint/ui/report/actions";
+
+const TOKEN = "B".repeat(32);
+const assign = vi.fn();
+const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.history.replaceState(null, "", `/libido-blueprint/report/${TOKEN}#12`);
+  vi.stubGlobal("fetch", fetchMock);
+  vi.spyOn(window, "location", "get").mockReturnValue({
+    ...window.location,
+    pathname: `/libido-blueprint/report/${TOKEN}`,
+    assign,
+  } as Location);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+/** The body of the one request sent. */
+const sent = () => JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body));
+
+describe("the report's last-page buttons", () => {
+  it("the Body Confidence card opens the guide's own page, and stores nothing", () => {
+    nextStepAction({ kind: "guide", guide: "BC", price: "€3,99" });
+    expect(assign).toHaveBeenCalledWith(BODY_CONFIDENCE_GUIDE);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(track).toHaveBeenCalledWith("libido_next_step_guide", { guide: "BC", price: "€3,99" });
+  });
+
+  it("the guide that isn't written yet is kept with its price", () => {
+    nextStepAction({ kind: "guide", guide: "NP", price: "€9,99" });
+    expect(assign).not.toHaveBeenCalled();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/libido-blueprint/request");
+    expect(new Headers(init.headers).get("x-csrf-token")).toBe("csrf");
+    expect(sent()).toEqual({ token: TOKEN, kind: "novelty_guide", on: true, price: "€9,99" });
+  });
+
+  it("the coming-soon cards: therapist (A) and the stress guide (B), on and off", () => {
+    nextStepAction({ kind: "soon", key: "A", on: true });
+    expect(sent()).toEqual({ token: TOKEN, kind: "therapist", on: true });
+    fetchMock.mockClear();
+    nextStepAction({ kind: "soon", key: "B", on: false });
+    expect(sent()).toEqual({ token: TOKEN, kind: "stress_guide", on: false });
+    expect(track).toHaveBeenCalledWith("libido_next_step_notify", { card: "B", on: false });
+  });
+
+  it("explore opens LoveIQ's own test", () => {
+    nextStepAction({ kind: "explore" });
+    expect(assign).toHaveBeenCalledWith(EXPLORE_ASSESSMENTS);
+  });
+
+  it("the retake reminder is stored with its day, and taken off", () => {
+    remindAction(new Date(2027, 0, 15));
+    expect(sent()).toEqual({
+      token: TOKEN,
+      kind: "retake_reminder",
+      on: true,
+      remindOn: "2027-01-15",
+    });
+    fetchMock.mockClear();
+    remindAction(null);
+    expect(sent()).toEqual({ token: TOKEN, kind: "retake_reminder", on: false });
+    expect(track).toHaveBeenLastCalledWith("libido_retake_reminder", { set: false });
+  });
+
+  it("sends nothing from a page that isn't a report", () => {
+    vi.spyOn(window, "location", "get").mockReturnValue({
+      ...window.location,
+      pathname: "//evil.com/libido-blueprint/report/x",
+      assign,
+    } as Location);
+    remindAction(new Date(2027, 0, 15));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

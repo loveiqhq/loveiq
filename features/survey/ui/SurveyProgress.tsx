@@ -9,6 +9,8 @@ interface SurveyProgressProps {
   total: number;
   /** The whole survey's minutes: Survey 2.0's own (SURVEY_2_MINUTES), the classic survey's by default. */
   totalMinutes?: number;
+  /** Minutes left, worked out by the caller (the Libido Blueprint: screens left × 8 seconds). */
+  minutes?: number;
 }
 
 /**
@@ -62,10 +64,15 @@ const ClockIcon: FC = () => (
  * MIN" runs into the box's right padding, as the frame's own sample does; it still
  * ends about 8px short of the bar.
  */
-const SurveyProgress: FC<SurveyProgressProps> = ({ index, total, totalMinutes }) => {
+const SurveyProgress: FC<SurveyProgressProps> = ({
+  index,
+  total,
+  totalMinutes,
+  minutes: given,
+}) => {
   const percent = progressPercent(index, total);
   const position = Math.min(index + 1, total);
-  const minutes = minutesLeft(index, total, totalMinutes);
+  const minutes = given ?? minutesLeft(index, total, totalMinutes);
 
   return (
     <div className="flex flex-col gap-[5px] sm:flex-row sm:items-center sm:gap-[13px]">

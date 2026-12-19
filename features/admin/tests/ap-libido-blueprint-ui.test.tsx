@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { parseFilters } from "@features/admin/server/ap/filters";
+import {
+  buildLibidoBlueprintPage,
+  MISSING,
+  type LibidoReads,
+} from "@features/admin/server/ap/libido-blueprint";
+
+const view = vi.hoisted(() => ({ payload: null as unknown, bar: null as unknown }));
+vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
+  useAdminFetch: () => ({ data: view.payload, loading: false, error: null, refetch: () => {} }),
+}));
+vi.mock("@features/admin/ui/ap/useApFilters", () => ({ useApFilters: () => ({ params: {} }) }));
+vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({
+  default: (props: unknown) => {
+    view.bar = props;
+    return null;
+  },
+}));
+
+import ApLibidoBlueprint from "@features/admin/ui/ap/ApLibidoBlueprint";
+import { activeKey, navHref, NAV } from "@features/admin/ui/ap/nav";
+
+const TODAY = "2026-12-19";
+const READS: LibidoReads = {
+  surveys: [
+    {
+      day: "2026-12-08",
+      unlockedAt: "2026-12-08T10:00:00Z",
+      retake: false,
+      newsletter: true,
+      requests: [{ kind: "novelty_guide", priceCents: 399 }],
+    },
+    { day: "2026-12-09", unlockedAt: null, retake: true, newsletter: false, requests: [] },
+  ],
+  checkouts: [
+    {
+      report: "r-1",
+      startDay: "2026-12-08",
+      paidDay: "2026-12-08",
+      status: "paid",
+      option: "fair",
+      paidCents: 699,
+    },
+  ],
+};
+const payload = (reads: LibidoReads | null = READS) =>
+  buildLibidoBlueprintPage({
+    reads,
+    filters: parseFilters({ period: "custom", from: "2026-12-08", to: "2026-12-14" }, TODAY),
+    today: TODAY,
+    now: new Date("2026-12-19T09:00:00Z"),
+  });
+
+/** A table's rows under its header, as the reader sees them. */
+const rowsOf = (name: string) =>
+  within(screen.getByRole("table", { name }))
+    .getAllByRole("row")
+    .slice(1)
+    .map((r) =>
+      [...r.querySelectorAll('[role="rowheader"], [role="cell"]')].map((c) => c.textContent?.trim())
+    );
+
+afterEach(cleanup);
+
+describe("the Libido Blueprint page", () => {
+  it("draws its header, a filter bar where only the period applies, and nine tiles with their info", () => {
+    view.payload = payload();
+    render(<ApLibidoBlueprint />);
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toBe(
+      "Reports/Libido Blueprint"
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Libido Blueprint" })).toBeTruthy();
+    expect(view.bar).toEqual({
+      fixed: ["assessment", "funnel", "source", "device", "tier", "visitor"],
+      fixedNote:
+        "The Libido Blueprint is a product of its own, so only the period applies: its tables carry no funnel, source, device, tier or visitor.",
+    });
+    for (const label of [
+      "Surveys finished",
+      "Checkouts started",
+      "Reports unlocked",
+      "Unlock rate",
+      "Revenue",
+      "Average paid",
+      "Refunds",
+      "Newsletter opt-ins",
+      "Retakes",
+    ])
+      expect(screen.getAllByRole("button", { name: `About ${label}` }).length).toBeGreaterThan(0);
+    expect(screen.getByText("50.0%")).toBeTruthy();
+    expect(screen.getByText("1 of 2 finished surveys")).toBeTruthy();
+    expect(screen.getByText("from 1 payment")).toBeTruthy();
+    // Section headings carry their own info.
+    expect(screen.getByRole("button", { name: "About Price picks" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "About Requests from the report" })).toBeTruthy();
+  });
+
+  it("tables the price picks, the requests and the guide's prices", () => {
+    view.payload = payload();
+    render(<ApLibidoBlueprint />);
+    expect(rowsOf("Price pick")).toEqual([
+      ["€6.99 (fair)", "1", "1", "€6.99"],
+      ["€3.99 (tight399)", "0", "0", "€0.00"],
+      ["€19.99 (support)", "0", "0", "€0.00"],
+      ["Own amount (custom)", "0", "0", "€0.00"],
+    ]);
+    expect(rowsOf("Request")).toEqual([
+      ["Retake reminder", "0"],
+      ["Stress guide, notify me", "0"],
+      ["Therapist card, notify me", "0"],
+      ["Novelty and Play guide", "1"],
+    ]);
+    expect(rowsOf("Price chosen")).toEqual([["€3.99", "1"]]);
+    expect(screen.getByText("Average €3.99 over 1 request with a price.")).toBeTruthy();
+  });
+
+  it("says the tables aren't on this database instead of drawing zeros", () => {
+    view.payload = payload(null);
+    render(<ApLibidoBlueprint />);
+    expect(screen.getByText(MISSING)).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("button", { name: "About Surveys finished" })).toBeNull();
+  });
+});
+
+describe("the sidebar", () => {
+  it("lists Libido Blueprint under Reports, after Meet bot, and lights it on its page", () => {
+    const reports = NAV.find((g) => g.title === "Reports")!.items;
+    expect(reports.map((x) => x.key)).toEqual([
+      "focus",
+      "emails",
+      "optins",
+      "meetbot",
+      "libido",
+      "promo",
+    ]);
+    const item = reports[4]!;
+    expect(item).toMatchObject({
+      label: "Libido Blueprint",
+      href: "/admin/ap/libido-blueprint",
+      level: 1,
+    });
+    expect(item.badge).toBeUndefined();
+    expect(activeKey("/admin/ap/libido-blueprint")).toBe("libido");
+    expect(activeKey("/admin/ap/libido-blueprint/")).toBe("libido");
+    // A report page: the period travels with its link.
+    expect(navHref(item, "?period=90d")).toBe("/admin/ap/libido-blueprint?period=90d");
+  });
+});

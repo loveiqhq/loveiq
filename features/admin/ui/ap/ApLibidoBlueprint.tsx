@@ -1,0 +1,100 @@
+"use client";
+
+import type { LibidoBlueprintPayload } from "@features/admin/server/ap/libido-blueprint";
+import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
+import { isProductionSite } from "@shared/env/is-non-prod-deploy";
+
+import ApFilterBar from "./ApFilterBar";
+import { bucketTitles } from "./hover";
+import {
+  Busy,
+  Card,
+  DataTable,
+  Failed,
+  KpiTileV2,
+  Loading,
+  PageHeader,
+  RangeLine,
+  SectionHead,
+  TileGrid,
+} from "./kit";
+import { useApFilters } from "./useApFilters";
+
+type Data = LibidoBlueprintPayload;
+
+const NOTE = "m-0 max-w-[72ch] text-pretty text-xs leading-relaxed text-ap-muted";
+
+/** Reports › Libido Blueprint: the survey and its paid report, from their own tables. */
+export default function ApLibidoBlueprint() {
+  const { params } = useApFilters();
+  const { data, loading, error, refetch } = useAdminFetch<Data>(
+    "/api/admin/ap/libido-blueprint",
+    params
+  );
+  return (
+    <>
+      <PageHeader
+        crumbs={["Reports", "Libido Blueprint"]}
+        title="Libido Blueprint"
+        description="The survey and its paid report: how many finish it, open a checkout and pay, at what price, and what they ask for on the report's last pages. Counts only, never an email, a name or an answer."
+      />
+      <ApFilterBar
+        fixed={["assessment", "funnel", "source", "device", "tier", "visitor"]}
+        fixedNote="The Libido Blueprint is a product of its own, so only the period applies: its tables carry no funnel, source, device, tier or visitor."
+      />
+      {loading && !data && <Loading label="the Libido Blueprint page" />}
+      {error && <Failed message={error} onRetry={refetch} />}
+      {data && (
+        <Busy busy={loading}>
+          <RangeLine
+            data={data}
+            // Staging reads its own database: never call that production's (DATA-8).
+            sources={`${isProductionSite() ? "Production database" : "This deployment’s database"} (the Libido Blueprint’s tables)`}
+            trend={data.tiles[0]?.trend}
+          />
+          {data.missing ? (
+            <p className="m-0 text-sm text-ap-muted">{data.missing}</p>
+          ) : (
+            <>
+              <TileGrid min={170}>
+                {data.tiles.map((t) => (
+                  <KpiTileV2
+                    key={t.key}
+                    tile={t}
+                    titles={bucketTitles(data.range.from, data.range.to)}
+                    info={{ k: `libido.${t.key}` }}
+                  />
+                ))}
+              </TileGrid>
+              <Card id="prices" labelledBy="h-prices">
+                <SectionHead
+                  id="h-prices"
+                  title="Price picks"
+                  info="libido.prices"
+                  description="Each price on the sheet: the checkouts started at it, and the payments made at it with their revenue."
+                />
+                <DataTable table={data.prices} />
+              </Card>
+              <Card id="requests" labelledBy="h-requests">
+                <SectionHead
+                  id="h-requests"
+                  title="Requests from the report"
+                  info="libido.requests"
+                  description="What readers of the range's finished surveys asked for on the report's last pages, still on, and the price they chose for the Novelty and Play guide."
+                />
+                <DataTable table={data.requests} />
+                <DataTable table={data.novelty} />
+              </Card>
+            </>
+          )}
+          <p className={NOTE}>
+            The team&rsquo;s own runs are left out: a details email of ours (ADMIN_TEST_EMAIL_REGEX,
+            @loveiq.org by default) or a payment made with one. What a reader does after their
+            survey counts over the surveys finished in the range; a checkout counts on the day it
+            started and a payment on the day it was paid.
+          </p>
+        </Busy>
+      )}
+    </>
+  );
+}

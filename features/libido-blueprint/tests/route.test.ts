@@ -1,0 +1,229 @@
+/**
+ * POST /api/libido-blueprint: off unless switched on, the usual CSRF / rate / input gates, nothing stored
+ * under 18, only real and shown questions stored, the result computed on the server, the details kept
+ * apart from the answers, and a private report link whose token is never stored.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@shared/http/csrf", () => ({ verifyCsrfToken: vi.fn().mockResolvedValue(true) }));
+vi.mock("@shared/http/ratelimit", () => ({
+  checkRateLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 4, resetAt: new Date() }),
+  getClientIp: vi.fn().mockReturnValue("127.0.0.1"),
+}));
+vi.mock("@shared/observability/logger", () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock("@features/admin/server/supabase", () => ({ supabaseFetch: vi.fn() }));
+
+import { createHash } from "node:crypto";
+
+import { POST } from "@/app/api/libido-blueprint/route";
+import { supabaseFetch } from "@features/admin/server/supabase";
+import { DESIRE_SHEET_COPY_VERSION } from "@features/survey/surveySheetsCopy";
+import { verifyCsrfToken } from "@shared/http/csrf";
+import { checkRateLimit } from "@shared/http/ratelimit";
+
+import { MIA } from "./mia";
+
+const CONTACT = { email: " Mia@Example.com ", name: "Mia", optin: false };
+const post = (body: Record<string, unknown>) =>
+  POST(
+    new Request("http://localhost/api/libido-blueprint", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-csrf-token": "t" },
+      body: JSON.stringify({ contact: CONTACT, ...body }),
+    })
+  );
+/** The body of the call to this table with this method. */
+const sent = (table: string, method = "POST") => {
+  const call = vi
+    .mocked(supabaseFetch)
+    .mock.calls.find(
+      ([url, init]) => String(url).includes(`/${table}`) && (init?.method ?? "GET") === method
+    );
+  return call ? JSON.parse(String(call[1]!.body)) : undefined;
+};
+/** When "I agree" was pressed: a minute before the answers arrive. */
+const consentAt = () => new Date(Date.now() - 60_000).toISOString();
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+let earlier: { response_id: string }[] = [];
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("LIBIDO_BLUEPRINT_ENABLED", "true");
+  earlier = [];
+  vi.mocked(supabaseFetch).mockImplementation(async (url, init) => {
+    const u = String(url);
+    if (u.includes("/libido_blueprint_text")) return json([]);
+    if (u.includes("/libido_blueprint_contact") && !init?.method) return json(earlier);
+    if (u.includes("/libido_blueprint_contact")) return new Response(null, { status: 201 });
+    return json([{ id: "r1" }], 201);
+  });
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("POST /api/libido-blueprint", () => {
+  it("is off unless LIBIDO_BLUEPRINT_ENABLED is true", async () => {
+    vi.stubEnv("LIBIDO_BLUEPRINT_ENABLED", "");
+    expect((await post({ answers: MIA, consent: true, consentAt: consentAt() })).status).toBe(404);
+    expect(supabaseFetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a bad CSRF token, the rate limit, a missing consent and invalid answers", async () => {
+    vi.mocked(verifyCsrfToken).mockResolvedValueOnce(false);
+    expect((await post({ answers: MIA, consent: true, consentAt: consentAt() })).status).toBe(403);
+    vi.mocked(checkRateLimit).mockResolvedValueOnce({
+      allowed: false,
+      remaining: 0,
+      resetAt: new Date(),
+    });
+    expect((await post({ answers: MIA, consent: true, consentAt: consentAt() })).status).toBe(429);
+    expect((await post({ answers: MIA, consentAt: consentAt() })).status).toBe(400);
+    expect((await post({ answers: MIA, consent: true })).status).toBe(400);
+    const tooOld = new Date(Date.now() - 8 * 24 * 3600_000).toISOString();
+    expect((await post({ answers: MIA, consent: true, consentAt: tooOld })).status).toBe(400);
+    expect(
+      (await post({ answers: { ...MIA, "A1.1": 9 }, consent: true, consentAt: consentAt() })).status
+    ).toBe(400);
+    expect(supabaseFetch).not.toHaveBeenCalled();
+  });
+
+  it("needs the details: a real email; the name may stay empty, and no country is asked", async () => {
+    const base = { answers: MIA, consent: true, consentAt: consentAt() };
+    expect((await post({ ...base, contact: undefined })).status).toBe(400);
+    expect((await post({ ...base, contact: { ...CONTACT, email: "not-an-email" } })).status).toBe(
+      400
+    );
+    expect(supabaseFetch).not.toHaveBeenCalled();
+    expect((await post({ ...base, contact: { ...CONTACT, name: null } })).status).toBe(200);
+    // A page opened before the country was dropped still sends one: it is accepted and not kept.
+    vi.mocked(supabaseFetch).mockClear();
+    expect((await post({ ...base, contact: { ...CONTACT, country: "DE" } })).status).toBe(200);
+    expect(sent("libido_blueprint_contact")).not.toHaveProperty("country");
+  });
+
+  it("stores nothing for someone under 18 (L1)", async () => {
+    expect(
+      (await post({ answers: { ...MIA, "INT.A": 16 }, consent: true, consentAt: consentAt() }))
+        .status
+    ).toBe(403);
+    expect(supabaseFetch).not.toHaveBeenCalled();
+  });
+
+  it("stores only real questions the person was shown, and the server's own result", async () => {
+    const at = consentAt();
+    const res = await post({
+      answers: {
+        ...MIA,
+        "INT.P": "yes",
+        junk: "x",
+        "AI.1": "I want to feel close again.",
+        "AI.1.M_question": "That matters. If nothing changes, where do you worry this leads?",
+        "AI.1.M": "Further apart.",
+        "AI.2.M_question": "A question with no answer it was for.",
+      },
+      consent: true,
+      consentAt: at,
+      result: { forged: true },
+    });
+    expect(res.status).toBe(200);
+    const row = sent("libido_blueprint_response");
+    expect(row.answers).not.toHaveProperty("junk");
+    expect(row.answers).not.toHaveProperty("INT.P");
+    expect(row.result.acc.percentile).toBe(88);
+    expect(row).toMatchObject({
+      spec_version: "1.5",
+      consent_version: "libido-consent-2026-12-17",
+      consent_at: at,
+    });
+    // The AI answer, Mira's question and the answer to it are kept together (L16, Data sheet).
+    expect(row.answers).toMatchObject({
+      "AI.1": "I want to feel close again.",
+      "AI.1.M_question": "That matters. If nothing changes, where do you worry this leads?",
+      "AI.1.M": "Further apart.",
+    });
+    expect(row.answers).not.toHaveProperty("AI.2.M_question");
+  });
+
+  it("answers with the private link, and keeps only its token's hash", async () => {
+    const res = await post({ answers: MIA, consent: true, consentAt: consentAt() });
+    const body = await res.json();
+    expect(Object.keys(body).sort()).toEqual(["reportUrl", "success"]);
+    const token = String(body.reportUrl).replace("/libido-blueprint/report/", "");
+    expect(token).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    const row = sent("libido_blueprint_response");
+    expect(row.report_token_hash).toBe(createHash("sha256").update(token).digest("hex"));
+    expect(JSON.stringify(row)).not.toContain(token);
+    expect(row.report_version).toBe("spec 1.5 · texts not loaded");
+    expect(row.previous_response_id).toBeNull();
+  });
+
+  it("keeps the details apart: email in lower case, the opt-in's terms only with a yes", async () => {
+    await post({ answers: MIA, consent: true, consentAt: consentAt() });
+    expect(sent("libido_blueprint_contact")).toEqual({
+      response_id: "r1",
+      email: "mia@example.com",
+      name: "Mia",
+      newsletter_optin: false,
+      optin_terms_version: null,
+    });
+    expect(sent("libido_blueprint_response")).not.toHaveProperty("email");
+    vi.mocked(supabaseFetch).mockClear();
+    await post({
+      answers: MIA,
+      consent: true,
+      consentAt: consentAt(),
+      contact: { ...CONTACT, optin: true },
+    });
+    expect(sent("libido_blueprint_contact")).toMatchObject({
+      newsletter_optin: true,
+      optin_terms_version: "libido-optin-2026-12-16",
+    });
+  });
+
+  it("keeps the State of Desire tick with the details, with its time and the words' version", async () => {
+    const res = await post({
+      answers: MIA,
+      consent: true,
+      consentAt: consentAt(),
+      stateOfDesire: true,
+    });
+    expect(res.status).toBe(200);
+    const row = sent("libido_blueprint_contact");
+    // The words are the main survey's sheet's, so their version is too.
+    expect(row.state_of_desire_opt_in_version).toBe(DESIRE_SHEET_COPY_VERSION);
+    expect(Date.now() - Date.parse(row.state_of_desire_opt_in_at)).toBeLessThan(60_000);
+    // Apart from the answers.
+    expect(JSON.stringify(sent("libido_blueprint_response"))).not.toContain("state_of_desire");
+
+    // No tick, or anything but true, stamps nothing and still saves the survey.
+    for (const stateOfDesire of [undefined, false, "yes"]) {
+      vi.mocked(supabaseFetch).mockClear();
+      const again = await post({
+        answers: MIA,
+        consent: true,
+        consentAt: consentAt(),
+        stateOfDesire,
+      });
+      expect(again.status).toBe(200);
+      expect(sent("libido_blueprint_contact")).not.toHaveProperty("state_of_desire_opt_in_at");
+      expect(sent("libido_blueprint_contact")).not.toHaveProperty("state_of_desire_opt_in_version");
+    }
+  });
+
+  it("ties a retake to the earlier report of the same email", async () => {
+    earlier = [{ response_id: "r0" }];
+    await post({ answers: MIA, consent: true, consentAt: consentAt() });
+    expect(sent("libido_blueprint_response").previous_response_id).toBe("r0");
+  });
+
+  it("says so when the save fails", async () => {
+    vi.mocked(supabaseFetch).mockImplementation(async (url) =>
+      String(url).includes("/libido_blueprint_response")
+        ? new Response("no", { status: 500 })
+        : json([])
+    );
+    expect((await post({ answers: MIA, consent: true, consentAt: consentAt() })).status).toBe(500);
+  });
+});
