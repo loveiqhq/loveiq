@@ -86,6 +86,10 @@ export interface MeetIO {
     state: "listening" | "thinking" | "speaking" | "paused",
     card?: { title: string; lines: string[] }
   ): Promise<void>;
+  /** A feeling on its face (visi's names: delighted, warm, curious, unsure…), when the tile has one. */
+  feel?(name: string, holdSeconds?: number): Promise<void>;
+  /** One gesture on its face (soft-nod, tilt…); none named: the face picks one while it speaks. */
+  accent?(name?: string): Promise<void>;
 }
 
 export interface Asker {
@@ -312,6 +316,11 @@ const SHARING_FOLLOW_MS = 90_000;
 const GUEST_CHECK_MS = 5_000;
 /** Words in an answer that say it is unsure. */
 const HEDGE = /\b(not sure|couldn'?t find|no record|don'?t know|I think)\b/i;
+/** A sentence of an answer that says it does not know: its face looks unsure while it says so. */
+const UNSURE =
+  /\b(?:not sure|couldn'?t find|no record|don'?t know|nicht sicher|weiß (?:ich )?nicht|keine daten|ne znam|nisam sigur|nema podataka)/i;
+/** Its face nods along to someone's longer point at most this often (visi, 20 Dec). */
+const NOD_GAP_MS = 12_000;
 /** The same words, ignoring case and punctuation. */
 const sameWords = (a: string, b: string) => squashWords(a) === squashWords(b);
 const squashWords = (s: string) =>
@@ -436,6 +445,8 @@ export function createAgent(o: AgentOptions) {
   const arrivals: { name: string; at: number }[] = [];
   const greeted = new Set<string>();
   let greetings = 0;
+  /** When its face last nodded along to someone's point. */
+  let noddedAt = -Infinity;
   /** Teammates seen this call (joined or spoke): two or more and a quiet room = people gathering. */
   const seen = new Set<string>();
   let gathered = false;
@@ -551,6 +562,10 @@ export function createAgent(o: AgentOptions) {
   ) => {
     void o.io.show?.(state, card)?.catch(() => {});
   };
+  /** A feeling on its face for a few seconds, when the tile has a face. */
+  const feel = (name: string, holdSeconds: number) => {
+    void o.io.feel?.(name, holdSeconds)?.catch(() => {});
+  };
   const later = (job: () => Promise<unknown>) => {
     work = work.then(job).catch((err: unknown) => log({ type: "error", error: String(err) }));
   };
@@ -645,6 +660,7 @@ export function createAgent(o: AgentOptions) {
       }
       if (!(await stillOk())) return;
       log({ type: "greeting", names, looked: !!img, line });
+      feel("delighted", 3);
       await sayAll(line);
       // their reply ("thanks, how was your day?") is for Jarvis, no name needed; one person only,
       // so it never cuts in when a group greets each other
@@ -790,6 +806,7 @@ export function createAgent(o: AgentOptions) {
     const token = ++speechToken;
     let started_talking = false;
     let gotText = false;
+    let unsure = false;
     let filler2: ReturnType<typeof setTimeout> | null = null;
     /** When the first sentence of the answer itself (not the filler) was ready to say. */
     let firstSpokenAt: number | null = null;
@@ -805,6 +822,10 @@ export function createAgent(o: AgentOptions) {
       if (!started_talking) {
         started_talking = true;
         show("speaking");
+      }
+      if (!unsure && !FILLERS.includes(s) && UNSURE.test(s)) {
+        unsure = true;
+        feel("unsure", 3);
       }
       speech = speech.then(async () => {
         if (token !== speechToken || !(await gap)) return;
@@ -1595,7 +1616,11 @@ export function createAgent(o: AgentOptions) {
         awaiting = { speaker: u.speaker, until: t + AWAIT_FOLLOW_UP_MS };
         // "Hello Jarvis" is a greeting; "Jarvis?" is a call for attention
         const greeting = /^(hello|hi|hey|good (morning|afternoon|evening))\b/i.test(u.text.trim());
-        if (voiced()) later(() => sayAll(greeting ? "Hi! What can I do for you?" : "Yes?"));
+        if (voiced())
+          later(() => {
+            if (greeting) feel("warm", 2);
+            return sayAll(greeting ? "Hi! What can I do for you?" : "Yes?");
+          });
         return;
       }
       const wb = writebackOf(addr.request);
@@ -1610,7 +1635,10 @@ export function createAgent(o: AgentOptions) {
       const words = u.text.trim().split(/\s+/).length;
       // "Thanks!" closes; "Thanks! How was your day?" is a reply that wants an answer (16 Dec)
       if (CLOSING.test(u.text.trim()) && words <= 3 && !/\?\s*$/.test(u.text)) {
-        if (/thank/i.test(u.text)) void o.io.react?.("👍")?.catch(() => {});
+        if (/thank/i.test(u.text)) {
+          void o.io.react?.("👍")?.catch(() => {});
+          feel("warm", 2);
+        }
         // the rest of a reply may come as its own line ("Thanks." then "It's good, how's yours?"): for a
         // moment more, a question back from the same person is still for Jarvis, and nothing else
         engaged = {
@@ -1643,6 +1671,16 @@ export function createAgent(o: AgentOptions) {
       (/\byou\b/i.test(u.text) || CHANGE_START.test(u.text.trim()))
     )
       request = u.text;
+    // a longer point from someone else gets a nod from its face now and then
+    if (
+      !request &&
+      !paused &&
+      u.text.trim().split(/\s+/).length >= 8 &&
+      t - noddedAt >= NOD_GAP_MS
+    ) {
+      noddedAt = t;
+      void o.io.accent?.("soft-nod")?.catch(() => {});
+    }
     if (request && now() < limitedUntil) return;
     if (request) {
       awaiting = null;

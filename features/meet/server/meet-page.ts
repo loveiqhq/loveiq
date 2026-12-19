@@ -27,6 +27,8 @@ export interface MeetPageOptions {
   headless?: boolean;
   /** Faint room noise under its voice: the self-test speaker, so Meet hears a real-sounding mic. */
   roomNoise?: boolean;
+  /** The face's page code (face.ts): drawn on the tile instead of the orb. */
+  face?: string;
   onCaptions: (blocks: CaptionBlock[], at: number) => void;
   /** A message someone typed in the Meet chat (unverified on a live call). */
   onChat?: (sender: string, text: string) => void;
@@ -41,6 +43,9 @@ type Jm = {
   stop: () => void;
   queued: () => number;
   show: (s: TileState, c: { title: string; lines: string[] } | null) => void;
+  feel: (name: string, holdSeconds: number | null) => void;
+  accent: (name: string | null) => void;
+  snapshot: () => string | null;
   autoAdmit: (on: boolean) => void;
   dump: () => string | null;
   voice: () => { quietMs: number; speakingMs: number; peak: number } | null;
@@ -105,7 +110,10 @@ export async function openMeet(o: MeetPageOptions) {
         blocks?: CaptionBlock[];
         sender?: string;
         text?: string;
+        ok?: boolean;
+        error?: string;
       };
+      if (m.type === "face") o.log(m.ok ? "face drawn" : "face failed, orb instead: " + m.error);
       if (m.type === "captions" && Array.isArray(m.blocks)) o.onCaptions(m.blocks, Date.now());
       if (m.type === "chat" && typeof m.text === "string") o.onChat?.(m.sender ?? "", m.text);
     } catch {
@@ -114,6 +122,7 @@ export async function openMeet(o: MeetPageOptions) {
   });
   await page.addInitScript(`window.__jmName = ${JSON.stringify(o.botName)};`);
   if (o.roomNoise) await page.addInitScript("window.__jmNoise = true;");
+  if (o.face) await page.addInitScript(o.face);
   await page.addInitScript(PAGE_SCRIPT);
 
   const isVisible = (selector: string) =>
@@ -455,6 +464,27 @@ export async function openMeet(o: MeetPageOptions) {
           card ?? null,
         ] as const)
         .catch(() => {});
+    },
+    /** A feeling on the face (visi's names), for holdSeconds or until the next one. */
+    async feel(name: string, holdSeconds?: number): Promise<void> {
+      await page
+        .evaluate(([n, h]) => (window as unknown as { __jm: Jm }).__jm.feel(n, h), [
+          name,
+          holdSeconds ?? null,
+        ] as const)
+        .catch(() => {});
+    },
+    /** One gesture on the face (soft-nod, tilt…); none named: the face picks one while it speaks. */
+    async accent(name?: string): Promise<void> {
+      await page
+        .evaluate((n) => (window as unknown as { __jm: Jm }).__jm.accent(n), name ?? null)
+        .catch(() => {});
+    },
+    /** The bot's own tile as Meet gets it (a JPEG data URL), for live checks. */
+    async tileImage(): Promise<string | null> {
+      return page
+        .evaluate(() => (window as unknown as { __jm: Jm }).__jm.snapshot())
+        .catch(() => null);
     },
     /**
      * Put a page on the board, the tab Meet shares (Chrome picks it by its title, "Jarvis Board"):

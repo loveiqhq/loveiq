@@ -41,6 +41,13 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   can be set on our own calls before it decides anything. It runs only on the Studio, which needs
   `npm install onnxruntime-node @huggingface/transformers` in `~/jarvis-meet` and the model's files in
   `~/.cache/jarvis-meet/eot/anyreach`. About 2 s to load, 0.1 to 0.3 s a turn.
+- `server/face.ts`: its face on the camera tile, a visi figure (github.com/joshkim456/visi, MIT, pinned
+  to 0.2.0). It listens, tilts its head while it thinks, moves with its own voice while it speaks, is
+  delighted to greet someone, warm at a thanks and unsure when it doesn't know, and nods along to a
+  longer point now and then. Only visi's renderer is used, not its React component. visi is installed
+  only on the Studio (`npm i visi-react@0.2.0 --ignore-scripts` in `~/jarvis-meet`): without it, or
+  without WebGL, the tile keeps its orb, so removing that folder turns the face off. Its frames are
+  drawn by the tile's own timer, because requestAnimationFrame stops while the Studio's screen sleeps.
 - `server/addressing.ts`: is the bot being spoken to, and is it a command.
 - `server/policy.ts`: when a correction may be said: two turns for the group to fix it,
   2 s of silence, 3 minutes between interruptions, at most 5 a call; stop after 0.5 s of

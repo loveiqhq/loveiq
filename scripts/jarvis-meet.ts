@@ -58,6 +58,7 @@ import {
 import { localVoice } from "@features/meet/server/local-voice";
 import { speakable } from "@features/meet/server/speakable";
 import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
+import { buildFace } from "@features/meet/server/face";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
 /** Birthdays and work anniversaries: a private file on this Mac, never in the repository. */
@@ -311,6 +312,9 @@ async function main() {
   let onCaptions: (blocks: CaptionBlock[], at: number) => void = () => {};
   let onChat: (sender: string, text: string) => void = () => {};
   let onJoined: (name: string) => void = () => {};
+  // its face on the tile (visi, face.ts); the test speaker keeps the plain tile
+  const face = tester ? null : await buildFace(process.cwd());
+  if (face) say("face: " + ("code" in face ? "visi" : face.error));
   const meet = await openMeet({
     url,
     botName: values.name,
@@ -318,6 +322,7 @@ async function main() {
     profileDir: join(DIR, tester ? "chrome-profile-speaker" : "chrome-profile"),
     headless: values.headless,
     roomNoise: tester,
+    face: face && "code" in face ? face.code : undefined,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),
     onJoined: (n) => onJoined(n),
@@ -326,16 +331,28 @@ async function main() {
   // Live tests: while ~/.config/jarvis-meet/debug-shots exists, keep a picture of the bot's own Meet
   // page in LOG_DIR/live.png, every 10 s. Off unless that file is there.
   setInterval(() => {
-    if (existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")))
+    if (existsSync(join(homedir(), ".config/jarvis-meet/debug-shots"))) {
       void meet.page.screenshot({ path: join(LOG_DIR, "live.png") }).catch(() => {});
+      if (!tester)
+        void meet.tileImage().then((u) => {
+          if (u)
+            writeFileSync(join(LOG_DIR, "tile.jpg"), Buffer.from(u.split(",")[1] ?? "", "base64"));
+        });
+    }
   }, 10_000).unref();
   const speak = async (sentence: string, onSound?: () => void) => {
     // onSound: once, as its first sound is queued (the agent times the gap people hear by it)
     let first = onSound;
+    let moved = false;
     const play = async (pcm: Parameters<typeof meet.play>[0]) => {
       await meet.play(pcm, SAMPLE_RATE);
       first?.();
       first = undefined;
+      // each sentence starts with a small movement of its face (visi picks: a nod, a glance…)
+      if (!moved) {
+        moved = true;
+        void meet.accent();
+      }
     };
     const hit = cache.get(sentence);
     if (hit) {
@@ -588,6 +605,8 @@ async function main() {
         return meet.leave();
       },
       show: (s, c) => meet.show(s, c),
+      feel: (n, h) => meet.feel(n, h),
+      accent: (n) => meet.accent(n),
       board: (html) => meet.board(html),
       present: () => meet.present(),
       stopPresenting: () => meet.stopPresenting(),

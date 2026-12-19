@@ -64,6 +64,12 @@ function harness(
     react: vi.fn(async (e: string) => {
       events.push("react " + e);
     }),
+    feel: vi.fn(async (name: string) => {
+      events.push("feel " + name);
+    }),
+    accent: vi.fn(async (name?: string) => {
+      events.push("accent " + (name ?? "any"));
+    }),
     isMuted: vi.fn(async () => o.muted ?? false),
     screen: vi.fn(async () => o.screen ?? null),
   };
@@ -1040,6 +1046,47 @@ describe("meet agent: the end-of-turn model, in shadow", () => {
     );
     expect(h.logs).toContainEqual(expect.objectContaining({ type: "eot", score: 0.93 }));
     expect(h.answerer.ask).toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: its face follows the call (visi, 20 Dec)", () => {
+  it("warms to a hello and to thanks", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Hello Jarvis");
+    await h.advance(1500);
+    expect(h.said.join(" ")).toBe("Hi! What can I do for you?");
+    expect(h.events).toContain("feel warm");
+  });
+
+  it("nods along to a longer point now and then, never to every line", async () => {
+    const h = harness();
+    h.caption(
+      "b1",
+      "Mark",
+      "I think we should move the pricing test to January because of the holidays"
+    );
+    await h.advance(1500);
+    h.caption("b2", "Eman", "Agreed, and the landing copy needs another pass before that happens");
+    await h.advance(1500);
+    h.caption("b3", "Mark", "okay");
+    await h.advance(1500);
+    expect(h.events.filter((e) => e === "accent soft-nod")).toHaveLength(1);
+    await h.advance(12_000);
+    h.caption(
+      "b4",
+      "Eman",
+      "Then we should also check the email schedule for the first week of January"
+    );
+    await h.advance(1500);
+    expect(h.events.filter((e) => e === "accent soft-nod")).toHaveLength(2);
+  });
+
+  it("looks unsure while it says it doesn't know", async () => {
+    const h = harness({ answer: "I couldn't find our refund rate for March in the records." });
+    h.caption("b1", "Mark", "Jarvis, what was our refund rate in March?");
+    await h.advance(2500);
+    expect(h.said.join(" ")).toContain("I couldn't find");
+    expect(h.events).toContain("feel unsure");
   });
 });
 
