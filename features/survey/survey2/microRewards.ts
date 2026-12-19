@@ -158,3 +158,50 @@ export function microRewardFor(qId: string): MicroReward | undefined {
 export function echoBand(value: number): EchoBand {
   return value >= 5 ? "yes" : value === 4 ? "middle" : "no";
 }
+
+/** How long the statistics show before the survey moves on by itself (Mark's boards: 4 s). */
+export const MICRO_REWARD_HOLD_MS = 4000;
+/** Auto-advance's wait on an echo question whose echo is still to come (P3-plan: about 1 s). */
+export const MICRO_REWARD_AUTO_ADVANCE_MS = 1000;
+
+/**
+ * Remembers which echoes this run has shown, so each shows once per run: not again after a
+ * reload, a pause or Previous. Keyed by the run's start time, as the sheets' are
+ * (surveySheets.ts), so the next run (a retake, Start Over) sees them again.
+ */
+export const MICRO_REWARDS_STORAGE_KEY = "loveiq-survey-echoes";
+
+export function echoesShownFor(startedAt: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(MICRO_REWARDS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as { run?: unknown; shown?: unknown };
+    if (parsed.run !== startedAt || !Array.isArray(parsed.shown)) return new Set();
+    return new Set(parsed.shown.filter((id): id is string => typeof id === "string"));
+  } catch {
+    // Storage blocked or unreadable: SurveyEngine still remembers them for this page.
+    return new Set();
+  }
+}
+
+export function rememberEchoShown(startedAt: string, qId: string): void {
+  try {
+    const shown = echoesShownFor(startedAt);
+    shown.add(qId);
+    localStorage.setItem(
+      MICRO_REWARDS_STORAGE_KEY,
+      JSON.stringify({ run: startedAt, shown: [...shown] })
+    );
+  } catch {
+    // Storage blocked: SurveyEngine still remembers it for this page.
+  }
+}
+
+/** Every echo shows again in this run: the staging jump menu's replay, as the sheets do. */
+export function forgetEchoesShown(): void {
+  try {
+    localStorage.removeItem(MICRO_REWARDS_STORAGE_KEY);
+  } catch {
+    // Storage blocked: SurveyEngine forgets them for this page.
+  }
+}
