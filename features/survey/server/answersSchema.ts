@@ -41,7 +41,8 @@ function pickLimit(qId: string): number {
  * - a pick list over its question's cap keeps its first picks (a draft saved before the
  *   cap went live, or a page left open across that deploy); an uncapped list keeps 20
  *   picks, or every option when its question offers more (`pickLimit`);
- * - answers to questions hidden since are dropped (an old draft still carries them);
+ * - answers to questions hidden since are dropped (an old draft still carries them), except the
+ *   expert question's: a Yes given before it was retired still has to reach #expert-talks;
  * - a scale answer that is not a number is dropped (two questions were text once, and
  *   submit_survey casts scale answers to numeric, which failed every retry);
  * - the "Other" box's text is dropped once "Other" is no longer the answer (switching
@@ -75,7 +76,7 @@ export const surveyAnswersSchema = z
     const tidied = new Map<string, string | string[] | number>();
     for (const [key, value] of given) {
       const qId = key.endsWith("_other") ? key.slice(0, -"_other".length) : key;
-      if (isHidden(qId)) continue;
+      if (isHidden(qId) && qId !== EXPERT_QID) continue;
       if (SCALE_QIDS.has(key) && typeof value !== "number") continue;
       if (key !== qId && !keepsText(qId, capped(qId, given.get(qId)))) continue;
       tidied.set(key, capped(key, value)!);

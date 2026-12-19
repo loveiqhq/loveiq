@@ -402,17 +402,10 @@ export const SCREENS = [
   q(S2, 55, "q-open-text-s2", "Open text (16019)"),
   q(S2, 57, "q-closing-1-s2", "Closing question, enjoyment (17001)"),
   q(S2, 59, "q-fair-price-s2", "Closing question, fair price (17003)"),
-  q(S2, 60, "q-expert-s2", "Expert talk (17004)"),
-  q(S2, 60, "q-expert-yes-s2", "Expert talk, Yes with phone", {
-    setup: async (page, h) => {
-      await page.locator("[role=radio]").first().click();
-      await h.wait(800);
-    },
-  }),
-  q(S2, 61, "q-details-s2", "Details page (Survey 2.0)"),
+  q(S2, 60, "q-details-s2", "Details page (Survey 2.0)"),
   q(
     S2,
-    61,
+    60,
     "q-details-optin-sheet-s2",
     "Details page, Sure you want to miss out? (newsletter switch off)",
     {
