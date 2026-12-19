@@ -4,6 +4,7 @@ import { surveyQuestions } from "../data/survey-data";
 import { isHidden } from "../features/survey/questionFlags";
 import { orderAskedQuestions } from "../features/survey/ui/questionOrder";
 import { instantScroll } from "./fixtures/instant-scroll";
+import { sheetRows, tapEvents, tapped, tapSheetRows } from "./fixtures/sheet-events";
 
 /**
  * Survey 2.0 (Mark's survey review, behind the `survey_2` switch) in a real browser, through the
@@ -12,7 +13,9 @@ import { instantScroll } from "./fixtures/instant-scroll";
  * every one of its 61 screens in Mark's order with the six sheets at his spots, the one-page
  * details screen, and what the submission carries. Then each version of the test of its last
  * questions (`survey_2_details`, through `?details=a|b`, which the same server allows): the same
- * screens, then the version's own last ones, with no country or postal code.
+ * screens, then the version's own last ones, with no country or postal code. Then the micro-rewards
+ * test (`survey_2_micro_rewards`, through `?rewards=on|off`, which the same server allows): each
+ * statistic at its question and how it goes, the half without them, and a whole run with them.
  *
  * NOTHING IS WRITTEN. Every survey write is answered locally.
  */
@@ -37,6 +40,7 @@ const WRITES = [
   "**/api/survey-tracking",
   "**/api/analytics-event",
   "**/api/funnel-event",
+  "**/api/survey-sheet-event",
 ];
 
 async function quietWrites(page: Page): Promise<void> {
@@ -354,5 +358,284 @@ test.describe("Survey 2.0's last questions, versions A and B", () => {
 
     await expect.poll(() => submitted(), { timeout: 20_000 }).not.toBeNull();
     expectVersionAnswers(submitted()!, /^Yes/, "b");
+  });
+});
+
+/** Gets through today's details page: name, email, the newsletter left off, country, postal code. */
+async function passDetailsPage(page: Page): Promise<void> {
+  await expect(page.getByRole("heading", { name: DETAILS })).toBeVisible();
+  await page.getByLabel("Name or nickname").fill(NAME);
+  await next(page).click();
+  await page.getByLabel("Email", { exact: true }).fill(EMAIL);
+  await next(page).click();
+  const missOut = page.getByRole("dialog", { name: "Sure you want to miss out?" });
+  await expect(missOut).toBeVisible();
+  await page.waitForTimeout(450);
+  await missOut.getByRole("button", { name: "Not now" }).click();
+  await page.getByPlaceholder(/search for a country/i).fill("Germany");
+  await page.getByRole("option", { name: "Germany" }).first().click();
+  await page.getByLabel(/^Postal code in Germany/).fill("101");
+  await next(page).click();
+}
+
+// Mark's six micro-rewards (card "Six micro-rewards in survey", boards P3-* of 16 Dec 2026).
+test.describe("Survey 2.0's micro-rewards", () => {
+  /** The order with micro-rewards: 01002, 03010 and 09013 come later. */
+  const WITH = orderAskedQuestions(surveyQuestions, "survey2", null, "on").filter(
+    (q) => !isHidden(q.qId)
+  );
+  const BARS = "How 2,960 people answered this";
+  const RESPOND = "The other person starts things — I respond to them";
+
+  function indexIn(screens: readonly Screen[], qId: string): number {
+    const i = screens.findIndex((q) => q.qId === qId);
+    if (i < 0) throw new Error(`${qId} is not asked`);
+    return i;
+  }
+  const after = (qId: string) => WITH[indexIn(WITH, qId) + 1]!;
+  const headingOf = (page: Page, q: Screen) =>
+    page.getByRole("heading", { name: q.question.replace(/\s+/g, " "), exact: true });
+  /** Echo A's card as it shows (its words are also read out, from a region out of sight). */
+  const card = (page: Page, words: string) =>
+    page.locator("p:not(.sr-only)").filter({ hasText: words });
+  const announced = (page: Page, words: string) =>
+    page.locator('p.sr-only[aria-live="polite"]').filter({ hasText: words });
+  /** The fill that runs across Next while a statistic shows: no text, so its name stays "Next". */
+  const fill = (page: Page) => next(page).locator(".origin-left");
+  /** Each answer's share, as the answers show it, smallest first. */
+  const shares = (page: Page) =>
+    page
+      .locator('[role="radio"]')
+      .evaluateAll((els) =>
+        els
+          .map((el) => Number([...(el.textContent ?? "").matchAll(/(\d+)%/g)].pop()?.[1]))
+          .sort((a, b) => a - b)
+      );
+
+  /**
+   * A statistic shown and closed `via`, as PostHog is sent it, and as our own survey_sheet_event
+   * keeps it where the page holds its CSRF cookie: WebKit refuses that Secure cookie on
+   * http://localhost and sends nothing (production is https), as e2e/survey-sheets.spec.ts says.
+   */
+  async function expectKept(page: Page, sheet: string, qId: string, via: string): Promise<void> {
+    const shown = expect.objectContaining({ sheet, question_id: qId });
+    const closed = expect.objectContaining({ sheet, question_id: qId, via });
+    await expect.poll(() => tapped(page, "survey_sheet_shown")).toEqual([shown]);
+    await expect.poll(() => tapped(page, "survey_sheet_closed")).toEqual([closed]);
+    const rows = await sheetRows(page);
+    if (!(await page.evaluate(() => document.cookie.includes("csrf")))) {
+      expect(rows).toEqual([]);
+      return;
+    }
+    expect(rows).toEqual([
+      expect.objectContaining({ sheet, question_id: qId, event: "shown" }),
+      expect.objectContaining({ sheet, question_id: qId, event: "closed", via }),
+    ]);
+  }
+
+  /**
+   * A run resumed on `qId` with `answers` in, with micro-rewards or without. Seeded once per tab,
+   * so a reload resumes the same run.
+   */
+  async function resumeOn(
+    page: Page,
+    qId: string,
+    answers: Record<string, unknown>,
+    rewards: "on" | "off" = "on"
+  ): Promise<Screen> {
+    const screens = rewards === "on" ? WITH : SCREENS;
+    const index = indexIn(screens, qId);
+    await quietWrites(page);
+    await tapSheetRows(page);
+    await tapEvents(page);
+    await page.addInitScript(
+      ({ currentIndex, seeded, rewardsArm }) => {
+        window.localStorage.setItem("loveiq-survey-consent", new Date().toISOString());
+        window.sessionStorage.setItem("loveiq-survey-step", "6");
+        if (window.sessionStorage.getItem("e2e-seeded")) return;
+        window.sessionStorage.setItem("e2e-seeded", "1");
+        window.localStorage.setItem(
+          "loveiq-survey-answers",
+          JSON.stringify({
+            answers: seeded,
+            currentIndex,
+            startedAt: new Date().toISOString(),
+            prefilled: [],
+            orderArm: "survey2",
+            rewardsArm,
+          })
+        );
+      },
+      { currentIndex: index, seeded: answers, rewardsArm: rewards }
+    );
+    await instantScroll(page);
+    await page.goto(`/survey?order=survey2&rewards=${rewards}&sheets=all`);
+    const q = screens[index]!;
+    await expect(headingOf(page, q)).toBeVisible({ timeout: 20_000 });
+    // `next dev` only: its badge sits over the bottom-left corner and takes the taps there.
+    await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
+    return q;
+  }
+
+  test("a scale answer turns its screen into the statistic for 4 seconds, then the next question comes", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const q = await resumeOn(page, "11003", { "11003": 6 });
+    const words = "64% put their partner’s pleasure first too.";
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /Question 2 of 61/);
+    await expect(fill(page)).toHaveCount(0);
+
+    const pressed = Date.now();
+    await next(page).click();
+    // The words for 5 to 7, on the same screen: its heading and count stay, the answers lock,
+    // Next fills, and a screen reader hears them.
+    await expect(card(page, words)).toBeVisible();
+    await expect(announced(page, words)).toHaveCount(1);
+    await expect(headingOf(page, q)).toBeVisible();
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /Question 2 of 61/);
+    await expect(page.getByRole("button", { name: "6 of 7", exact: true })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    await expect(fill(page)).toHaveCount(1);
+
+    await expect(headingOf(page, after("11003"))).toBeVisible({ timeout: 10_000 });
+    expect(Date.now() - pressed).toBeGreaterThanOrEqual(3_900);
+    await expect(card(page, words)).toHaveCount(0);
+    // Kept as a sheet's opening and closing, closed by its 4 seconds.
+    await expectKept(page, "microReward1", "11003", "timer");
+  });
+
+  for (const [qId, answer, words, asked] of [
+    ["01002", 4, "17% feel somewhere in between, like you.", 25],
+    ["09013", 2, "40% say this isn’t them either.", 49],
+  ] as const) {
+    test(`${qId}, asked as question ${asked}, picks its words by the answer (${answer} of 7)`, async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      await resumeOn(page, qId, { [qId]: answer });
+      await expect(progress(page)).toHaveAttribute(
+        "aria-valuetext",
+        new RegExp(`Question ${asked} of 61`)
+      );
+      await next(page).click();
+      await expect(card(page, words)).toBeVisible();
+    });
+  }
+
+  test("Next pressed again during a statistic moves on at once", async ({ page }) => {
+    test.setTimeout(90_000);
+    await resumeOn(page, "11001", { "11001": "Not sure / depends on the situation" });
+    await next(page).click();
+    await expect(page.getByRole("heading", { name: BARS, exact: true })).toBeVisible();
+    await next(page).click();
+    await expect(headingOf(page, after("11001"))).toBeVisible();
+    // Closed by the tap: its 4 seconds would have said "timer".
+    await expectKept(page, "microReward2", "11001", "keep_going");
+  });
+
+  for (const [qId, answer, asked, picked, expected] of [
+    [
+      "11001",
+      "Being the one in charge — leading, directing, setting the pace",
+      4,
+      9,
+      [7, 8, 9, 38, 38],
+    ],
+    ["02004", RESPOND, 12, 37, [6, 12, 37, 45]],
+    ["03010", "A balance of familiar and new", 37, 31, [12, 18, 19, 21, 31]],
+  ] as const) {
+    test(`${qId}, asked as question ${asked}, shows each answer's share and no sheet after them`, async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      await resumeOn(page, qId, { [qId]: answer });
+      await expect(progress(page)).toHaveAttribute(
+        "aria-valuetext",
+        new RegExp(`Question ${asked} of 61`)
+      );
+      await next(page).click();
+      await expect(page.getByRole("heading", { name: BARS, exact: true })).toBeVisible();
+      expect(await shares(page)).toEqual(expected);
+      // The picked answer is the darker one; every answer is locked while they show.
+      await expect(page.locator('[role="radio"][aria-checked="true"]')).toContainText(`${picked}%`);
+      for (const option of await page.locator('[role="radio"]').all())
+        await expect(option).toHaveAttribute("aria-disabled", "true");
+      // Without micro-rewards the Science sheet opens after 02004; this half shows its shares instead.
+      await next(page).click();
+      await expect(headingOf(page, after(qId))).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator("[data-survey-sheet]")).toHaveCount(0);
+    });
+  }
+
+  test("Previous closes the statistic, and it shows once per run", async ({ page }) => {
+    test.setTimeout(90_000);
+    const first = WITH[0]!;
+    const answered = first.answerType === "scale" ? 4 : first.options?.[0];
+    const q = await resumeOn(page, "11003", { [first.qId]: answered, "11003": 2 });
+    await next(page).click();
+    const words = card(page, "Only 14% see it like you. You’re in rarer company.");
+    await expect(words).toBeVisible();
+
+    await page.getByRole("button", { name: "Previous", exact: true }).click();
+    await expect(headingOf(page, first)).toBeVisible();
+    await expect(words).toHaveCount(0);
+    await next(page).click();
+    await expect(headingOf(page, q)).toBeVisible();
+    await next(page).click();
+    await expect(headingOf(page, after("11003"))).toBeVisible();
+    await expect(words).toHaveCount(0);
+    await expectKept(page, "microReward1", "11003", "previous");
+  });
+
+  test("a reload resumes on the question without the statistic", async ({ page }) => {
+    test.setTimeout(90_000);
+    const q = await resumeOn(page, "01002", { "01002": 6 });
+    await next(page).click();
+    const words = card(page, "40% feel satisfied right now too.");
+    await expect(words).toBeVisible();
+
+    await page.reload();
+    await expect(headingOf(page, q)).toBeVisible({ timeout: 20_000 });
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /Question 25 of 61/);
+    await expect(words).toHaveCount(0);
+    await next(page).click();
+    await expect(headingOf(page, after("01002"))).toBeVisible();
+    await expect(words).toHaveCount(0);
+  });
+
+  test("the half without them sees Survey 2.0 as it is: no statistic, the Science sheet after 02004", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await resumeOn(page, "02004", { "02004": RESPOND }, "off");
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /Question 13 of 61/);
+    await next(page).click();
+    await expect(page.locator('[data-survey-sheet="science"]')).toBeVisible();
+    await expect(page.getByRole("heading", { name: BARS })).toHaveCount(0);
+  });
+
+  test("a run with micro-rewards asks its 61 screens in their order and submits", async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    const submitted = await openSurvey(page, "/survey?order=survey2&rewards=on&sheets=all&price=1");
+    expect(WITH.map((q) => q.qId)).toHaveLength(61);
+    const opened = await walk(page, WITH, "00010");
+    // No Science sheet in this half; the others open after their own questions.
+    expect(opened.filter(([, id]) => id !== "trustpilot")).toEqual([
+      ["03012", "expert"],
+      ["14021", "upsell"],
+      ["16005", "desire"],
+      ["17002", "reportMap"],
+    ]);
+    await passDetailsPage(page);
+
+    await expect.poll(() => submitted(), { timeout: 20_000 }).not.toBeNull();
+    const answers = submitted()!.answers as Record<string, unknown>;
+    for (const qId of ["11003", "11001", "02004", "01002", "03010", "09013"])
+      expect(answers).toHaveProperty(qId);
   });
 });
