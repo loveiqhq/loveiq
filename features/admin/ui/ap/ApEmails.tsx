@@ -656,7 +656,7 @@ function SentVsKeptBack({ data }: { data: Data }) {
         description="Do these emails add sales? 2 in 10 readers of each, drawn at random, don’t get it. The gap between the two rates is what the email adds."
       />
       {data.holdout ? (
-        <DataTable table={data.holdout} minWidth={1080} />
+        <DataTable table={data.holdout} />
       ) : (
         <p className={NOTE}>
           The readers kept back couldn’t be loaded just now. The rest of the page is complete.
