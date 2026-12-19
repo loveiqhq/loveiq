@@ -31,7 +31,9 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   devices and its own profile. Captions come in through the page script; speech goes out
   through a WebAudio microphone. Google has no API for a participant that speaks (the Meet
   Media API was receive-only and shuts on 15 Jan 2027).
-- `server/transcript.ts`: caption snapshots become finished turns (Meet rewrites and scrolls).
+- `server/transcript.ts`: caption snapshots become finished turns (Meet rewrites and scrolls). Meet
+  fixes a sentence's last words only when its speaker talks again, often 20 s later: a rewritten last
+  word, or a lowercase ending of a sentence already said, is not new speech (19 Dec).
 - `server/addressing.ts`: is the bot being spoken to, and is it a command.
 - `server/policy.ts`: when a correction may be said: two turns for the group to fix it,
   2 s of silence, 3 minutes between interruptions, at most 5 a call; stop after 0.5 s of
@@ -44,6 +46,9 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
 - `server/calendar.ts`: reads the bot's Google Calendar feed, repeating meetings included.
 - `server/runner.ts`: which of those meetings to join now; `scripts/jarvis-meet-runner.ts`
   runs it every minute.
+- `server/occasions.ts`: a birthday or work-anniversary wish in someone's hello, from a private
+  file on the Studio (`~/.config/jarvis-meet/people.json`: name, birthday as MM-DD, first working
+  day), never this public repository. Never an age; never with guests.
 
 ## Measured
 
