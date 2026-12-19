@@ -14,9 +14,12 @@
  * stays on the Studio as a branch, and the result says so.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+
+import { refuseChange } from "@features/meet/server/work";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
 const REPO = join(homedir(), "jarvis-work", "loveiq");
@@ -38,8 +41,24 @@ const done = (result: string) => {
   writeFileSync(file, JSON.stringify({ ...job, result }, null, 2));
   console.log(result);
 };
+// git runs no hooks and no fsmonitor here: a file Claude wrote must never run as a program
 const git = (...args: string[]) =>
-  execFileSync("git", args, { cwd: REPO, encoding: "utf8" }).trim();
+  execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
+    cwd: REPO,
+    encoding: "utf8",
+  }).trim();
+/** git's own settings and hooks, to see that Claude left them alone. */
+const gitState = () => {
+  const h = createHash("sha256");
+  const g = join(REPO, ".git");
+  for (const f of ["config", "info/attributes", "info/exclude"])
+    if (existsSync(join(g, f))) h.update(f).update(readFileSync(join(g, f)));
+  for (const f of existsSync(join(g, "hooks")) ? readdirSync(join(g, "hooks")).sort() : [])
+    h.update(f).update(readFileSync(join(g, "hooks", f)));
+  return h.digest("hex");
+};
+/** A change it made and did not keep, said as it is. */
+class Refused extends Error {}
 const pushOn = () => {
   try {
     return (
@@ -72,6 +91,7 @@ try {
     "Never touch secrets or .env files, .github/, supabase/migrations/, infra/ or package files. If the request is unclear, bigger than a small fix, or needs any of those, change nothing.",
     'Reply with one line only: a commit title for the change (an imperative sentence under 70 characters), or "NOT DONE: " and why, when you changed nothing.',
   ].join("\n");
+  const before = gitState();
   const r = spawnSync(
     join(homedir(), ".local", "bin", "claude"),
     [
@@ -84,7 +104,7 @@ try {
       "--allowedTools",
       "Read,Edit,Write,Glob,Grep",
       "--disallowedTools",
-      "Bash,WebFetch,WebSearch",
+      "Bash,WebFetch,WebSearch,Edit(.git/**),Write(.git/**)",
       "--setting-sources",
       "user",
       "--strict-mcp-config",
@@ -103,6 +123,13 @@ try {
     }
   );
   const reply = (r.stdout ?? "").trim().split("\n").filter(Boolean).at(-1) ?? "";
+  // what a meeting says must never reach git's own settings or hooks: then the whole clone goes
+  if (gitState() !== before) {
+    rmSync(REPO, { recursive: true, force: true });
+    throw new Refused(
+      "I didn't keep that change: it tried to change git's own settings, so I threw that copy away."
+    );
+  }
   if (!git("status", "--porcelain") || /^NOT DONE/i.test(reply)) {
     git("checkout", "--quiet", "--", ".");
     git("clean", "--quiet", "-fd");
@@ -116,6 +143,27 @@ try {
   } else {
     const title = (reply || job.request).replace(/^["']|["']$/g, "").slice(0, 72);
     git("add", "-A");
+    // the rules in the prompt, checked in code: no CI, secrets, migrations, infra or packages
+    const names = git("diff", "--cached", "--name-only").split("\n").filter(Boolean);
+    const lines = git("diff", "--cached", "--numstat")
+      .split("\n")
+      .reduce(
+        (t, l) =>
+          t +
+          l
+            .split("\t")
+            .slice(0, 2)
+            .reduce((s, n) => s + (Number(n) || 0), 0),
+        0
+      );
+    const why = refuseChange(names, lines);
+    if (why) {
+      git("reset", "--quiet", "--hard", "origin/main");
+      git("clean", "--quiet", "-fd");
+      git("switch", "--quiet", "--detach", "origin/main");
+      git("branch", "--quiet", "-D", branch);
+      throw new Refused(`I didn't keep that change: ${why}.`);
+    }
     git(
       "-c",
       "user.name=Jarvis (AI)",
@@ -156,5 +204,9 @@ try {
     }
   }
 } catch (err) {
-  done("I couldn't make that change: " + String(err).slice(0, 200));
+  done(
+    err instanceof Refused
+      ? err.message
+      : "I couldn't make that change: " + String(err).slice(0, 200)
+  );
 }
