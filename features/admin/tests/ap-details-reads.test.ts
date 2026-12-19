@@ -21,6 +21,7 @@ const db = vi.hoisted(() => ({
   flag: [] as unknown[],
   audit: [] as unknown[],
   runs: [] as DropoffRun[],
+  facts: [] as Array<[string, string]>,
 }));
 
 vi.mock("@features/admin/server/supabase", async (orig) => ({
@@ -51,12 +52,22 @@ vi.mock("@features/admin/server/supabase", async (orig) => ({
   }),
 }));
 
+vi.mock("@features/admin/server/ap/facts", async (orig) => ({
+  ...(await orig<typeof import("@features/admin/server/ap/facts")>()),
+  fetchFactsFor: vi.fn(async (from: string, to: string) => {
+    db.facts.push([from, to]);
+    return { from, to, subs: [] };
+  }),
+}));
+
 vi.mock("@features/admin/server/dropoff-report", async (orig) => ({
   ...(await orig<typeof import("@features/admin/server/dropoff-report")>()),
   fetchDropoffRuns: vi.fn(async () => db.runs),
 }));
 
 const { fetchSurveyQuestions } = await import("@features/admin/server/ap/survey");
+const { readMicroRewardsTest } = await import("@features/admin/server/ap/micro-rewards-test");
+const { parseFilters } = await import("@features/admin/server/ap/filters");
 
 const done = (sessionId: string): DropoffRun => ({
   sessionId,
@@ -129,5 +140,53 @@ describe("the read of the micro-rewards' switch", () => {
       "/rest/v1/system_flags?key=eq.survey_2_micro_rewards&select=enabled,updated_at&limit=1"
     );
     expect([q.rewardsSince, q.rewardsUntil]).toEqual([SINCE, OFF]);
+  });
+});
+
+// The micro-rewards test's section reads the finished surveys from its switch's first switch-on,
+// whatever the range's first day, to place each by its session and read its pre-unlock.
+describe("the micro-rewards test's reads", () => {
+  const range = (from: string, to: string) =>
+    parseFilters({ period: "custom", from, to }, "2026-12-24");
+  beforeEach(() => {
+    db.paths = [];
+    db.audit = [];
+    db.facts = [];
+  });
+
+  it("reads nothing more while its switch never went on", async () => {
+    db.flag = [{ enabled: false, updated_at: SINCE }];
+    expect(await readMicroRewardsTest(range("2026-12-21", "2026-12-23"))).toBeNull();
+    expect(db.facts).toEqual([]);
+    expect(db.paths.some((p) => p.startsWith("/rest/v1/survey_submission?"))).toBe(false);
+  });
+
+  it("reads the finished surveys and their facts from the switch-on's day", async () => {
+    db.audit = [{ created_at: SINCE }];
+    db.flag = [{ enabled: true, updated_at: SINCE }];
+    const read = await readMicroRewardsTest(range("2026-12-23", "2026-12-23"));
+    expect(db.facts).toEqual([["2026-12-22", "2026-12-23"]]);
+    expect(db.paths).toContain(
+      "/rest/v1/survey_submission?status=eq.completed" +
+        `&created_date_time=gte.${encodeURIComponent(SINCE)}` +
+        `&created_date_time=lt.${encodeURIComponent("2026-12-23T23:00:00.000Z")}` +
+        "&select=id,session_id,terms_version,utm_tracker&order=id.asc"
+    );
+    expect(read!.facts).not.toBeNull();
+    expect(read!.rows).not.toBeNull();
+  });
+
+  it("reads nothing more for a range that ends before its switch went on", async () => {
+    db.audit = [{ created_at: SINCE }];
+    db.flag = [{ enabled: true, updated_at: SINCE }];
+    expect(await readMicroRewardsTest(range("2026-12-21", "2026-12-21"))).toBeNull();
+    expect(db.facts).toEqual([]);
+    expect(db.paths.some((p) => p.startsWith("/rest/v1/survey_submission?"))).toBe(false);
+  });
+
+  it("reads nothing for a range that ends before Survey 2.0", async () => {
+    db.flag = [{ enabled: true, updated_at: SINCE }];
+    expect(await readMicroRewardsTest(range("2026-11-01", "2026-11-20"))).toBeNull();
+    expect(db.paths).toEqual([]);
   });
 });
