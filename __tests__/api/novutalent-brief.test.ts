@@ -17,6 +17,23 @@ vi.mock("@shared/emails/mailer", () => ({
   fromAddress: () => "LoveIQ <hello@loveiq.org>",
 }));
 
+/** Google's siteverify: the one call this file answers itself. Every other call goes to fetch. */
+const SITEVERIFY = "https://www.google.com/recaptcha/api/siteverify";
+const mockSiteverify = vi.fn();
+vi.mock("@shared/http/fetch-with-timeout", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@shared/http/fetch-with-timeout")>();
+  return {
+    fetchWithTimeout: (url: string, init?: Parameters<typeof real.fetchWithTimeout>[1]) =>
+      url === SITEVERIFY ? mockSiteverify(url, init) : real.fetchWithTimeout(url, init),
+  };
+});
+/** Google's answer about a token. */
+const google =
+  (answer: object, status = 200) =>
+  async () =>
+    new Response(JSON.stringify(answer), { status });
+const PASSED = { success: true, hostname: "novutalent.com" };
+
 vi.mock("@features/novutalent/server/profile-pdf", async (importOriginal) => {
   const real = await importOriginal<typeof import("@features/novutalent/server/profile-pdf")>();
   return { ...real, profileBriefPdf: vi.fn(real.profileBriefPdf) };
@@ -37,6 +54,7 @@ const BRIEF: Brief = {
   phone: "",
   heard: "LinkedIn",
   hp: "",
+  captcha: "03AFcWeA_test_token_from_the_widget_0123456789",
   answers: [
     { s: "The role", q: "Roles", a: "Full-stack developer" },
     { s: "The role", q: "Seniority", a: "Senior" },
@@ -80,6 +98,13 @@ const pdfText = async (bytes: Uint8Array) => {
   return String(text).replace(/\s+/g, " ");
 };
 
+beforeEach(() => {
+  vi.stubEnv("RECAPTCHA_SECRET_KEY", "test-recaptcha-secret");
+  mockSiteverify.mockReset();
+  mockSiteverify.mockImplementation(google(PASSED));
+});
+afterEach(() => vi.unstubAllEnvs());
+
 describe("POST /api/novutalent/brief", () => {
   afterEach(() => {
     fetchSpy.mockRestore();
@@ -118,6 +143,74 @@ describe("POST /api/novutalent/brief", () => {
     expect(sent().html).not.toContain("AI flags");
   });
 
+  it("has Google check the tick before anything is sent: our secret, the client's token and IP", async () => {
+    expect((await post(BRIEF)).status).toBe(204);
+    expect(mockSiteverify).toHaveBeenCalledTimes(1);
+    const [url, init] = mockSiteverify.mock.calls[0]!;
+    expect(url).toBe(SITEVERIFY);
+    expect(init.method).toBe("POST");
+    expect(Object.fromEntries(new URLSearchParams(String(init.body)))).toEqual({
+      secret: "test-recaptcha-secret",
+      response: "03AFcWeA_test_token_from_the_widget_0123456789",
+      remoteip: "127.0.0.1",
+    });
+    expect(mockSiteverify.mock.invocationCallOrder[0]).toBeLessThan(
+      mockSend.mock.invocationCallOrder[0]!
+    );
+  });
+
+  it("refuses a token Google fails, in words the page can read, and sends nothing", async () => {
+    for (const answer of [
+      google({
+        success: false,
+        hostname: "novutalent.com",
+        "error-codes": ["timeout-or-duplicate"],
+      }),
+      google({ error: "server" }, 500),
+      async () => {
+        throw new Error("network");
+      },
+    ]) {
+      mockSiteverify.mockImplementationOnce(answer);
+      const res = await post(BRIEF);
+      expect(res.status).toBe(400);
+      expect(res.headers.get("access-control-allow-origin")).toBe("https://novutalent.com");
+      expect(await res.json()).toEqual({ error: "Captcha failed. Please try again." });
+    }
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("refuses a tick from any site but novutalent.com, even one Google passed", async () => {
+    for (const hostname of ["www.loveiq.org", "novutalent.com.evil.example", undefined]) {
+      mockSiteverify.mockImplementationOnce(google({ success: true, hostname }));
+      const res = await post(BRIEF);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "Captcha failed. Please try again." });
+    }
+    expect(mockSend).not.toHaveBeenCalled();
+    mockSiteverify.mockImplementationOnce(
+      google({ success: true, hostname: "www.novutalent.com" })
+    );
+    expect((await post(BRIEF)).status).toBe(204);
+  });
+
+  it("refuses a brief with no token, or one that can't be one, without asking Google", async () => {
+    const noToken: Record<string, unknown> = { ...BRIEF };
+    delete noToken.captcha;
+    for (const body of [
+      noToken,
+      { ...BRIEF, captcha: "" },
+      { ...BRIEF, captcha: "short" },
+      { ...BRIEF, captcha: "x".repeat(10_001) },
+    ]) {
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "Captcha failed. Please try again." });
+    }
+    expect(mockSiteverify).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
   it("takes www.novutalent.com too", async () => {
     expect((await post(BRIEF, "https://www.novutalent.com")).status).toBe(204);
   });
@@ -129,6 +222,7 @@ describe("POST /api/novutalent/brief", () => {
       expect(res.headers.get("access-control-allow-origin")).toBeNull();
     }
     expect(mockSend).not.toHaveBeenCalled();
+    expect(mockSiteverify).not.toHaveBeenCalled();
   });
 
   it("refuses bad input: no company, a bad email, an unknown field, too many answers, not JSON", async () => {
@@ -143,12 +237,14 @@ describe("POST /api/novutalent/brief", () => {
       expect((await post(body)).status).toBe(400);
     }
     expect(mockSend).not.toHaveBeenCalled();
+    expect(mockSiteverify).not.toHaveBeenCalled();
   });
 
   it("answers a filled honeypot and our probes with 204, and sends nothing", async () => {
     expect((await post({ ...BRIEF, hp: "http://spam.example" })).status).toBe(204);
     expect((await post(BRIEF, "https://novutalent.com", "loveiq_probe=1")).status).toBe(204);
     expect(mockSend).not.toHaveBeenCalled();
+    expect(mockSiteverify).not.toHaveBeenCalled();
   });
 
   it("rate-limits, and still lets the page read the answer", async () => {
@@ -161,6 +257,26 @@ describe("POST /api/novutalent/brief", () => {
     expect(res.status).toBe(429);
     expect(res.headers.get("access-control-allow-origin")).toBe("https://novutalent.com");
     expect(mockSend).not.toHaveBeenCalled();
+    expect(mockSiteverify).not.toHaveBeenCalled();
+  });
+
+  it("lets briefs through unchecked while Google can't be reached, as contact does", async () => {
+    expect((await post(BRIEF)).status).toBe(204); // a good answer first: no failures left over
+    mockSend.mockClear();
+    mockSiteverify.mockImplementation(async () => {
+      throw new Error("Request timeout after 5000ms");
+    });
+    for (let i = 0; i < 3; i++) expect((await post(BRIEF)).status).toBe(400);
+    // Three failures in a row open the circuit: the next brief asks Google nothing and goes.
+    const asked = mockSiteverify.mock.calls.length;
+    expect((await post(BRIEF)).status).toBe(204);
+    expect(mockSiteverify).toHaveBeenCalledTimes(asked);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    // Closed again for the tests after this one: 30 s on, one good answer closes it.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 30_001 });
+    mockSiteverify.mockImplementation(google(PASSED));
+    expect((await post(BRIEF)).status).toBe(204);
+    vi.useRealTimers();
   });
 
   it("says so when the email can't go: no SES keys, a refusal, an exception", async () => {

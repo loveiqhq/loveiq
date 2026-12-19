@@ -10,6 +10,11 @@
  *   - IP rate-limited at 5 a minute.
  *   - Zod, strict: the contact fields and at most 120 answers, every string capped.
  *   - A filled honeypot (hp) or one of our probes is answered 204 and sends nothing.
+ *   - Google's reCAPTCHA (shared/http/recaptcha.ts, the contact form's key): the page sends the
+ *     widget's token as captcha, checked last, after the cheap gates and before any email or model
+ *     call. Missing or failed, 400 "Captcha failed. Please try again.", which tells the page to ask
+ *     for a new tick. While Google can't be reached (the circuit is open) it fails open, as
+ *     /api/contact does.
  *
  * Nothing is stored here: the email is the record. Its SES tag is novutalent_brief, which AP counts
  * as an email to the team (features/admin/server/ap/emails.ts, TEAM_TEMPLATES).
@@ -24,15 +29,19 @@ import { z } from "zod";
 import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { isProbeRequest } from "@shared/http/probe-cookie";
+import { verifyCaptcha } from "@shared/http/recaptcha";
 import logger from "@shared/observability/logger";
 import { aiEnabled, briefFlags } from "@features/novutalent/server/ai";
 import { profileBriefName, profileBriefPdf } from "@features/novutalent/server/profile-pdf";
 
 /** The sites that may post to novutalent's routes (this one and ../jd). */
 export const SITES = new Set(["https://novutalent.com", "https://www.novutalent.com"]);
+/** Where the reCAPTCHA tick may come from: those sites' hostnames. */
+const HOSTS = new Set([...SITES].map((origin) => new URL(origin).hostname));
 const TO = "hr@novutalent.com";
 const SEND_TIMEOUT_MS = 8_000;
 const MAX_BODY = 200_000;
+const CAPTCHA_FAILED = "Captcha failed. Please try again.";
 
 /** No line break or NUL may reach a header (the subject, the Reply-To). */
 const oneLine = (s: string) => s.replace(/[\r\n\0]+/g, " ").trim();
@@ -49,6 +58,7 @@ const schema = z
     phone: field(60).default(""),
     heard: field(80).default(""),
     hp: z.string().max(500).default(""),
+    captcha: z.string().min(20).max(10_000),
     answers: z
       .array(z.object({ s: field(80), q: field(200).min(1), a: field(4000).min(1) }).strict())
       .max(120),
@@ -179,7 +189,11 @@ export async function POST(request: Request) {
     // Not JSON: refused below.
   }
   const parsed = schema.safeParse(body);
-  if (!parsed.success) return reply(400, "Invalid input.");
+  if (!parsed.success) {
+    // A missing or malformed token alone gets the captcha's answer, so the page asks for a new tick.
+    const tokenOnly = parsed.error.issues.every((issue) => issue.path[0] === "captcha");
+    return reply(400, tokenOnly ? CAPTCHA_FAILED : "Invalid input.");
+  }
   const brief = parsed.data;
 
   if (brief.hp || isProbeRequest(request.headers.get("cookie"))) return reply(204);
@@ -187,6 +201,7 @@ export async function POST(request: Request) {
     logger.error("novutalent brief: no SES keys, nothing sent");
     return reply(503, "Service unavailable.");
   }
+  if (!(await verifyCaptcha(brief.captcha, ip, HOSTS))) return reply(400, CAPTCHA_FAILED);
 
   const ai = aiEnabled();
   const [flags, pdf] = ai
