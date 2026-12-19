@@ -390,7 +390,8 @@ with a "Keep going" that carries on, and since Mark's card "Upsell Survey Instru
   (`sheet`, `question_id`); how it closed, how long it was open and the tick (the upsell's pick)
   go to PostHog, not GA4. Our own `survey_sheet_event` keeps every opening and closing with all
   of it, under the survey's session, from 17 Dec 2026 (`/api/survey-sheet-event`); the opt-in's
-  miss-out sheet is `missOut` there.
+  miss-out sheet is `missOut` there. Survey 2.0's micro-rewards send the same events, as
+  `microReward1` to `microReward6` (see [Survey 2.0](#survey-20)).
   AP-Analytics' question funnel shows the drop-off right after each sheet, before and after its
   switch goes on.
 
@@ -612,12 +613,69 @@ Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its sw
     whose name question now marks a classic run only among its first 10 questions (version A asks it
     last). Check first that production's `ap_survey_steps` is 20261214220000's (the header says
     how). Its rollback is in `supabase/rollbacks/`.
+- **The micro-rewards test.** Mark's six statistics after an answer (card "Six micro-rewards in
+  survey", Claude Design page "Survey - Proposal 16.12.2026", boards `P3-*`): while its switch,
+  `survey_2_micro_rewards`, is on, half of the fresh Survey 2.0 runs get them, drawn from the
+  session id with a salt of its own (`assignMicroRewardsArm` in
+  [`microRewardsArm.ts`](../shared/experiments/microRewardsArm.ts)). The draw doesn't move with the
+  test of its last questions, so every run sits in one of four cells of about 25%. The draft keeps
+  the half as `rewardsArm`; a draft begun before the switch-on gets none, as does every run while
+  the switch is off. The other half sees Survey 2.0 as it is, the Science sheet included (Fatih,
+  18 Dec 2026). Off production, `?rewards=on` or `?rewards=off` previews a half wherever
+  `?details=` works.
+  - **What the reader sees.** After the answer, Next turns the same screen into the statistic: the
+    answers lock and Next fills from left to right over 4 seconds, then the next question comes.
+    Next pressed again moves on at once; Previous and the phone's Back work as on any question.
+    With Auto-advance on, it waits 1 second (not 350 ms) before a statistic still to come. Pause
+    stops the 4 seconds; after Continue the statistic stays and Next moves on. Each shows once per
+    run (`loveiq-survey-echoes`, keyed by the run's start), so going back and forward again, or a
+    reload, shows the question without it; the staging jump menu forgets them, as it does the
+    sheets. Under reduced motion nothing moves and the 4 seconds still run.
+  - **The six** ([`microRewards.ts`](../features/survey/survey2/microRewards.ts), drawn by
+    [`MicroRewardEcho.tsx`](../features/survey/ui/MicroRewardEcho.tsx)): on the scale questions
+    11003, 01002 and 09013, a card under the answers, its words picked by the answer (5 to 7, 4, or
+    1 to 3); on 11001, 02004 and 03010, each answer's share as a bar and a %, the picked one darker,
+    under "How **2,960 people** answered this".
+  - **Order.** Three questions come later in that half, as on Mark's plan board: 01002 after 08005,
+    03010 after 15006 and 09013 after 16016 (`SURVEY_2_MICRO_REWARDS_ORDER` in
+    [`order.ts`](../features/survey/survey2/order.ts)). The statistics follow questions 2, 4, 12,
+    25, 37 and 49. The Science sheet is out of that half (the statistic on 02004 shows the same
+    question's shares), and three sheets open earlier than on Mark's board: the expert after
+    question 20 (22 without), the upsell after 29 (31) and State of Desire after 44 (45). The count
+    stays /61, with either version of the last questions.
+  - **Words and numbers.** The statistics' words and shares are the boards', verbatim. The
+    questions keep their live words: the boards shorten a few answer labels, which stay as they
+    are, so the test changes nothing else. The shares were recounted from finished surveys to 16
+    Dec 2026 (each person once, the team's own runs left out): every share matches the boards to
+    the point, and each bar question was answered by exactly 2,960 people. They are fixed in code
+    with that date. Mark's rules hold, each checked by a test: never on pain, pressure, health,
+    low desire or money, only on one-answer questions, and only after the answer.
+  - **Measuring it.** Each statistic sends the sheets' events, `survey_sheet_shown` and
+    `survey_sheet_closed`, as `microReward1` to `microReward6` (numbered as above, so an order
+    change never renumbers them), closed by Next (`keep_going`), by its 4 seconds (`timer`), by
+    Previous or by the phone's Back, with how long it showed; `survey_sheet_event` keeps them too.
+    Nothing is stamped on the submission: AP places a run by its session's draw inside the
+    switch's window, and `micro_rewards_arm()` repeats the draw in SQL. A question's time includes
+    its statistic's seconds, in AP and in Jarvis's answer gaps, and a reader who leaves during one
+    counts at that question.
+  - **AP-Analytics.** The Survey page's "Micro-rewards test" section
+    ([`micro-rewards-test.ts`](../features/admin/server/ap/micro-rewards-test.ts)) reads With
+    against Without from the switch's first switch-on to its switch-off: the share of the runs that
+    answered question 1 that reached question 10 (questions 1 to 10 are the same in both halves),
+    with lift, chance to beat, confidence and a verdict; completion and the paid pre-unlock rate of
+    each half's finished surveys beside it. The runs with micro-rewards get funnels in their own
+    order, as pills in a "Micro-rewards test" row; Survey 2.0's and the versions' pills keep the
+    runs without them. The Sheets section lists the six from the switch-on, and Science only in the
+    funnels without them.
+  - **Apply before deploying.** `20261219120000_survey_2_micro_rewards.sql`: the switch's row (off)
+    and `micro_rewards_arm()`. Its rollback is in `supabase/rollbacks/`.
 - **Sheets.** The same, at Mark's spots: Science after 02004, Trustpilot after 03013, the expert
   after 03012, State of Desire after 16005 and the report map after 17002 while Choose your price
   runs (`survey2Placement` in [`surveySheets.ts`](../features/survey/surveySheets.ts)). Halfway's spot was after 14021; it is
   out of the survey since 2026-11-25 (see the sheets above), and the premium survey upsell opens
   there now, at 31/61 with 2.0's own minutes. The miss-out sheet opens on the details page, and in
-  the test of its last questions after a No on the newsletter question.
+  the test of its last questions after a No on the newsletter question. The runs with micro-rewards
+  skip Science, and three of their sheets open earlier (the micro-rewards test, above).
 - **Counts.** Its counter reads /61 (`SURVEY_2_TOTAL_QUESTIONS` in
   [`server/utils.ts`](../features/survey/server/utils.ts)), its order less the hidden expert
   question (/63 in version A of the test of its last questions, /62 in B). A 2.0 run counts its
@@ -666,7 +724,8 @@ Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its sw
   `20261123140000_ap_guide_facts.sql` (AP's reader for them) and
   `20261208150000_survey_guide_all_flag.sql` (the guide-for-every-run switch's row, seeded off:
   without it the switch reads off and the admin switch API can't turn it on), and
-  `20261218120000_survey_2_details.sql` (the test of its last questions, above). Each has its rollback
+  `20261218120000_survey_2_details.sql` (the test of its last questions, above) and
+  `20261219120000_survey_2_micro_rewards.sql` (the micro-rewards test, above). Each has its rollback
   in `supabase/rollbacks/`.
 
 ## Related Coverage
