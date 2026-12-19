@@ -20,7 +20,10 @@
  *   - `data_subject_request_log`: the people who asked us to delete or restrict their data;
  *   - `mira_*`: Mira's chats, ratings and labels about people's sex lives. Mira's privacy notice
  *     promises that deleting chats or an account deletes them, and a copy on Drive would outlive
- *     that; her own numbers are on AP's Mira page.
+ *     that; her own numbers are on AP's Mira page;
+ *   - the Libido Blueprint's answers about people's sex lives and mood, its contacts, requests
+ *     and the licensed questionnaire wording (`LIBIDO_PRIVATE_TABLES`): the consent names only
+ *     the person's report, and the licence allows no copies. Its sales and AP's page stay.
  * And while anyone has asked us to restrict processing (`app_user.processing_restricted_at`,
  * GDPR Art. 18), the export does not run at all (assertNobodyRestricted says why).
  *
@@ -28,6 +31,7 @@
  * panel's own rule, on `survey_submission` and `survey_partial_save`.
  * See docs/runbooks/TEAM_DATA_EXPORT.md.
  */
+import { LIBIDO_PRIVATE_TABLES } from "@features/libido-blueprint/server/store";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 
 import { POSTGREST_MAX_ROWS, supabaseFetch } from "@features/admin/server/supabase";
@@ -54,6 +58,7 @@ export class OutOfTime extends Error {}
 /** Whether a table goes into the export. See the header for why each exclusion exists. */
 export function isExported(table: string): boolean {
   if (["brain_", "slack_", "mira_"].some((p) => table.startsWith(p))) return false;
+  if (LIBIDO_PRIVATE_TABLES.has(table)) return false;
   return !["cron_run", "rate_limits", "system_flags", "data_subject_request_log"].includes(table);
 }
 

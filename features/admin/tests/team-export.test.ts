@@ -530,8 +530,14 @@ describe("the team data export", () => {
     expect(files.at(-1)!.body).toContain("| payment.csv | 2 |");
   });
 
-  it("exports every customer table, and not Jarvis's index, Mira's chats, the plumbing or the deletion log", () => {
-    for (const table of ["app_user", "funnel_event", "report_session", "admin_users"]) {
+  it("exports every customer table, and not Jarvis's index, Mira's chats, the Libido Blueprint's answers, the plumbing or the deletion log", () => {
+    for (const table of [
+      "app_user",
+      "funnel_event",
+      "report_session",
+      "admin_users",
+      "libido_blueprint_payment",
+    ]) {
       expect(isExported(table), table).toBe(true);
     }
     for (const table of [
@@ -545,6 +551,10 @@ describe("the team data export", () => {
       "mira_message",
       "mira_event",
       "mira_user",
+      "libido_blueprint_response",
+      "libido_blueprint_contact",
+      "libido_blueprint_request",
+      "libido_blueprint_text",
     ]) {
       expect(isExported(table), table).toBe(false);
     }

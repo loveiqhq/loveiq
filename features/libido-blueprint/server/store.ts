@@ -13,6 +13,19 @@ import type { Answers } from "../logic/items";
 import type { EvidenceRow, RarityRow, ReportTexts, TextRow } from "../logic/report";
 import type { LibidoResult } from "../logic/score";
 
+/**
+ * The tables whose rows may not leave the product: answers about people's sex lives and mood,
+ * their contacts and requests, and the licensed questionnaire wording. The consent names only the
+ * person's own report (DPIA §8), so the team's Drive copy and Jarvis leave them out. The sales,
+ * `libido_blueprint_payment`, hold none of that.
+ */
+export const LIBIDO_PRIVATE_TABLES: ReadonlySet<string> = new Set([
+  "libido_blueprint_response",
+  "libido_blueprint_contact",
+  "libido_blueprint_request",
+  "libido_blueprint_text",
+]);
+
 /** Staging only until launch: the page and the submit route answer 404 unless this is "true". */
 export const libidoBlueprintEnabled = (): boolean =>
   process.env.LIBIDO_BLUEPRINT_ENABLED === "true";
