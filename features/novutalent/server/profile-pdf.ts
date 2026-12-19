@@ -2,9 +2,10 @@
  * The "Profile brief" PDF attached to the team's brief email (phase 2 of the novutalent.com/start
  * brief form, 18 Dec 2026), drawn with pdf-lib after Mark's ProfileBriefPDF.dc.html: page 1 the
  * role and its requirements, page 2 the team and the working style, page 3 the hiring on the
- * client's side, the process, the price and the client's confirmation. A long answer flows onto
- * an extra page, and every page counts "Page n of N". The team checks it, then sends it to the
- * client, so it holds the client's answers and never the AI flags.
+ * client's side, the process, the price and the client's confirmation. An answer taller than the
+ * room left goes on at the top of the next page, under its question again marked "(continued)",
+ * and every page counts "Page n of N". The team checks it, then sends it to the client, so it
+ * holds the client's answers and never the AI flags.
  *
  * Standard PDF fonts only (Helvetica for Manrope, Times Italic for Lora's italic), so nothing is
  * embedded or fetched. They encode Windows-1252 only: any other character is spelt with its base
@@ -29,6 +30,8 @@ const W = PW - 2 * X0;
 const TOP = PH - 42;
 const BOTTOM = 36 + 20; // the footer's band
 const GAP = 10.5;
+/** Where a page's content starts, under its header. */
+const START = TOP - 13.5 - 7.5 - GAP;
 /** The longest word drawn whole; a longer one (a pasted blob, not a word) is cut. */
 const MAX_WORD = 200;
 
@@ -320,7 +323,7 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
     );
     text(fit(right, SM, W - 120), SM, X0 + W, TOP - 2, W - 120, "right");
     rule(X0, TOP - wm.lead - 7.5, W, INK);
-    y = TOP - wm.lead - 7.5 - GAP;
+    y = START;
   }
   const headRight = () =>
     pages.length === 1 ? `Profile brief · ${b.company}` : `Profile brief · ${b.company} · ${title}`;
@@ -329,10 +332,29 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
     pages.push(page);
     header(headRight());
   }
-  /** Room for a block of height h, on a new page when this one is full. */
-  const room = (h: number) => {
-    if (y - h < BOTTOM) newPage();
+  /** Room for a block of height h, on a new page when this one is full (`more` opens it). */
+  const room = (h: number, more?: () => void) => {
+    if (y - h < BOTTOM) {
+      newPage();
+      more?.();
+    }
   };
+
+  /**
+   * Lines drawn down from the cursor; those past the page's foot go on at the top of the next
+   * pages, each opened with `more` (the question again). The height drawn on the last page.
+   */
+  function flow(lines: Word[][], s: Style, x: number, more?: () => void) {
+    let rest = lines;
+    while (y - rest.length * s.lead < BOTTOM) {
+      const n = Math.max(0, Math.floor((y - BOTTOM) / s.lead));
+      drawLines(rest.slice(0, n), s, x, y);
+      rest = rest.slice(n);
+      newPage();
+      more?.();
+    }
+    return drawLines(rest, s, x, y);
+  }
 
   function h2(t: string) {
     room(1.5 + 7.5 + 16.5 + 40);
@@ -341,42 +363,98 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
     y -= text(t, { f: fonts.bold, size: 12.75, lead: 16.5, c: INK }, X0, y, W) + GAP;
   }
 
-  /** Label-and-value cells in rows of `cols` columns, wrapped and measured. */
-  function rowsOf(list: Array<[string, string]>, cols: number, w: number) {
-    const cw = (w - 21 * (cols - 1)) / cols;
-    const rows = [];
-    for (let i = 0; i < list.length; i += cols) {
-      const row = list.slice(i, i + cols).map(([l, v]) => ({
-        l: wrap([[l.toUpperCase(), LBL.f, LBL.c]], LBL, cw),
-        v: wrap([[v || "–", VAL.f, VAL.c]], VAL, cw),
-      }));
-      const h =
-        6 + Math.max(...row.map((c) => c.l.length * LBL.lead + 1.5 + c.v.length * VAL.lead)) + 6;
-      rows.push({ row, h, cw });
-    }
-    return rows;
-  }
+  type Cell = { l: Word[][]; v: Word[][] };
+  /** A row's height: its tallest cell's label and value, padded. */
+  const tall = (row: Cell[]) =>
+    6 + Math.max(...row.map((c) => c.l.length * LBL.lead + 1.5 + c.v.length * VAL.lead)) + 6;
 
-  /** The cells drawn, each row kept on one page (unless `keep`: the caller made room). */
+  /**
+   * Label-and-value cells in rows of `cols` columns, each row kept on one page when it fits on one.
+   * A taller row starts here and goes on over the next pages, each cell's label repeated there,
+   * marked as continued. A `box` (the grey summary) is inset and padded, its grey drawn first on
+   * each page, under its cells: so where every row goes is worked out before anything is drawn.
+   */
   function cells(
     list: Array<[string, string]>,
     cols: number,
     x = X0,
     w = W,
     border = true,
-    keep = false
+    box = false
   ) {
-    for (const { row, h, cw } of rowsOf(list, cols, w)) {
-      if (!keep) room(h);
-      row.forEach((c, j) => {
-        const cx = x + j * (cw + 21);
-        drawLines(c.l, LBL, cx, y - 6);
-        drawLines(c.v, VAL, cx, y - 6 - c.l.length * LBL.lead - 1.5);
-        if (border) rule(cx, y - h, cw);
-      });
-      y -= h;
+    const [inset, pad] = box ? [13.5, 10.5] : [0, 0];
+    const cw = (w - 2 * inset - 21 * (cols - 1)) / cols;
+    const lbl = (t: string) => wrap([[t.toUpperCase(), LBL.f, LBL.c]], LBL, cw);
+    const rows: Array<Array<Cell & { more: Word[][] }>> = [];
+    for (let i = 0; i < list.length; i += cols) {
+      rows.push(
+        list.slice(i, i + cols).map(([l, v]) => ({
+          l: lbl(l),
+          more: lbl(`${l} (continued)`),
+          v: wrap([[v || "–", VAL.f, VAL.c]], VAL, cw),
+        }))
+      );
     }
-    y -= GAP;
+    const foot = BOTTOM + pad;
+    if (box) {
+      const h = pad + rows.reduce((n, r) => n + tall(r), 0) + pad;
+      if (h <= START - BOTTOM) room(h);
+    }
+
+    const parts: Array<{ row: Cell[]; top: number; h: number; brk: boolean; end: boolean }> = [];
+    let top = y - pad;
+    for (const row of rows) {
+      const h = tall(row);
+      let rest = row;
+      // A row that fits on a page starts on the next one when this one is full; a taller one
+      // starts here when three lines of each cell fit.
+      let brk =
+        top - h < foot &&
+        (h <= START - pad - foot ||
+          top - tall(row.map((c) => ({ ...c, v: c.v.slice(0, 3) }))) < foot);
+      for (;;) {
+        if (brk) top = START - pad;
+        if (top - tall(rest) >= foot) {
+          parts.push({ row: rest, top, h: tall(rest), brk, end: true });
+          top -= tall(rest);
+          break;
+        }
+        // The lines of each cell that fit here; the rest goes on under its label, marked as continued.
+        const cut = rest.map((c) => {
+          const n = Math.max(0, Math.floor((top - foot - 15 - c.l.length * LBL.lead) / VAL.lead));
+          return [
+            { ...c, v: c.v.slice(0, n) },
+            { ...c, l: c.v.length > n ? c.more : [], v: c.v.slice(n) },
+          ] as const;
+        });
+        const here = cut.map(([c]) => c);
+        parts.push({ row: here, top, h: tall(here), brk, end: false });
+        rest = cut.map(([, c]) => c);
+        brk = true;
+      }
+    }
+
+    let boxTop = y;
+    let boxH = 0;
+    parts.forEach((p, i) => {
+      if (p.brk) {
+        newPage();
+        boxTop = y;
+      }
+      if (box && (i === 0 || p.brk)) {
+        const end = parts.findIndex((q, k) => k > i && q.brk);
+        boxH = pad + parts.slice(i, end < 0 ? undefined : end).reduce((n, q) => n + q.h, 0) + pad;
+        page.drawRectangle({ x, y: boxTop - boxH, width: w, height: boxH, color: hex("#f5f5f6") });
+      }
+      p.row.forEach((c, j) => {
+        const cx = x + inset + j * (cw + 21);
+        drawLines(c.l, LBL, cx, p.top - 6);
+        drawLines(c.v, VAL, cx, p.top - 6 - c.l.length * LBL.lead - 1.5);
+        if (border && p.end) rule(cx, p.top - p.h, cw);
+      });
+    });
+    const last = parts.at(-1)!;
+    y = (box ? boxTop - boxH : last.top - last.h) - GAP;
   }
 
   function label(t: string) {
@@ -398,11 +476,11 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
       s,
       W
     );
-    y -= drawLines(lines, s, X0, y) + GAP;
+    y -= flow(lines, s, X0) + GAP;
   }
-  {
-    // The grey summary box: four columns.
-    const list: Array<[string, string]> = [
+  // The grey summary box: four columns.
+  cells(
+    [
       ["Roles", roles.join(", ")],
       ["Seniority", dot(a("Seniority"), years)],
       ["Number of hires", a("Number of hires")],
@@ -411,16 +489,13 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
       ["Hours", a("Hours")],
       ["Way of working", way],
       ["Budget", dot(budget && `${budget} a month`, approved)],
-    ];
-    const pad = 10.5;
-    const h = pad + rowsOf(list, 4, W - 27).reduce((n, r) => n + r.h, 0) + pad;
-    room(h);
-    const top = y;
-    page.drawRectangle({ x: X0, y: top - h, width: W, height: h, color: hex("#f5f5f6") });
-    y = top - pad;
-    cells(list, 4, X0 + 13.5, W - 27, true, true);
-    y = top - h - GAP;
-  }
+    ],
+    4,
+    X0,
+    W,
+    true,
+    true
+  );
   h2("The role");
   cells(
     [
@@ -438,35 +513,40 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
   );
   h2("Requirements");
   const musts = [1, 2, 3, 4, 5].map((i) => a(`Must-have ${i}`)).filter(Boolean);
+  const mustsGoOn = () => label("Must-haves (continued)");
   label("Must-haves");
   if (!musts.length) y -= text("–", VAL, X0, y, W);
   musts.forEach((m, i) => {
     const lines = wrap([[m, VAL.f, VAL.c]], VAL, W - 13.5);
-    room(lines.length * VAL.lead);
+    // Kept on one page when it fits on one; a longer one starts here, three lines at least.
+    room((lines.length * VAL.lead <= START - BOTTOM ? lines.length : 3) * VAL.lead, mustsGoOn);
     text(`${i + 1}.`, VAL, X0, y, 13.5);
-    y -= drawLines(lines, VAL, X0 + 13.5, y) + 2.25;
+    y -= flow(lines, VAL, X0 + 13.5, mustsGoOn) + 2.25;
   });
   y -= GAP;
   label("Tools and programming languages");
   {
-    const tools = a("Tools and programming languages").split(", ").filter(Boolean);
     const s: Style = { f: fonts.bold, size: 8.25, lead: 12, c: WHITE };
+    // A tag a tool; a tool too long for one line goes on in the next tag.
+    const tags = a("Tools and programming languages")
+      .split(", ")
+      .flatMap((t) => wrap([[t, s.f, WHITE]], s, W - 12).map((l) => l.map((w) => w.t).join(" ")))
+      .filter(Boolean);
     let x = X0;
-    if (!tools.length) y -= text("–", VAL, X0, y, W);
+    if (!tags.length) y -= text("–", VAL, X0, y, W);
     else room(16.5);
-    for (const t of tools) {
-      const tag = fit(t, s, W - 12);
+    for (const tag of tags) {
       const tw = width(tag, s) + 12;
       if (x > X0 && x + tw > X0 + W) {
         x = X0;
         y -= 16.5 + 4.5;
-        room(16.5);
+        room(16.5, () => label("Tools and programming languages (continued)"));
       }
       page.drawRectangle({ x, y: y - 16.5, width: tw, height: 16.5, color: NAVY });
       drawLines([[{ t: tag, f: s.f, c: WHITE, w: tw - 12 }]], s, x + 6, y - 2.25);
       x += tw + 4.5;
     }
-    if (tools.length) y -= 16.5;
+    if (tags.length) y -= 16.5;
     y -= GAP;
   }
   cells(
@@ -579,6 +659,19 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
     const half = (W - 15) / 2;
     const big: Style = { f: fonts.bold, size: 18, lead: 21, c: INK };
     const priceLines = wrap([[price, big.f, INK]], big, half - 24);
+    if (priceLines.length > 3) {
+      // Only a budget the form doesn't offer runs this long; the summary box shows all of it.
+      const t = fit(
+        priceLines
+          .splice(2)
+          .flat()
+          .map((w) => w.t)
+          .join(" "),
+        big,
+        half - 24
+      );
+      priceLines.push([{ t, f: big.f, c: INK, w: width(t, big) }]);
+    }
     const note = wrap(
       [
         [
