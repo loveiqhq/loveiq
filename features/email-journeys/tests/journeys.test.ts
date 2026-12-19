@@ -979,6 +979,30 @@ describe("the Choose to Pay journey over eight days", () => {
     expect(text).not.toContain("esterday");
   });
 
+  // 24 hours is not a calendar day on the nights the clocks change (shared/time/reporting-day.ts).
+  it.each([
+    // Sat 27 Mar 2027, 23:56, and Mon 29 Mar, 00:56: two days apart, the clocks gone forward.
+    ["forward", "2027-03-27T22:56:00Z"],
+    // Sun 25 Oct 2026, 00:56, and 23:56 the same Sunday, the clocks gone back.
+    ["back", "2026-10-24T22:56:00Z"],
+  ])("says Yesterday by the Berlin calendar the night the clocks go %s", async (_, i3At) => {
+    switches.add("i4Price");
+    const i3 = Date.parse(i3At);
+    db.email_journey_send!.push({
+      id: nextId++,
+      email_key: "choose_your_price",
+      target: "sub:1011",
+      survey_submission_id: 1011,
+      status: "sent",
+      claimed_at: iso(i3),
+    });
+    clock = i3 + 24 * H;
+    await runJourneys({ resend, nowMs: clock, outOfTime: () => false });
+    const { text } = sentPayload("locked@example.com", "price_reminder");
+    expect(text).toContain("We wrote that you decide");
+    expect(text).not.toContain("esterday");
+  });
+
   // Mark's trigger: "1 day (24 hours) after completing the survey", to readers the price page
   // stopped. Day 1 counts from the survey's end, not from the first visit to the report.
   it("counts You choose the price from the survey's end, once the reader has met the price page", async () => {
