@@ -82,7 +82,8 @@ after they had read them, and its mark took their place. Its earlier marks are m
 the funnel's paywall step and the prices table read the same figures, and none of its marks is
 counted.
 
-From 17 Dec 2026 Survey 2.0 is everyone's survey: it won its test (#14), closed in code at
+From 17 Dec 2026 Survey 2.0 is the survey for everyone but pay to start's buyers: it won its test
+(#14), closed in code at
 `SURVEY_2_TEST_END` ([`questionOrderArm.ts`](../shared/experiments/questionOrderArm.ts)). The Survey
 2.0 test's readout and its two halves count the runs begun before that end, the Survey page opens on
 Survey 2.0 for a range that reaches the test's last day, the dashboard's header counts Survey 2.0's
@@ -108,10 +109,10 @@ round and adds the test to the running tests.
 The micro-rewards test (Mark's six statistics after an answer, switch `survey_2_micro_rewards`)
 gets the Survey page's "Micro-rewards test" section
 ([`micro-rewards-test.ts`](../features/admin/server/ap/micro-rewards-test.ts)): With against
-Without, each Survey 2.0 run begun from the switch's first switch-on to its switch-off placed by its
-session's draw (`assignMicroRewardsArm`; nothing is stamped on the submission). The main number is
-the share of the runs that answered question 1 that reached question 10, the same ten questions in
-both halves, with lift, chance to beat, confidence and a verdict; completion and the paid
+Without. Each Survey 2.0 run begun from the switch's first switch-on to its switch-off is placed by
+its session's draw (`assignMicroRewardsArm`; nothing is stamped on the submission). The main number
+is the share of the runs that answered question 1 that reached question 10, the same ten questions
+in both halves, with lift, chance to beat, confidence and a verdict; completion and the paid
 pre-unlock rate of each half's finished surveys are read beside it, and its three tables go into
 the CSV. The runs with micro-rewards ask three questions later, so they get funnels in their own
 order, one per version of the last questions, as pills in a "Micro-rewards test" row; Survey 2.0's

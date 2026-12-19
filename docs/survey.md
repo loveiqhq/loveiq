@@ -471,7 +471,8 @@ evidence the urgency-gated CTA was meant to rest on.
 Mark's survey review (Claude Design canvas `LcXv9Kc2vTQR1jGhacobak`, pages "Survey review" and
 "Pre Survey Wizard", posted for development 2026-11-19), built as a third version of the survey
 next to C13's two orders. It won its test against the classic survey (#14, 28 Nov to 17 Dec 2026;
-Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its switch is on.
+Mark and Fatih closed it on 17 Dec). Since then everyone but pay to start's buyers takes it, while
+its switch is on.
 
 - **Switch.** `system_flags` row `survey_2`, read with the default off
   ([`survey2Switch.ts`](../features/survey/server/survey2Switch.ts)); no row is seeded. On dev,
@@ -660,13 +661,13 @@ Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its sw
     counts at that question.
   - **AP-Analytics.** The Survey page's "Micro-rewards test" section
     ([`micro-rewards-test.ts`](../features/admin/server/ap/micro-rewards-test.ts)) reads With
-    against Without from the switch's first switch-on to its switch-off: the share of the runs that
-    answered question 1 that reached question 10 (questions 1 to 10 are the same in both halves),
-    with lift, chance to beat, confidence and a verdict; completion and the paid pre-unlock rate of
-    each half's finished surveys beside it. The runs with micro-rewards get funnels in their own
-    order, as pills in a "Micro-rewards test" row; Survey 2.0's and the versions' pills keep the
-    runs without them. The Sheets section lists the six from the switch-on, and Science only in the
-    funnels without them.
+    against Without, from the switch's first switch-on to its switch-off. Its main number is the
+    share of the runs that answered question 1 that reached question 10 (questions 1 to 10 are the
+    same in both halves), with lift, chance to beat, confidence and a verdict. Completion and the
+    paid pre-unlock rate of each half's finished surveys sit beside it. The runs with micro-rewards
+    get funnels in their own order, as pills in a "Micro-rewards test" row; Survey 2.0's and the
+    versions' pills keep the runs without them. The Sheets section lists the six from the switch-on,
+    and Science only in the funnels without them.
   - **Apply before deploying.** `20261219120000_survey_2_micro_rewards.sql`: the switch's row (off)
     and `micro_rewards_arm()`. Its rollback is in `supabase/rollbacks/`.
 - **Sheets.** The same, at Mark's spots: Science after 02004, Trustpilot after 03013, the expert
@@ -711,8 +712,8 @@ Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its sw
   the intro's, which then holds only the landing card's visitors. The intro's consent row leaves the
   guide's visitors out. Jarvis's
   `intro_completed` counts the guide's last card as the intro's last slide. The drop-off KPI in
-  Notion (its page and its row in 📊 KPI) counts 2.0's runs from the week it became everyone's
-  survey (`SURVEY_2_WEEK`), the classic survey's before; on its page each version of the last
+  Notion (its page and its row in 📊 KPI) counts 2.0's runs from the week it won its test
+  (`SURVEY_2_WEEK`), the classic survey's before; on its page each version of the last
   questions has rows of its own. The digests' drop-off (`get_dropout_funnel`, by position, each
   named after its most-seen question) and the old daily rollup still count 2.0's runs with the
   classic survey's.
