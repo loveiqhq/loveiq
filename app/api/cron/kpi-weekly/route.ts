@@ -17,9 +17,9 @@
  * keeps yesterday's numbers. Any failed part marks the run as an error.
  */
 import { NextResponse } from "next/server";
-import { classicRuns } from "@features/admin/server/ap/survey";
+import { classicRuns, survey2Runs } from "@features/admin/server/ap/survey";
 import { fetchDropoffRuns, tallyRuns } from "@features/admin/server/dropoff-report";
-import { FIRST_TRACKED_MONDAY } from "@features/admin/server/dropoff-weekly";
+import { FIRST_TRACKED_MONDAY, weekArm } from "@features/admin/server/dropoff-weekly";
 import {
   KPI_NUMBERS_DATABASE_ID,
   kpiColumnProperties,
@@ -49,6 +49,7 @@ import { adCostByDay } from "@features/brain/server/ingest/analytics";
 import { isProdCronHost } from "@shared/http/is-prod-cron-host";
 import { recordCronRun, verifyCronAuth } from "@shared/observability/slack-alert-dedup";
 import logger from "@shared/observability/logger";
+import { SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 export const runtime = "nodejs";
@@ -104,11 +105,17 @@ export async function GET(request: Request) {
     const contexts = weekContexts(weeks, ad, today);
     const rows = buildKpiRows(data, contexts);
     const summaries = summarize(rows, data, contexts);
-    // Survey 2.0's runs ask the questions in its own order and words: out of the classic
-    // question's drop-off, as on the KPI's own page (kpi-dropoff).
+    // Each week counts the survey its people had, as on the KPI's own page (kpi-dropoff):
+    // Survey 2.0 from the week it became everyone's survey, the classic survey before.
     const dropoff = dropoffColumns(
       weeks,
-      runs.map((r) => (r ? tallyRuns(classicRuns(r)) : null)),
+      weeks.map((w, i) => {
+        const r = runs.at(i);
+        if (!r) return null;
+        return tallyRuns(
+          (weekArm(reportingDay(w.since)) === SURVEY_2_ARM ? survey2Runs : classicRuns)(r)
+        );
+      }),
       today
     );
 

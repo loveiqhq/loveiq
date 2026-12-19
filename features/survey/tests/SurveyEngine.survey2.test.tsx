@@ -94,35 +94,37 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-// The Survey 2.0 test (Mark, sync of 25 Nov 2026): with the switch on, a fresh run's session id
-// deals it 2.0 (the variant) or the new order (the control, the question order test's winner).
-describe("the Survey 2.0 test's halves, for a fresh run with the switch on", () => {
+// Every new survey is Survey 2.0 since it won its test (17 Dec 2026). The two session ids drew one
+// half each while the test ran: neither decides anything now.
+describe("a fresh run", () => {
   const firstOf = (arm: "variant" | "survey2") => orderAskedQuestions(surveyQuestions, arm)[0]!;
 
-  it("asks the control half the new order", async () => {
+  it.each(["00000000-0000-4000-8000-000000000000", "00000000-0000-4000-8000-000000000001"])(
+    "is asked Survey 2.0 with the switch on, session %s",
+    async (session) => {
+      localStorage.removeItem("loveiq-survey-answers");
+      sessionStorage.setItem(SURVEY_SESSION_KEY, session);
+      render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
+      expect(
+        await screen.findByRole("heading", { name: firstOf("survey2").question })
+      ).toBeInTheDocument();
+    }
+  );
+
+  it("is asked the classic survey with the switch off", async () => {
     localStorage.removeItem("loveiq-survey-answers");
-    sessionStorage.setItem(SURVEY_SESSION_KEY, "00000000-0000-4000-8000-000000000000");
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} />);
     expect(
       await screen.findByRole("heading", { name: firstOf("variant").question })
     ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: firstOf("survey2").question })).toBeNull();
-  });
-
-  it("asks the variant half Survey 2.0", async () => {
-    localStorage.removeItem("loveiq-survey-answers");
-    sessionStorage.setItem(SURVEY_SESSION_KEY, "00000000-0000-4000-8000-000000000001");
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
-    expect(
-      await screen.findByRole("heading", { name: firstOf("survey2").question })
-    ).toBeInTheDocument();
   });
 });
 
 describe("Survey 2.0's two 16016 screens", () => {
   it("asks the areas, then only the topics inside them", async () => {
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await screen.findByText(
       "Beyond sex, which areas would you most like to understand about yourself?"
     );
@@ -150,7 +152,7 @@ describe("Survey 2.0's two 16016 screens", () => {
         orderArm: "survey2",
       })
     );
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await screen.findByText(
       "Beyond sex, which areas would you most like to understand about yourself?"
     );
@@ -186,7 +188,7 @@ describe("Survey 2.0's details screen", () => {
     run.submit.mockClear();
     onDetails({});
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
 
     await user.type(await screen.findByLabelText("Name or nickname"), "Sam");
     await next(user);
@@ -215,7 +217,7 @@ describe("Survey 2.0's details screen", () => {
     vi.mocked(trackSurveyFormError).mockClear();
     onDetails({ "00001": "Sam" });
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.type(await screen.findByLabelText("Email"), "sam.private@example.com");
     expect(screen.queryByRole("combobox", COUNTRY)).toBeNull(); // the country opens through Next only
     await next(user);
@@ -235,7 +237,7 @@ describe("Survey 2.0's details screen", () => {
   it("takes the sheet's Yes as the switch turned on, and opens the country", async () => {
     onDetails({ "00001": "Sam" });
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.type(await screen.findByLabelText("Email"), "sam.private@example.com");
     await next(user);
 
@@ -251,7 +253,7 @@ describe("Survey 2.0's details screen", () => {
   it("offers the miss-out sheet once: closed, the next Next opens the country", async () => {
     onDetails({ "00001": "Sam", "00000": "sam.private@example.com" });
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     expect(await screen.findByRole("switch", SWITCH)).toHaveAttribute("aria-checked", "false");
     await next(user);
     expect(await screen.findByRole("dialog")).toBeTruthy();
@@ -272,7 +274,7 @@ describe("Survey 2.0's details screen", () => {
   it("draws Next faint until the open field is filled", async () => {
     onDetails({});
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     const nextButton = () => screen.getByRole("button", { name: /^next/i });
 
     await screen.findByLabelText("Name or nickname");
@@ -296,7 +298,7 @@ describe("Survey 2.0's details screen", () => {
     vi.mocked(trackSurveyFormError).mockClear();
     onDetails({});
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await screen.findByLabelText("Name or nickname");
     await next(user);
 
@@ -313,7 +315,7 @@ describe("Survey 2.0's details screen", () => {
   it("takes Enter in a filled box as Next", async () => {
     onDetails({});
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.type(await screen.findByLabelText("Name or nickname"), "Sam{Enter}");
     expect(await screen.findByText("Where should we send your report?")).toBeTruthy();
   });
@@ -348,7 +350,7 @@ describe("Survey 2.0's expert question", () => {
     const price = surveyQuestions.find((q) => q.qId === "17003")!;
     saved(59, { "17003": price.options[0] });
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     expect(await screen.findByRole("heading", { name: price.question })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /^next/i }));
     expect(await screen.findByRole("heading", DETAILS)).toBeTruthy();
@@ -356,21 +358,21 @@ describe("Survey 2.0's expert question", () => {
 
   it("goes on to the details page for a reader who had left on it unanswered", async () => {
     saved(60, {});
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     expect(await screen.findByRole("heading", DETAILS)).toBeTruthy();
   });
 
   // One screen fewer would put this reader past the end: the pre-report, and no report.
   it("keeps a reader who had answered it on the details page they left", async () => {
     saved(61, { "17004": LATER });
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     expect(await screen.findByRole("heading", DETAILS)).toBeTruthy();
   });
 
   it("holds Next on a Yes until the number is in, then goes on to the details page", async () => {
     onExpert();
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.click(await yes());
     await user.click(screen.getByRole("button", { name: /^next/i }));
     expect(screen.getByRole("heading", HEADING)).toBeTruthy();
@@ -388,7 +390,7 @@ describe("Survey 2.0's expert question", () => {
     localStorage.setItem("loveiq-survey-autoadvance", "true");
     onExpert();
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.click(await yes());
     await new Promise((r) => setTimeout(r, 500)); // Auto-advance moves on after 350 ms
     expect(screen.getByRole("heading", HEADING)).toBeTruthy();
@@ -418,9 +420,7 @@ describe("Survey 2.0's expert sheet", () => {
 
   it("opens after 03012, and Keep going carries on to 08002", async () => {
     onLastBeforeIt();
-    render(
-      <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["expert"]} />
-    );
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 sheets={["expert"]} />);
     fireEvent.click(await screen.findByRole("button", { name: /^next/i }));
     const keepGoing = await screen.findByRole("button", { name: "Keep going" });
     await settle();
@@ -430,9 +430,7 @@ describe("Survey 2.0's expert sheet", () => {
 
   it("carries on to 08002 when closed with Esc too", async () => {
     onLastBeforeIt();
-    render(
-      <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["expert"]} />
-    );
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 sheets={["expert"]} />);
     fireEvent.click(await screen.findByRole("button", { name: /^next/i }));
     await screen.findByRole("button", { name: "Keep going" });
     fireEvent.keyDown(window, { key: "Escape" });
@@ -462,7 +460,7 @@ describe("Survey 2.0's report map", () => {
       <SurveyEngine
         onExit={() => {}}
         onComplete={() => {}}
-        survey2="test"
+        survey2
         sheets={["reportMap"]}
         gatePrice
       />
@@ -475,9 +473,7 @@ describe("Survey 2.0's report map", () => {
   it("stays closed after 17002 while nobody chooses their price", async () => {
     onIt();
     const user = userEvent.setup();
-    render(
-      <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["reportMap"]} />
-    );
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 sheets={["reportMap"]} />);
     await user.click(await screen.findByRole("button", { name: /^next/i }));
     expect(
       await screen.findByRole("heading", { name: SCREENS[at("17002") + 1]!.question })
@@ -508,9 +504,7 @@ describe("the premium survey upsell at question 31", () => {
   /** Past the screen's guard against taps that land as it opens. */
   const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 450)));
   const engine = () =>
-    render(
-      <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["upsell"]} />
-    );
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 sheets={["upsell"]} />);
 
   it("opens after 14021 in Survey 2.0 at 31/61, ~5 min left; premium and Next carry on", async () => {
     vi.mocked(trackSurveySheetClosed).mockClear();
@@ -561,7 +555,7 @@ describe("Survey 2.0's time", () => {
         orderArm: "survey2",
       })
     );
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     expect(await screen.findByText("1/61")).toBeTruthy();
     expect(screen.getByText("~9 min")).toBeTruthy();
     expect(screen.queryByText("~15 min")).toBeNull();
@@ -608,7 +602,7 @@ describe("Survey 2.0's details screen after the server refused the email", () =>
     );
     try {
       const user = userEvent.setup();
-      render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+      render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
       await user.click(await screen.findByRole("button", { name: /finish processing/i }));
       await user.click(await screen.findByRole("button", { name: /fix my email/i }));
 

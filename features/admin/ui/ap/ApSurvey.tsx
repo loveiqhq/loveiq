@@ -14,8 +14,6 @@ import type {
   SurveyPayload,
 } from "@features/admin/server/ap/survey-page";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
-import { QUESTION_ORDER_TEST_END } from "@shared/experiments/questionOrderArm";
-import { reportingDay } from "@shared/time/reporting-day";
 
 import ApFilterBar from "./ApFilterBar";
 import { exportTables } from "./csv";
@@ -59,8 +57,10 @@ import {
   offeredOrders,
   orderFunnel,
   ORDER_NAMES,
+  ORDER_TEST_END_DAY,
   pooledFor,
   skipFunnels,
+  SURVEY_2_LAST_DAY,
   type SurveyOrder,
 } from "./surveyOrders";
 import { useApFilters } from "./useApFilters";
@@ -97,12 +97,6 @@ const DEMO_INFO: Array<{ title: string; k: string }> = [
  * Survey 2.0's screens.
  */
 type Order = SurveyOrder;
-
-/**
- * The Berlin day the opening-order test ended: every run begun since is asked the new order,
- * so a range reaching it opens on that order's funnel.
- */
-const ORDER_TEST_END_DAY = reportingDay(new Date(QUESTION_ORDER_TEST_END));
 
 /** A tile's figure as the card's "This period" line writes it; nothing while it is blank. */
 const workedOf = (t: Tile): Worked | undefined =>
@@ -175,19 +169,19 @@ export default function ApSurvey() {
   const [picked, setOrder] = useState<Order | null>(null);
 
   const questions = data?.questions ?? null;
-  // Until one is picked: the new order for a range that reaches the test's end, when every run
-  // began to be asked it, and the old one for a range before it. Survey 2.0's funnel is one pick
-  // away (its pill) while it runs beside them, and the default when the range has no runs in the
-  // new order (staging with its switch on; every range once 2.0 is everyone's survey).
-  const classic: Order = data && data.range.to >= ORDER_TEST_END_DAY ? "test" : "survey";
-  // A pick the range's pills no longer offer (the old order, in a range it has no runs in) falls back.
+  // Until one is picked: what every new run was asked on the range's last day, else the version
+  // beside it: Survey 2.0 from the day its test ended, the new order from the day the question
+  // order test ended, the old order before that. A pick the range's pills no longer offer (the
+  // old order, in a range it has no runs in) falls back.
+  const opensOn: Order[] =
+    !data || data.range.to < ORDER_TEST_END_DAY
+      ? ["survey"]
+      : data.range.to < SURVEY_2_LAST_DAY
+        ? ["test", "survey2"]
+        : ["survey2", "test"];
   const offered = data ? offeredOrders(questions, data.range.from) : [];
   const order: Order =
-    picked && offered.includes(picked)
-      ? picked
-      : classic === "test" && questions?.survey2 && !questions.test
-        ? "survey2"
-        : classic;
+    [picked, ...opensOn].find((o): o is Order => o !== null && offered.includes(o)) ?? opensOn[0]!;
   // The funnel in the order picked: the test's or Survey 2.0's only while the range has runs in it.
   const rows = orderFunnel(questions, order)?.rows ?? [];
   // The Sheets section's runs: the funnel's order; without the questions, the order the range
@@ -412,9 +406,6 @@ export default function ApSurvey() {
             ))}
           </TileGrid>
 
-          {/* The running Survey 2.0 test (registry #14), its pills' readout, while it runs. */}
-          {data.survey2Readout && <Survey2Test t={data.survey2Readout} />}
-
           {/* Marcus's Survey copy board (10 Nov 2026): above the funnel, in the order picked. */}
           <TimeDropSection
             data={data}
@@ -453,6 +444,9 @@ export default function ApSurvey() {
 
           {/* Mark's Sheets section (Survey copy board, 17 Nov 2026): above the demographics. */}
           <SheetsSection data={data} rows={rows} order={sheetOrder} />
+
+          {/* The ended Survey 2.0 test (registry #14), its pills' readout, for a range it reaches. */}
+          {data.survey2Readout && <Survey2Test t={data.survey2Readout} />}
 
           <Card id="demographics" labelledBy="h-demo">
             <SectionHead

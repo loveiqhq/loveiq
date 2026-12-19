@@ -11,7 +11,7 @@
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { countryCodesByTier } from "@features/pricing/logic/reportPricing";
 import { hogqlTable } from "@features/ux-review/server/review";
-import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import { SURVEY_2_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import logger from "@shared/observability/logger";
 
 import { windowOf } from "./filters";
@@ -512,7 +512,7 @@ export interface SurveySheetsSeen {
 
 /**
  * The sheets in each question order's runs, as the page's question funnel splits them; `control2`
- * the Survey 2.0 test's Control, the new order's runs begun from its switch-on.
+ * the Survey 2.0 test's Control, the new order's runs begun from its switch-on to its end.
  */
 export type SurveySheetsByOrder = Record<
   "survey" | "test" | "survey2" | "control2",
@@ -551,7 +551,7 @@ const NO_SHEET: SheetFigures = {
  * carries on; the miss-out sheet opens on the last question, so finishing is going on). A sheet
  * opened in the last 30 minutes and not closed yet is still being read, neither left nor settled. Mark's measures (17 Nov 2026), signed off with the sheets' Test
  * Repository row at the 19 Nov sync. The new order's runs begun from Survey 2.0's switch-on are
- * read once more on their own (`control2`): the Survey 2.0 test's Control.
+ * read once more on their own (`control2`), up to the test's end: the Survey 2.0 test's Control.
  */
 export async function fetchSurveySheets(
   from: string,
@@ -563,7 +563,7 @@ export async function fetchSurveySheets(
   // The Survey 2.0 test's Control. Its branches below leave 'control2' unaliased: HogQL reads a
   // SELECT alias in WHERE before the column, so 'control2' AS run_order made this false for
   // every row (the Control's sheets read 0 on production, 28 Nov 2026).
-  const test2 = `run_order = 'test' AND began >= ${at(new Date(SURVEY_2_TEST_START))}`;
+  const test2 = `run_order = 'test' AND began >= ${at(new Date(SURVEY_2_TEST_START))} AND began < ${at(new Date(SURVEY_2_TEST_END))}`;
   // Left with it open: never closed it, answered or finished nothing after it opened (a reload
   // while it was open never reopens it and sends no close, but the run carries on), and 30
   // minutes have passed.

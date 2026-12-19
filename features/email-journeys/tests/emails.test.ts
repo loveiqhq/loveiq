@@ -35,6 +35,7 @@ import {
   surveyWaitingEmail,
 } from "../emails/pay-to-start";
 import { surveyPausedEmail, surveyStillSavedEmail } from "../emails/survey-reminders";
+import { SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import { choosePriceEmail, priceReminderEmail } from "../emails/choose-price";
 import {
   chapterTeaserEmail,
@@ -324,6 +325,24 @@ describe("the reworked emails", () => {
     expect(ALL["R2"].email.text).toContain(
       "Pick up at question 38".replace("Pick up at question 38", "")
     ); // preview only
+  });
+
+  it("a Survey 2.0 draft is counted out of its own 61 questions, at its own 9 minutes", () => {
+    const draft = { firstName: "a", answered: 30, survey2: true, resumeUrl: RESUME, siteUrl: SITE };
+    const r1 = surveyPausedEmail(draft);
+    const minutes = Math.ceil((31 / 61) * SURVEY_2_MINUTES);
+    expect(r1.subject).toContain(`${Math.round((30 / 61) * 100)}% through`);
+    expect(r1.html).toContain("stopped at question 30 of 61");
+    expect(r1.text).toContain(`30 of 61 questions · About ${minutes} minutes left`);
+    expect(surveyStillSavedEmail(draft).text).toContain(
+      `30 of 61 questions · About ${minutes} minutes left`
+    );
+    // The survey screen's own rule, from Survey 2.0's minutes.
+    for (let answered = 0; answered < 61; answered++) {
+      expect(minutesLeft(answered, 61, SURVEY_2_MINUTES)).toBe(
+        Math.max(1, surveyScreenMinutes(answered, 61, SURVEY_2_MINUTES))
+      );
+    }
   });
 
   it("pay to start says what opens at the end: the Core Archetype, or the full report", () => {

@@ -1,15 +1,18 @@
 /**
- * The Survey 2.0 test's readout (registry #14) reads from its switch-on to the range's last day,
- * whatever the range's first, as the registry reads a test from its start. Read over its own days,
- * "Last 7 days" on 12 Dec 2026 called a 96% gap that the whole test put at 90%.
+ * The Survey 2.0 test's readout (registry #14) reads from its switch-on to its end, or to the
+ * range's last day when that is earlier, whatever the range's first, as the registry reads a test
+ * from its start. Read over its own days, "Last 7 days" on 12 Dec 2026 called a 96% gap that the
+ * whole test put at 90%.
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { parseFilters } from "@features/admin/server/ap/filters";
+import { addDays } from "@features/admin/server/ap/days";
+import { parseFilters, rangeLabel } from "@features/admin/server/ap/filters";
 import type { SurveyQuestions } from "@features/admin/server/ap/survey";
 import { buildSurveyPage } from "@features/admin/server/ap/survey-page";
 import { readSurvey2Test, SURVEY_2_DAY } from "@features/admin/server/ap/survey2-test";
-import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import { SURVEY_2_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import { reportingDay } from "@shared/time/reporting-day";
 
 import { factsFixture } from "./ap-fixtures";
 
@@ -40,6 +43,7 @@ vi.mock("@features/admin/server/supabase", async (orig) => ({
   }),
 }));
 
+const LAST_DAY = reportingDay(new Date(SURVEY_2_TEST_END));
 const lastWeek = parseFilters(
   { period: "custom", from: "2026-12-05", to: "2026-12-11" },
   "2026-12-12"
@@ -70,6 +74,27 @@ describe("the Survey 2.0 test's reads", () => {
     );
     calls.questions = [];
     expect(await readSurvey2Test(before, { source: "all" } as never)).toBeNull();
+    expect(calls.questions).toEqual([]);
+  });
+
+  it("stop on its last day, so a later range can't change how it ended", async () => {
+    const [from, to] = [addDays(LAST_DAY, -3), addDays(LAST_DAY, 10)];
+    const after = parseFilters({ period: "custom", from, to }, addDays(to, 1));
+    calls.questions = [];
+    calls.facts = [];
+    calls.rows = [];
+    await readSurvey2Test(after, { source: "all" } as never);
+    expect(calls.questions.map((c) => c.slice(0, 2))).toEqual([[SURVEY_2_DAY, LAST_DAY]]);
+    expect(calls.facts.map((c) => c.slice(0, 2))).toEqual([[SURVEY_2_DAY, LAST_DAY]]);
+    const midnight = new Date(`${addDays(LAST_DAY, 1)}T00:00:00+01:00`).toISOString();
+    expect(calls.rows[0]).toContain(`created_date_time=lt.${encodeURIComponent(midnight)}`);
+  });
+
+  it("are not made for a range that starts after its last day", async () => {
+    const [from, to] = [addDays(LAST_DAY, 1), addDays(LAST_DAY, 7)];
+    const after = parseFilters({ period: "custom", from, to }, addDays(to, 1));
+    calls.questions = [];
+    expect(await readSurvey2Test(after, { source: "all" } as never)).toBeNull();
     expect(calls.questions).toEqual([]);
   });
 });
@@ -107,7 +132,7 @@ describe("the Survey page's Survey 2.0 readout", () => {
       questions: questions([123, 28], [131, 45]),
       questionsError: null,
       introClicks: null,
-      // The test so far: no clear winner.
+      // The test so far: the gap isn't credible.
       survey2: {
         questions: questions([203, 56], [238, 83]),
         facts: factsFixture({ from: SURVEY_2_DAY, to: "2026-12-11", subs: [] }),
@@ -120,7 +145,9 @@ describe("the Survey page's Survey 2.0 readout", () => {
       [203, 56],
       [238, 83],
     ]);
-    expect(r.verdict).toContain("No clear winner yet");
-    expect(r.since).toBe("#14 · Running since 28 Nov 2026, 18:01 · counted to 11 Dec 2026");
+    expect(r.verdict).toContain("The gap could still be chance");
+    expect(r.status).toBe(
+      `#14 · Ended ${rangeLabel(LAST_DAY, LAST_DAY)}: Survey 2.0 won · counted to 11 Dec 2026`
+    );
   });
 });

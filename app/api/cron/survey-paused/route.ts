@@ -39,6 +39,7 @@ import { finishedElsewhere, isPurchaseDraft } from "@features/email-journeys/ser
 import { claimSend, settleClaim } from "@features/email-journeys/server/send";
 import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import { countAnsweredQuestions } from "@features/survey/server/utils";
+import { isSurvey2Draft } from "@shared/experiments/questionOrderArm";
 
 function safeCompare(a: string, b: string): boolean {
   const aBuf = Buffer.from(a);
@@ -74,6 +75,7 @@ interface PartialSaveRow {
   session_id: string;
   answers: Record<string, unknown> | null;
   saved_at: string;
+  started_at?: string | null;
 }
 
 async function supabaseGet(path: string) {
@@ -99,7 +101,7 @@ async function fetchCandidates(): Promise<PartialSaveRow[]> {
   const minAgeIso = new Date(now - PAUSE_AGE_MIN_MINUTES * 60 * 1000).toISOString();
   const maxAgeIso = new Date(now - PAUSE_AGE_MAX_HOURS * 60 * 60 * 1000).toISOString();
 
-  const path = `/rest/v1/survey_partial_save?saved_at=lte.${encodeURIComponent(minAgeIso)}&saved_at=gte.${encodeURIComponent(maxAgeIso)}&select=session_id,answers,saved_at&order=saved_at.desc&limit=${CANDIDATE_LIMIT}`;
+  const path = `/rest/v1/survey_partial_save?saved_at=lte.${encodeURIComponent(minAgeIso)}&saved_at=gte.${encodeURIComponent(maxAgeIso)}&select=session_id,answers,saved_at,started_at&order=saved_at.desc&limit=${CANDIDATE_LIMIT}`;
   const response = await supabaseGet(path);
   if (!response.ok) {
     throw new Error(`survey_partial_save_query_failed:${response.status}`);
@@ -272,6 +274,7 @@ export async function GET(request: Request) {
         ? surveyPausedV2Email({
             firstName,
             answered: countAnsweredQuestions(row.answers),
+            survey2: isSurvey2Draft(Object.keys(answers), row.started_at),
             resumeUrl,
             siteUrl,
             unsubscribeUrl,

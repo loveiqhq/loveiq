@@ -120,7 +120,7 @@ select count(*) filter (where marketing_opt_in) as opted_in,
       den: `Finished surveys from ${CALL_FROM} to ${CALL_TO}, the whole days Survey 2.0 asked`,
       mult: "× 100",
     },
-    caveat: `Only Survey 2.0 asked it, and Survey 2.0 is half of the new surveys while its test (#14) runs: it went live at 18:01 Berlin on 28 Nov 2026, and the question was retired in December 2026, so it counts from ${CALL_FROM} to ${CALL_TO}: later surveys are left out of the rate, not counted as a No. The line under the card gives the share of the surveys that asked it. The phone number itself is never read here. ${LEFT_OUT}`,
+    caveat: `Only Survey 2.0 asked it, and Survey 2.0 was half of the new surveys until its test (#14) ended: it went live at 18:01 Berlin on 28 Nov 2026, and the question was retired in December 2026, so it counts from ${CALL_FROM} to ${CALL_TO}: later surveys are left out of the rate, not counted as a No. The line under the card gives the share of the surveys that asked it. The phone number itself is never read here. ${LEFT_OUT}`,
     tables: [T_SUB, T_ANSWERS, T_QUESTION, T_OPTION],
     query: {
       lang: "SQL",
