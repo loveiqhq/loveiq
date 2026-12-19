@@ -50,8 +50,8 @@ export type Voice = { quietMs: number; speakingMs: number; peak: number };
 
 export interface MeetIO {
   chat(text: string): Promise<void>;
-  /** Say one sentence; resolves once its audio is queued. */
-  say(sentence: string): Promise<void>;
+  /** Say one sentence; resolves once its audio is queued, and calls onSound once its first sound is. */
+  say(sentence: string, onSound?: () => void): Promise<void>;
   stopSpeaking(): Promise<void>;
   /** Seconds of the bot's speech still to play. */
   speakingFor(): Promise<number>;
@@ -625,7 +625,10 @@ export function createAgent(o: AgentOptions) {
   ) {
     const started = now();
     // Guests on the call: general questions get a general answer; company ones get nothing.
-    const guests = (await o.io.hasOutsiders?.().catch(() => true)) ?? false;
+    const [guests, muted] = await Promise.all([
+      o.io.hasOutsiders?.().catch(() => true) ?? false,
+      o.io.isMuted?.().catch(() => false) ?? false,
+    ]);
     if (guests && COMPANY.test(request)) {
       await o.io.chat(
         "Someone from outside LoveIQ is on this call, so I won't share company records here."
@@ -633,7 +636,6 @@ export function createAgent(o: AgentOptions) {
       log({ type: "refused_outsiders", speaker });
       return;
     }
-    const muted = (await o.io.isMuted?.().catch(() => false)) ?? false;
     if (muted && !toldMuted) {
       toldMuted = true;
       await o.io.chat("I'm muted, so I'll answer here in the chat.");
@@ -680,15 +682,16 @@ export function createAgent(o: AgentOptions) {
       }
       speech = speech.then(async () => {
         if (token !== speechToken || !(await gap)) return;
-        await o.io.say(s);
-        firstHeardAt ??= now();
+        await o.io.say(s, () => (firstHeardAt ??= now()));
       });
     };
+    const smallTalk = isSmallTalk(request);
+    // small talk needs no "one sec": its answer comes about as soon as a filler would (19 Dec)
     const filler =
-      voiced() && !muted && !viaChat
+      voiced() && !muted && !viaChat && !smallTalk
         ? setTimeout(
             () => !started_talking && speak((lastFiller = freshLine(FILLERS, lastFiller))),
-            o.fillerAfterMs ?? 900
+            o.fillerAfterMs ?? 450
           )
         : null;
     try {
@@ -699,7 +702,6 @@ export function createAgent(o: AgentOptions) {
       // the period ("...last month?"), and a search without them gets the wrong numbers.
       const usable = pre && started - pre.at < PREFETCH_FRESH_MS && sameWords(pre.request, request);
       const whatIf = !guests && WHAT_IF.test(request);
-      const smallTalk = isSmallTalk(request);
       const base =
         guests || smallTalk ? [] : await (usable ? pre.sources : gather(withContext(request)));
       // a what-if also reads past experiments and decisions

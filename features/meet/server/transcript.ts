@@ -143,8 +143,7 @@ const ENDS_SENTENCE = /[.?!…]["')\]]*\s*$/;
 
 /**
  * @param settleMs how long a statement's text must be still before it counts as finished
- * @param questionSettleMs a shorter wait for text ending in "?" (Meet adds it to questions), so an answer can start sooner
- */
+ * @param questionSettleMs a shorter wait for text ending in "?" (Meet adds it to questions), so an answer can start sooner */
 export function createTranscript(opts: { settleMs: number; questionSettleMs?: number }) {
   const blocks = new Map<string, Block>();
   const done: Utterance[] = [];

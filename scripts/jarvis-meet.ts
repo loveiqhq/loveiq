@@ -327,10 +327,17 @@ async function main() {
     if (existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")))
       void meet.page.screenshot({ path: join(LOG_DIR, "live.png") }).catch(() => {});
   }, 10_000).unref();
-  const speak = async (sentence: string) => {
+  const speak = async (sentence: string, onSound?: () => void) => {
+    // onSound: once, as its first sound is queued (the agent times the gap people hear by it)
+    let first = onSound;
+    const play = async (pcm: Parameters<typeof meet.play>[0]) => {
+      await meet.play(pcm, SAMPLE_RATE);
+      first?.();
+      first = undefined;
+    };
     const hit = cache.get(sentence);
     if (hit) {
-      for (const pcm of hit) await meet.play(pcm, SAMPLE_RATE);
+      for (const pcm of hit) await play(pcm);
       return;
     }
     try {
@@ -338,11 +345,11 @@ async function main() {
         apiKey,
         voiceId: values.voice,
       }))
-        await meet.play(pcm, SAMPLE_RATE);
+        await play(pcm);
     } catch (err) {
       // ElevenLabs failed: the Mac's own voice says it instead.
       log({ type: "voice_fallback", error: String(err) });
-      await meet.play(await localVoice(speakable(sentence, pron)), SAMPLE_RATE);
+      await play(await localVoice(speakable(sentence, pron)));
     }
   };
 
@@ -670,7 +677,8 @@ async function main() {
   const ticker = setInterval(
     () =>
       void agent.tick().catch((err: unknown) => log({ type: "tick_error", error: String(err) })),
-    250
+    // ten times a second: a finished turn is noticed within 100 ms (19 Dec)
+    100
   );
   // Out of the call without being asked to leave: rejoin up to 3 times while it is still on.
   let checkingCall = false;
