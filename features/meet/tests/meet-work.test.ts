@@ -2,24 +2,37 @@ import { describe, expect, it } from "vitest";
 import { refuseChange } from "@features/meet/server/work";
 
 describe("meet work: what a pull request from a call may change", () => {
-  it("keeps a small change to ordinary files", () => {
+  it("keeps a small change to the product's own files and docs", () => {
     expect(refuseChange(["features/landing/ui/white/W02Hero.tsx"], 4)).toBeNull();
+    expect(refuseChange(["README.md", "docs/runbooks/DEVELOPMENT.md"], 4)).toBeNull();
   });
 
-  it("refuses workflows, secrets, migrations, infra, packages and instructions", () => {
+  it("refuses CI, secrets, git, hooks, migrations, infra, packages and instructions, anywhere", () => {
     for (const f of [
       ".github/workflows/ci.yml",
       ".env.local",
+      "features/meet/.env",
       ".gitattributes",
+      "features/x/.gitignore",
+      ".husky/pre-commit",
       ".claude/settings.json",
+      ".mcp.json",
       "supabase/migrations/20261219000000_x.sql",
       "infra/lib/data-stack.ts",
       "package.json",
       "package-lock.json",
       "CLAUDE.md",
       "features/meet/AGENTS.md",
+      "shared/http/csrf.ts",
+      "proxy.ts",
+      "scripts/jarvis-work.ts",
     ])
       expect(refuseChange(["README.md", f], 2)).toContain(f);
+  });
+
+  it("refuses a name it cannot read plainly", () => {
+    expect(refuseChange(['"features/a\\303\\266.ts"'], 1)).not.toBeNull();
+    expect(refuseChange(["features/a\nb.ts"], 1)).not.toBeNull();
   });
 
   it("refuses a change bigger than a small fix", () => {

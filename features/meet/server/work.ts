@@ -4,16 +4,21 @@
  * in its prompt.
  */
 
-/** Never changed from a call: CI, secrets, git's own files, Claude's settings and instructions, the
- *  database's migrations, infrastructure and packages. */
+/** Where a call may change files: the product's own code, data and docs, and the top-level notes. */
+const ALLOWED = /^(?:(?:app|features|shared|data|docs|public)\/.+|[^/]+\.md)$/;
+/** Never, wherever they sit: CI, secrets, git and its hooks, Claude's settings and instructions,
+ *  migrations, infrastructure, packages and the site's security code. */
 const FORBIDDEN =
-  /^(?:\.github\/|\.git|\.env|\.claude\/|supabase\/migrations\/|infra\/)|(?:^|\/)(?:package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|CLAUDE\.md|AGENTS\.md)$/;
+  /(?:^|\/)(?:\.env[^/]*|\.git[^/]*|\.husky|\.claude|\.mcp\.json|\.npmrc|\.vscode|package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|CLAUDE\.md|AGENTS\.md)(?:$|\/)|^(?:supabase\/migrations|infra|shared\/(?:http|auth))\//;
+/** A name git did not have to quote: no quotes, no control characters. */
+// eslint-disable-next-line no-control-regex -- control characters are what it looks for
+const PLAIN = /^[^"\u0000-\u001f\u007f]+$/;
 const MAX_FILES = 10;
 const MAX_LINES = 300;
 
 /** Why a change may not go out, or null when it may. */
 export function refuseChange(paths: string[], lines: number): string | null {
-  const bad = paths.filter((p) => FORBIDDEN.test(p));
+  const bad = paths.filter((p) => !PLAIN.test(p) || FORBIDDEN.test(p) || !ALLOWED.test(p));
   if (bad.length) return `it touched files a call may not change: ${bad.join(", ")}`;
   if (paths.length > MAX_FILES) return `it changed ${paths.length} files, more than a small fix`;
   if (lines > MAX_LINES) return `it changed ${lines} lines, more than a small fix`;

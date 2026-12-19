@@ -41,12 +41,28 @@ const done = (result: string) => {
   writeFileSync(file, JSON.stringify({ ...job, result }, null, 2));
   console.log(result);
 };
-// git runs no hooks and no fsmonitor here: a file Claude wrote must never run as a program
+// git runs no hooks, no fsmonitor, and no config or attributes from outside the clone: a file
+// Claude wrote must never run as a program (security review, 19 Dec)
+const GIT_ENV = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_ATTR_NOSYSTEM: "1",
+} as unknown as NodeJS.ProcessEnv;
 const git = (...args: string[]) =>
-  execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
-    cwd: REPO,
-    encoding: "utf8",
-  }).trim();
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "core.attributesFile=/dev/null",
+      ...args,
+    ],
+    { cwd: REPO, encoding: "utf8", env: GIT_ENV }
+  ).trim();
 /** git's own settings and hooks, to see that Claude left them alone. */
 const gitState = () => {
   const h = createHash("sha256");
@@ -73,7 +89,7 @@ const pushOn = () => {
 try {
   if (!existsSync(REPO)) {
     mkdirSync(dirname(REPO), { recursive: true });
-    execFileSync("git", ["clone", "--quiet", "--filter=blob:none", ORIGIN, REPO]);
+    execFileSync("git", ["clone", "--quiet", "--filter=blob:none", ORIGIN, REPO], { env: GIT_ENV });
   }
   git("fetch", "--quiet", "origin", "main");
   const branch = `jarvis/${job.id}`;
@@ -144,18 +160,13 @@ try {
     const title = (reply || job.request).replace(/^["']|["']$/g, "").slice(0, 72);
     git("add", "-A");
     // the rules in the prompt, checked in code: no CI, secrets, migrations, infra or packages
-    const names = git("diff", "--cached", "--name-only").split("\n").filter(Boolean);
-    const lines = git("diff", "--cached", "--numstat")
-      .split("\n")
-      .reduce(
-        (t, l) =>
-          t +
-          l
-            .split("\t")
-            .slice(0, 2)
-            .reduce((s, n) => s + (Number(n) || 0), 0),
-        0
-      );
+    // names as git stores them (-z: never quoted), and the lines changed in all
+    const names = git("diff", "--cached", "--name-only", "-z").split("\0").filter(Boolean);
+    const lines = [
+      ...git("diff", "--cached", "--shortstat").matchAll(/(\d+) (?:insertion|deletion)/g),
+    ]
+      .map((m) => Number(m[1]))
+      .reduce((t, n) => t + n, 0);
     const why = refuseChange(names, lines);
     if (why) {
       git("reset", "--quiet", "--hard", "origin/main");
@@ -180,7 +191,17 @@ try {
     );
     const stat = git("diff", "--shortstat", "origin/main", "HEAD");
     if (pushOn() && spawnSync("gh", ["auth", "status"]).status === 0) {
-      git("push", "--quiet", "-u", "origin", branch);
+      git(
+        "-c",
+        "credential.helper=",
+        "-c",
+        "credential.helper=!gh auth git-credential",
+        "push",
+        "--quiet",
+        "-u",
+        "origin",
+        branch
+      );
       const url = execFileSync(
         "gh",
         [
