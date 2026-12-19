@@ -236,6 +236,41 @@ const SHARE_OK =
 const SHARE_NO = /^(?:no|nope|not now|not yet|later|don'?t|skip it|no thanks)\b/i;
 /** The team's task board, Notion's "Board": two databases share that name, so it goes by id (19 Dec). */
 export const BOARD = "398e0cbe-f1a3-8060-bba4-e2e14e170454";
+
+/** "Show us visitors this month", "chart revenue against ad spend": the brain's chart, on screen (19 Dec). */
+const CHART_ASK = /\b(?:chart|graph|plot|trend|show (?:us|me))\b/i;
+const CHART_WORDS: [RegExp, string][] = [
+  [/\b(?:visitors?|traffic)\b/i, "visitors"],
+  [/\bsessions?\b/i, "sessions"],
+  [/\b(?:surveys? start(?:ed|s)?|survey starts)\b/i, "survey_starts"],
+  [/\b(?:finished surveys?|surveys? finished|submissions?)\b/i, "submissions"],
+  [/\b(?:reports? opened|report opens?)\b/i, "report_opens"],
+  [/\b(?:sales|reports? (?:sold|paid))\b/i, "reports_paid"],
+  [/\brevenue\b/i, "revenue"],
+  [/\bads? spend\b/i, "ad_spend"],
+];
+const MONEY = new Set(["revenue", "ad_spend"]);
+
+/** The chart a request asks for: one or two of show_chart's metrics and how many days, or null. */
+export function chartFor(
+  request: string,
+  today: string
+): { metrics: string[]; days: number } | null {
+  if (!CHART_ASK.test(request)) return null;
+  const found = CHART_WORDS.filter(([re]) => re.test(request)).map(([, id]) => id);
+  if (!found.length) return null;
+  // two numbers share one axis, so they must be the same kind
+  const metrics = found.filter((m) => MONEY.has(m) === MONEY.has(found[0]!)).slice(0, 2);
+  const n = /\b(\d{1,3}) days\b/i.exec(request);
+  const days = n
+    ? Math.min(180, Math.max(7, Number(n[1])))
+    : /\bthis month\b/i.test(request)
+      ? Math.max(7, Number(today.slice(8, 10)) - 1)
+      : /\b(?:this|last) week\b/i.test(request)
+        ? 7
+        : 30;
+  return { metrics, days };
+}
 const STOP_SHARE =
   /\b(?:stop (?:sharing|presenting|showing|the share)|(?:close|hide|take down) (?:it|that|the (?:screen|share|draft))|we'?re done with (?:it|that|the draft))\b/i;
 /** A change to the draft on screen, said without the name ("make the button bigger"). */
@@ -690,6 +725,12 @@ export function createAgent(o: AgentOptions) {
       toldMuted = true;
       await o.io.chat("I'm muted, so I'll answer here in the chat.");
     }
+    // "Show us visitors this month": the chart on its own screen, said in one line (19 Dec)
+    const chart = !guests && o.io.board ? chartFor(request, today()) : null;
+    if (chart) {
+      await showChart(chart);
+      return;
+    }
     // A draft for its own screen, or a change to the one on screen: made in the background.
     if (
       !guests &&
@@ -963,6 +1004,37 @@ export function createAgent(o: AgentOptions) {
   async function sayOrChat(text: string) {
     if (voiced()) await sayAll(text);
     else await o.io.chat(text);
+  }
+
+  /** A chart on its own screen, said in one line. The board's browser reaches nothing outside, so
+   *  the picture is fetched here, only from our own chart address, and goes in as data. */
+  async function showChart(c: { metrics: string[]; days: number }) {
+    const text = await o.brain.call("show_chart", c).then(String, (err: unknown) => {
+      log({ type: "chart_failed", error: String(err).slice(0, 200) });
+      return "";
+    });
+    const pic = /Picture: (https:\/\/www\.loveiq\.org\/api\/admin\/digest-image\/\S+)/.exec(
+      text
+    )?.[1];
+    const title = (text.split("\n")[0] ?? "").replace(/\.$/, "");
+    const headline = (/^Over the .+$/m.exec(text)?.[0] ?? "").replace(/\.$/, "");
+    const png = pic
+      ? await fetch(pic, { signal: AbortSignal.timeout(10_000) })
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .catch(() => null)
+      : null;
+    if (!png || !o.io.board) {
+      await sayOrChat(headline ? `${title}. ${headline}.` : "I couldn't draw that chart just now.");
+      return;
+    }
+    const esc = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    await o.io.board(
+      // eslint-disable-next-line no-secrets/no-secrets -- page markup, not a secret
+      `<!doctype html><html><head><title>${esc(title)}</title><style>html,body{margin:0;height:100%;background:#fff}body{display:flex;align-items:center;justify-content:center}img{height:92vh;width:auto;max-width:96vw}</style></head><body><img alt="${esc(title)}" src="data:image/png;base64,${Buffer.from(png).toString("base64")}"></body></html>`
+    );
+    log({ type: "chart", metrics: c.metrics, days: c.days });
+    await startSharing({ spoken: `${title}. ${headline}.`, why: [], html: "" });
   }
 
   async function startSharing(d: Draft) {

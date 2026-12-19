@@ -11,8 +11,8 @@
  * `--suite full` (nightly at 03:30, LaunchAgent org.loveiq.jarvis-meet.selftest-full, about 700
  * credits) walks the whole conversation end to end: small talk, a joke, an opinion about a page the
  * test speaker shares (its eyes), a draft it makes, asks to share and shares, a question about the
- * draft, a change to it, and stopping; then the weather, a question typed in the chat, and talking
- * over Jarvis, which must stop. Each step is checked from the
+ * draft, a change to it, and stopping; then a chart on its screen, the weather, a question typed in
+ * the chat, and talking over Jarvis, which must stop. Each step is checked from the
  * test speaker's side: what it heard in the captions and what it saw on Jarvis's shared screen.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -80,6 +80,11 @@ const fullScript = (slide: string) =>
     "[shot:draft2]",
     "Stop sharing.",
     "[sleep:8]",
+    "Jarvis, show us visitors this month.",
+    "[sleep:20]",
+    "[shot:chart]",
+    "Stop sharing.",
+    "[sleep:6]",
     "Jarvis, what's the weather in Sarajevo tomorrow?",
     "[sleep:15]",
     "[chat:Jarvis, how many surveys were finished last week?]",
@@ -231,6 +236,10 @@ async function main() {
               /shot saved: .*draft\.jpg/.test(text),
           ],
           ["its changed draft was on screen", /shot saved: .*draft2\.jpg/.test(text)],
+          [
+            "it showed a chart on its screen",
+            events.some((e) => e.type === "chart") && /shot saved: .*chart\.jpg/.test(text),
+          ],
           ["it answered the weather", answered(/weather/i)],
           [
             "it answered a question typed in the chat",

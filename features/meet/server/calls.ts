@@ -88,9 +88,12 @@ export function callSummary(
   version?: string
 ): MeetCall {
   const count = (...types: string[]) => events.filter((e) => types.includes(String(e.type))).length;
+  // what people hear: from the end of their turn to the first sound (turnGapMs, 19 Dec); a log
+  // from before that has only the time from the answer's start
   const sounds = events
-    .filter((e) => e.type === "answer" && typeof e.firstSoundMs === "number")
-    .map((e) => e.firstSoundMs as number);
+    .filter((e) => e.type === "answer")
+    .map((e) => (typeof e.turnGapMs === "number" ? e.turnGapMs : e.firstSoundMs))
+    .filter((v): v is number => typeof v === "number");
   return {
     started_at: startedAt,
     meeting: meeting.trim().slice(0, 200) || "ad hoc",
@@ -100,7 +103,7 @@ export function callSummary(
     remarks: count("correction", "challenge", "reminder"),
     liked: events.filter((e) => e.type === "feedback" && e.score === 1).length,
     disliked: events.filter((e) => e.type === "feedback" && e.score === -1).length,
-    errors: count("answer_error", "tick_error"),
+    errors: count("answer_error", "tick_error", "chat_failed"),
     version: version ?? null,
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAgent } from "@features/meet/server/agent";
+import { chartFor, createAgent } from "@features/meet/server/agent";
 import type { Mode } from "@features/meet/server/addressing";
 import type { BrainSource } from "@features/meet/server/brain";
 import { parseDraft } from "@features/meet/server/prompts";
@@ -492,5 +492,53 @@ describe("a reply to Jarvis's hello needs no name (16 Dec)", () => {
     const before = h.answerer.ask.mock.calls.length;
     await h.say("Eman Cickusic", "Thanks, it's good, how's yours");
     expect(h.answerer.ask.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
+describe("meet agent: a chart on its screen", () => {
+  it("maps a request to show a number over time onto the chart's metrics", () => {
+    expect(chartFor("show us visitors this month", "2026-12-15")).toEqual({
+      metrics: ["visitors"],
+      days: 14,
+    });
+    expect(chartFor("chart revenue against Google Ads spend", "2026-12-15")).toEqual({
+      metrics: ["revenue", "ad_spend"],
+      days: 30,
+    });
+    expect(chartFor("show me sales this week", "2026-12-15")).toEqual({
+      metrics: ["reports_paid"],
+      days: 7,
+    });
+    // a count and an amount in euros don't share an axis: the first one only
+    expect(chartFor("graph visitors and revenue", "2026-12-15")).toEqual({
+      metrics: ["visitors"],
+      days: 30,
+    });
+    expect(chartFor("how many visitors did we have?", "2026-12-15")).toBeNull();
+    expect(chartFor("show us the new checkout", "2026-12-15")).toBeNull();
+  });
+
+  it("puts the chart on its screen and says its headline", async () => {
+    const png = vi.fn(async () => new Response(new Uint8Array([137, 80, 78, 71])));
+    vi.stubGlobal("fetch", png);
+    try {
+      const h = harness();
+      h.brain.call.mockImplementation((async (name: string) =>
+        name === "show_chart"
+          ? "Visitors (our own count), 14 days to 14 Dec 2026.\nOver the 14 days: 5,532, 395 a day.\nPicture: https://www.loveiq.org/api/admin/digest-image/metric-trend?d=abc&s=def\nThe link opens in any browser."
+          : "") as never);
+      await h.say("Mark", "Jarvis, show us visitors this month");
+      expect(h.brain.call).toHaveBeenCalledWith("show_chart", { metrics: ["visitors"], days: 14 });
+      // the board's browser reaches nothing outside: the picture goes in as data
+      expect(png).toHaveBeenCalledWith(
+        "https://www.loveiq.org/api/admin/digest-image/metric-trend?d=abc&s=def",
+        expect.anything()
+      );
+      expect(h.boards.at(-1)).toContain('src="data:image/png;base64,iVBORw=="');
+      expect(h.events).toContain("present");
+      expect(h.said.join(" ")).toContain("Over the 14 days");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
