@@ -47,7 +47,11 @@ vi.mock("@features/survey/ui/hooks/useUtmCapture", () => ({
 import { surveyQuestions } from "@/data/survey-data";
 import SurveyEngine from "@features/survey/ui/SurveyEngine";
 import { askedScreens } from "@features/survey/ui/questionOrder";
-import { trackSurveyAnswer, trackSurveySheetShown } from "@features/analytics/client";
+import {
+  trackSurveyAnswer,
+  trackSurveySheetClosed,
+  trackSurveySheetShown,
+} from "@features/analytics/client";
 import { SURVEY_SESSION_KEY } from "@features/survey/ui/hooks/surveySession";
 import { BASE_STATE_KEY, QUESTION_STATE_KEY } from "@features/survey/ui/hooks/surveyStorage";
 import {
@@ -439,6 +443,174 @@ describe("what the statistics show", () => {
     expect(screen.queryByText(/\d+%$/)).toBeNull();
     fireEvent.click(next());
     expect(screen.queryByRole("heading", { name: "How 2,960 people answered this" })).toBeNull();
+  });
+});
+
+describe("what AP is told", () => {
+  const sheetOf = (qId: string) => ({
+    sheet: MICRO_REWARDS.find((r) => r.qId === qId)!.apId,
+    question_id: qId,
+  });
+  /** The clock too, so a close's ms_open counts the time the statistics showed. */
+  const fakeClock = () =>
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "Date"],
+      now: new Date("2026-12-19T09:00:00.000Z"),
+    });
+
+  it("tells the sheets' event when the statistics show, as Micro-Reward 1", async () => {
+    onQuestion("11003", 6);
+    engine();
+    await opened("11003");
+    expect(trackSurveySheetShown).not.toHaveBeenCalled();
+    fireEvent.click(next());
+    expect(trackSurveySheetShown).toHaveBeenCalledTimes(1);
+    expect(trackSurveySheetShown).toHaveBeenCalledWith({
+      sheet: "microReward1",
+      question_id: "11003",
+    });
+  });
+
+  it.each(MICRO_REWARDS.map((r) => [r.apId, r.qId]))("sends %s for %s", async (apId, qId) => {
+    onQuestion(qId, answerFor(qId));
+    engine();
+    await opened(qId);
+    fireEvent.click(next());
+    expect(trackSurveySheetShown).toHaveBeenCalledWith({ sheet: apId, question_id: qId });
+  });
+
+  it("closes it via the timer after 4 seconds, with how long it showed", async () => {
+    onQuestion("11003", 6);
+    engine();
+    await opened("11003");
+    fakeClock();
+    fireEvent.click(next());
+    wait(3999);
+    expect(trackSurveySheetClosed).not.toHaveBeenCalled();
+    wait(1);
+    expect(trackSurveySheetClosed).toHaveBeenCalledTimes(1);
+    expect(trackSurveySheetClosed).toHaveBeenCalledWith(sheetOf("11003"), {
+      via: "timer",
+      ms_open: 4000,
+    });
+  });
+
+  it("closes it via keep_going on a second Next, once", async () => {
+    onQuestion("11003", 6);
+    engine();
+    await opened("11003");
+    fakeClock();
+    fireEvent.click(next());
+    wait(1500);
+    fireEvent.click(next());
+    expect(trackSurveySheetClosed).toHaveBeenCalledWith(sheetOf("11003"), {
+      via: "keep_going",
+      ms_open: 1500,
+    });
+    wait(5000);
+    expect(trackSurveySheetClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it("says keep_going for a later one closed by Next, after an earlier one ran out", async () => {
+    const power = screenOf(MICRO, "11001").options[1];
+    onQuestion("11003", 6, "on", { "11002": 5, "11001": power });
+    engine();
+    await opened("11003");
+    fakeClock();
+    fireEvent.click(next());
+    wait(4000);
+    shows("11002");
+    fireEvent.click(next());
+    shows("11001");
+    fireEvent.click(next());
+    wait(700);
+    fireEvent.click(next());
+    expect(trackSurveySheetClosed).toHaveBeenLastCalledWith(sheetOf("11001"), {
+      via: "keep_going",
+      ms_open: 700,
+    });
+  });
+
+  it("closes it via previous on Previous", async () => {
+    onQuestion("11003", 6, "on", { "11002": 5 });
+    engine();
+    await opened("11003");
+    fakeClock();
+    fireEvent.click(next());
+    wait(800);
+    fireEvent.click(screen.getByRole("button", { name: /previous/i }));
+    shows("10003");
+    expect(trackSurveySheetClosed).toHaveBeenCalledTimes(1);
+    expect(trackSurveySheetClosed).toHaveBeenCalledWith(sheetOf("11003"), {
+      via: "previous",
+      ms_open: 800,
+    });
+  });
+
+  it("closes it via previous at once when the browser's Back is slow, and only once", async () => {
+    onQuestion("11003", 6, "on", { "11002": 5 });
+    engine();
+    await opened("11003");
+    fakeClock();
+    window.history.replaceState({ [QUESTION_STATE_KEY]: 1, [BASE_STATE_KEY]: 0 }, "");
+    vi.spyOn(window.history, "back").mockImplementation(() => {});
+    fireEvent.click(next());
+    wait(800);
+    fireEvent.click(screen.getByRole("button", { name: /previous/i }));
+    expect(trackSurveySheetClosed).toHaveBeenCalledWith(sheetOf("11003"), {
+      via: "previous",
+      ms_open: 800,
+    });
+    // The Back arrives after all: the statistics went already.
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: { [QUESTION_STATE_KEY]: 0 } }));
+    });
+    shows("10003");
+    wait(1000);
+    expect(trackSurveySheetClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes it via back on the phone's Back", async () => {
+    onQuestion("11003", 6, "on", { "11002": 5 });
+    engine();
+    await opened("11003");
+    fakeClock();
+    fireEvent.click(next());
+    wait(2000);
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: { [QUESTION_STATE_KEY]: 0 } }));
+    });
+    expect(trackSurveySheetClosed).toHaveBeenCalledTimes(1);
+    expect(trackSurveySheetClosed).toHaveBeenCalledWith(sheetOf("11003"), {
+      via: "back",
+      ms_open: 2000,
+    });
+  });
+
+  it("sends nothing more the next time past the question", async () => {
+    onQuestion("11003", 6, "on", { "11002": 5 });
+    engine();
+    await opened("11003");
+    fireEvent.click(next());
+    fireEvent.click(next());
+    shows("11002");
+    // Moving on pushed a history entry: Previous goes through the browser's Back.
+    fireEvent.click(screen.getByRole("button", { name: /previous/i }));
+    await opened("11003");
+    fireEvent.click(next());
+    shows("11002");
+    expect(trackSurveySheetShown).toHaveBeenCalledTimes(1);
+    expect(trackSurveySheetClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends none in the half without them", async () => {
+    onQuestion("11003", 6, "off");
+    engine();
+    await screen.findByRole("heading", { level: 2, name: screenOf(PLAIN, "11003").question });
+    fireEvent.click(next());
+    shows("11002", PLAIN);
+    expect(trackSurveySheetShown).not.toHaveBeenCalled();
+    expect(trackSurveySheetClosed).not.toHaveBeenCalled();
   });
 });
 

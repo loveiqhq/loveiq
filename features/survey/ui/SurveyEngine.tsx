@@ -52,6 +52,7 @@ import {
   MICRO_REWARD_HOLD_MS,
   microRewardFor,
   rememberEchoShown,
+  type EchoCloseVia,
 } from "@features/survey/survey2/microRewards";
 import { BarsHeading, BARS_HEADING_TEXT, EchoCard, echoLineText } from "./MicroRewardEcho";
 import DetailsStep, { DETAILS_NEXT_HINT_ID, type DetailsStepHandle } from "./questions/DetailsStep";
@@ -358,6 +359,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const [echo, setEcho] = useState<{ qId: string; timed: boolean } | null>(null);
   const echoRef = useRef<string | null>(null);
   const echoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** When they showed (their close's ms_open), and whether their 4 seconds ran out. */
+  const echoOpenedAt = useRef(0);
+  const echoTimedOut = useRef(false);
   const echoesShown = useRef<{ run: string; shown: Set<string> } | null>(null);
   /**
    * The question the last move went to, set the moment it moves. Until React draws that move,
@@ -660,13 +664,29 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     setEcho((e) => (e?.timed ? { ...e, timed: false } : e));
   }, []);
 
-  /** The statistics go with the question they were shown over: every move drops them. */
-  const clearEcho = useCallback(() => {
-    stopEchoTimer();
-    if (echoRef.current === null) return;
-    echoRef.current = null;
-    setEcho(null);
-  }, [stopEchoTimer]);
+  /**
+   * The statistics go with the question they were shown over: every move drops them. AP hears it
+   * as the sheets' close, with how they went (`via`) and for how long; a move that names no way
+   * (staging's jump menu) tells nothing, as leaving the page does.
+   */
+  const clearEcho = useCallback(
+    (via?: EchoCloseVia) => {
+      stopEchoTimer();
+      echoTimedOut.current = false;
+      const qId = echoRef.current;
+      if (qId === null) return;
+      echoRef.current = null;
+      setEcho(null);
+      const reward = microRewardFor(qId);
+      if (via && reward) {
+        trackSurveySheetClosed(
+          { sheet: reward.apId, question_id: qId },
+          { via, ms_open: Date.now() - echoOpenedAt.current }
+        );
+      }
+    },
+    [stopEchoTimer]
+  );
 
   /** This run's shown sheets, read from storage once per run. */
   const shownSheets = useCallback((): Set<SurveySheetId> => {
@@ -831,9 +851,13 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     rememberEchoShown(startedAt, question.qId);
     cancelAutoAdvance();
     echoRef.current = question.qId;
+    echoOpenedAt.current = Date.now();
     setEcho({ qId: question.qId, timed: true });
+    // AP reads them as the sheets' events, under their own ids (Micro-Reward 1-6).
+    trackSurveySheetShown({ sheet: microRewardFor(question.qId)!.apId, question_id: question.qId });
     echoTimer.current = setTimeout(() => {
       echoTimer.current = null;
+      echoTimedOut.current = true;
       goNextRef.current();
     }, MICRO_REWARD_HOLD_MS);
     return true;
@@ -897,7 +921,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     // Mark's micro-rewards hold the move once on each of their questions (offerEcho). The next
     // way on, a tap or their 4 seconds, goes on from here, sheets included. Every way on lands
     // here (Next, Auto-advance, Enter, ArrowRight, a swipe), so this one check holds them all.
-    if (echoRef.current) clearEcho();
+    if (echoRef.current) clearEcho(echoTimedOut.current ? "timer" : "keep_going");
     else if (offerEcho()) return;
     // A sheet after this question (Mark's placements, features/survey/surveySheets.ts) holds
     // the move, once per run. Every way on lands here (Next, Auto-advance, Enter, ArrowRight,
@@ -1038,8 +1062,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     // A sheet covers Previous; ArrowLeft and a right swipe are its, not the question's.
     if (openSheetRef.current) return;
     cancelAutoAdvance();
-    // The statistics' 4 seconds too: they would move the screen on under the Back.
-    stopEchoTimer();
+    // The statistics go at once, before the browser's Back arrives: their 4 seconds would move
+    // the screen on under it, and AP hears that Previous left them, not the phone's Back.
+    clearEcho("previous");
     const moveWithoutHistory = () => {
       trackNavigation("back");
       if (currentIndex > 0) markBase(currentIndex - 1, true);
@@ -1067,7 +1092,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     markBase,
     cancelBackFallback,
     cancelAutoAdvance,
-    stopEchoTimer,
+    clearEcho,
   ]);
 
   /**
@@ -1120,6 +1145,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       }
       // A sheet between questions goes with the question it was shown over.
       closeSheet("back");
+      // So do the statistics. A Forward can't meet them: it needs an entry this question pushed,
+      // so it was left once, and its statistics with it.
+      clearEcho("back");
       trackNavigation(index < currentIndex ? "back" : "forward");
       goTo(index);
     };
@@ -1132,6 +1160,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     answerMissing,
     closeOptInSheet,
     closeSheet,
+    clearEcho,
   ]);
 
   useEffect(() => {
