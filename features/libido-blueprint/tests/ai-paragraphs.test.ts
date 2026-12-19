@@ -42,6 +42,7 @@ import {
 import { libidoReportPayload } from "@features/libido-blueprint/server/reportView";
 import { saveReasonParagraphs, type StoredResponse } from "@features/libido-blueprint/server/store";
 import { askOnce, isModelConfigured } from "@features/mira/server/model";
+import logger from "@shared/observability/logger";
 import { checkCooldown, checkRateLimit } from "@shared/http/ratelimit";
 
 import { MIA } from "./mia";
@@ -141,6 +142,13 @@ describe("the reason paragraphs (AI Prompt · Final §2 to §7)", () => {
     expect(ai!.D7).toMatchObject({ source: "stand-in", attempts: 3, text: facts(s)[1]!.standIn });
     expect(ai!.D1).toMatchObject({ source: "ai", attempts: 1 });
     expect(askOnce).toHaveBeenCalledTimes(5);
+    // The log names the rules it broke and the word count, never a character of the paragraph.
+    const rules = vi
+      .mocked(logger.info)
+      .mock.calls.flatMap(([o]) => (o as { rules?: string[] }).rules ?? []);
+    expect(rules).toContain("45 to 95 words (5)");
+    expect(rules).toContain("only full stops and commas");
+    expect(rules.join(" ")).not.toContain("(:)");
   });
 
   it("keeps a paragraph that passes on its second or third try", async () => {
