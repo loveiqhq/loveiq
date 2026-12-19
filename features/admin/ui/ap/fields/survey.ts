@@ -1264,17 +1264,31 @@ const FIRST_NINE = SURVEY_2_ORDER.slice(0, 9)
   .map((q) => `'${q}'`)
   .join(", ");
 const REWARDS_SWITCH = `-- When the switch was on: from its first switch-on on the admin page (its log of switch changes
--- keeps each change's new value; only the time is read), else, switched on by hand in SQL, its
--- row's last change while on; to its switch-off, the row's last change while off.
+-- keeps each change's new value), else, switched on by hand in SQL, its row's last change while
+-- on; to its switch-off, the row's last change while off.
 rewards_switch AS (
   SELECT coalesce(
            (SELECT min(l.created_at) FROM admin_audit_log l
              WHERE l.action = 'toggle_system_flag' AND l.resource_id = 'survey_2_micro_rewards'
                AND l.metadata ->> 'next' = 'true'),
            CASE WHEN f.enabled THEN f.updated_at END) AS on_at,
-         CASE WHEN NOT f.enabled THEN f.updated_at END AS off_at
+         CASE WHEN NOT f.enabled THEN f.updated_at END AS off_at,
+         f.enabled, f.updated_at
     FROM system_flags f
    WHERE f.key = 'survey_2_micro_rewards'
+),
+-- And each time it was off in between: from a switch-off on the admin page to the next switch-on
+-- there, or, switched on again by hand in SQL, to its row's last change. A run begun then is out.
+rewards_gaps AS (
+  SELECT l.created_at AS off_at,
+         coalesce(
+           (SELECT min(n.created_at) FROM admin_audit_log n
+             WHERE n.action = 'toggle_system_flag' AND n.resource_id = 'survey_2_micro_rewards'
+               AND n.metadata ->> 'next' = 'true' AND n.created_at > l.created_at),
+           CASE WHEN o.enabled AND o.updated_at > l.created_at THEN o.updated_at END) AS back_at
+    FROM admin_audit_log l, rewards_switch o
+   WHERE l.action = 'toggle_system_flag' AND l.resource_id = 'survey_2_micro_rewards'
+     AND l.metadata ->> 'next' IS DISTINCT FROM 'true' AND l.created_at > o.on_at
 )`;
 const REWARDS_RUNS = `-- The micro-rewards test: Survey 2.0's runs begun while its switch was on, to the range's last day
 -- (Berlin), each in the half its session draws (micro_rewards_arm, as the survey draws it).
@@ -1313,13 +1327,15 @@ placed AS (
     FROM runs r
     JOIN rewards_switch o ON r.started_at >= o.on_at
      AND (o.off_at IS NULL OR r.started_at < greatest(o.off_at, o.on_at))
+     AND NOT EXISTS (SELECT 1 FROM rewards_gaps g
+                      WHERE r.started_at >= g.off_at AND r.started_at < g.back_at)
     LEFT JOIN finished f ON f.session_id = r.session_id
    WHERE NOT r.classic
      AND r.session_id NOT IN (SELECT session_id FROM team)
      AND (f.session_id IS NOT NULL OR r.last_at < now() - interval '30 minutes')
 )
 `;
-const REWARDS_CAVEAT = `Each run is in the half its session drew, if it began while the switch was on (from its first switch-on on the admin page to its switch-off); a run begun outside that is in neither. A switch turned off and on again counts as on in between. The halves are drawn apart from the last questions test's versions, so about half of each version's runs have the micro-rewards. A micro-reward adds no step: its seconds go into its question's time, and someone who leaves during one counts at that question. Read to the range's last day, whatever the range's first. The team's runs are left out, and a run still on a question (a step in the last half hour) waits until it finishes or leaves. The filters narrow it as they narrow the question funnel; the query reads all traffic.`;
+const REWARDS_CAVEAT = `Each run is in the half its session drew, if it began while the switch was on: from its first switch-on on the admin page to its switch-off, but not while it was off in between. A run begun outside that is in neither. The halves are drawn apart from the last questions test's versions, so about half of each version's runs have the micro-rewards. A micro-reward adds no step: its seconds go into its question's time, and someone who leaves during one counts at that question. Read to the range's last day, whatever the range's first. The team's runs are left out, and a run still on a question (a step in the last half hour) waits until it finishes or leaves. The filters narrow it as they narrow the question funnel; the query reads all traffic.`;
 const REWARDS_SWITCH_TABLES: FieldDef["tables"] = [
   {
     source: "production",
@@ -1335,7 +1351,7 @@ const REWARDS_SWITCH_TABLES: FieldDef["tables"] = [
     table: "admin_audit_log",
     columns: "action, resource_id, metadata, created_at",
     filters:
-      "survey_2_micro_rewards' changes to on from the admin page (toggle_system_flag, metadata next true): the first one's time only.",
+      "survey_2_micro_rewards' changes from the admin page (toggle_system_flag): each one's time and new value (metadata next), for its first switch-on and each time it was off in between.",
   },
 ];
 const REWARDS_TABLES: FieldDef["tables"] = [
@@ -1624,7 +1640,7 @@ export const fields: FieldRegistry = {
       den: "The half's finished surveys",
       mult: "× 100",
     },
-    caveat: `A finished survey is in the half its session drew, if its run began while the switch was on (from its first switch-on on the admin page to its switch-off); one begun outside that is in neither. Only Survey 2.0's surveys count: pay to start's buyers take the classic survey. A sale is a paid pre-unlock above €0 (plan initial), counted whenever it was paid; €0 is no sale. Read from the switch-on to the range's last day, whatever the range's first. The team's accounts and our test probes are left out. The filters narrow it as they narrow the page's finishers; the query reads all traffic.`,
+    caveat: `A finished survey is in the half its session drew, if its run began while the switch was on: from its first switch-on on the admin page to its switch-off, but not while it was off in between. One begun outside that is in neither. Only Survey 2.0's surveys count: pay to start's buyers take the classic survey. A sale is a paid pre-unlock above €0 (plan initial), counted whenever it was paid; €0 is no sale. Read from the switch-on to the range's last day, whatever the range's first. The team's accounts and our test probes are left out. The filters narrow it as they narrow the page's finishers; the query reads all traffic.`,
     tables: [
       {
         source: "production",
@@ -1669,6 +1685,8 @@ finishers AS (
     FROM survey_submission s
     JOIN rewards_switch o ON s.start_date_time >= o.on_at
      AND (o.off_at IS NULL OR s.start_date_time < greatest(o.off_at, o.on_at))
+     AND NOT EXISTS (SELECT 1 FROM rewards_gaps g
+                      WHERE s.start_date_time >= g.off_at AND s.start_date_time < g.back_at)
    CROSS JOIN LATERAL (SELECT CASE WHEN pg_input_is_valid(s.utm_tracker, 'jsonb') THEN s.utm_tracker::jsonb END AS tag) t
    WHERE s.status = 'completed' AND s.terms_version = '2026-11-23'
      AND s.created_date_time < ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin')
@@ -1999,7 +2017,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     stat: "Count",
     per: "per survey run",
     formula: { num: "Survey runs begun in the range, by the order they were asked in" },
-    caveat: `A run's order is read from its first six questions: the order they follow with the fewest questions passed over. A run that left within the opening both orders share goes to the half its session was dealt during the test, and to the new order from ${ORDER_TEST_END_DAY}. Runs begun before the test (6 Oct 2026, evening) were all asked the old order, and a draft begun in it keeps it when resumed. A run is Survey 2.0's when its first questions follow 2.0's screens better than either classic order: 2.0 opens on 10003 and asks the name only among its last questions, so no classic run (which opens on the name) fits it. From the minute the test of 2.0's last questions went on, a 2.0 run counts under the version it had: read from the last screens it reached, or, if it left before them, the version its session was dealt. This query reads 2.0's runs together; the versions' own query is in the Last questions test's explanations. A 2.0 run's half of the micro-rewards test is the one its session drew while the switch was on (from its first switch-on on the admin page to its switch-off); one begun outside that had none. The funnels' time, went back and skipped read both halves together: a step doesn't record the half. The team's runs are left out.`,
+    caveat: `A run's order is read from its first six questions: the order they follow with the fewest questions passed over. A run that left within the opening both orders share goes to the half its session was dealt during the test, and to the new order from ${ORDER_TEST_END_DAY}. Runs begun before the test (6 Oct 2026, evening) were all asked the old order, and a draft begun in it keeps it when resumed. A run is Survey 2.0's when its first questions follow 2.0's screens better than either classic order: 2.0 opens on 10003 and asks the name only among its last questions, so no classic run (which opens on the name) fits it. From the minute the test of 2.0's last questions went on, a 2.0 run counts under the version it had: read from the last screens it reached, or, if it left before them, the version its session was dealt. This query reads 2.0's runs together; the versions' own query is in the Last questions test's explanations. A 2.0 run's half of the micro-rewards test is the one its session drew while the switch was on (from its first switch-on on the admin page to its switch-off, but not while it was off in between); one begun outside that counts in the funnels without them. The funnels' time, went back and skipped read both halves together: a step doesn't record the half. The team's runs are left out.`,
     tables: FUNNEL_TABLES,
     query: { lang: "SQL", text: ORDER_RUNS },
     related: ["survey.funnel", "survey.firstStep"],

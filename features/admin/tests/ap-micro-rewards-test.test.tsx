@@ -34,6 +34,8 @@ const FROM = "2026-12-21";
 const TO = "2026-12-23";
 /** The minute it went off again (Berlin 13:00). */
 const OFF = new Date(ON + 3 * HOUR).toISOString();
+/** Switched on again two hours after the switch-off. */
+const AGAIN = new Date(ON + 5 * HOUR).toISOString();
 const today = askedQuestions(400, "survey2").map((q) => q.qId);
 const withThem = askedQuestions(400, "survey2", null, "on").map((q) => q.qId);
 
@@ -84,7 +86,8 @@ const questionsWith = (
   rewardsSince: string | null,
   rewardsUntil: string | null = null,
   runs: DropoffRun[] = RUNS,
-  segment: Parameters<typeof buildSurveyQuestions>[4] = "All traffic"
+  segment: Parameters<typeof buildSurveyQuestions>[4] = "All traffic",
+  rewardsGaps: Array<[string, string]> = []
 ) =>
   buildSurveyQuestions(
     runs,
@@ -97,6 +100,7 @@ const questionsWith = (
       submitted: [W1!, N3!, W4!],
       rewardsSince,
       rewardsUntil,
+      rewardsGaps,
     },
     FROM,
     TO,
@@ -120,6 +124,16 @@ describe("the micro-rewards test's runs", () => {
   it("leaves out a run begun after the switch went off", () => {
     const late = run(W5!, withThem, { ...done, startedAt: ON + 4 * HOUR });
     expect(questionsWith(SINCE, OFF, [...RUNS, late]).rewardsTest).toEqual({
+      off: { answered: 2, reached10: 2, finished: 1 },
+      on: { answered: 3, reached10: 2, finished: 1 },
+    });
+  });
+
+  it("leaves out a run begun while the switch was off in between", () => {
+    const gap = run(W5!, withThem, { ...done, startedAt: ON + 4 * HOUR });
+    expect(
+      questionsWith(SINCE, null, [...RUNS, gap], "All traffic", [[OFF, AGAIN]]).rewardsTest
+    ).toEqual({
       off: { answered: 2, reached10: 2, finished: 1 },
       on: { answered: 3, reached10: 2, finished: 1 },
     });
@@ -276,6 +290,29 @@ describe("the micro-rewards test's section", () => {
       ["Without micro-rewards", 1, 0, 0],
       ["With micro-rewards", 2, 1, 0.5],
     ]);
+  });
+
+  it("leaves out a survey begun while its switch was off in between", () => {
+    const gap = sub({
+      id: 8,
+      startAt: at(ON + 4 * HOUR),
+      at: at(ON + 5 * HOUR),
+      day: "2026-12-22",
+    });
+    const t = section(SINCE, null, {
+      questions: questionsWith(SINCE, null, RUNS, "All traffic", [[OFF, AGAIN]]),
+      subs: [...SUBS, gap],
+      rows: [
+        ...ROWS,
+        {
+          id: 8,
+          session_id: N1!,
+          terms_version: CONSENT_TERMS_VERSION_SURVEY_2,
+          utm_tracker: null,
+        },
+      ],
+    })!;
+    expect(t.pre!.rows.map((r) => r.values[0])).toEqual([1, 2]);
   });
 
   it("keeps both halves once its switch goes off, and says when", () => {
