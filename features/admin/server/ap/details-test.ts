@@ -80,6 +80,27 @@ export async function readDetailsTest(
   );
 }
 
+/**
+ * A test's switch in words, from its first switch-on and its switch-off (switchSpell): "Not on
+ * yet", "Running since 22 Dec 2026, 10:04" or "Switched off … (on from …)".
+ */
+export function switchStatus(since: string | null, until: string | null): string {
+  const at = (iso: string) => {
+    const day = reportingDay(new Date(iso));
+    return `${rangeLabel(day, day)}, ${berlinTime(Date.parse(iso))}`;
+  };
+  if (!since) return "Not on yet";
+  return until ? `Switched off ${at(until)} (on from ${at(since)})` : `Running since ${at(since)}`;
+}
+
+/** How far a gap between two halves can be trusted, as the tests' verdicts say it. */
+export function gapCall(t: ReturnType<typeof proportionTest>): string {
+  if (t.confidence === null) return `${t.why}.`;
+  return t.confidence >= 0.95
+    ? "The gap is credible: 95% confidence or more."
+    : "The gap could still be chance: under 95% confidence.";
+}
+
 /** A version's finishing rate ("50.0%"), and what it is of ("(1 of 2)"). */
 const pctOf = (c: DetailsTestCounts) => fmt("pct", ratio(c.finished, c.reached));
 const countOf = (c: DetailsTestCounts) =>
@@ -93,13 +114,7 @@ function verdictOf(counts: Record<DetailsVersion, DetailsTestCounts>, on: boolea
     return `Not switched on yet: it counts from the minute its switch goes on. Before the test: ${pctOf(before)} ${FINISHED} ${countOf(before)}.`;
   const { a, b } = counts;
   const t = proportionTest(a.finished, a.reached, b.finished, b.reached);
-  const call =
-    t.confidence === null
-      ? `${t.why}.`
-      : t.confidence >= 0.95
-        ? "The gap is credible: 95% confidence or more."
-        : "The gap could still be chance: under 95% confidence.";
-  return `Version A: ${pctOf(a)} ${FINISHED} ${countOf(a)}. Version B: ${rateOf(b)}. ${call} Before the test: ${rateOf(before)}.`;
+  return `Version A: ${pctOf(a)} ${FINISHED} ${countOf(a)}. Version B: ${rateOf(b)}. ${gapCall(t)} Before the test: ${rateOf(before)}.`;
 }
 
 /**
@@ -119,16 +134,7 @@ export function buildDetailsTest(input: {
   if (input.to < PAGE_DAY) return null;
   const q = input.questions;
   const since = q?.detailsSince ?? null;
-  const until = q?.detailsUntil ?? null;
-  const at = (iso: string) => {
-    const day = reportingDay(new Date(iso));
-    return `${rangeLabel(day, day)}, ${berlinTime(Date.parse(iso))}`;
-  };
-  const status = !since
-    ? "Not on yet"
-    : until
-      ? `Switched off ${at(until)} (on from ${at(since)})`
-      : `Running since ${at(since)}`;
+  const status = switchStatus(since, q?.detailsUntil ?? null);
   const counts = q?.detailsTest ?? null;
   if (!counts)
     return {

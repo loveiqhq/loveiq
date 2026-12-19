@@ -30,6 +30,8 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["survey_2", true, "Survey 2.0"],
   // Mark's test of Survey 2.0's last questions (card "New Survey 2.0 iteration"), built switched off.
   ["survey_2_details", false, "the test of Survey 2.0's last questions"],
+  // Mark's six micro-rewards (card "Six micro-rewards in survey"), built switched off.
+  ["survey_2_micro_rewards", false, "the micro-rewards test"],
   ["survey_guide_all", true, "the short guide for every survey run"],
   ["guide_paywall", true, "the body confidence guide's sale"],
   ["initial_unlock_gift_email", true, "the gift email (E07)"],

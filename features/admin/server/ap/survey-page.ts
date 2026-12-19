@@ -7,6 +7,11 @@ import { assessmentScope } from "./assessment";
 import { deviceClass, type Facts, type IntroFact, type SubFact } from "./facts";
 import { addDays } from "./days";
 import { buildDetailsTest, type DetailsRead, type DetailsReadout } from "./details-test";
+import {
+  buildMicroRewardsTest,
+  type MicroRewardsRead,
+  type MicroRewardsReadout,
+} from "./micro-rewards-test";
 import { withoutGuide } from "./guide";
 import {
   bucketCaption,
@@ -144,6 +149,8 @@ export interface SurveyPayload extends PageHead {
   survey2Readout: Survey2Readout | null;
   /** The test of Survey 2.0's last questions (details-test.ts), or null before Survey 2.0. */
   detailsReadout: DetailsReadout | null;
+  /** The micro-rewards test (micro-rewards-test.ts), or null before Survey 2.0. */
+  microRewardsReadout: MicroRewardsReadout | null;
   /**
    * The sheets between the questions (Mark's Survey copy board, 17 Nov 2026): which are
    * switched on now, and what PostHog saw of each in the range.
@@ -449,6 +456,11 @@ export function buildSurveyPage(input: {
   survey2?: Survey2Read | null;
   /** The test of Survey 2.0's last questions' reads, from Survey 2.0's switch-on's day (readDetailsTest). */
   details?: DetailsRead | null;
+  /**
+   * The micro-rewards test's finished surveys and their facts, from its switch-on
+   * (readMicroRewardsTest); its runs are the last questions test's. Null when nothing was read.
+   */
+  micro?: MicroRewardsRead | null;
 }): SurveyPayload {
   const { filters: f, today, now } = input;
   // The intro's rows are the intro's visitors' (and the landing card's): ap_facts counts every
@@ -674,6 +686,15 @@ export function buildSurveyPage(input: {
     detailsReadout: buildDetailsTest({
       questions: input.details?.questions ?? null,
       questionsError: input.details?.error ?? null,
+      from: f.from,
+      to: f.to,
+    }),
+    microRewardsReadout: buildMicroRewardsTest({
+      questions: input.details?.questions ?? null,
+      questionsError: input.details?.error ?? null,
+      // Without the finished surveys' facts none can be placed: blank, never noughts.
+      subs: input.micro?.facts ? subsIn(input.micro.facts, scope) : null,
+      rows: input.micro?.rows ?? null,
       from: f.from,
       to: f.to,
     }),

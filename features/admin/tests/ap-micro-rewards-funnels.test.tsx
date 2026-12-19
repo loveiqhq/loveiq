@@ -20,7 +20,9 @@ import { ORDER_NAMES, orderTests, pooledFor } from "@features/admin/ui/ap/survey
 import { assignDetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
 import { assignMicroRewardsArm } from "@shared/experiments/microRewardsArm";
 
-import { factsFixture } from "./ap-fixtures";
+import { CONSENT_TERMS_VERSION_SURVEY_2 } from "@features/survey/server/server";
+
+import { factsFixture, sub } from "./ap-fixtures";
 
 /** The micro-rewards' switch went on that morning (Berlin 10:00); the runs began an hour later. */
 const ON = "2026-12-21T09:00:00Z";
@@ -198,6 +200,27 @@ const payload = buildSurveyPage({
   introClicks: null,
   sheetsOn: ["science", "trustpilot", "expert", "desire", "reportMap", "upsell"],
   sheetsSeen: { ok: true, value: byOrder },
+  // The micro-rewards test's section reads the runs with the last questions test's, and the
+  // finished surveys beside them: one finished with them and paid the pre-unlock.
+  details: { questions: both(), error: null },
+  micro: {
+    facts: factsFixture({
+      from: "2026-12-21",
+      to: "2026-12-27",
+      subs: [
+        sub({
+          id: 1,
+          day: "2026-12-21",
+          startAt: BEGAN,
+          at: "2026-12-21T10:20:00Z",
+          pays: [[Date.parse("2026-12-21T10:30:00Z") / 1000, 1.99, "initial"]],
+        }),
+      ],
+    }),
+    rows: [
+      { id: 1, session_id: ON1!, terms_version: CONSENT_TERMS_VERSION_SURVEY_2, utm_tracker: null },
+    ],
+  },
 });
 function both() {
   return questionsOf([run(ON1!, s2On.slice(0, 30)), run(OFF1!, s2.slice(0, 20))]);
@@ -277,6 +300,27 @@ describe("the Survey page with micro-rewards", () => {
       .find((r) => r.textContent!.includes("Micro-Reward 1"))!;
     expect(first.textContent).toContain(
       "Shown only to the runs with micro-rewards, picked in the Question funnel."
+    );
+  });
+
+  it("shows the micro-rewards test's section, the target of its pills' link, in the CSV too", () => {
+    render(<ApSurvey />);
+    const section = document.getElementById("micro-rewards-test")!;
+    expect(within(section).getByRole("heading", { name: "Micro-rewards test" })).toBeTruthy();
+    expect(section.textContent).toContain("Running since 21 Dec 2026, 10:00");
+    const pre = within(section).getByRole("table", { name: "Pre-unlock" });
+    const withThem = within(pre)
+      .getAllByRole("row")
+      .find((r) => r.textContent!.includes("With micro-rewards"))!;
+    expect(withThem.textContent).toContain("100.0%");
+    expect(document.querySelector('a[href="#micro-rewards-test"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    expect(exported.sections.map((s) => s.name)).toEqual(
+      expect.arrayContaining([
+        "Micro-rewards test",
+        "Micro-rewards test · completion",
+        "Micro-rewards test · pre-unlock",
+      ])
     );
   });
 

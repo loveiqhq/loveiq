@@ -146,6 +146,12 @@ export interface SurveyQuestions {
   /** When it went off again, or null: on, or never on. */
   rewardsUntil: string | null;
   /**
+   * Per half of the micro-rewards test, its Survey 2.0 runs begun while the switch was on: those
+   * that answered question 1, reached question 10 and finished. A run still answering isn't
+   * counted yet. Null until the switch went on.
+   */
+  rewardsTest: Record<MicroRewardsArm, RewardsTestCounts> | null;
+  /**
    * What each question's median time, went back and skipped are read over beyond a funnel's own
    * runs (ap_survey_steps reads them per version, never per run), or null. "both orders": the old
    * and new orders' funnels in a range with runs in both, as a step doesn't record which order a
@@ -172,6 +178,13 @@ export interface DetailsTestCounts {
   reached: number;
   finished: number;
   optedIn: number;
+}
+
+/** One half of the micro-rewards test: its runs, by how far they got. */
+export interface RewardsTestCounts {
+  answered: number;
+  reached10: number;
+  finished: number;
 }
 
 /** One half of the Survey 2.0 test: its runs that answered question 1, and of them those that finished. */
@@ -840,6 +853,32 @@ export function buildSurveyQuestions(
     }
     return c;
   };
+  // The micro-rewards test, by the same rules: each Survey 2.0 run begun while its switch was on,
+  // in the half its session drew, read along its own order (questions 1 to 10 are every order's).
+  const alongOf = new Map<string, Map<string, number>>();
+  const rewardsCount = (h: MicroRewardsArm): RewardsTestCounts => {
+    const c: RewardsTestCounts = { answered: 0, reached10: 0, finished: 0 };
+    for (const r of runs2) {
+      const inWindow =
+        r.startedAt >= rewardsFrom! && (rewardsTo === null || r.startedAt < rewardsTo);
+      if (!inWindow || rewardsHalf(r, rewardsFrom, rewardsTo) !== h) continue;
+      if (!segmentsOf(r).includes(segment)) continue;
+      const done = submitted.has(r.sessionId) || (r.leftAt === null && (r.lastAt ?? 0) < until);
+      if (!done && !(r.leftAt !== null && gone(r))) continue;
+      const v = versionOfRun.get(r.sessionId)!;
+      const cell = `${v}:${h}`;
+      if (!alongOf.has(cell)) {
+        // eslint-disable-next-line security/detect-object-injection -- v is a closed union.
+        const list = h === "on" ? askedWith[v] : v === "before" ? asked.survey2 : askedDetails[v];
+        alongOf.set(cell, new Map(list.map((q, i) => [q.qId, i])));
+      }
+      const high = furthestAlong(r.reached, alongOf.get(cell)!, r.startedAt)?.high ?? -1;
+      if (done || answeredQ1?.has(r.sessionId) || high >= 1) c.answered += 1;
+      if (done || high >= 9) c.reached10 += 1;
+      if (done) c.finished += 1;
+    }
+    return c;
+  };
   const notes: string[] = [];
   if (reaches2 && !test2)
     notes.push(
@@ -874,6 +913,7 @@ export function buildSurveyQuestions(
     detailsUntil: steps.detailsUntil ?? null,
     rewardsSince: steps.rewardsSince ?? null,
     rewardsUntil: steps.rewardsUntil ?? null,
+    rewardsTest: rewardsFrom === null ? null : { off: rewardsCount("off"), on: rewardsCount("on") },
     pooled: pooledOver(new Set(armOf.values()), Boolean(steps.versions)),
     segment,
     blocked,
