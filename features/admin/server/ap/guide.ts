@@ -80,30 +80,31 @@ export async function switchOnSince(key: string): Promise<string | null> {
 
 /**
  * When a test's switch was on, kept after it goes off: `since`, its first switch-on from the admin
- * page (whose log of switch changes, admin_audit_log, records each change's new value; only the
- * time of that row is read), else, for one switched on by hand in SQL, its row's last change while
- * on; `until`, its switch-off (the row's last change while off), null while on. Null when it never
- * went on, has no row, or can't be read.
- * ponytail: one span, first switch-on to last switch-off; spans of a switch turned off and on again
- * merge (an early leaver begun while it was off reads by its draw). Read every change if that
- * ever happens.
+ * page (whose log of switch changes, admin_audit_log, records each change's new value), else, for
+ * one switched on by hand in SQL, its row's last change while on; `until`, its switch-off (the
+ * row's last change while off), null while on; `gaps`, each time it was off in between, from a
+ * switch-off on the admin page to the next switch-on there, or, switched on again by hand, to its
+ * row's last change. Null when it never went on, has no row, or can't be read. The test of the last
+ * questions reads only `since` and `until` (a run is placed by its last screens); the micro-rewards
+ * test leaves out the runs begun in a gap.
  */
 export async function switchSpell(
   key: string
-): Promise<{ since: string; until: string | null } | null> {
-  const firstOn = supabaseFetch(
-    `/rest/v1/admin_audit_log?action=eq.toggle_system_flag&resource_id=eq.${encodeURIComponent(key)}&metadata->>next=eq.true&select=created_at&order=created_at.asc&limit=1`
+): Promise<{ since: string; until: string | null; gaps: Array<[string, string]> } | null> {
+  const changes = supabaseFetch(
+    `/rest/v1/admin_audit_log?action=eq.toggle_system_flag&resource_id=eq.${encodeURIComponent(key)}&select=created_at,next:metadata->>next&order=created_at.asc`
   )
     .then(async (res) => {
       const rows: unknown = res.ok ? await res.json() : null;
-      const at = Array.isArray(rows)
-        ? (rows[0] as { created_at?: unknown } | undefined)
-        : undefined;
-      return typeof at?.created_at === "string" ? at.created_at : null;
+      return Array.isArray(rows)
+        ? rows.flatMap((r: { created_at?: unknown; next?: unknown } | null) =>
+            typeof r?.created_at === "string" ? [{ at: r.created_at, on: r.next === "true" }] : []
+          )
+        : [];
     })
     .catch((err: unknown) => {
-      logger.warn({ err, key }, "AP survey: a switch's first switch-on could not be read");
-      return null;
+      logger.warn({ err, key }, "AP survey: a switch's changes could not be read");
+      return [];
     });
   try {
     const res = await supabaseFetch(
@@ -114,12 +115,23 @@ export async function switchSpell(
     const row = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
     if (typeof row?.updated_at !== "string") return null;
     const on = row.enabled === true;
-    const since = (await firstOn) ?? (on ? row.updated_at : null);
+    const updatedAt = row.updated_at;
+    const log = await changes;
+    const since = log.find((c) => c.on)?.at ?? (on ? updatedAt : null);
     if (!since) return null;
-    if (on) return { since, until: null };
+    const gaps = log
+      .filter((c) => !c.on && Date.parse(c.at) > Date.parse(since))
+      .flatMap((c): Array<[string, string]> => {
+        const back =
+          log.find((n) => n.on && Date.parse(n.at) > Date.parse(c.at))?.at ??
+          (on && Date.parse(updatedAt) > Date.parse(c.at) ? updatedAt : null);
+        return back ? [[c.at, back]] : [];
+      });
+    if (on) return { since, until: null, gaps };
     return {
       since,
-      until: Date.parse(row.updated_at) > Date.parse(since) ? row.updated_at : since,
+      until: Date.parse(updatedAt) > Date.parse(since) ? updatedAt : since,
+      gaps,
     };
   } catch (err) {
     logger.warn({ err, key }, "AP survey: a switch could not be read");

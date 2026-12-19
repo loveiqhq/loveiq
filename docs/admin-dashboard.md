@@ -106,19 +106,20 @@ only among its first 10 questions, so version A's runs, which ask the name last,
 the classic survey. The state check expects the switch off; the switch-on's follow-up turns that
 round and adds the test to the running tests.
 
-The micro-rewards test (Mark's six statistics after an answer, switch `survey_2_micro_rewards`)
-gets the Survey page's "Micro-rewards test" section
+The micro-rewards test (Mark's six statistics after an answer, switch `survey_2_micro_rewards`) gets
+the Survey page's "Micro-rewards test" section
 ([`micro-rewards-test.ts`](../features/admin/server/ap/micro-rewards-test.ts)): With against
-Without. Each Survey 2.0 run begun from the switch's first switch-on to its switch-off is placed by
-its session's draw (`assignMicroRewardsArm`; nothing is stamped on the submission). The main number
-is the share of the runs that answered question 1 that reached question 10, the same ten questions
-in both halves, with lift, chance to beat, confidence and a verdict; completion and the paid
-pre-unlock rate of each half's finished surveys are read beside it, and its three tables go into
-the CSV. The runs with micro-rewards ask three questions later, so they get funnels in their own
-order, one per version of the last questions, as pills in a "Micro-rewards test" row; Survey 2.0's
-and the versions' pills keep the runs without them. Time, went back and skipped stay pooled over
-both halves (`ap_survey_steps` has no half), and the funnels say so. The explanations' SQL draws
-the half with `micro_rewards_arm()` (`20261219120000`). The state check expects the switch off.
+Without. Each Survey 2.0 run begun while the switch was on, from its first switch-on to its
+switch-off but not while it was off in between (`switchSpell`'s gaps), is placed by its session's
+draw (`assignMicroRewardsArm`; nothing is stamped on the submission). The main number is the share
+of the runs that answered question 1 that reached question 10, the same ten questions in both
+halves, with lift, chance to beat, confidence and a verdict; completion and the paid pre-unlock rate
+of each half's finished surveys are read beside it, and its three tables go into the CSV. The runs
+with micro-rewards ask three questions later, so they get funnels in their own order, one per
+version of the last questions, as pills in a "Micro-rewards test" row; Survey 2.0's and the
+versions' pills keep the runs without them. Time, went back and skipped stay pooled over both halves
+(`ap_survey_steps` has no half), and the funnels say so. The explanations' SQL draws the half with
+`micro_rewards_arm()` (`20261219120000`). The state check expects the switch off.
 
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:

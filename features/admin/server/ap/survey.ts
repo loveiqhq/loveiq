@@ -145,6 +145,8 @@ export interface SurveyQuestions {
   rewardsSince: string | null;
   /** When it went off again, or null: on, or never on. */
   rewardsUntil: string | null;
+  /** Each time it was off in between, [switch-off, switch-on again] (switchSpell); missing: none. */
+  rewardsGaps?: Array<[string, string]>;
   /**
    * Per half of the micro-rewards test, its Survey 2.0 runs begun while the switch was on: those
    * that answered question 1, reached question 10 and finished. A run still answering isn't
@@ -255,6 +257,8 @@ interface Steps {
   rewardsSince?: string | null;
   /** When it went off again (switchSpell), or null: on, or never on. */
   rewardsUntil?: string | null;
+  /** Each time it was off in between, [switch-off, switch-on again] (switchSpell). */
+  rewardsGaps?: Array<[string, string]> | null;
 }
 
 /** Version A's and B's own last screens: the newsletter question (16015) is both's. */
@@ -284,17 +288,37 @@ export function detailsVersion(
   return assignDetailsQuestionsArm(r.sessionId) ?? "before";
 }
 
+/** A switch's gaps (switchSpell) as times: each [switch-off, switch-on again]. */
+export const gapTimes = (
+  gaps: Array<[string, string]> | null | undefined
+): Array<[number, number]> =>
+  (gaps ?? []).map(([off, back]) => [Date.parse(off), Date.parse(back)]);
+
+/**
+ * Whether a switch was on at `t`: from `from`, its switch-on (null: never on), to `until`, its
+ * switch-off (null: still on), but not in a gap, when it was off in between.
+ */
+export function switchedOnAt(
+  t: number,
+  from: number | null,
+  until: number | null,
+  gaps: ReadonlyArray<readonly [number, number]> = []
+): boolean {
+  if (from === null || t < from || (until !== null && t >= until)) return false;
+  return !gaps.some(([off, back]) => t >= off && t < back);
+}
+
 /**
  * A Survey 2.0 run's half of the micro-rewards test: the half its session draws, as the survey
- * dealt it, when it began while the switch was on (from `from`, its switch-on, null: never on; to
- * `until`, its switch-off, null: still on); else none.
+ * dealt it, when it began while the switch was on (switchedOnAt); else none.
  */
 export function rewardsHalf(
   r: Pick<DropoffRun, "sessionId" | "startedAt">,
   from: number | null,
-  until: number | null = null
+  until: number | null = null,
+  gaps: ReadonlyArray<readonly [number, number]> = []
 ): MicroRewardsArm {
-  if (from === null || r.startedAt < from || (until !== null && r.startedAt >= until)) return "off";
+  if (!switchedOnAt(r.startedAt, from, until, gaps)) return "off";
   return assignMicroRewardsArm(r.sessionId) ?? "off";
 }
 
@@ -562,6 +586,7 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
     detailsUntil: details?.until ?? null,
     rewardsSince: rewards?.since ?? null,
     rewardsUntil: rewards?.until ?? null,
+    rewardsGaps: rewards?.gaps ?? [],
   };
 }
 
@@ -768,8 +793,9 @@ export function buildSurveyQuestions(
   // runs with them have funnels of their own, in their order, per version.
   const rewardsFrom = steps.rewardsSince ? Date.parse(steps.rewardsSince) : null;
   const rewardsTo = steps.rewardsUntil ? Date.parse(steps.rewardsUntil) : null;
+  const rewardsGaps = gapTimes(steps.rewardsGaps);
   const cellOf = (r: DropoffRun) =>
-    `${versionOfRun.get(r.sessionId)}:${rewardsHalf(r, rewardsFrom, rewardsTo)}`;
+    `${versionOfRun.get(r.sessionId)}:${rewardsHalf(r, rewardsFrom, rewardsTo, rewardsGaps)}`;
   const cells = new Set(runs2.map(cellOf));
   const funnel2 = (v: DetailsVersion, half: MicroRewardsArm) =>
     cells.has(`${v}:${half}`)
@@ -859,9 +885,8 @@ export function buildSurveyQuestions(
   const rewardsCount = (h: MicroRewardsArm): RewardsTestCounts => {
     const c: RewardsTestCounts = { answered: 0, reached10: 0, finished: 0 };
     for (const r of runs2) {
-      const inWindow =
-        r.startedAt >= rewardsFrom! && (rewardsTo === null || r.startedAt < rewardsTo);
-      if (!inWindow || rewardsHalf(r, rewardsFrom, rewardsTo) !== h) continue;
+      if (!switchedOnAt(r.startedAt, rewardsFrom, rewardsTo, rewardsGaps)) continue;
+      if (rewardsHalf(r, rewardsFrom, rewardsTo, rewardsGaps) !== h) continue;
       if (!segmentsOf(r).includes(segment)) continue;
       const done = submitted.has(r.sessionId) || (r.leftAt === null && (r.lastAt ?? 0) < until);
       if (!done && !(r.leftAt !== null && gone(r))) continue;
@@ -913,6 +938,7 @@ export function buildSurveyQuestions(
     detailsUntil: steps.detailsUntil ?? null,
     rewardsSince: steps.rewardsSince ?? null,
     rewardsUntil: steps.rewardsUntil ?? null,
+    rewardsGaps: steps.rewardsGaps ?? [],
     rewardsTest: rewardsFrom === null ? null : { off: rewardsCount("off"), on: rewardsCount("on") },
     pooled: pooledOver(new Set(armOf.values()), Boolean(steps.versions)),
     segment,

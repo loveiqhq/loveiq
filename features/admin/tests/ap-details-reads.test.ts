@@ -13,7 +13,7 @@ const ON = Date.parse(SINCE);
 const HOUR = 3_600_000;
 const OFF = new Date(ON + 3 * HOUR).toISOString();
 const AUDIT =
-  "/rest/v1/admin_audit_log?action=eq.toggle_system_flag&resource_id=eq.survey_2_details&metadata->>next=eq.true&select=created_at&order=created_at.asc&limit=1";
+  "/rest/v1/admin_audit_log?action=eq.toggle_system_flag&resource_id=eq.survey_2_details&select=created_at,next:metadata->>next&order=created_at.asc";
 const versionA = askedQuestions(400, "survey2", "a").map((q) => q.qId);
 
 const db = vi.hoisted(() => ({
@@ -100,7 +100,7 @@ describe("the reads for the test of Survey 2.0's last questions", () => {
   });
 
   it("keeps its first switch-on from the admin page's log once it is off, and reads the switch-off", async () => {
-    db.audit = [{ created_at: SINCE }];
+    db.audit = [{ created_at: SINCE, next: "true" }];
     db.flag = [{ enabled: false, updated_at: OFF }];
     const q = await fetchSurveyQuestions("2026-12-21", "2026-12-23", undefined, ON + 31 * HOUR);
     expect(db.paths).toContain(AUDIT);
@@ -109,7 +109,7 @@ describe("the reads for the test of Survey 2.0's last questions", () => {
   });
 
   it("counts from its first switch-on, not the switch's last change, while it is on", async () => {
-    db.audit = [{ created_at: SINCE }];
+    db.audit = [{ created_at: SINCE, next: "true" }];
     db.flag = [{ enabled: true, updated_at: OFF }];
     // Each read an hour after the last: the reads' five-minute cache is past.
     const q = await fetchSurveyQuestions("2026-12-21", "2026-12-23", undefined, ON + 32 * HOUR);
@@ -133,13 +133,34 @@ describe("the read of the micro-rewards' switch", () => {
   });
 
   it("reads its switch, and when it went on and off", async () => {
-    db.audit = [{ created_at: SINCE }];
+    db.audit = [{ created_at: SINCE, next: "true" }];
     db.flag = [{ enabled: false, updated_at: OFF }];
     const q = await fetchSurveyQuestions("2026-12-21", "2026-12-23", undefined, ON + 34 * HOUR);
     expect(db.paths).toContain(
       "/rest/v1/system_flags?key=eq.survey_2_micro_rewards&select=enabled,updated_at&limit=1"
     );
     expect([q.rewardsSince, q.rewardsUntil]).toEqual([SINCE, OFF]);
+  });
+
+  it("reads the times it was off in between, switched on again from the admin page or by hand", async () => {
+    const AGAIN = new Date(ON + 5 * HOUR).toISOString();
+    db.audit = [
+      { created_at: SINCE, next: "true" },
+      // A second switch-on while on changes nothing.
+      { created_at: new Date(ON + HOUR).toISOString(), next: "true" },
+      { created_at: OFF, next: "false" },
+      { created_at: AGAIN, next: "true" },
+    ];
+    db.flag = [{ enabled: true, updated_at: AGAIN }];
+    const q = await fetchSurveyQuestions("2026-12-21", "2026-12-23", undefined, ON + 35 * HOUR);
+    expect([q.rewardsSince, q.rewardsUntil, q.rewardsGaps]).toEqual([SINCE, null, [[OFF, AGAIN]]]);
+    // Switched on again by hand in SQL: from its row's last change.
+    db.audit = [
+      { created_at: SINCE, next: "true" },
+      { created_at: OFF, next: "false" },
+    ];
+    const r = await fetchSurveyQuestions("2026-12-21", "2026-12-23", undefined, ON + 36 * HOUR);
+    expect([r.rewardsSince, r.rewardsUntil, r.rewardsGaps]).toEqual([SINCE, null, [[OFF, AGAIN]]]);
   });
 });
 
@@ -162,7 +183,7 @@ describe("the micro-rewards test's reads", () => {
   });
 
   it("reads the finished surveys and their facts from the switch-on's day", async () => {
-    db.audit = [{ created_at: SINCE }];
+    db.audit = [{ created_at: SINCE, next: "true" }];
     db.flag = [{ enabled: true, updated_at: SINCE }];
     const read = await readMicroRewardsTest(range("2026-12-23", "2026-12-23"));
     expect(db.facts).toEqual([["2026-12-22", "2026-12-23"]]);
@@ -177,7 +198,7 @@ describe("the micro-rewards test's reads", () => {
   });
 
   it("reads nothing more for a range that ends before its switch went on", async () => {
-    db.audit = [{ created_at: SINCE }];
+    db.audit = [{ created_at: SINCE, next: "true" }];
     db.flag = [{ enabled: true, updated_at: SINCE }];
     expect(await readMicroRewardsTest(range("2026-12-21", "2026-12-21"))).toBeNull();
     expect(db.facts).toEqual([]);
