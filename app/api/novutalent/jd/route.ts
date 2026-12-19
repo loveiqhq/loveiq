@@ -38,7 +38,10 @@ const MAX_TEXT = 40_000;
 /** A .docx unpacked: all its entries together, and the compression no real one reaches. */
 const MAX_UNZIPPED = 20 * 1024 * 1024;
 const MAX_RATIO = 100;
-/** More parts than a Word file has: each is a zlib call, whose result can keep 64 KB. */
+/**
+ * More parts than a Word file has. Each is a zlib call whose small result keeps a whole 16 to 64 KB
+ * buffer alive, so this, not MAX_UNZIPPED, bounds the memory: 65,534 parts held 1.75 GB.
+ */
 const MAX_ENTRIES = 1_000;
 const READ_MS = 5_000;
 const MAX_READING = 2;
@@ -162,10 +165,7 @@ export function unpackDocx(buf: Uint8Array): Uint8Array | null {
       const data =
         method === 0
           ? Buffer.from(raw)
-          : // Copied: the result is a slice of zlib's whole output buffer, which it would keep.
-            Buffer.from(
-              inflateRawSync(raw, { maxOutputLength: Math.max(1, MAX_UNZIPPED - inflated) })
-            );
+          : inflateRawSync(raw, { maxOutputLength: Math.max(1, MAX_UNZIPPED - inflated) });
       inflated += data.length;
       if (inflated > MAX_UNZIPPED) return null;
       const biggest = Math.max(size, data.length);
