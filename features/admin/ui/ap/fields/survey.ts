@@ -1060,7 +1060,10 @@ const SHEETS = `-- The sheets between the survey's questions, for the runs begun
 -- 01005 (new) or 01005 first (old); Survey 2.0's answered 10003 (11003, when the landing page's
 -- card answered 10003) before the name question (00001), which every classic run answers first
 -- and 2.0 never sends (its details page answers as 00010), so it is told apart before the classic
--- orders. The rows with an empty sheet are every sheet together. The team's people are left out.
+-- orders. The rows with an empty sheet are every sheet together. Mark's micro-rewards in Survey
+-- 2.0 (microReward1 to microReward6: the statistics a question shows once answered) send the
+-- sheets' events under their own ids: they have their own rows and stay out of every sheet
+-- together (reward). The team's people are left out.
 WITH runs AS (
   SELECT person_id,
          minIf(timestamp, event IN ('survey_started', 'survey_answer')) AS began,
@@ -1105,6 +1108,7 @@ seen AS (
          per.ticked AS ticked,
          if(per.sheet = 'missOut' AND per.ms_open IS NULL, toFloat(dateDiff('millisecond', per.shown_at, per.optin_closed_at)), per.ms_open) AS ms,
          runs.last_answer > per.shown_at OR runs.completed > per.shown_at AS went_on,
+         per.sheet IN ('microReward1', 'microReward2', 'microReward3', 'microReward4', 'microReward5', 'microReward6') AS reward,
          multiIf(toUnixTimestamp(runs.at_s2) > 0 AND (toUnixTimestamp(runs.at_name) = 0 OR runs.at_s2 < runs.at_name), 'survey2',
                  toUnixTimestamp(runs.at_new) > 0 AND (toUnixTimestamp(runs.at_old) = 0 OR runs.at_new < runs.at_old), 'test',
                  toUnixTimestamp(runs.at_old) > 0, 'survey', '') AS run_order
@@ -1126,9 +1130,9 @@ SELECT * FROM (
          countIf(closes > 0) AS closed,
          quantileIf(0.5)(ms, closes > 0) AS median_ms,
          countIf(ticked = 1) AS ticked
-  FROM seen WHERE run_order != '' GROUP BY run_order
+  FROM seen WHERE run_order != '' AND NOT reward GROUP BY run_order
 )
-LIMIT 60`;
+LIMIT 120`;
 
 const SHEET_EVENTS: FieldDef["tables"] = [
   {
@@ -1942,13 +1946,13 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
 
   "survey.sheets": {
     label: "Sheets",
-    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the State of Desire promo, the report map (\"How to read your report\", for readers who choose their price), the premium survey upsell and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch. One opens for nobody now and shows only in a range that reaches its days: the halfway card, taken out on 26 Nov 2026. The report map opened for nobody from 9 Dec 2026, when every reader began to choose a price, until its redesign for them went live.",
+    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the State of Desire promo, the report map (\"How to read your report\", for readers who choose their price), the premium survey upsell and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch. Below them, from the day their switch first went on (survey_2_micro_rewards), Mark's six micro-rewards in Survey 2.0: the statistics a question shows once it is answered, named for that question and not numbered. They stay out of the tiles, which are the sheets'. One opens for nobody now and shows only in a range that reaches its days: the halfway card, taken out on 26 Nov 2026. The report map opened for nobody from 9 Dec 2026, when every reader began to choose a price, until its redesign for them went live.",
     stat: "Count",
     per: "per person a sheet opened for",
     formula: {
       num: "People each sheet opened for, those who left with it open, its median time open, and its taps",
     },
-    caveat: `${SHEET_PEOPLE} On the charts and in the question funnel each sheet sits between the questions where it opens, in the order picked: after its question, before the question it opens over (the expert's, from the 11th question on, so never in the old order), with three questions left (the report map), or after the opt-in question (the miss-out sheet; on Survey 2.0's last page, where the opt-in is a switch, on that page). A sheet that opens for nobody now sits there only in a range that reaches its days. Under a version of Survey 2.0's last questions the figures are all Survey 2.0 runs together: PostHog can't tell the version of a run that left before them.`,
+    caveat: `${SHEET_PEOPLE} On the charts and in the question funnel each sheet sits between the questions where it opens, in the order picked: after its question, before the question it opens over (the expert's, from the 11th question on, so never in the old order), with three questions left (the report map), or after the opt-in question (the miss-out sheet; on Survey 2.0's last page, where the opt-in is a switch, on that page). A micro-reward sits on its question in Survey 2.0's funnels: it shows there once the question is answered, before the next one. A sheet that opens for nobody now sits there only in a range that reaches its days. Under a version of Survey 2.0's last questions the figures are all Survey 2.0 runs together: PostHog can't tell the version of a run that left before them.`,
     tables: SHEET_EVENTS,
     query: { lang: "HogQL", text: SHEETS },
     related: [
@@ -1968,7 +1972,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
       num: "Sheets whose switch is on, plus the miss-out sheet; never the halfway sheet (taken out on 26 Nov 2026), and the report map only while Choose your price is on (report_gate_choose_price)",
     },
     caveat:
-      "Now, whatever the range. A sheet with a price (State of Desire, report map, premium survey upsell) never opens for someone who paid before the survey. The halfway sheet was taken out for everyone on 26 Nov 2026, whatever its switch. The report map is Mark's redesign of 8 Dec 2026, \"How to read your report\": it tells readers they choose their price, so it opens only for those who do, while Choose your price is on (report_gate_choose_price), which is every reader since 9 Dec 2026. The map before it named €1.99 and opened only for readers who met the €1.99 page (Mark's test until 26 Nov 2026, then the half of Choose your price that didn't choose), until every reader began to choose on 9 Dec 2026; from then nobody met a map until the redesign went live. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
+      "Now, whatever the range. A sheet with a price (State of Desire, report map, premium survey upsell) never opens for someone who paid before the survey. The halfway sheet was taken out for everyone on 26 Nov 2026, whatever its switch. The report map is Mark's redesign of 8 Dec 2026, \"How to read your report\": it tells readers they choose their price, so it opens only for those who do, while Choose your price is on (report_gate_choose_price), which is every reader since 9 Dec 2026. The map before it named €1.99 and opened only for readers who met the €1.99 page (Mark's test until 26 Nov 2026, then the half of Choose your price that didn't choose), until every reader began to choose on 9 Dec 2026; from then nobody met a map until the redesign went live. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show. The micro-rewards aren't counted: they aren't sheets, and the table lists them while their switch (survey_2_micro_rewards) has been on.",
     tables: [
       {
         source: "production",
@@ -2019,7 +2023,7 @@ SELECT key, enabled, updated_at
       den: "Opened it 30 minutes ago or more, closed it, or answered on",
       mult: "× 100",
     },
-    caveat: `Someone who left with the sheet open is also an exit of the question it opens over in the question funnel (the steps can't tell a sheet from its question); someone who closed it and then left is an exit of the question they were then on: the next one, or for a sheet that opens before its question (the expert's, before 01005), that question. A sheet opened in the last 30 minutes and not closed yet counts nowhere yet. All sheets together: every sheet's leavers over every sheet's settled people. ${SHEET_PEOPLE}`,
+    caveat: `Someone who left with the sheet open is also an exit of the question it opens over in the question funnel (the steps can't tell a sheet from its question); someone who closed it and then left is an exit of the question they were then on: the next one, or for a sheet that opens before its question (the expert's, before 01005), that question. A sheet opened in the last 30 minutes and not closed yet counts nowhere yet. All sheets together: every sheet's leavers over every sheet's settled people, the micro-rewards left out. ${SHEET_PEOPLE}`,
     tables: SHEET_EVENTS,
     query: { lang: "HogQL", text: SHEETS },
     related: ["survey.sheetSaw", "survey.exits", "survey.dropRate"],
@@ -2032,7 +2036,7 @@ SELECT key, enabled, updated_at
     formula: {
       num: "Time from the sheet opening to its close (ms_open; for the miss-out sheet before 25 Nov 2026, the time between its two events), the middle one",
     },
-    caveat: `Over the people who closed it: someone who left with it open has no time. All sheets together: the middle of every close. The time a sheet is open also counts as time on the question it opens over, in that question's median time. ${SHEET_PEOPLE}`,
+    caveat: `Over the people who closed it: someone who left with it open has no time. All sheets together: the middle of every close, the micro-rewards left out (theirs close by themselves after 4 seconds). The time a sheet is open also counts as time on the question it opens over, in that question's median time. ${SHEET_PEOPLE}`,
     tables: SHEET_EVENTS,
     query: { lang: "HogQL", text: SHEETS },
     related: ["survey.sheetBounce", "survey.medianTime"],

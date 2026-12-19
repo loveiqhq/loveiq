@@ -33,6 +33,7 @@ import {
   type Totals,
 } from "./metrics";
 import { head, type PageHead, type Tile } from "./common";
+import { MICRO_REWARD_AP_IDS } from "@features/survey/survey2/microRewards";
 import {
   MISS_OUT_SHEET,
   POSTHOG_FROM,
@@ -157,6 +158,11 @@ export interface SurveyPayload extends PageHead {
     seen: PostHogResult<SurveySheetsByOrder> | null;
     /** The day the sheets began, when the range starts earlier: its figures are from then. */
     from: string | null;
+    /**
+     * The micro-rewards' days (Berlin): their switch's first switch-on, and its switch-off (null
+     * while on). Null when it never went on, or the questions couldn't be read.
+     */
+    microRewards: { from: string; to: string | null } | null;
   };
 }
 
@@ -453,6 +459,9 @@ export function buildSurveyPage(input: {
     intro: withoutGuide(input.previous.intro, input.prevGuide ?? null),
   };
   const scope = assessmentScope(f);
+  // The micro-rewards' switch, read with the questions (switchSpell).
+  const rewardsSince = input.questions?.rewardsSince ?? null;
+  const rewardsUntil = input.questions?.rewardsUntil ?? null;
   // An earlier period the filters can't follow (tablets before they were told apart, sources
   // before they were recorded, new or returning before finishers kept their visit) is not
   // compared.
@@ -669,13 +678,24 @@ export function buildSurveyPage(input: {
       to: f.to,
     }),
     sheets: {
-      // A sheet taken out opens for nobody, whatever its switch says (surveySheetsForVisit).
+      // A sheet taken out opens for nobody, whatever its switch says (surveySheetsForVisit). The
+      // micro-rewards count as on while their switch is.
       on: input.sheetsOn
-        ? [...input.sheetsOn.filter((id) => !isRetiredSheet(id)), MISS_OUT_SHEET]
+        ? [
+            ...input.sheetsOn.filter((id) => !isRetiredSheet(id)),
+            MISS_OUT_SHEET,
+            ...(rewardsSince && !rewardsUntil ? MICRO_REWARD_AP_IDS : []),
+          ]
         : null,
       seen: f.to < SHEETS_FROM ? null : (input.sheetsSeen ?? null),
       from:
         f.to >= SHEETS_FROM && f.from < SHEETS_FROM ? rangeLabel(SHEETS_FROM, SHEETS_FROM) : null,
+      microRewards: rewardsSince
+        ? {
+            from: reportingDay(new Date(rewardsSince)),
+            to: rewardsUntil ? reportingDay(new Date(rewardsUntil)) : null,
+          }
+        : null,
     },
   };
 }

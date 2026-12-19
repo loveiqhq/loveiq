@@ -111,3 +111,23 @@ describe("the reads for the test of Survey 2.0's last questions", () => {
     expect([q.detailsSince, q.detailsUntil]).toEqual([null, null]);
   });
 });
+
+// The Sheets section lists Mark's micro-rewards from their switch's first switch-on: read beside
+// the last questions test's.
+describe("the read of the micro-rewards' switch", () => {
+  beforeEach(() => {
+    db.paths = [];
+    db.audit = [];
+    db.runs = [done("a-done")];
+  });
+
+  it("reads its switch, and when it went on and off", async () => {
+    db.audit = [{ created_at: SINCE }];
+    db.flag = [{ enabled: false, updated_at: OFF }];
+    const q = await fetchSurveyQuestions("2026-12-21", "2026-12-23", undefined, ON + 34 * HOUR);
+    expect(db.paths).toContain(
+      "/rest/v1/system_flags?key=eq.survey_2_micro_rewards&select=enabled,updated_at&limit=1"
+    );
+    expect([q.rewardsSince, q.rewardsUntil]).toEqual([SINCE, OFF]);
+  });
+});

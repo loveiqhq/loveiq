@@ -19,7 +19,7 @@ vi.mock("@features/admin/server/ap/team", () => ({
   teamUserIds: () => Promise.resolve(new Set([7])),
 }));
 
-import { fetchSurveySheets } from "@features/admin/server/ap/posthog";
+import { AP_SHEET_IDS, fetchSurveySheets } from "@features/admin/server/ap/posthog";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import { askedQuestions } from "@features/admin/server/dropoff-weekly";
 import {
@@ -134,9 +134,8 @@ describe("what PostHog saw of the sheets", () => {
     expect(query).toContain("properties.question_id = '03011'");
     expect(query).toContain("properties.question_id = '01005'");
     expect(query).toMatch(/SELECT \* FROM \(\s+SELECT run_order, sheet/);
-    // Four orders, a row per sheet and one for all: 36 rows with eight sheets, room to spare.
-    expect(cap).toBe(60);
-    expect(query).toMatch(/LIMIT 60$/);
+    // Its own LIMIT is the cap (the next test: every id in every order stays under it).
+    expect(query).toMatch(new RegExp(`LIMIT ${cap}$`));
     // Someone who answered on after the sheet opened (a reload drops the open sheet, no close is
     // sent) never counts as left with it open; the tick is read however PostHog types it.
     // Finishing goes on too: the miss-out sheet opens on the last question.
@@ -166,6 +165,46 @@ describe("what PostHog saw of the sheets", () => {
       "countIf(closes > 0 OR went_on OR shown_at < now() - INTERVAL 30 MINUTE) AS settled"
     );
     expect(query).toContain("toString(properties.ticked) = 'true'");
+  });
+
+  it("reads the micro-rewards apart: their own rows, never in every sheet together", async () => {
+    mockHogql.mockResolvedValue({
+      ok: true,
+      cut: false,
+      rows: [
+        ["survey2", "microReward1", 50, 50, 2, 48, 4100, 0],
+        ["survey2", "trustpilot", 40, 40, 1, 39, 3000, 0],
+        ["survey2", "", 40, 40, 1, 39, 3000, 0],
+      ],
+    });
+    const r = await fetchSurveySheets("2026-12-21", "2026-12-27");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.survey2.bySheet.microReward1).toEqual({
+      saw: 50,
+      settled: 50,
+      leftOpen: 2,
+      closed: 48,
+      medianMs: 4100,
+      ticked: 0,
+    });
+    expect(r.value.survey2.all.saw).toBe(40);
+    const [query, cap] = mockHogql.mock.calls.find(([q]) => !String(q).includes("/admin/ap%"))!;
+    const flat = String(query).replace(/\s+/g, " ");
+    // Flagged in the runs' rows by a column of its own: an alias would lose to the outer SELECT's
+    // '' AS sheet in WHERE (HogQL reads a SELECT alias before the column).
+    expect(flat).toContain(
+      "per.sheet IN ('microReward1', 'microReward2', 'microReward3', 'microReward4', 'microReward5', 'microReward6') AS reward"
+    );
+    // Both "every sheet" rows leave them out; each sheet's own rows keep them.
+    expect(flat.match(/AND NOT reward/g)).toHaveLength(2);
+    expect(flat).toContain(
+      "FROM seen WHERE run_order != '' AND NOT reward GROUP BY run_order UNION ALL"
+    );
+    expect(flat).toMatch(/SELECT 'control2', '' AS sheet, .* AND NOT reward \)/);
+    expect(flat).toContain("FROM seen WHERE run_order != '' GROUP BY run_order, sheet");
+    // Every id in every order, and a row for all of them each: under the cap, so never cut.
+    expect(cap).toBeGreaterThan(Object.keys(r.value).length * (AP_SHEET_IDS.length + 1));
   });
 
   it("passes PostHog's failure on plainly, and never a cut answer", async () => {
@@ -441,8 +480,18 @@ describe("the sheets in Survey 2.0's runs", () => {
   it("pins 2.0's sheets on its charts", () => {
     const chart = timeDropChart(rowsOf(survey2), { sheets: true, order: "survey2" });
     const pinned = chart.cols.flatMap((c) => c.sheets.map((s) => [c.row.id, s.id]));
+    const micro = (id: string | undefined) => id!.startsWith("microReward");
+    // Mark's micro-rewards on their own questions, in this order's: 01002 (11th) before 02004.
+    expect(pinned.filter(([, id]) => micro(id))).toEqual([
+      ["11003", "microReward1"],
+      ["11001", "microReward2"],
+      ["01002", "microReward4"],
+      ["02004", "microReward3"],
+      ["03010", "microReward5"],
+      ["09013", "microReward6"],
+    ]);
     // In 2.0's screen order: Trustpilot (after screen 5) comes before Science (screen 13).
-    expect(pinned).toEqual([
+    expect(pinned.filter(([, id]) => !micro(id))).toEqual([
       ["03013", "trustpilot"],
       ["02004", "science"],
       ["03012", "expert"],
