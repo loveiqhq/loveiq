@@ -33,7 +33,7 @@ const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 const QUESTION = "Jarvis, how many reports did we sell last month?";
 /** The daily run: its hello by name, a reply to it without the name, a question, a follow-up without the name. */
 const QUICK = [
-  "[wait:Admin]",
+  "[wait:Sam]",
   "[sleep:2]",
   "Thanks, it's good. How's yours?",
   "[sleep:10]",
@@ -55,7 +55,8 @@ body{margin:0;font-family:Helvetica,Arial,sans-serif;background:#fff;color:#1a15
 <div class="dots">• ◦ ◦</div><div class="cta">Get your report</div></body></html>`;
 const fullScript = (slide: string) =>
   [
-    "[sleep:3]",
+    "[wait:Sam]",
+    "[sleep:2]",
     "Jarvis, how are you?",
     "Jarvis, tell us a joke.",
     "[shot:start]",
@@ -172,10 +173,7 @@ async function main() {
     force: true,
     filter: (src) => !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton)/.test(src),
   });
-  const bot = start(
-    ["new", "--admit", "--mode", "correct", ...(FULL ? [] : ["--greet-own-account"])],
-    "bot"
-  );
+  const bot = start(["new", "--admit", "--mode", "correct", "--own-account-as", "Sam"], "bot");
   let tester: Child | null = null;
   let result = "fail: the bot did not start a meeting";
   try {
@@ -188,15 +186,7 @@ async function main() {
       const slide = join(LOG_DIR, "selftest-slide.html");
       if (FULL) writeFileSync(slide, SLIDE);
       tester = start(
-        [
-          url,
-          "--name",
-          "Test Speaker",
-          "--say",
-          FULL ? fullScript(slide) : QUICK,
-          "--listen",
-          "45",
-        ],
+        [url, "--name", "Sam", "--say", FULL ? fullScript(slide) : QUICK, "--listen", "45"],
         "speaker"
       );
       await ended(tester, (FULL ? 16 : 6) * 60_000);
@@ -248,7 +238,8 @@ async function main() {
         const checks: [string, boolean][] = [
           [
             "it greeted the newcomer by name",
-            events.some((e) => e.type === "greeting") && /\badmin\b/i.test(heard),
+            // its own log says whom it greeted (the speaker is its own account, called Sam)
+            events.some((e) => e.type === "greeting" && /\bsam\b/i.test(String(e.line ?? ""))),
           ],
           [
             "it answered the reply to its hello, no name needed",

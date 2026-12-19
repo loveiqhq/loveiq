@@ -25,6 +25,8 @@ export interface MeetPageOptions {
   botName: string;
   profileDir: string;
   headless?: boolean;
+  /** Faint room noise under its voice: the self-test speaker, so Meet hears a real-sounding mic. */
+  roomNoise?: boolean;
   onCaptions: (blocks: CaptionBlock[], at: number) => void;
   /** A message someone typed in the Meet chat (unverified on a live call). */
   onChat?: (sender: string, text: string) => void;
@@ -41,6 +43,7 @@ type Jm = {
   show: (s: TileState, c: { title: string; lines: string[] } | null) => void;
   autoAdmit: (on: boolean) => void;
   dump: () => string | null;
+  voice: () => { quietMs: number; speakingMs: number; peak: number } | null;
 };
 
 const DENIED =
@@ -110,6 +113,7 @@ export async function openMeet(o: MeetPageOptions) {
     }
   });
   await page.addInitScript(`window.__jmName = ${JSON.stringify(o.botName)};`);
+  if (o.roomNoise) await page.addInitScript("window.__jmNoise = true;");
   await page.addInitScript(PAGE_SCRIPT);
 
   const isVisible = (selector: string) =>
@@ -437,6 +441,12 @@ export async function openMeet(o: MeetPageOptions) {
     },
     async queuedSeconds(): Promise<number> {
       return page.evaluate(() => (window as unknown as { __jm: Jm }).__jm.queued()).catch(() => 0);
+    },
+    /** How long since anyone else on the call made a sound (WebRTC stats); null: can't tell. */
+    async othersVoice(): Promise<{ quietMs: number; speakingMs: number; peak: number } | null> {
+      return page
+        .evaluate(() => (window as unknown as { __jm: Jm }).__jm.voice())
+        .catch(() => null);
     },
     /** What the bot's camera tile shows. */
     async show(state: TileState, card?: { title: string; lines: string[] }): Promise<void> {

@@ -44,6 +44,10 @@ import { createTranscript, type Utterance } from "./transcript";
  * Both are kept only when the quote is in the brain's text word for word, and a correction
  * also needs the strong reviewer to agree. The policy decides when, if ever, either is said.
  */
+/** Others on the call: ms since anyone made a sound, ms their current sound has lasted, and the
+ *  loudest level (0 to 1) of the last two seconds. */
+export type Voice = { quietMs: number; speakingMs: number; peak: number };
+
 export interface MeetIO {
   chat(text: string): Promise<void>;
   /** Say one sentence; resolves once its audio is queued. */
@@ -51,6 +55,8 @@ export interface MeetIO {
   stopSpeaking(): Promise<void>;
   /** Seconds of the bot's speech still to play. */
   speakingFor(): Promise<number>;
+  /** Others' voices from the call's audio; null when the page can't tell. */
+  othersVoice?(): Promise<Voice | null>;
   leave(): Promise<void>;
   /** Raise or lower its hand in Meet, when the page supports it. */
   raiseHand?(up: boolean): Promise<void>;
@@ -611,7 +617,12 @@ export function createAgent(o: AgentOptions) {
     return false;
   }
 
-  async function answer(speaker: string, request: string, viaChat = false) {
+  async function answer(
+    speaker: string,
+    request: string,
+    viaChat = false,
+    turn?: { endedAt: number; by: "voice" | "captions" }
+  ) {
     const started = now();
     // Guests on the call: general questions get a general answer; company ones get nothing.
     const guests = (await o.io.hasOutsiders?.().catch(() => true)) ?? false;
@@ -654,6 +665,8 @@ export function createAgent(o: AgentOptions) {
     let filler2: ReturnType<typeof setTimeout> | null = null;
     /** When the first sentence of the answer itself (not the filler) was ready to say. */
     let firstSpokenAt: number | null = null;
+    /** When its first sound, a filler too, was queued to play. */
+    let firstHeardAt: number | null = null;
     let speech: Promise<void> = Promise.resolve();
     // Wait for a moment when nobody else is mid-sentence; if none comes, the answer stays in the chat.
     let gap: Promise<boolean> | null = null;
@@ -668,6 +681,7 @@ export function createAgent(o: AgentOptions) {
       speech = speech.then(async () => {
         if (token !== speechToken || !(await gap)) return;
         await o.io.say(s);
+        firstHeardAt ??= now();
       });
     };
     const filler =
@@ -816,6 +830,10 @@ export function createAgent(o: AgentOptions) {
         request,
         ms: now() - started,
         firstSoundMs: firstSpokenAt === null ? null : firstSpokenAt - started,
+        // from the end of their voice to Jarvis's first sound: the gap people hear
+        ...(turn && firstHeardAt !== null
+          ? { turnGapMs: firstHeardAt - turn.endedAt, turnEnd: turn.by }
+          : {}),
         firstTextMs: a.firstTextMs,
         gatherMs,
         sources: ids,
@@ -1190,9 +1208,14 @@ export function createAgent(o: AgentOptions) {
     lastRemark = { kind: f.kind ?? "correction", at: now() };
   }
 
-  function handle(u: Utterance) {
+  function handle(u: Utterance, voice?: Voice | null) {
     if (o.debug && !isSelf(u.speaker))
-      log({ type: "heard", speaker: u.speaker, text: u.text.slice(0, 300) });
+      log({
+        type: "heard",
+        speaker: u.speaker,
+        text: u.text.slice(0, 300),
+        ...(voice ? { quietMs: voice.quietMs, peak: voice.peak } : {}),
+      });
     if (isSelf(u.speaker)) return;
     seen.add(u.speaker.toLowerCase());
     policy.heard(u);
@@ -1302,7 +1325,12 @@ export function createAgent(o: AgentOptions) {
     if (request) {
       awaiting = null;
       const r = request;
-      later(() => answer(u.speaker, r));
+      // the end of their turn: when their voice stopped, if the call's audio says so
+      const turn =
+        voice && voice.quietMs < 10_000
+          ? { endedAt: t - voice.quietMs, by: "voice" as const }
+          : { endedAt: u.endedAt, by: "captions" as const };
+      later(() => answer(u.speaker, r, false, turn));
       return;
     }
     // The team talking through a design idea: a draft, unasked, offered once it is ready.
@@ -1431,7 +1459,8 @@ export function createAgent(o: AgentOptions) {
       ticking = true;
       try {
         const t = now();
-        for (const u of transcript.tick(t)) handle(u);
+        const voice = (await o.io.othersVoice?.().catch(() => null)) ?? null;
+        for (const u of transcript.tick(t, voice?.quietMs)) handle(u, voice);
         // a moment after the last arrival, so people who join together get one hello
         if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)
           await greetArrivals(t);
@@ -1461,7 +1490,9 @@ export function createAgent(o: AgentOptions) {
           for (const l of transcript.live()) {
             if (isSelf(l.speaker)) continue;
             if (!talkingOver.has(l.speaker)) talkingOver.set(l.speaker, l.changedAt);
-            if (policy.shouldYield({ humanSpeechMs: t - talkingOver.get(l.speaker)! })) {
+            // their voice says how long they have been talking; the captions come later (19 Dec)
+            const humanSpeechMs = Math.max(t - talkingOver.get(l.speaker)!, voice?.speakingMs ?? 0);
+            if (policy.shouldYield({ humanSpeechMs })) {
               speechToken++;
               await o.io.stopSpeaking();
               show("listening");

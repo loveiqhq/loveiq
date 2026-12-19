@@ -128,6 +128,17 @@ function heardPrefix(said: string[], now: string[]): number {
 
 /** A sentence Meet split in two: the second block starts at most this long after the first stops. */
 const SPLIT_GAP_MS = 1_500;
+/** A voice quiet this long has finished its turn; words still this long will do, noise or not. */
+const VOICE_QUIET_MS = 400;
+const NOISY_ROOM_MS = 2_500;
+/**
+ * A turn that stops on a word nobody ends on ("How's", "the", "to", "Jarvis,"), or on a question mark
+ * after "many" or "last" (Meet's guess while the sentence goes on), waits longer for the rest: Meet
+ * showed "How's" and "how many?" for a second mid-sentence (19 Dec self-tests).
+ */
+const OPEN_END =
+  /(?:,|\b(?:the|a|an|to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if|my|your|our|their|many|last|every|each)\W*|\w['’](?:s|re|ve|ll|d|m)\W*)\s*$/i;
+const OPEN_SETTLE_MS = 1_600;
 const ENDS_SENTENCE = /[.?!…]["')\]]*\s*$/;
 
 /**
@@ -213,19 +224,32 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
       b.changedAt = s.at;
     },
 
-    /** Turns whose text has been still for the settle time, oldest first. */
-    tick(now: number): Utterance[] {
+    /**
+     * Turns whose text has been still for the settle time, oldest first. Given `othersQuietMs` (how
+     * long since anyone else on the call made a sound), a turn also waits for a quiet moment.
+     */
+    tick(now: number, othersQuietMs?: number | null): Utterance[] {
       const out: Utterance[] = [];
       for (const [id, b] of blocks) {
         if (b.text === b.emitted) {
           if (now - b.changedAt > FORGET_AFTER_MS) blocks.delete(id);
           continue;
         }
-        const settle =
-          opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
+        const settle = OPEN_END.test(b.text)
+          ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
+          : opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
             ? opts.questionSettleMs
             : opts.settleMs;
         if (now - b.changedAt < settle) continue;
+        // still making a sound: not finished, however still the words on screen (Meet's captions
+        // stalled on "How many?" mid-question, 19 Dec self-test); in a noisy room, words that have
+        // stood still long enough will do
+        if (
+          othersQuietMs != null &&
+          othersQuietMs < VOICE_QUIET_MS &&
+          now - b.changedAt < NOISY_ROOM_MS
+        )
+          continue;
         // a sentence cut off mid-way waits for its other half, and is said with it
         if ([...blocks.values()].some((n) => open(n) && continues(b, n))) continue;
         const parts = [b];

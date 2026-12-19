@@ -231,7 +231,7 @@ async function main() {
       "no-share": { type: "boolean", default: false },
       "no-drafts": { type: "boolean", default: false },
       // the self-test only: greet the bot's own account, which its test speaker joins as
-      "greet-own-account": { type: "boolean", default: false },
+      "own-account-as": { type: "string" },
     },
   });
   const url = positionals[0] ?? "";
@@ -315,6 +315,7 @@ async function main() {
     // the test speaker: a copy of the bot's signed-in profile (a guest bot gets refused by Meet)
     profileDir: join(DIR, tester ? "chrome-profile-speaker" : "chrome-profile"),
     headless: values.headless,
+    roomNoise: tester,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),
     onJoined: (n) => onJoined(n),
@@ -513,6 +514,7 @@ async function main() {
       say: speak,
       stopSpeaking: () => meet.stopAudio(),
       speakingFor: () => meet.queuedSeconds(),
+      othersVoice: () => meet.othersVoice(),
       leave: () => {
         leftOnPurpose = true;
         return meet.leave();
@@ -540,7 +542,9 @@ async function main() {
     names: ["jarvis"],
     debug: existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")),
     occasion: (n: string) => occasionFor(n, new Date(), occasions),
-    selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
+    // Meet labels the bot's own captions and chat "You". Its account name is not a self label: someone on
+    // that account's other device (the self-test's speaker) must be heard.
+    selfLabels: ["You"],
     voice,
     log,
     endsAt,
@@ -549,13 +553,20 @@ async function main() {
     mutedKinds: mutedKinds(),
     onFeedback: noteFeedback,
   });
-  onCaptions = (b, at) => agent.onCaptions(b, at);
-  onChat = (s, t) => agent.onChat(s, t);
-  // Meet names the bot's own Google account (teamwork@) "Admin LoveIQ": it never greets itself. Not a
-  // self label: the self-test's speaker is that account on a second device, and must be heard (17 Dec).
+  // Meet shows the bot's own Google account (teamwork@) as "Jarvis (AI)" ("Admin LoveIQ" before 19 Dec):
+  // it never greets itself. The self-test's speaker is that account on a second device: --own-account-as names
+  // it, so Jarvis hears and greets a person, not its own name (17 and 19 Dec).
+  const own = (n: string) => /^(admin loveiq|jarvis \(ai\))$/i.test(n.trim());
+  const who = (n: string) => (values["own-account-as"] && own(n) ? values["own-account-as"] : n);
+  onCaptions = (blocks, at) =>
+    agent.onCaptions(
+      values["own-account-as"] ? blocks.map((b) => ({ ...b, speaker: who(b.speaker) })) : blocks,
+      at
+    );
+  onChat = (s, t) => agent.onChat(who(s), t);
+
   onJoined = (n) => {
-    if (values["greet-own-account"] || !/^admin loveiq$/i.test(n.trim()))
-      agent.onJoined(n, Date.now());
+    if (values["own-account-as"] || !own(n)) agent.onJoined(who(n), Date.now());
   };
 
   // AP's live state (Reports › Meet bot); not for the test calls it starts itself (17 Dec)

@@ -184,7 +184,8 @@ describe("meet transcript: Meet's late fixes to words already said (19 Dec debug
   it("answers once when Meet turns 'your?' into 'yours?' twenty seconds later", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Admin", "Thanks! It's good. How's your?", 0));
-    expect(t.tick(500).map((u) => u.text)).toEqual(["Thanks! It's good. How's your?"]);
+    // a sentence left open ("your?") waits 1.6 s before it counts as said
+    expect(t.tick(1600).map((u) => u.text)).toEqual(["Thanks! It's good. How's your?"]);
     t.push(snap("b1", "Admin", "Thanks! It's good. How's yours?", 20_000));
     expect(t.tick(20_600)).toEqual([]);
   });
@@ -192,7 +193,7 @@ describe("meet transcript: Meet's late fixes to words already said (19 Dec debug
   it("answers once when Meet adds the end of a sentence it already showed, when they talk again", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Admin", "Thanks! It's good! How's", 0));
-    expect(t.tick(1000).map((u) => u.text)).toEqual(["Thanks! It's good! How's"]);
+    expect(t.tick(1600).map((u) => u.text)).toEqual(["Thanks! It's good! How's"]);
     t.push(
       snap("b1", "Admin", "Thanks! It's good! How's yours, Jarvis? How many reports?", 20_000)
     );
@@ -220,12 +221,71 @@ describe("meet transcript: Meet moves its own question mark (19 Dec self-test)",
   it("answers 'last month' once when Meet first heard 'last?'", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Admin", "How many reports did we sell last?", 0));
-    expect(t.tick(500).map((u) => u.text)).toEqual(["How many reports did we sell last?"]);
+    expect(t.tick(1600).map((u) => u.text)).toEqual(["How many reports did we sell last?"]);
     t.push(snap("b1", "Admin", "How many reports did we sell last month and?", 20_000));
     expect(t.tick(20_600)).toEqual([]);
     t.push(
       snap("b1", "Admin", "How many reports did we sell last month and the month before?", 21_000)
     );
-    expect(t.tick(21_600).map((u) => u.text)).toEqual(["the month before?"]);
+    // "and?" leaves the sentence open, so the in-between caption is never said: the late "month"
+    // comes with the follow-up, still one answer (the model reads it right, 19 Dec 18:31 run)
+    expect(t.tick(21_600).map((u) => u.text)).toEqual(["month and the month before?"]);
+  });
+});
+
+describe("meet transcript: the call's audio says when a turn is over", () => {
+  it("waits while someone is still making a sound, however still the captions are", () => {
+    // Meet's captions stalled on "How many?" while the question went on (19 Dec self-test)
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Sam", "Jarvis, how many?", 0));
+    expect(t.tick(600, 100)).toEqual([]);
+    t.push(snap("b1", "Sam", "Jarvis, how many reports did we sell last month?", 1200));
+    expect(t.tick(1700, 100)).toEqual([]);
+    expect(t.tick(1750, 450).map((u) => u.text)).toEqual([
+      "Jarvis, how many reports did we sell last month?",
+    ]);
+  });
+
+  it("in a noisy room, words that have stood still long enough are a finished turn", () => {
+    const t = createTranscript({ settleMs: 900 });
+    t.push(snap("b1", "Sam", "What did we sell", 0));
+    expect(t.tick(2000, 0)).toEqual([]);
+    expect(t.tick(2500, 0).map((u) => u.text)).toEqual(["What did we sell"]);
+  });
+
+  it("without the call's audio, the captions alone decide", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Sam", "How many reports did we sell?", 0));
+    expect(t.tick(450).map((u) => u.text)).toEqual(["How many reports did we sell?"]);
+  });
+});
+
+describe("meet transcript: a sentence left open waits longer", () => {
+  it("waits on a turn that stops on a word nobody ends on", () => {
+    // Meet showed "How's" for a second before "yours?" (19 Dec self-test)
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Sam", "Thanks! It's good! How's", 0));
+    expect(t.tick(1000)).toEqual([]);
+    t.push(snap("b1", "Sam", "Thanks! It's good! How's yours?", 1200));
+    expect(t.tick(1650).map((u) => u.text)).toEqual(["Thanks! It's good! How's yours?"]);
+  });
+
+  it("waits on a question mark Meet put after half a question", () => {
+    // "How many?" became "How many reports did we sell last month?" (19 Dec self-test)
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Sam", "Jarvis, how many?", 0));
+    expect(t.tick(900)).toEqual([]);
+    t.push(snap("b1", "Sam", "Jarvis, how many reports did we sell last?", 1100));
+    expect(t.tick(2000)).toEqual([]);
+    t.push(snap("b1", "Sam", "Jarvis, how many reports did we sell last month?", 2100));
+    expect(t.tick(2550).map((u) => u.text)).toEqual([
+      "Jarvis, how many reports did we sell last month?",
+    ]);
+  });
+
+  it("still takes a short question that is whole, a little later", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Sam", "Jarvis, how many?", 0));
+    expect(t.tick(1600).map((u) => u.text)).toEqual(["Jarvis, how many?"]);
   });
 });
