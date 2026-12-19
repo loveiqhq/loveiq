@@ -39,6 +39,7 @@ import { funnelVisitorId } from "@features/analytics/funnelVisitor";
 import { assignSurveyVariant, type SurveyVariant } from "@shared/experiments/surveyVariant";
 import { freshQuestionOrderArm, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 import type { DetailsQuestionsVisit } from "@shared/experiments/detailsQuestionsArm";
+import type { MicroRewardsVisit } from "@shared/experiments/microRewardsArm";
 import { pruneTopics, withPickedAreas } from "@features/survey/survey2/areas";
 import { SURVEY_2_AREAS_QID, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import { detailsLayout, NAME_QID, type DetailsField } from "@features/survey/survey2/details";
@@ -155,6 +156,12 @@ interface SurveyEngineProps {
    * for today's details page. A draft keeps the version it began with (useSurveyState).
    */
   details?: DetailsQuestionsVisit;
+  /**
+   * The micro-rewards test for a FRESH run (app/survey/page.tsx): "test" while its switch is on,
+   * which draws the run's half from its session id, a preview's half, or null for none. A draft
+   * keeps the half it began with (useSurveyState).
+   */
+  rewards?: MicroRewardsVisit;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -211,6 +218,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   gatePrice = false,
   survey2 = false,
   details = null,
+  rewards = null,
 }) => {
   // Mark's 50/50 (shared/experiments/gateRevealArm.ts, his write-up of 16 Nov): the halfway
   // sheet tells the EUR 1.99 offer in the words of the page that follows, the archetype free
@@ -246,6 +254,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     prefilled,
     orderArm,
     detailsArm,
+    rewardsArm,
     setAnswer,
     getAnswer,
     getLatestAnswers,
@@ -255,6 +264,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   } = useSurveyState({
     freshArm: freshQuestionOrderArm(!payToStart && survey2),
     detailsVisit: details,
+    rewardsVisit: rewards,
   });
   const {
     submit: submitSurvey,
@@ -384,21 +394,22 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // page past the end, on the pre-report with nothing submitted.
   const expertAnswered = EXPERT_QID in answers;
   // A Survey 2.0 run's last screens are its version's of the A/B test (detailsArm, kept in the
-  // draft like the order), and its email question is in its own words: version A's (copy.ts), never
-  // the email test's.
+  // draft like the order), its order its half's of the micro-rewards test (rewardsArm), and its
+  // email question is in its own words: version A's (copy.ts), never the email test's.
   const orderedQuestions = useMemo(() => {
     const screens = askedScreens(
       surveyQuestions,
       orderArm,
       prefilledKey.split(","),
       expertAnswered ? [EXPERT_QID] : [],
-      detailsArm
+      detailsArm,
+      rewardsArm
     );
     return withPickedAreas(
       orderArm === SURVEY_2_ARM ? screens : screens.map((q) => applyEmailQuestionArm(q, emailArm)),
       { [SURVEY_2_AREAS_QID]: JSON.parse(areasKey) as unknown }
     );
-  }, [prefilledKey, orderArm, emailArm, areasKey, expertAnswered, detailsArm]);
+  }, [prefilledKey, orderArm, emailArm, areasKey, expertAnswered, detailsArm, rewardsArm]);
   const totalQuestions = orderedQuestions.length;
   const question = orderedQuestions[currentIndex];
   /** Survey 2.0 tells its own time (its guide's), the classic survey the progress's default. */
