@@ -304,7 +304,7 @@ export async function POST(request: Request) {
     .trim();
   if (!text) return reply(422, { error: "Unreadable file." });
 
-  const answers = await jdAnswers(text.slice(0, MAX_TEXT));
+  const answers = await jdAnswers(text.slice(0, MAX_TEXT), ip);
   if (!answers) return reply(502, { error: "Unable to read the file." });
   logger.info({ chars: text.length }, "novutalent jd: read into the form");
   return reply(200, answers);

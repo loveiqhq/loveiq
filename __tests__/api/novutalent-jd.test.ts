@@ -412,6 +412,24 @@ describe("POST /api/novutalent/jd", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("caps one visitor at 20 model calls a day, before they can spend everyone's", async () => {
+    vi.mocked(ratelimit.checkRateLimit).mockImplementation(async (_key, { bucket }) => ({
+      allowed: bucket !== "novutalent-ai-ip-day",
+      remaining: 0,
+      resetAt: new Date(),
+    }));
+    const res = await upload(await pdfWith([JD_TEXT]));
+    expect(res.status).toBe(502);
+    expect(ratelimit.checkRateLimit).toHaveBeenCalledWith("127.0.0.1", {
+      bucket: "novutalent-ai-ip-day",
+      limit: 20,
+      windowMs: 86_400_000,
+    });
+    const buckets = vi.mocked(ratelimit.checkRateLimit).mock.calls.map(([, c]) => c.bucket);
+    expect(buckets).not.toContain("novutalent-ai-day");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("checks Claude's answer with Zod: only the form's choices, no extra fields", async () => {
     const pdf = await pdfWith([JD_TEXT]);
     for (const bad of [

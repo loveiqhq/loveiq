@@ -332,6 +332,26 @@ describe("phase 2, with NOVUTALENT_LLM_KEY set: the AI flags and the profile bri
     expect(sent().attachments).toHaveLength(1);
   });
 
+  it("caps one visitor at 20 model calls a day, before they can spend everyone's", async () => {
+    vi.mocked(ratelimit.checkRateLimit).mockImplementation(async (_key, { bucket }) => ({
+      allowed: bucket !== "novutalent-ai-ip-day",
+      remaining: 0,
+      resetAt: new Date(),
+    }));
+    expect((await post(FULL)).status).toBe(204);
+    expect(ratelimit.checkRateLimit).toHaveBeenCalledWith("127.0.0.1", {
+      bucket: "novutalent-ai-ip-day",
+      limit: 20,
+      windowMs: 86_400_000,
+    });
+    // Refused on their own cap, the shared one is never charged.
+    const buckets = vi.mocked(ratelimit.checkRateLimit).mock.calls.map(([, c]) => c.bucket);
+    expect(buckets).not.toContain("novutalent-ai-day");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(sent().html).not.toContain("AI flags");
+    expect(sent().attachments).toHaveLength(1);
+  });
+
   it("keeps the flags to three, each on one line", async () => {
     fetchSpy.mockResolvedValueOnce(claude({ flags: ["one\ntwo", "three", "four", "five"] }));
     await post(FULL);

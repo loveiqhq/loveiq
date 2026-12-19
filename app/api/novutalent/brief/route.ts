@@ -162,7 +162,8 @@ export async function POST(request: Request) {
 
   if (!allowed) return reply(403, "Invalid request.");
 
-  const rateLimit = await checkRateLimit(getClientIp(request), {
+  const ip = getClientIp(request);
+  const rateLimit = await checkRateLimit(ip, {
     bucket: "novutalent-brief",
     limit: 5,
     windowMs: 60_000,
@@ -190,7 +191,7 @@ export async function POST(request: Request) {
   const ai = aiEnabled();
   const [flags, pdf] = ai
     ? await Promise.all([
-        briefFlags(brief.answers, [
+        briefFlags(brief.answers, ip, [
           brief.name,
           brief.email,
           brief.phone,

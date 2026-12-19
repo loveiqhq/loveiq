@@ -19,9 +19,10 @@ Everything here is off until `NOVUTALENT_LLM_KEY` is set.
    (a budget low for the seniority, a tight start date) and shows them in the team's email. Only
    the answers go to Claude, never the contact or the answers that name people. Everything Claude
    reads, a job description too, has its email addresses and phone numbers masked (`redact`), and
-   a brief also the client's own details wherever an answer repeats them. All visitors together
-   get at most 200 model calls a UTC day (`novutalent-ai-day`); past that both jobs answer as on a
-   model failure.
+   a brief also the client's own details wherever an answer repeats them. Each visitor (IP) gets
+   at most 20 model calls a day (`novutalent-ai-ip-day`), checked first, and all visitors
+   together 200 a UTC day (`novutalent-ai-day`); past either, both jobs answer as on a model
+   failure.
 3. **Profile brief PDF.** `server/profile-pdf.ts` draws Mark's three-page ProfileBriefPDF with
    `pdf-lib` and the brief email attaches it, for the team to check and send to the client.
 
