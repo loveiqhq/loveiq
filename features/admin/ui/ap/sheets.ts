@@ -16,12 +16,12 @@ import {
 } from "@features/admin/server/ap/sheet-days";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
-import { MICRO_REWARDS } from "@features/survey/survey2/microRewards";
+import { MICRO_REWARDS, MICRO_REWARDS_REPLACE } from "@features/survey/survey2/microRewards";
 import { SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
 import { isRetiredSheet, placementFor, SURVEY_SHEETS } from "@features/survey/surveySheets";
 import { OPT_IN_QID } from "@features/survey/ui/questionOrder";
 
-import { isSurvey2Order, type SurveyOrder } from "./surveyOrders";
+import { isRewardsOrder, isSurvey2Order, type SurveyOrder } from "./surveyOrders";
 
 /**
  * Mark's names for the sheets, numbered in his order (his boxes 1 to 6, the survey's own order;
@@ -98,7 +98,8 @@ export interface SheetSpot {
  * with a No: after it, wherever it stands (the classic survey's last question; versions A and B
  * ask it on a screen of its own). Today's Survey 2.0 asks the opt-in on its details page (00010),
  * its last screen, and opens the sheet there, on leaving the email: on that screen. A micro-reward
- * sits on its question in Survey 2.0's funnels, where it shows once the question is answered.
+ * sits on its question in the funnels of the runs with micro-rewards, where it shows once the
+ * question is answered; those runs never see the Science sheet (MICRO_REWARDS_REPLACE).
  */
 export function sheetSpots(
   rows: QuestionRow[],
@@ -110,7 +111,7 @@ export function sheetSpots(
   const at = new Map(asked.map((r, i) => [r.id, i]));
   const spots: SheetSpot[] = [];
   SURVEY_SHEETS.forEach((def, k) => {
-    if (!keep(def.id)) return;
+    if (!keep(def.id) || (isRewardsOrder(order) && def.id === MICRO_REWARDS_REPLACE)) return;
     const p = placementFor(def, isSurvey2Order(order) ? "survey2" : undefined);
     if (p.kind === "after") {
       const i = at.get(p.qId);
@@ -144,7 +145,7 @@ export function sheetSpots(
       q: last,
       where: `On #${asked[last]!.n}`,
     });
-  if (isSurvey2Order(order))
+  if (isRewardsOrder(order))
     for (const r of MICRO_REWARDS) {
       const i = at.get(r.qId);
       if (keep(r.apId) && i !== undefined)

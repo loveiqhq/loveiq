@@ -1,3 +1,5 @@
+import type { SurveySheetId } from "@features/survey/surveySheets";
+
 /**
  * Mark's six micro-rewards in Survey 2.0 (card "Six micro-rewards in survey", 17 Dec 2026): after
  * someone answers one of six questions, the same screen shows how others answered it. Boards:
@@ -48,6 +50,12 @@ export const MICRO_REWARD_AP_IDS = [
   "microReward6",
 ] as const;
 export type MicroRewardApId = (typeof MICRO_REWARD_AP_IDS)[number];
+
+/**
+ * The sheet the micro-rewards half never sees: echo 3 (02004) shows the same question's shares
+ * (Mark's plan board). The engine leaves it out of that half, and AP out of its funnels.
+ */
+export const MICRO_REWARDS_REPLACE: SurveySheetId = "science";
 
 /**
  * How the statistics went, as the sheets' close event says it (`via`): Next again (keep_going),

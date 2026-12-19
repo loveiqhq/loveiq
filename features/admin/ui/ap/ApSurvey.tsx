@@ -175,8 +175,9 @@ export default function ApSurvey() {
   // Until one is picked: what every new run was asked on the range's last day, else the version
   // beside it: version A of Survey 2.0's last questions from the day their test went on to the day
   // it went off, Survey 2.0 from the day its test ended, the new order from the day the question
-  // order test ended, the old order before that. A pick the range's pills no longer offer (the old
-  // order, in a range it has no runs in) falls back.
+  // order test ended, the old order before that; the runs with micro-rewards last, for a range
+  // with no others. A pick the range's pills no longer offer (the old order, in a range it has no
+  // runs in) falls back.
   const dayOf = (iso: string | null | undefined) => (iso ? reportingDay(new Date(iso)) : null);
   const detailsDay = dayOf(questions?.detailsSince);
   const detailsOffDay = dayOf(questions?.detailsUntil);
@@ -188,8 +189,24 @@ export default function ApSurvey() {
         : detailsDay !== null &&
             data.range.to >= detailsDay &&
             (detailsOffDay === null || data.range.to < detailsOffDay)
-          ? ["detailsA", "detailsB", "survey2", "test"]
-          : ["survey2", "detailsA", "detailsB", "test"];
+          ? [
+              "detailsA",
+              "detailsB",
+              "survey2",
+              "test",
+              "detailsARewards",
+              "detailsBRewards",
+              "survey2Rewards",
+            ]
+          : [
+              "survey2",
+              "detailsA",
+              "detailsB",
+              "test",
+              "survey2Rewards",
+              "detailsARewards",
+              "detailsBRewards",
+            ];
   const offered = data ? offeredOrders(questions, data.range.from) : [];
   const order: Order =
     [picked, ...opensOn].find((o): o is Order => o !== null && offered.includes(o)) ?? opensOn[0]!;
@@ -274,6 +291,9 @@ export default function ApSurvey() {
                           [
                             ["detailsA", questions.detailsA],
                             ["detailsB", questions.detailsB],
+                            ["survey2Rewards", questions.survey2Rewards],
+                            ["detailsARewards", questions.detailsARewards],
+                            ["detailsBRewards", questions.detailsBRewards],
                           ] as const
                         ).flatMap(([o, f]) =>
                           f
@@ -388,6 +408,9 @@ export default function ApSurvey() {
                             [
                               ["detailsA", questions.detailsA],
                               ["detailsB", questions.detailsB],
+                              ["survey2Rewards", questions.survey2Rewards],
+                              ["detailsARewards", questions.detailsARewards],
+                              ["detailsBRewards", questions.detailsBRewards],
                             ] as const
                           ).flatMap(([o, f]) =>
                             f

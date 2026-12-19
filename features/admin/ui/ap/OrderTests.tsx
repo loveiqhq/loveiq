@@ -4,9 +4,9 @@ import { Pills } from "./kit";
 import { orderTests, type SurveyOrder } from "./surveyOrders";
 
 /**
- * The question orders as two stacked tests (Mark, sync of 25 Nov 2026): a row per test, its name
- * and when it ran, then a Control and a Variant pill (surveyOrders.ts `orderTests`), and a link to
- * its readout where the page has one. A pill picks the order every chart, funnel and table on the
+ * The question orders as stacked tests (Mark, sync of 25 Nov 2026): a row per test, its name and
+ * when it ran, then a pill per half (surveyOrders.ts `orderTests`: Control and Variant, a version,
+ * or With for the runs with micro-rewards), and a link to its readout where the page has one. A pill picks the order every chart, funnel and table on the
  * page counts in. The Survey 2.0 test's Control is the new order's runs from its switch-on.
  */
 export function OrderTests({
