@@ -44,6 +44,8 @@ import { GateStickyBar } from "./GateStickyBar";
 import { TrustpilotBadge } from "./TrustpilotBadge";
 import { GateReviews, GateWhyUnlock } from "./GateWhyUnlock";
 import { useInitialUnlockCheckout, type GateCtaPlace } from "./useInitialUnlockCheckout";
+import { hasConsentDecision } from "@features/report/logic/guidedTour";
+import { CONSENT_CHANGE_EVENT } from "@shared/ui/consent/ConsentBanner";
 import "../paygate.css";
 import "./initial-unlock-gate.css";
 
@@ -229,14 +231,25 @@ export default function InitialUnlockGate({
     return () => window.removeEventListener(GATE_ZERO_SHEET_EVENT, onZero);
   }, [choosing, pickerUnderSheet]);
   // I1's "Open it for €0" (`openZeroSheet`): the same sheet as the page opens, once. Nothing on
-  // the page was pressed, so nothing is counted, and no finger is there to shield.
+  // the page was pressed, so nothing is counted, and no finger is there to shield. It waits for
+  // the cookie question, as the tour does: on a phone the banner sits over the sheet's buttons,
+  // and a reader opening the email on another device meets it first.
   const zeroOnArrival = useRef(openZeroSheet);
+  const [cookieAnswered, setCookieAnswered] = useState(
+    () => typeof document !== "undefined" && hasConsentDecision(document.cookie)
+  );
   useEffect(() => {
-    if (!choosing || !zeroOnArrival.current) return;
+    if (cookieAnswered || !zeroOnArrival.current) return;
+    const answered = () => setCookieAnswered(hasConsentDecision(document.cookie));
+    window.addEventListener(CONSENT_CHANGE_EVENT, answered);
+    return () => window.removeEventListener(CONSENT_CHANGE_EVENT, answered);
+  }, [cookieAnswered]);
+  useEffect(() => {
+    if (!choosing || !zeroOnArrival.current || !cookieAnswered) return;
     zeroOnArrival.current = false;
     pickerUnderSheet();
     setZeroFrom("link");
-  }, [choosing, pickerUnderSheet]);
+  }, [choosing, pickerUnderSheet, cookieAnswered]);
 
   // Both buttons: an own amount of EUR 0 asks "Are you sure?" first, and one that can't be
   // charged sends the reader to its field instead, named with why.

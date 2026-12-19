@@ -1248,6 +1248,7 @@ describe("Choose your price, today's picker", () => {
   // ReportPage) opens the page with the sheet up, over the picker brought into view at once. No
   // button on the page was pressed, so none is counted.
   it("opens “Are you sure?” as the page opens from I1's €0 link: the picker in view under it at once, no press counted, the card's button focused as it closes, and only once", () => {
+    document.cookie = "cookieyes-consent=action:yes";
     const html = document.documentElement;
     const seen: Array<{ options: unknown; scrollBehavior: string }> = [];
     Element.prototype.scrollIntoView = vi.fn((options?: unknown) => {
@@ -1278,6 +1279,31 @@ describe("Choose your price, today's picker", () => {
     expect(screen.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
     rerender(page);
     expect(screen.queryByRole("dialog")).toBeNull();
+    document.cookie = "cookieyes-consent=; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+  });
+
+  it("waits for the cookie question before it opens from I1's €0 link: the banner would cover the sheet's buttons", () => {
+    Element.prototype.scrollIntoView = vi.fn() as unknown as Element["scrollIntoView"];
+    const gate = { ...GATE, priceArm: "choose_199" };
+    render(
+      <InitialUnlockGate
+        gate={gate}
+        reportToken={gate.reportToken}
+        reportSessionId={null}
+        openZeroSheet
+      />
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mockTrackZeroOpened).not.toHaveBeenCalled();
+    act(() => {
+      document.cookie = "cookieyes-consent=action:yes";
+      window.dispatchEvent(new CustomEvent("liq:consent-change", { detail: {} }));
+    });
+    expect(
+      screen.getByRole("dialog", { name: "Are You Sure? €0.00 Means Free." })
+    ).toBeInTheDocument();
+    expect(mockTrackZeroOpened).toHaveBeenCalledWith({ from: "link" });
+    document.cookie = "cookieyes-consent=; expires=Thu, 01 Jan 1970 00:00:00 GMT";
   });
 
   it("leaves the EUR 1.99 page alone when it opens from I1's €0 link", () => {

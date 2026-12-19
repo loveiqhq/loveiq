@@ -3430,8 +3430,11 @@ describe("ReportPage", () => {
       beforeEach(() => {
         before = `${window.location.pathname}${window.location.search}`;
         Element.prototype.scrollIntoView = vi.fn();
+        // The cookie question answered: the sheet waits for it (InitialUnlockGate).
+        document.cookie = "cookieyes-consent=action:yes";
       });
       afterEach(() => {
+        document.cookie = "cookieyes-consent=; expires=Thu, 01 Jan 1970 00:00:00 GMT";
         window.history.replaceState(null, "", before);
         mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
         delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
