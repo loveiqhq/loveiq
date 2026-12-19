@@ -13,8 +13,14 @@ import type { FieldRegistry, FieldTable } from "./types";
 /** The day Survey 2.0 went live (28 Nov 2026, 18:01 Berlin) and the call's first whole day. */
 const S2_DAY = reportingDay(new Date(SURVEY_2_TEST_START));
 const CALL_FROM = addDays(S2_DAY, 1);
-/** The email opt-in's first whole day (opt-ins.ts EMAIL_OPT_IN_FROM; ap-opt-ins.test.ts holds them equal). */
+/**
+ * The email opt-in's first whole day and the call's last (opt-ins.ts EMAIL_OPT_IN_FROM and
+ * CALL_OPT_IN_TO; ap-opt-ins.test.ts holds them equal).
+ */
 const EMAIL_FROM = "2026-05-22";
+const CALL_TO = "2026-12-18";
+/** A day Survey 2.0 asked for a call on. */
+const CALL_ASKED = `f.day between date '${CALL_FROM}' and date '${CALL_TO}'`;
 
 /**
  * The range's finished surveys by Berlin day, as the page counts them: the team's accounts and our
@@ -105,16 +111,16 @@ select count(*) filter (where marketing_opt_in) as opted_in,
   },
   "optins.call": {
     label: "Call",
-    what: "The share of finished surveys that asked for a call: a Yes to Survey 2.0's free expert talk (17004), which comes with a phone number. The lines under it count them, and say how many of the surveys that asked it said yes.",
+    what: "The share of finished surveys that asked for a call: a Yes to Survey 2.0's free expert talk (17004), which came with a phone number. The survey no longer asks it. The lines under it count them, and say how many of the surveys that asked it said yes.",
     good: "up",
     stat: "Share",
     per: "per finished survey",
     formula: {
       num: "Finished surveys whose expert question was answered Yes",
-      den: `Finished surveys from ${CALL_FROM}, the first whole day Survey 2.0 asked`,
+      den: `Finished surveys from ${CALL_FROM} to ${CALL_TO}, the whole days Survey 2.0 asked`,
       mult: "× 100",
     },
-    caveat: `Only Survey 2.0 asks it, and Survey 2.0 is half of the new surveys while its test (#14) runs: it went live at 18:01 Berlin on 28 Nov 2026, so it counts from 29 Nov 2026. The line under the card gives the share of the surveys that asked it. The phone number itself is never read here. ${LEFT_OUT}`,
+    caveat: `Only Survey 2.0 asked it, and Survey 2.0 is half of the new surveys while its test (#14) runs: it went live at 18:01 Berlin on 28 Nov 2026, and the question was retired in December 2026, so it counts from ${CALL_FROM} to ${CALL_TO}: later surveys are left out of the rate, not counted as a No. The line under the card gives the share of the surveys that asked it. The phone number itself is never read here. ${LEFT_OUT}`,
     tables: [T_SUB, T_ANSWERS, T_QUESTION, T_OPTION],
     query: {
       lang: "SQL",
@@ -126,7 +132,7 @@ select count(*) filter (where ${SAID_YES}) as said_yes,
        round(100.0 * count(*) filter (where ${SAID_YES}) / nullif(count(e.id), 0), 1) as of_asked_pct
   from finished f
   left join expert e on e.id = f.id
- where f.day >= date '${CALL_FROM}';`,
+ where ${CALL_ASKED};`,
     },
     related: ["optins.email", "optins.over-time"],
   },
@@ -165,7 +171,7 @@ select count(*) filter (where ${SAID_YES}) as said_yes,
     stat: "Count",
     per: "per finished survey",
     formula: { num: "Surveys finished in the period (status completed)" },
-    caveat: `A channel's share counts only the surveys from its first whole day (email ${EMAIL_FROM}, a call ${CALL_FROM}), so in a period that starts earlier its base is smaller than this count. ${LEFT_OUT}`,
+    caveat: `A channel's share counts only the surveys of the whole days it was asked (email from ${EMAIL_FROM}, a call from ${CALL_FROM} to ${CALL_TO}), so in a period that reaches outside them its base is smaller than this count. ${LEFT_OUT}`,
     tables: [T_SUB],
     query: {
       lang: "SQL",
@@ -185,10 +191,10 @@ select date_trunc(:grain, day)::date as period, count(*) as finished
     per: "per finished survey",
     formula: {
       num: "Finished surveys of the period that said yes, per channel",
-      den: "The period's finished surveys from that channel's first whole day",
+      den: "The period's finished surveys on the whole days that channel was asked",
       mult: "× 100",
     },
-    caveat: `Days for up to two weeks, Monday-to-Sunday weeks up to about four months, months beyond; a week or a month cut short by the range is drawn too, and its read-out says so. Email counts from ${EMAIL_FROM} and a call from ${CALL_FROM}: a period that starts earlier counts only its days from then, and one that ends earlier has no line. ${LEFT_OUT}`,
+    caveat: `Days for up to two weeks, Monday-to-Sunday weeks up to about four months, months beyond; a week or a month cut short by the range is drawn too, and its read-out says so. Email counts from ${EMAIL_FROM} and a call from ${CALL_FROM} to ${CALL_TO}: a period that reaches outside those days counts only the days inside them, and one with none of them has no line. ${LEFT_OUT}`,
     tables: [T_SUB, T_ANSWERS, T_QUESTION, T_OPTION],
     query: {
       lang: "SQL",
@@ -197,8 +203,8 @@ select date_trunc(:grain, f.day)::date as period,
        count(*) as finished,
        count(*) filter (where f.day >= date '${EMAIL_FROM}' and f.marketing_opt_in) as email_yes,
        count(*) filter (where f.day >= date '${EMAIL_FROM}') as email_of,
-       count(*) filter (where f.day >= date '${CALL_FROM}' and ${SAID_YES}) as call_yes,
-       count(*) filter (where f.day >= date '${CALL_FROM}') as call_of
+       count(*) filter (where ${CALL_ASKED} and ${SAID_YES}) as call_yes,
+       count(*) filter (where ${CALL_ASKED}) as call_of
   from finished f
   left join expert e on e.id = f.id
  group by 1

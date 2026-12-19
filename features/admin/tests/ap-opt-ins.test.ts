@@ -4,6 +4,7 @@ import { parseFilters } from "@features/admin/server/ap/filters";
 import {
   buildOptInsPage,
   CALL_OPT_IN_FROM,
+  CALL_OPT_IN_TO,
   EMAIL_OPT_IN_FROM,
   type OptInReads,
 } from "@features/admin/server/ap/opt-ins";
@@ -12,9 +13,8 @@ import { FIELDS } from "@features/admin/ui/ap/fields";
 import { factsFixture, sub } from "./ap-fixtures";
 
 const TODAY = "2026-12-13";
-const NOW = new Date("2026-12-13T09:00:00Z");
-const range = (from: string, to: string, extra: Record<string, string> = {}) =>
-  parseFilters({ period: "custom", from, to, ...extra }, TODAY);
+const range = (from: string, to: string, extra: Record<string, string> = {}, today = TODAY) =>
+  parseFilters({ period: "custom", from, to, ...extra }, today);
 /** A finisher on a Berlin day, from a Google ad on a phone, as the fixtures' are. */
 const fin = (id: number, day: string, over: Parameters<typeof sub>[0] = {}) =>
   sub({ id, day, at: `${day}T10:00:00Z`, ...over });
@@ -27,16 +27,17 @@ const page = (
   to: string,
   subs: ReturnType<typeof sub>[],
   r: OptInReads,
-  extra: Record<string, string> = {}
+  extra: Record<string, string> = {},
+  today = TODAY
 ) =>
   buildOptInsPage({
     facts: factsFixture({ from, to, subs }),
     previous: null,
     reads: r,
     prevReads: null,
-    filters: range(from, to, extra),
-    today: TODAY,
-    now: NOW,
+    filters: range(from, to, extra, today),
+    today,
+    now: new Date(`${today}T09:00:00Z`),
   });
 
 describe("User opt-ins: email", () => {
@@ -97,6 +98,8 @@ describe("User opt-ins: email", () => {
 });
 
 describe("User opt-ins: call and WhatsApp", () => {
+  const CALL_NOTE =
+    "Call opt-ins count from 29 Nov 2026 to 18 Dec 2026, the whole days Survey 2.0 asked for them: finished surveys outside those days are left out of the call rate.";
   const YES = "Yes, I'd like a free talk with an expert";
   const LATER = "Maybe later, after I've read my report";
   const NO = "No, thanks";
@@ -127,8 +130,8 @@ describe("User opt-ins: call and WhatsApp", () => {
     expect(p.tiles.map((t) => t.key)).toEqual(["email", "call", "whatsapp"]);
     expect(tile("call")).toMatchObject({
       label: "Call",
-      tag: "Survey 2.0 test",
-      live: true,
+      tag: "No longer asked",
+      live: false,
       value: 2 / 6,
       foot: "2 of 6 finished surveys from 29 Nov 2026",
       share: "Asked in Survey 2.0 only: 2 of the 4 asked said yes (50.0%)",
@@ -148,9 +151,61 @@ describe("User opt-ins: call and WhatsApp", () => {
       { yes: 1, of: 1, asked: 1 },
     ]);
     expect(p.total.call).toEqual({ yes: 2, of: 6, asked: 4 });
-    expect(p.notes).toContain(
-      "Call opt-ins count from 29 Nov 2026, the first whole day Survey 2.0 asked for them: finished surveys before it are left out of the call rate."
+    expect(p.notes).toContain(CALL_NOTE);
+  });
+
+  // Retired at the sync of 16 Dec 2026: the days after its last whole day are blank, never 0%.
+  it("stops at the last whole day it was asked", () => {
+    const after = page(
+      "2026-12-15",
+      "2026-12-28",
+      [
+        fin(20, "2026-12-17"),
+        fin(21, "2026-12-18"),
+        // Begun before it was retired, finished the day after: answered, but past its last day.
+        fin(22, "2026-12-19"),
+        fin(23, "2026-12-20"),
+      ],
+      reads(
+        [],
+        [
+          [20, YES],
+          [21, NO],
+          [22, YES],
+        ]
+      ),
+      {},
+      "2026-12-29"
     );
+    const call = after.tiles.find((t) => t.key === "call")!;
+    expect(call).toMatchObject({
+      value: 1 / 2,
+      foot: "1 of 2 finished surveys to 18 Dec 2026",
+      share: "Asked in Survey 2.0 only: 1 of the 2 asked said yes (50.0%)",
+      blocked: null,
+    });
+    expect(after.points.slice(2, 6).map((x) => x.call)).toEqual([
+      { yes: 1, of: 1, asked: 1 },
+      { yes: 0, of: 1, asked: 1 },
+      null,
+      null,
+    ]);
+    expect(after.total).toMatchObject({ finished: 4, call: { yes: 1, of: 2, asked: 2 } });
+    expect(after.notes).toContain(CALL_NOTE);
+
+    const later = page(
+      "2026-12-19",
+      "2026-12-28",
+      [fin(23, "2026-12-20")],
+      reads([]),
+      {},
+      "2026-12-29"
+    );
+    expect(later.tiles.find((t) => t.key === "call")).toMatchObject({
+      value: null,
+      blocked: "Survey 2.0 asked for it until 18 Dec 2026: pick a range that reaches it.",
+    });
+    expect(later.notes).not.toContain(CALL_NOTE);
   });
 
   it("is blank, with why, for a range that ends before Survey 2.0", () => {
@@ -194,7 +249,7 @@ describe("User opt-ins: the period before, the filters and the notes", () => {
       prevReads: prevR,
       filters: range(from, to),
       today: TODAY,
-      now: NOW,
+      now: new Date(`${TODAY}T09:00:00Z`),
     });
 
   it("compares each card with the period before, in points of the same rate", () => {
@@ -286,10 +341,14 @@ describe("User opt-ins' info cards", () => {
     // Q16015 went live at 23:14 Berlin on 21 May 2026; Survey 2.0 at 18:01 on 28 Nov 2026.
     expect(EMAIL_OPT_IN_FROM).toBe("2026-05-22");
     expect(CALL_OPT_IN_FROM).toBe("2026-11-29");
+    // The expert question was retired in the release after it.
+    expect(CALL_OPT_IN_TO).toBe("2026-12-18");
     for (const k of ["optins.email", "optins.over-time"])
       expect(FIELDS[k]!.query.text, k).toContain(`date '${EMAIL_OPT_IN_FROM}'`);
     for (const k of ["optins.call", "optins.over-time"])
-      expect(FIELDS[k]!.query.text, k).toContain(`date '${CALL_OPT_IN_FROM}'`);
+      expect(FIELDS[k]!.query.text, k).toContain(
+        `between date '${CALL_OPT_IN_FROM}' and date '${CALL_OPT_IN_TO}'`
+      );
   });
 
   it("read the expert question's option, never the number a Yes leaves", () => {

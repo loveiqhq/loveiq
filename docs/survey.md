@@ -350,7 +350,7 @@ with a "Keep going" that carries on, and since Mark's card "Upsell Survey Instru
   own 17. A phone under 375px, narrower than her board, draws the map at 156px instead of her
   169px, so the legend's pill still fits beside it.
 - **Sheet 7 is the premium survey upsell (Mark's card "Upsell Survey Instruments", 2026-12-09).**
-  A fake door: halfway, where the counter reads 31/62 (after 11001; in Survey 2.0 after 14021,
+  A fake door: halfway, where the counter reads 31/62 (after 11001; in Survey 2.0 31/61, after 14021,
   Halfway's old spot, and one sheet opens per spot, so a preview naming both shows Halfway), the
   reader picks "Upgrade to premium survey" (€1.99, its three points) or "Continue with standard"
   (Free, picked from the start). Nothing is sold and nothing changes: Next carries on to the next
@@ -506,15 +506,23 @@ live before checking in with us", Mark 2026-11-19).
   questions, and its first card says 15 minutes (`CLASSIC_SURVEY_MINUTES`, the figure its progress
   bar counts from), a 2.0 run's 9 (`SURVEY_2_MINUTES`). The cards record the guide's steps for
   every run that sees them.
-- **The screens.** 62, in Mark's order (`SURVEY_2_ORDER` in
+- **The screens.** 61, in Mark's order (`SURVEY_2_ORDER` in
   [`features/survey/survey2/order.ts`](../features/survey/survey2/order.ts)): his 61 entries with
-  16016 split in two. A question a landing card answered is dropped, as in the classic survey: 01002,
+  16016 split in two and the expert question, retired since, left out. A question a landing card
+  answered is dropped, as in the classic survey: 01002,
   or 10003 on the pain-point page's version C, which is 2.0's first screen, so that run opens on 11003
-  with 61 screens (AP tells it apart by that opening). 16009 is not asked. Three closing questions are new: 17001 (how much the reader
+  with 60 screens (AP tells it apart by that opening). 16009 is not asked. Three closing questions are new: 17001 (how much the reader
   enjoyed the survey, 1 to 7), 17002 (how much it helped them reflect, 1 to 7) and 17003 (a fair price
   for the full report, seven bands).
-- **The expert question.** 17004, right after the price question (Mark, 24 Nov 2026), offers a free
-  talk with one of our experts: Yes, Maybe later or No, the Yes tagged "Free". A Yes opens a phone
+- **The expert question, retired.** No longer asked since December 2026, with the rest of the feature
+  (LoveIQ Sync, 16 Dec 2026): it is in `HIDDEN_QIDS`
+  ([`questionFlags.ts`](../features/survey/questionFlags.ts)), so a new run goes from the price
+  question to the details page. A run that had answered it keeps its screen, because a draft resumes
+  by its saved position (`askedScreens`), and the server keeps that answer, so a Yes given before
+  still reaches #expert-talks. AP counts calls up to its last whole day (`CALL_OPT_IN_TO`). To ask it
+  again, take it off the list and move that day. How it works: 17004, right after the price question
+  (Mark, 24 Nov 2026), offers a free talk with one of our experts: Yes, Maybe later or No, the Yes
+  tagged "Free". A Yes opens a phone
   field under it (a country code, any of the 200 countries listed by name, starting with the
   reader's own from the browser's time zone or language until they pick one, Germany's when neither
   names a country (Mark, 24 Nov; every country since 28 Nov,
@@ -552,7 +560,7 @@ live before checking in with us", Mark 2026-11-19).
   after 03012, State of Desire after 16005 and the report map after 17002 while Choose your price
   runs (`survey2Placement` in [`surveySheets.ts`](../features/survey/surveySheets.ts)). Halfway's spot was after 14021; it is
   out of the survey since 2026-11-25 (see the sheets above), and the premium survey upsell opens
-  there now, at 31/62 with 2.0's own minutes. The miss-out sheet opens on the details page.
+  there now, at 31/61 with 2.0's own minutes. The miss-out sheet opens on the details page.
 - **Consent records.** A 2.0 submission is filed under `CONSENT_TERMS_VERSION_SURVEY_2` (2026-11-23)
   and a newsletter Yes under `MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2` (2026-11-24, the switch)
   ([LAWFUL_BASIS](compliance/LAWFUL_BASIS.md) A2 and A6).

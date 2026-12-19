@@ -32,6 +32,7 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["survey_sheet_trustpilot", true, "survey sheet 2 (Trustpilot)"],
   ["survey_sheet_expert", true, "survey sheet 3 (expert)"],
   ["survey_sheet_desire", true, "survey sheet 5 (State of Desire)"],
+  ["survey_sheet_upsell", true, "survey sheet 7 (premium survey upsell)"],
   ["email_i1_v2", true, "email I1"],
   ["email_i2", true, "email I2"],
   ["email_i3_v2", true, "email I3"],

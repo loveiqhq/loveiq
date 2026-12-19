@@ -21,14 +21,19 @@ describe("hidden questions", () => {
 
   it("excludes hidden questions from the asked total", () => {
     // The classic total: Survey 2.0's own closing questions are never asked in it either.
-    expect(SURVEY_TOTAL_QUESTIONS).toBe(
-      surveyQuestions.length - HIDDEN_QIDS.size - SURVEY_2_ONLY_QIDS.length
-    );
+    // One question can be both (17004), so it is left out once.
+    const leftOut = new Set<string>([...HIDDEN_QIDS, ...SURVEY_2_ONLY_QIDS]);
+    expect(SURVEY_TOTAL_QUESTIONS).toBe(surveyQuestions.length - leftOut.size);
   });
 
   it("15011 (Article 9 orientation data) is no longer asked", () => {
     expect(isHidden("15011")).toBe(true);
     expect(surveyQuestions.some((q) => q.qId === "15011")).toBe(true);
+  });
+
+  it("17004 (Survey 2.0's free expert talk) is no longer asked", () => {
+    expect(isHidden("17004")).toBe(true);
+    expect(surveyQuestions.some((q) => q.qId === "17004")).toBe(true);
   });
 
   it("a respondent can still complete the survey", () => {

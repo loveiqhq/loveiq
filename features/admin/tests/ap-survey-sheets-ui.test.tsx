@@ -753,17 +753,17 @@ describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () =
   });
 });
 
-describe("the premium survey upsell, sheet 7, from its first day (16 Dec 2026)", () => {
+describe("the premium survey upsell, sheet 7, from its first day (17 Dec 2026)", () => {
   // A week after it went live: the halfway sheet is long gone, the report map opens for readers
   // who choose their price, and the upsell's switch is on.
   const afterGoLive = () =>
     buildSurveyPage({
-      facts: factsFixture({ from: "2026-12-16", to: "2026-12-22" }),
+      facts: factsFixture({ from: "2026-12-17", to: "2026-12-22" }),
       previous: null,
       benchmark: factsFixture(),
       benchmarkKind: "all",
       filters: parseFilters(
-        { period: "custom", from: "2026-12-16", to: "2026-12-22" },
+        { period: "custom", from: "2026-12-17", to: "2026-12-22" },
         "2026-12-23"
       ),
       today: "2026-12-23",
