@@ -2,7 +2,7 @@
 
 import type { Table } from "@features/admin/server/ap/common";
 import { fmt, lowerFirst } from "@features/admin/server/ap/format";
-import { AP_SHEET_IDS } from "@features/admin/server/ap/sheet-days";
+import { AP_SHEET_IDS, isMicroRewardSheet } from "@features/admin/server/ap/sheet-days";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
 
@@ -29,7 +29,9 @@ const GRID = "minmax(220px,2fr) minmax(220px,2fr) 88px 104px 104px 120px";
  * Mark's Sheets section (Survey copy board, 17–18 Nov 2026), above the core demographics: the
  * sheets between the questions, each with how many it opened for, how many left the survey on
  * it, how long it stays open and, for those with something to tap, their conversion. From the
- * sheets' own events in PostHog; where each sits is the order picked above.
+ * sheets' own events in PostHog; where each sits is the order picked above. Mark's micro-rewards
+ * follow them, listed from their switch's first switch-on, and stay out of the tiles: those are
+ * the sheets'.
  */
 export default function SheetsSection({
   data,
@@ -81,7 +83,7 @@ export default function SheetsSection({
               stat={{
                 label: "Sheets in the survey",
                 unit: "count",
-                value: on ? on.length : null,
+                value: on ? on.filter((id) => !isMicroRewardSheet(id)).length : null,
                 info: "survey.sheetsOn",
               }}
             />
@@ -160,9 +162,11 @@ export default function SheetsSection({
                       <span className="text-[11px] leading-snug text-ap-muted">
                         {q
                           ? `${q.id} · ${q.text}`
-                          : placed
-                            ? "Its question is not asked here, or comes too early: it never opens."
-                            : ""}
+                          : !placed
+                            ? ""
+                            : isMicroRewardSheet(id)
+                              ? "Only in Survey 2.0, for the runs with micro-rewards."
+                              : "Its question is not asked here, or comes too early: it never opens."}
                       </span>
                     </span>
                     <span role="cell" className="px-3 py-2.5 text-right text-[13px] tabular-nums">
@@ -234,8 +238,9 @@ export function sheetsCsvTable(
         const spot = spots.get(id);
         const tap = SHEET_NAMES[id].tap === true;
         const status = sheetStatus(id, on);
+        const n = sheetNumber(id);
         return {
-          label: `${sheetNumber(id)} · ${SHEET_NAMES[id].name}${status ? ` (${lowerFirst(status)})` : ""}`,
+          label: `${n === null ? "" : `${n} · `}${SHEET_NAMES[id].name}${status ? ` (${lowerFirst(status)})` : ""}`,
           values: [
             spot
               ? `${spot.where} · ${asked[spot.q]!.id}`
@@ -250,8 +255,9 @@ export function sheetsCsvTable(
           ],
         };
       }),
-      // The section's tiles: every sheet together, and the Conversion tile (the State of Desire
-      // and miss-out sheets' taps; the upsell's conversion is its own row's).
+      // The section's tiles: every sheet together (never the micro-rewards), and the Conversion
+      // tile (the State of Desire and miss-out sheets' taps; the upsell's conversion is its own
+      // row's).
       {
         label: "All sheets",
         values: [
@@ -270,8 +276,12 @@ export function sheetsCsvTable(
 /** "1 click", "3 clicks". */
 export const clicks = (n: number) => `${fmt("count", n)} ${n === 1 ? "click" : "clicks"}`;
 
-/** A sheet's number in a small round badge, as on the charts and in the funnel. */
-export function SheetBadge({ n }: { n: number }) {
+/**
+ * A sheet's number in a small round badge, as on the charts and in the funnel. A micro-reward has
+ * none: its place is kept, so the names stay in line.
+ */
+export function SheetBadge({ n }: { n: number | null }) {
+  if (n === null) return <span aria-hidden="true" className="h-[22px] w-[22px] flex-none" />;
   return (
     <span
       aria-hidden="true"
