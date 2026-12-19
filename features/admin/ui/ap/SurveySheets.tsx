@@ -5,6 +5,7 @@ import { fmt, lowerFirst } from "@features/admin/server/ap/format";
 import { AP_SHEET_IDS, isMicroRewardSheet } from "@features/admin/server/ap/sheet-days";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
+import { MICRO_REWARDS_REPLACE } from "@features/survey/survey2/microRewards";
 
 import { Info } from "./field-info";
 import { AllTraffic, Card, SectionHead, StatBox, TileGrid } from "./kit";
@@ -19,7 +20,7 @@ import {
   sheetStatus,
   tapConversion,
 } from "./sheets";
-import { sheetsOrder, sheetsRunsWords, type SurveyOrder } from "./surveyOrders";
+import { isRewardsOrder, sheetsOrder, sheetsRunsWords, type SurveyOrder } from "./surveyOrders";
 import { overFive } from "./SurveyTimeDrop";
 
 /** The table's columns, as drawn: badge and name, where it sits, then the four figures. */
@@ -165,8 +166,10 @@ export default function SheetsSection({
                           : !placed
                             ? ""
                             : isMicroRewardSheet(id)
-                              ? "Only in Survey 2.0, for the runs with micro-rewards."
-                              : "Its question is not asked here, or comes too early: it never opens."}
+                              ? "Shown only to the runs with micro-rewards, picked in the Question funnel."
+                              : isRewardsOrder(order) && id === MICRO_REWARDS_REPLACE
+                                ? "Not shown with micro-rewards: Micro-Reward 3 shows 02004's answers instead."
+                                : "Its question is not asked here, or comes too early: it never opens."}
                       </span>
                     </span>
                     <span role="cell" className="px-3 py-2.5 text-right text-[13px] tabular-nums">

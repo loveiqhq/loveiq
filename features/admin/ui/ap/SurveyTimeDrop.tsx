@@ -47,6 +47,8 @@ const POOLED_TIMES: Record<string, string> = {
     "The old and new orders together, whichever is picked: a step doesn't record which order a run was asked. ",
   "all versions":
     "Every order and version together, whichever is picked: the steps don't record which a run was asked. ",
+  "with and without micro-rewards":
+    "Survey 2.0's runs with and without micro-rewards together, whichever is picked: a step doesn't record which half a run was in. ",
 };
 
 /** "Well above average", as drawn: a median at least this many times the questions' average. */

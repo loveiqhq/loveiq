@@ -480,18 +480,9 @@ describe("the sheets in Survey 2.0's runs", () => {
   it("pins 2.0's sheets on its charts", () => {
     const chart = timeDropChart(rowsOf(survey2), { sheets: true, order: "survey2" });
     const pinned = chart.cols.flatMap((c) => c.sheets.map((s) => [c.row.id, s.id]));
-    const micro = (id: string | undefined) => id!.startsWith("microReward");
-    // Mark's micro-rewards on their own questions, in this order's: 01002 (11th) before 02004.
-    expect(pinned.filter(([, id]) => micro(id))).toEqual([
-      ["11003", "microReward1"],
-      ["11001", "microReward2"],
-      ["01002", "microReward4"],
-      ["02004", "microReward3"],
-      ["03010", "microReward5"],
-      ["09013", "microReward6"],
-    ]);
-    // In 2.0's screen order: Trustpilot (after screen 5) comes before Science (screen 13).
-    expect(pinned.filter(([, id]) => !micro(id))).toEqual([
+    // In 2.0's screen order: Trustpilot (after screen 5) comes before Science (screen 13). No
+    // micro-reward: those are the other half's.
+    expect(pinned).toEqual([
       ["03013", "trustpilot"],
       ["02004", "science"],
       ["03012", "expert"],
@@ -501,6 +492,32 @@ describe("the sheets in Survey 2.0's runs", () => {
       ["16005", "desire"],
       ["17002", "reportMap"],
       // The opt-in's miss-out sheet opens on the details page, 2.0's last screen.
+      ["00010", "missOut"],
+    ]);
+  });
+
+  it("pins the micro-rewards, and no Science sheet, on the charts of the runs with them", () => {
+    const withThem = askedQuestions(400, "survey2", null, "on").map((q) => q.qId);
+    const chart = timeDropChart(rowsOf(withThem), { sheets: true, order: "survey2Rewards" });
+    const pinned = chart.cols.flatMap((c) => c.sheets.map((s) => [c.row.id, s.id]));
+    const micro = (id: string | undefined) => id!.startsWith("microReward");
+    // On their own questions, in that half's order: 02004 (12th) before 01002 (25th).
+    expect(pinned.filter(([, id]) => micro(id))).toEqual([
+      ["11003", "microReward1"],
+      ["11001", "microReward2"],
+      ["02004", "microReward3"],
+      ["01002", "microReward4"],
+      ["03010", "microReward5"],
+      ["09013", "microReward6"],
+    ]);
+    // Mark's sheets on the same questions as without, Science left out.
+    expect(pinned.filter(([, id]) => !micro(id))).toEqual([
+      ["03013", "trustpilot"],
+      ["03012", "expert"],
+      ["14021", "halfway"],
+      ["14021", "upsell"],
+      ["16005", "desire"],
+      ["17002", "reportMap"],
       ["00010", "missOut"],
     ]);
   });

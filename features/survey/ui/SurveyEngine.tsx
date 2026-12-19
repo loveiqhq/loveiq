@@ -50,6 +50,7 @@ import {
   forgetEchoesShown,
   MICRO_REWARD_AUTO_ADVANCE_MS,
   MICRO_REWARD_HOLD_MS,
+  MICRO_REWARDS_REPLACE,
   microRewardFor,
   rememberEchoShown,
   type EchoCloseVia,
@@ -275,7 +276,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       sheetsOffered.filter(
         (id) =>
           (id !== "trustpilot" || trustpilotSheetReady()) &&
-          (id !== "science" || rewardsArm !== "on") &&
+          (id !== MICRO_REWARDS_REPLACE || rewardsArm !== "on") &&
           (choosesPrice ? !GATE_TEST_SHEETS.has(id) : !CHOOSE_PRICE_SHEETS.has(id))
       ),
     [sheetsOffered, choosesPrice, rewardsArm]
