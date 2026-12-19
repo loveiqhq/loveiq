@@ -6,30 +6,34 @@
  * `hosts`, when given, are the only sites the tick may come from (siteverify's `hostname`): the
  * key serves more than one site, so a token ticked on one must not pass on another.
  *
- * Anything but Google's yes is a no, except while the "recaptcha" circuit is open (Google failed
- * three times in a row): then the form goes through unchecked, so a Google outage doesn't block
- * every form.
+ * The answer is "passed" (Google's yes), "failed" (anything else), or "unchecked": the circuit is
+ * open (Google failed three times in a row), so Google wasn't asked. Each route decides what an
+ * unchecked form does: /api/contact lets it through, /api/novutalent/brief sends it without its
+ * paid AI work and says so in the email. Each route passes its own breaker, so one form's outage
+ * doesn't open the other's circuit.
  */
 import { CircuitOpenError, getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 
+export type CaptchaCheck = "passed" | "failed" | "unchecked";
+
 export async function verifyCaptcha(
   token: string,
   ip: string,
-  hosts?: ReadonlySet<string>
-): Promise<boolean> {
+  { hosts, breaker = "recaptcha" }: { hosts?: ReadonlySet<string>; breaker?: string } = {}
+): Promise<CaptchaCheck> {
   const secret = process.env.RECAPTCHA_SECRET_KEY;
   if (!secret) {
     logger.error("Missing RECAPTCHA_SECRET_KEY");
-    return false;
+    return "failed";
   }
 
   try {
     const params = new URLSearchParams({ secret, response: token });
     if (ip) params.set("remoteip", ip);
 
-    const res = await getBreaker("recaptcha").fire(() =>
+    const res = await getBreaker(breaker).fire(() =>
       fetchWithTimeout("https://www.google.com/recaptcha/api/siteverify", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -45,7 +49,7 @@ export async function verifyCaptcha(
 
     if (!res.ok) {
       logger.error({ status: res.status }, "reCAPTCHA verify failed");
-      return false;
+      return "failed";
     }
 
     const json = (await res.json()) as {
@@ -53,21 +57,18 @@ export async function verifyCaptcha(
       hostname?: string;
       "error-codes"?: string[];
     };
-    if (json.success && (!hosts || hosts.has(json.hostname ?? ""))) return true;
+    if (json.success && (!hosts || hosts.has(json.hostname ?? ""))) return "passed";
     logger.warn(
       { codes: json["error-codes"], hostname: json.hostname },
       "reCAPTCHA refused the token"
     );
-    return false;
+    return "failed";
   } catch (err) {
     if (err instanceof CircuitOpenError) {
-      logger.warn(
-        { err },
-        "reCAPTCHA circuit open — allowing the form through unchecked (fail-open)"
-      );
-      return true;
+      logger.warn({ err, breaker }, "reCAPTCHA circuit open: the form wasn't checked");
+      return "unchecked";
     }
     logger.error({ err }, "reCAPTCHA verify error");
-    return false;
+    return "failed";
   }
 }

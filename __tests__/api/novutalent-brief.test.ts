@@ -43,6 +43,7 @@ import { PDFDocument } from "pdf-lib";
 import * as ratelimit from "@shared/http/ratelimit";
 import { POST, briefEmail, type Brief } from "@/app/api/novutalent/brief/route";
 import { profileBriefName, profileBriefPdf } from "@features/novutalent/server/profile-pdf";
+import { verifyCaptcha } from "@shared/http/recaptcha";
 
 const BRIEF: Brief = {
   v: 1,
@@ -141,6 +142,7 @@ describe("POST /api/novutalent/brief", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(sent().attachments).toBeUndefined();
     expect(sent().html).not.toContain("AI flags");
+    expect(sent().text).not.toContain("wasn't checked");
   });
 
   it("has Google check the tick before anything is sent: our secret, the client's token and IP", async () => {
@@ -258,25 +260,6 @@ describe("POST /api/novutalent/brief", () => {
     expect(res.headers.get("access-control-allow-origin")).toBe("https://novutalent.com");
     expect(mockSend).not.toHaveBeenCalled();
     expect(mockSiteverify).not.toHaveBeenCalled();
-  });
-
-  it("lets briefs through unchecked while Google can't be reached, as contact does", async () => {
-    expect((await post(BRIEF)).status).toBe(204); // a good answer first: no failures left over
-    mockSend.mockClear();
-    mockSiteverify.mockImplementation(async () => {
-      throw new Error("Request timeout after 5000ms");
-    });
-    for (let i = 0; i < 3; i++) expect((await post(BRIEF)).status).toBe(400);
-    // Three failures in a row open the circuit: the next brief asks Google nothing and goes.
-    const asked = mockSiteverify.mock.calls.length;
-    expect((await post(BRIEF)).status).toBe(204);
-    expect(mockSiteverify).toHaveBeenCalledTimes(asked);
-    expect(mockSend).toHaveBeenCalledTimes(1);
-    // Closed again for the tests after this one: 30 s on, one good answer closes it.
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 30_001 });
-    mockSiteverify.mockImplementation(google(PASSED));
-    expect((await post(BRIEF)).status).toBe(204);
-    vi.useRealTimers();
   });
 
   it("says so when the email can't go: no SES keys, a refusal, an exception", async () => {
@@ -506,6 +489,42 @@ describe("phase 2, with NOVUTALENT_LLM_KEY set: the AI flags and the profile bri
     expect((await post(FULL)).status).toBe(204);
     expect(sent().attachments).toBeUndefined();
     expect(sent().html).toContain("AI flags");
+  });
+
+  it("still sends a brief Google can't check, but unchecked: no AI flags, no PDF, and the email says so", async () => {
+    expect((await post(FULL)).status).toBe(204); // a good answer first: no failures left over
+    mockSend.mockClear();
+    fetchSpy.mockClear();
+    vi.mocked(profileBriefPdf).mockClear();
+    mockSiteverify.mockImplementation(async () => {
+      throw new Error("Request timeout after 5000ms");
+    });
+    for (let i = 0; i < 3; i++) expect((await post(FULL)).status).toBe(400);
+    // Three failures in a row open the brief's circuit: the next brief asks Google nothing and goes.
+    const asked = mockSiteverify.mock.calls.length;
+    expect((await post(FULL)).status).toBe(204);
+    expect(mockSiteverify).toHaveBeenCalledTimes(asked);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(profileBriefPdf).not.toHaveBeenCalled();
+    expect(sent().attachments).toBeUndefined();
+    expect(sent().html).not.toContain("AI flags");
+    expect(sent().text).toContain(
+      "The reCAPTCHA check couldn't run (Google didn't answer), so this brief wasn't checked for spam."
+    );
+    expect(sent().html).toContain(
+      "The reCAPTCHA check couldn&#39;t run (Google didn&#39;t answer)"
+    );
+    // The contact form has a circuit of its own: it still asks Google.
+    mockSiteverify.mockImplementationOnce(google({ success: true, hostname: "www.loveiq.org" }));
+    expect(await verifyCaptcha("03AFcWeA_contact_form_token_0123456789", "127.0.0.1")).toBe(
+      "passed"
+    );
+    // Closed again for the tests after this one: 30 s on, one good answer closes it.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 30_001 });
+    mockSiteverify.mockImplementation(google(PASSED));
+    expect((await post(FULL)).status).toBe(204);
+    vi.useRealTimers();
   });
 
   it("still sends nothing for a honeypot or a probe", async () => {

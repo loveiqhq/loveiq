@@ -13,8 +13,9 @@
  *   - Google's reCAPTCHA (shared/http/recaptcha.ts, the contact form's key): the page sends the
  *     widget's token as captcha, checked last, after the cheap gates and before any email or model
  *     call. Missing or failed, 400 "Captcha failed. Please try again.", which tells the page to ask
- *     for a new tick. While Google can't be reached (the circuit is open) it fails open, as
- *     /api/contact does.
+ *     for a new tick. While Google can't be reached (this route's own circuit is open) the brief
+ *     still goes, so no lead is lost, but without the AI flags or the PDF, and the email says it
+ *     wasn't checked.
  *
  * Nothing is stored here: the email is the record. Its SES tag is novutalent_brief, which AP counts
  * as an email to the team (features/admin/server/ap/emails.ts, TEAM_TEMPLATES).
@@ -42,6 +43,9 @@ const TO = "hr@novutalent.com";
 const SEND_TIMEOUT_MS = 8_000;
 const MAX_BODY = 200_000;
 const CAPTCHA_FAILED = "Captcha failed. Please try again.";
+/** The team's warning on a brief Google couldn't check (the circuit was open). */
+const UNCHECKED =
+  "The reCAPTCHA check couldn't run (Google didn't answer), so this brief wasn't checked for spam.";
 
 /** No line break or NUL may reach a header (the subject, the Reply-To). */
 const oneLine = (s: string) => s.replace(/[\r\n\0]+/g, " ").trim();
@@ -80,7 +84,8 @@ const answer = (b: Brief, q: string) => b.answers.find((a) => a.q === q)?.a ?? "
 /** The email: what the team needs first, the AI flags if any, then every answer by the form's steps. */
 export function briefEmail(
   b: Brief,
-  flags: string[] = []
+  flags: string[] = [],
+  unchecked = false
 ): { subject: string; text: string; html: string } {
   const roles = answer(b, "Roles");
   const subject = oneLine(`New brief · ${b.company} · ${roles || "a new role"}`).slice(0, 200);
@@ -103,6 +108,7 @@ export function briefEmail(
   const lead = `${b.company} wants ${roles || "a new hire"}.`;
   const text = [
     lead,
+    ...(unchecked ? ["", UNCHECKED] : []),
     "",
     ...facts.map(([k, v]) => `${k}: ${v}`),
     ...(flags.length ? ["", "AI FLAGS", ...flags.map((f) => `- ${f}`)] : []),
@@ -126,6 +132,7 @@ export function briefEmail(
 <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e6e6e8;padding:28px">
 <p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#14245c">New brief</p>
 <h1 style="margin:0 0 20px;font-size:22px;line-height:1.3">${esc(lead)}</h1>
+${unchecked ? `<p style="margin:0 0 20px;color:#b42318;font-weight:700">${esc(UNCHECKED)}</p>` : ""}
 <table style="border-collapse:collapse;width:100%">${facts.map(([k, v]) => row(k, v)).join("")}</table>
 ${flagBox}
 ${[...steps]
@@ -201,9 +208,14 @@ export async function POST(request: Request) {
     logger.error("novutalent brief: no SES keys, nothing sent");
     return reply(503, "Service unavailable.");
   }
-  if (!(await verifyCaptcha(brief.captcha, ip, HOSTS))) return reply(400, CAPTCHA_FAILED);
+  const check = await verifyCaptcha(brief.captcha, ip, {
+    hosts: HOSTS,
+    breaker: "recaptcha-novutalent",
+  });
+  if (check === "failed") return reply(400, CAPTCHA_FAILED);
 
-  const ai = aiEnabled();
+  // An unchecked brief (Google unreachable) still goes, but no paid model call runs on it.
+  const ai = check === "passed" && aiEnabled();
   const [flags, pdf] = ai
     ? await Promise.all([
         briefFlags(brief.answers, ip, [
@@ -219,7 +231,7 @@ export async function POST(request: Request) {
         }),
       ])
     : [[], null];
-  const { subject, text, html } = briefEmail(brief, flags);
+  const { subject, text, html } = briefEmail(brief, flags, check === "unchecked");
   try {
     const sent = await sendWithin(
       SEND_TIMEOUT_MS,
@@ -253,7 +265,7 @@ export async function POST(request: Request) {
     return reply(502, "Unable to send your brief.");
   }
   logger.info(
-    { answers: brief.answers.length, flags: flags.length, pdf: pdf !== null },
+    { answers: brief.answers.length, flags: flags.length, pdf: pdf !== null, captcha: check },
     "novutalent brief: emailed to the team"
   );
   return reply(204);

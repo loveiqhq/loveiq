@@ -144,7 +144,8 @@ export async function POST(request: Request) {
   const tGate = performance.now();
 
   const captchaStart = Date.now();
-  const captchaOk = await verifyCaptcha(captcha, ip);
+  // While Google can't be reached (the circuit is open) the message goes through unchecked.
+  const captchaOk = (await verifyCaptcha(captcha, ip)) !== "failed";
   logger.info({ duration_ms: Date.now() - captchaStart }, "contact: reCAPTCHA verify");
   if (!captchaOk) {
     return NextResponse.json({ error: "Captcha failed. Please try again." }, { status: 400 });
