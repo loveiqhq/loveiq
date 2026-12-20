@@ -969,8 +969,13 @@ export function createAgent(o: AgentOptions) {
     let speech: Promise<void> = Promise.resolve();
     // Wait for a moment when nobody else is mid-sentence; if none comes, the answer stays in the chat.
     let gap: Promise<boolean> | null = null;
-    const speak = (s: string) => {
-      if (!voiced() || muted) return;
+    const speak = (raw: string) => {
+      // never a list marker or markdown out loud
+      const s = raw
+        .replace(/^\s*(?:[-*•]|\d+\.)\s+/, "")
+        .replace(/\*\*|__/g, "")
+        .trim();
+      if (!s || !voiced() || muted) return;
       if (!isFiller(s) && firstSpokenAt === null) firstSpokenAt = now();
       gap ??= waitForGap();
       if (!started_talking) {
@@ -1051,6 +1056,10 @@ export function createAgent(o: AgentOptions) {
           if (!gotText) speak((lastThink = freshLine(thinkFillers(), lastThink)));
         }, 6_000);
       const splitter = createSentenceSplitter();
+      // spoken: the lead paragraph only; a list after a blank line is for the chat (20 Dec: the
+      // stronger model's bullet lists were read out whole)
+      let streamed = "";
+      let leadDone = false;
       const a = await asker.ask(
         answerPrompt({
           recent: recent(),
@@ -1082,7 +1091,19 @@ export function createAgent(o: AgentOptions) {
           gotText = true;
           if (filler) clearTimeout(filler);
           if (filler2) clearTimeout(filler2);
-          if (!written) splitter.push(t).forEach(speak);
+          if (written || leadDone) return;
+          const before = streamed.length;
+          streamed += t;
+          const cut = streamed.search(/\S\s*\n\s*\n/);
+          if (cut < 0) {
+            splitter.push(t).forEach(speak);
+            return;
+          }
+          const end = streamed.indexOf("\n", cut);
+          splitter.push(streamed.slice(before, Math.max(before, end))).forEach(speak);
+          const tail = splitter.flush();
+          if (tail) speak(tail);
+          leadDone = true;
         },
         shot ? [shot] : undefined
       );

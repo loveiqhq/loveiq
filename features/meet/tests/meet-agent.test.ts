@@ -1612,6 +1612,17 @@ describe("meet agent: audit of answers in a call (20 Dec)", () => {
     expect(h.chats.join("\n")).not.toContain("Why:");
   });
 
+  it("says the stronger model's lead and leaves its list for the chat", async () => {
+    const h = harness({
+      think:
+        "Not clearly. Sales stayed flat.\n\n- The change made €0 clearer.\n- Revenue was €59.19.",
+    });
+    h.caption("b1", "Mark", "Jarvis, did the price change in December work?");
+    await h.advance(3000);
+    expect(h.said).toEqual(["Not clearly.", "Sales stayed flat."]);
+    expect(h.chats.join("\n")).toContain("- The change made €0 clearer.");
+  });
+
   it("labels the sources in the call's language", async () => {
     const h = harness({ answer: "Wir haben 29 Berichte verkauft." });
     h.brain.call.mockImplementation((async (name: string) =>

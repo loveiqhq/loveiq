@@ -125,12 +125,17 @@ async function main() {
   const chats: string[] = [];
   const events: Record<string, unknown>[] = [];
   const sayAt: number[] = [];
+  // its own words come back as Meet's captions of "You", as in a call: it sees what it answered
+  let selfId = 0;
+  let selfText = "";
   const agent = createAgent({
     io: {
       chat: async (s) => void chats.push(s),
       say: async (s) => {
         said.push(s);
         sayAt.push(Date.now());
+        selfText = (selfText + " " + s).trim();
+        agent.onCaptions([{ id: `self${selfId}`, speaker: "You", text: selfText }], Date.now());
       },
       stopSpeaking: async () => {},
       speakingFor: async () => 0,
@@ -179,6 +184,8 @@ async function main() {
       const s0 = said.length;
       const c0 = chats.length;
       const e0 = events.length;
+      selfId++;
+      selfText = "";
       // a follow-up comes without the name, as people ask them
       const words = (i === 0 ? (lang === "bs" ? "Džarvis, " : "Jarvis, ") + q : q).split(" ");
       for (let k = 1; k <= words.length; k++) {
