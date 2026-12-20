@@ -10678,7 +10678,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     reality: [
       "Safety doesn’t have to dull desire. For many people, it makes it easier to relax, be playful and try new things together.",
-      "Feeling unsafe is a signal worth listening to, not a flaw. It might point to how you’re treated now or to old hurts, and either way it deserves care.",
+      "Feeling unsafe is a signal worth listening to, not a flaw. If it comes from how you’re treated now, your safety comes first, and if it comes from old hurts, those deserve care too.",
     ],
     relatedTerms: [
       "Intimacy",
@@ -10744,7 +10744,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "If your arousal starts in the body, it may not be there until touch or relaxation begins. Not feeling it in advance is normal.",
       "Arousal can ebb during sex, especially with distraction or tension. Slowing down or changing touch can help, and stopping is fine too.",
       "The body may lead, but feelings, trust and setting shape whether it turns into wanting. Physical arousal on its own isn’t consent.",
-      "The kind of touch and the moment still matter. Touch that feels rushed or pressured can shut arousal down, so it helps to say what you like.",
+      "The kind of touch and the moment still matter. Rushed touch can shut arousal down, so say what you like, and you can say no to touch you don’t want.",
     ],
     relatedTerms: [
       "Desire",
@@ -10953,7 +10953,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     reality: [
       "Feeling free to say what you like can make sex more relaxed, which leaves more room for spontaneous moments.",
-      "Love doesn’t erase old worries. Past experiences and how safe a topic feels shape what you can share, and it’s okay if some things take longer.",
+      "Love doesn’t erase old worries, so it’s okay if some things take longer to share. A sexually transmitted infection is different: a partner needs to know before sex.",
       "Sharing a lot, fast, sometimes comes from nerves. Comfort often shows in choosing what to share and feeling free to keep some things back.",
       "The listener matters too. Calm, kind reactions make sharing feel safer, while judgment or teasing can make someone close up.",
     ],
@@ -11025,8 +11025,8 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     reality: [
       "Gaps in age, money or experience can make it harder to say no. Noticing them, and making it easy to decline, helps keep a yes freely given.",
-      "Consent also covers sharing photos, telling others private details and using someone’s data. Asking first fits each of these.",
-      "The law sets a minimum, not the whole standard. Something can be legal and still hurt someone, like breaking a promise or passing on a secret told in confidence.",
+      "Consent also covers sharing someone’s photos, passing on their private details and using their data. Each needs their clear yes first, and they can change their mind.",
+      "Laws don’t cover everything that matters. Something can be legal and still hurt someone, like breaking a promise or passing on a secret told in confidence.",
       "It’s about how people treat each other, not which consensual things they enjoy. Honesty, care and a clear yes matter more than what the activity is.",
     ],
     relatedTerms: [
@@ -11086,9 +11086,9 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Saying yes to starting means yes to everything that follows",
     ],
     reality: [
-      "Knowing how your partner likes to be approached can make starting sex feel easier and more natural. One honest talk can help for a long time.",
-      "A direct ask can be playful and flirty while still being clear. It also gives your partner an easy way to say yes, or not now.",
-      "Some people show pleasure with sounds or words, and others stay quiet. Silence doesn’t tell you either way, so ask if you’re unsure.",
+      "Knowing how your partner likes to be approached can make starting sex feel easier and more natural. Quick check-ins along the way keep you in step, since what people like can change.",
+      "A direct ask can be playful and flirty while still being clear. It also gives your partner an easy way to say yes, no or not now.",
+      "Some people show pleasure with sounds or words, and others stay quiet. Silence doesn’t tell you either way, so check in, and if they go still or seem distant, stop and ask if they’re okay.",
       "Agreeing to kiss or start something isn’t agreeing to all of it. Check in as things move along, and remember a yes can change to a no.",
     ],
     relatedTerms: [
@@ -11310,7 +11310,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Practices and expectations about what personal or sexual information is shared, with whom, and under what conditions.",
     extendedNotes:
-      "In relationships, privacy means each person decides what to share about themselves and with whom, though a partner has a right to know about anything that affects their sexual health. Online, privacy also depends on what an app or site collects, who it passes that data to and how long it’s kept. A sent message or photo can be saved or passed on. Deleting it may not remove every copy. Sharing someone’s intimate images without their permission is a serious harm and is against the law in many places.",
+      "In relationships, privacy means each person decides what to share about themselves and with whom, though a partner needs to know about an infection, even a suspected one, before sex. Online, privacy also depends on what an app or site collects, who it passes that data to and how long it’s kept. A sent message or photo can be saved or passed on. Deleting it may not remove every copy. Sharing someone’s intimate images without their permission is a serious harm and is against the law in many places.",
     examples: [],
     domain: "Data, Privacy & Measurement",
     sensitivityLevel: "General",
@@ -11375,7 +11375,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Staying together for years proves a relationship is healthy",
     ],
     reality: [
-      "Stable couples argue too. What keeps them steady is repairing after conflict, not avoiding it.",
+      "Healthy couples disagree too. Making up afterward, with an apology or a kind word, is part of what keeps them steady over time.",
       "Lasting and healthy aren’t the same thing. What matters is whether you both feel safe, respected and free to grow.",
     ],
     relatedTerms: ["Trust Repair", "Trust Building", "Emotional Intimacy", "Trust", "Being Safe"],
@@ -11391,7 +11391,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Partner agreements that reduce STI risk (e.g., testing cadence, condom use, boundaries with outside partners).",
     extendedNotes:
-      "Safer-sex agreements can cover testing, condoms or dental dams, and when to check in again. They’re easier to make before sex than in the heat of the moment. An agreement needs updating when something changes, like a new partner or a test result. If a condom breaks, call a clinic or doctor right away, since some treatments work best when started quickly. Telling partners quickly when an agreement slips lets them protect their own health. Condoms, testing and vaccines each help in different ways, and none of them removes all risk.",
+      "Safer-sex agreements can cover testing, condoms or dental dams, and when to check in again. They’re easier to make before sex than in the heat of the moment. An agreement needs updating when something changes, like a new partner or a test result. If a condom breaks, call a clinic or doctor right away, or go to a hospital if you can’t reach one, since some treatments only work if started soon. Telling partners quickly when an agreement slips lets them protect their own health. Condoms, testing and vaccines each help in different ways, and none of them removes all risk.",
     examples: [],
     domain: "Consent & Boundaries",
     sensitivityLevel: "Sensitive",
@@ -11403,7 +11403,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     reality: [
       "Asking for condoms or a test isn’t an accusation. It’s a way to look after your health and your partner’s.",
       "Exclusive couples make them too, like getting tested together at the start or agreeing to talk first if anything changes. They can help in any kind of relationship.",
-      "Silence isn’t agreement to skip protection. Any change, like stopping condoms, needs a clear talk and a clear yes from both of you.",
+      "Silence isn’t agreement to skip protection. Using less protection, like stopping condoms, needs a clear yes from both of you, but either of you can choose more at any time.",
     ],
     relatedTerms: [
       "Consent Frameworks",
@@ -11498,7 +11498,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Signals are always obvious",
     ],
     reality: [
-      "It can be flirty words, a voice note or a suggestive photo with clothes on. Go only as far as you both enjoy.",
+      "It can be flirty words, a voice note or a suggestive photo with clothes on. Ask before you send anything explicit, wait for a clear yes, and take no reply as a no.",
       "Screenshots, backups and cloud copies can outlast the delete button. Disappearing messages help a little, but they can’t stop someone saving a copy.",
       "Tone gets lost in text, and a joke can read as pressure. If you’re unsure what someone means, ask, and remember either of you can stop at any time.",
     ],
@@ -11564,7 +11564,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     reality: [
       "Readiness comes and goes with stress, sleep and how safe you feel. Not feeling ready today is normal.",
       "You can feel open and safe enough to begin before you feel turned on. For many people, arousal builds once touch and closeness start.",
-      "A body can be aroused while the mind isn’t ready. Readiness needs both, and only a clear yes means consent.",
+      "A body can be aroused while the mind isn’t ready. Readiness includes feeling safe and wanting to go ahead, and only a clear yes means consent.",
       "There’s no standard timeline. Trust, comfort and how you feel with this person matter more, so go at a pace that suits you.",
     ],
     relatedTerms: [
@@ -11700,7 +11700,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     reality: [
       "Many people rebuild trust after a betrayal, when the one who caused the hurt owns it and changes. It’s hard work, and staying is a choice.",
-      "Saying sorry is a start, but trust comes back when actions change and stay changed. Words without follow-through can make the hurt worse.",
+      "Saying sorry is a start, but rebuilding trust takes changed actions that last. Words without follow-through can make the hurt worse.",
       "Healing has its own pace, and rushing it can backfire. If you caused the hurt, patient and honest answers can help your partner feel safe again.",
     ],
     relatedTerms: [
