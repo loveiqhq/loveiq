@@ -33,6 +33,8 @@ function harness(
     captionLanguage?: boolean;
     /** Real milliseconds before the answer's first words, as a model takes. */
     answerDelayMs?: number;
+    /** Someone from outside the company is on the call (checked as the page would). */
+    guests?: () => boolean;
   } = {}
 ) {
   let t = 0;
@@ -78,6 +80,7 @@ function harness(
       return o.captionLanguage ?? true;
     }),
     isMuted: vi.fn(async () => o.muted ?? false),
+    ...(o.guests ? { hasOutsiders: vi.fn(async () => o.guests!()) } : {}),
     screen: vi.fn(async () => o.screen ?? null),
   };
   const brain = {
@@ -1160,6 +1163,33 @@ describe("meet agent: its own notes of the call (20 Dec)", () => {
     const prompt = String(h.deep.ask.mock.calls.at(-1)![0]);
     expect(prompt).toContain("Conversion went up by two points last week.");
     expect(prompt).toContain("Keep the new price for another week.");
+  });
+
+  it("leaves out what was said while it was paused", async () => {
+    const h = harness({ deep: "Topics: pricing test." });
+    await talk(h);
+    h.caption("p1", "Mark", "Jarvis, stop.");
+    await h.advance(1500);
+    h.caption("p2", "Eman", "Between us, the budget for January is tight.");
+    await h.advance(2000);
+    h.caption("p3", "Mark", "Jarvis, resume.");
+    await h.advance(1500);
+    h.caption("p4", "Eman", "Back to the landing page copy for January.");
+    await h.advance(2000);
+    await h.notes("LoveIQ Sync");
+    const prompt = String(h.deep.ask.mock.calls.at(-1)![0]);
+    expect(prompt).not.toContain("budget for January is tight");
+    expect(prompt).toContain("Back to the landing page copy");
+  });
+
+  it("writes none once a guest was seen, even one who left", async () => {
+    let guest = false;
+    const h = harness({ deep: "Topics: pricing test.", guests: () => guest });
+    guest = true;
+    await h.advance(11_000);
+    guest = false;
+    await talk(h);
+    expect(await h.notes("LoveIQ Sync")).toBeNull();
   });
 
   it("writes none off the record", async () => {

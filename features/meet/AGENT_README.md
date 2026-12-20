@@ -89,8 +89,9 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   "agreed" or "dogovoreno" asks the fast model, at most every 45 s; never with guests).
 - Its own notes (20 Dec, with write-back): after a team call Jarvis files topics, decisions, to-dos,
   open questions and numbers below "Jarvis call notes" in Notion (Core Links), where the brain indexes
-  them. Never for a test call, with a guest seen at any point, or after "Jarvis, off the record"; the
-  intro chat says so. Anything personal or sensitive is left out.
+  them. Never for a test call, with a guest seen at any point (checked every 10 s, a failed check counts
+  as a guest), or after "Jarvis, off the record"; the intro chat says so. What was said while it was
+  paused stays out, and so does anything personal or sensitive.
 - `scripts/jarvis-work.ts` (`--work`, on when `runner.json` has `"work": true`, never with guests): "Jarvis,
   fix the typo on the landing page" gets "Shall I open a pull request?", and after a yes Claude Code
   makes the change in its own clone (`~/jarvis-work/loveiq`) with file tools only, no shell and no

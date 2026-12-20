@@ -515,6 +515,11 @@ export function createAgent(o: AgentOptions) {
   let decisionAt = -Infinity;
   /** "Jarvis, off the record": no notes from this call. */
   let offRecord = false;
+  /** A guest seen at any point: no notes from this call (sampled every 10 s, sticky). */
+  let guestsSeen = false;
+  let guestCheckAt = -Infinity;
+  /** When it was paused: what was said then stays out of its notes. */
+  const pauses: [number, number][] = [];
   /** Teammates seen this call (joined or spoke): two or more and a quiet room = people gathering. */
   const seen = new Set<string>();
   let gathered = false;
@@ -1221,12 +1226,15 @@ export function createAgent(o: AgentOptions) {
     log({ type: "command", command: c });
     if (c.kind === "pause") {
       paused = true;
+      pauses.push([now(), Infinity]);
       speechToken++;
       await o.io.stopSpeaking();
       show("paused");
       await o.io.chat('Paused. Say "Jarvis, resume" when you need me.');
     } else if (c.kind === "resume") {
       paused = false;
+      const open = pauses.at(-1);
+      if (open && open[1] === Infinity) open[1] = now();
       show("listening");
       await o.io.chat("I'm back.");
     } else if (c.kind === "leave") {
@@ -1943,8 +1951,11 @@ export function createAgent(o: AgentOptions) {
 
     /** The call's notes for Notion (20 Dec): null off the record, or when little was said. */
     async notes(meeting: string): Promise<string | null> {
-      const said = transcript.history().map((u) => ({ speaker: u.speaker, text: u.text }));
-      if (offRecord || said.filter((u) => !isSelf(u.speaker)).length < 6) return null;
+      const said = transcript
+        .history()
+        .filter((u) => !pauses.some(([a, b]) => u.startedAt >= a && u.startedAt <= b))
+        .map((u) => ({ speaker: u.speaker, text: u.text }));
+      if (offRecord || guestsSeen || said.filter((u) => !isSelf(u.speaker)).length < 6) return null;
       const a = await (o.deep ?? o.answerer)
         .ask(notesPrompt(meeting, said, noted))
         .catch(() => null);
@@ -2024,6 +2035,18 @@ export function createAgent(o: AgentOptions) {
       try {
         const t = now();
         const voice = (await o.io.othersVoice?.().catch(() => null)) ?? null;
+        // a guest at any point means no notes from this call; a check that fails counts as a guest
+        if (o.io.hasOutsiders && t - guestCheckAt >= 10_000) {
+          guestCheckAt = t;
+          void o.io.hasOutsiders().then(
+            (g) => {
+              if (g) guestsSeen = true;
+            },
+            () => {
+              guestsSeen = true;
+            }
+          );
+        }
         // the end-of-turn model scores what someone is saying once their words stop for a moment
         if (o.eot && lang === "en" && !scoring) {
           const l = transcript

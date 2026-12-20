@@ -715,10 +715,15 @@ async function main() {
   // a guest at any point of the call means no notes from it (fail closed: an unreadable page counts)
   let guestsSeen = !!values.outsiders;
   const guestWatch = setInterval(() => {
-    void meet.hasOutsiders().then((g) => {
-      if (g) guestsSeen = true;
-    });
-  }, 60_000);
+    void meet.hasOutsiders().then(
+      (g) => {
+        if (g) guestsSeen = true;
+      },
+      () => {
+        guestsSeen = true;
+      }
+    );
+  }, 15_000);
   // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
   await meet.openChat().catch(() => {});
   // a meeting titled "[DE]", "(BS)", "auf Deutsch" is heard in that language from the start (20 Dec)
