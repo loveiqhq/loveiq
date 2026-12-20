@@ -139,6 +139,16 @@ function backupProfile() {
   }
 }
 
+/** The full suite's test speaker: a different accent each night, for Meet's captions of other voices (20 Dec). */
+const TESTER_VOICES = [
+  ["JBFqnCBsd6RMkjVDRZzb", "George, British"],
+  ["IKne3meq5aSn9XLyUdCD", "Charlie, Australian"],
+  ["Xb7hH8MSUJpSbSDYk0k2", "Alice, British"],
+  ["CwhRBWXzGAHq8TQ4Fs17", "Roger, American"],
+  ["pFZP5JQG7iQjIQuC4Bku", "Lily, British"],
+] as const;
+const TESTER_VOICE = TESTER_VOICES[Math.floor(Date.now() / 86_400_000) % TESTER_VOICES.length]!;
+
 const log = (m: string) => {
   mkdirSync(LOG_DIR, { recursive: true });
   appendFileSync(join(LOG_DIR, "selftest.log"), new Date().toISOString() + " " + m + "\n");
@@ -263,7 +273,17 @@ async function main() {
       const slide = join(LOG_DIR, "selftest-slide.html");
       if (FULL) writeFileSync(slide, SLIDE);
       tester = start(
-        [url, "--name", "Sam", "--say", FULL ? fullScript(slide) : QUICK, "--listen", "45"],
+        [
+          url,
+          "--name",
+          "Sam",
+          "--say",
+          FULL ? fullScript(slide) : QUICK,
+          "--listen",
+          "45",
+          // the full suite's speaker has another accent each night (the quick one alerts the team)
+          ...(FULL ? ["--voice", TESTER_VOICE[0]] : []),
+        ],
         "speaker"
       );
       await ended(tester, (FULL ? 16 : 6) * 60_000);
@@ -395,6 +415,7 @@ async function main() {
     }
     releaseCall("selftest");
   }
+  if (FULL) log("test speaker's voice: " + TESTER_VOICE[1]);
   log(result);
   // the runner shows the last results in AP, and a failed daily test as "stuck" (19 Dec)
   appendFileSync(
