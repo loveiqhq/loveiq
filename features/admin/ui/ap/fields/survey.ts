@@ -68,21 +68,13 @@ const PAGE_WHEN = berlinWhen(TODAY_DETAILS_SINCE);
 const ORDER_SHOWN = `(CASE WHEN :to::date >= DATE '${S2_LAST_DAY}' THEN 'survey2' WHEN :to::date >= DATE '${reportingDay(new Date(QUESTION_ORDER_TEST_END))}' THEN 'variant' ELSE 'control' END)`;
 
 /** Shared by the queries below. */
-const FUNNEL = `-- The question funnel, in one question order: per question, the survey runs (sessions) that
--- reached it, and those whose last step it was and who never finished (exits). 'control' is
--- the survey's old order (every run before the opening-order test, and the test's control
--- half); 'variant' is the test's order (C13), which every run begun since the test's end
--- (${QUESTION_ORDER_TEST_END}) was asked until Survey 2.0's; 'survey2' is Survey 2.0's screens,
--- which every run begun since its test's end (${SURVEY_2_TEST_END}) is asked.
--- The range's Berlin days are written in.
-WITH b AS (
-  SELECT (:from::date::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
-         ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
-),
--- The orders the questions are asked in: C13's two and Survey 2.0's (the survey code's; stored
--- nowhere else).
-${ORDERS},
--- The team's runs: its own finished surveys, and unfinished runs from the networks they came from.
+/** Survey 2.0's question 1: every order of it opens on this screen. */
+const Q1 = SURVEY_2_ORDER[0]!;
+/**
+ * The team's runs, as ap_survey_steps' team_sessions reads them: its own finished surveys, and
+ * unfinished runs in the range (`b`) from the networks those came from. Session ids as uuid.
+ */
+const STAFF_TEAM = `-- The team's runs: its own finished surveys, and unfinished runs from the networks they came from.
 staff_sessions AS (
   SELECT s.session_id FROM survey_submission s
    WHERE s.user_id IN (SELECT id FROM ap_team_user) AND s.session_id IS NOT NULL
@@ -102,7 +94,40 @@ team AS (
      AND e.client_ip IN (SELECT client_ip FROM staff_ips)
      AND NOT EXISTS (SELECT 1 FROM survey_submission s
                       WHERE s.session_id = e.session_id AND s.status = 'completed')
+)`;
+/**
+ * Runs with steps in the range (`b`) that began before it, as ap_survey_steps' earlier reads them:
+ * a step, a draft or a submission begun before it. The page leaves them out.
+ */
+const EARLIER = `-- Runs with steps in the range that began before it (a draft resumed in it): an earlier
+-- period's starts, which the page leaves out.
+earlier AS (
+  SELECT w.session_id
+    FROM (SELECT DISTINCT e.session_id FROM survey_behavior_event e, b
+           WHERE e.created_at >= b.since_ts AND e.created_at < b.until_ts
+             AND e.session_id IS NOT NULL) w, b
+   WHERE EXISTS (SELECT 1 FROM survey_behavior_event e
+                  WHERE e.session_id = w.session_id AND e.created_at < b.since_ts)
+      OR EXISTS (SELECT 1 FROM survey_partial_save d
+                  WHERE d.session_id = w.session_id AND d.started_at < b.since_ts)
+      OR EXISTS (SELECT 1 FROM survey_submission s
+                  WHERE s.session_id = w.session_id AND s.start_date_time < b.since_ts)
+)`;
+const FUNNEL = `-- The question funnel, in one question order: per question, the survey runs (sessions) that
+-- reached it, and those whose last step it was and who never finished (exits). 'control' is
+-- the survey's old order (every run before the opening-order test, and the test's control
+-- half); 'variant' is the test's order (C13), which every run begun since the test's end
+-- (${QUESTION_ORDER_TEST_END}) was asked until Survey 2.0's; 'survey2' is Survey 2.0's screens,
+-- which every run begun since its test's end (${SURVEY_2_TEST_END}) is asked.
+-- The range's Berlin days are written in.
+WITH b AS (
+  SELECT (:from::date::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
+         ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
 ),
+-- The orders the questions are asked in: C13's two and Survey 2.0's (the survey code's; stored
+-- nowhere else).
+${ORDERS},
+${STAFF_TEAM},
 -- The questions each run had a step on in the range, with the place each had on its screen
 -- (question_index: steps are saved in batches with one time) and when it was first reached.
 reached AS (
@@ -1169,20 +1194,25 @@ WITH b AS (
   SELECT (DATE '${reportingDay(new Date(TODAY_DETAILS_SINCE))}'::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
          ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
 ),
-team AS (
-  SELECT s.session_id::text AS session_id FROM survey_submission s
-   WHERE s.user_id IN (SELECT id FROM ap_team_user) AND s.session_id IS NOT NULL
-),
+${STAFF_TEAM},
+${EARLIER},
+-- Each run in the range: question 1 is passed on any later question (every Survey 2.0 order
+-- opens on ${Q1}), the last questions are reached on any screen of today's last page or of a
+-- version's, and a complete step says it finished.
 runs AS (
   SELECT e.session_id::text AS session_id, min(e.created_at) AS started_at, max(e.created_at) AS last_at,
          bool_or(e.q_id = '00001' AND coalesce(e.question_index, 0) < 10) AS classic,
          bool_or(e.q_id = '00011') AS b_page,
          bool_or(e.q_id IN ('00000', '00001')) AS a_screens,
          bool_or(e.q_id = '00010') AS today_page,
+         bool_or(e.q_id IN ('00010', '00011', '00000', '16015', '00001')) AS last_screens,
          bool_or(e.question_index = 0 AND e.direction = 'forward' AND e.answered) AS next_q1,
-         bool_or(e.question_index >= 1) AS past_q1
+         bool_or(e.q_id <> '${Q1}') AS past_q1,
+         bool_or(e.direction = 'complete') AS completed
     FROM survey_behavior_event e, b
    WHERE e.created_at >= b.since_ts AND e.created_at < b.until_ts AND e.session_id IS NOT NULL
+     AND e.session_id NOT IN (SELECT session_id FROM team)
+     AND e.session_id NOT IN (SELECT session_id FROM earlier)
    GROUP BY 1
 ),
 finished AS (
@@ -1206,8 +1236,8 @@ details_switch AS (
    WHERE f.key = 'survey_2_details'
 ),
 placed AS (
-  SELECT r.session_id, f.session_id IS NOT NULL AS done, coalesce(f.opted_in, false) AS opted_in,
-         r.next_q1, r.past_q1, r.b_page OR r.a_screens OR r.today_page AS reached,
+  SELECT r.session_id, f.session_id IS NOT NULL OR r.completed AS done,
+         coalesce(f.opted_in, false) AS opted_in, r.next_q1, r.past_q1, r.last_screens AS reached,
          CASE WHEN r.b_page THEN 'Version B'
               WHEN r.a_screens THEN 'Version A'
               WHEN r.today_page OR o.on_at IS NULL OR r.started_at < o.on_at
@@ -1219,8 +1249,7 @@ placed AS (
     LEFT JOIN details_switch o ON true
    WHERE NOT r.classic
      AND r.started_at >= TIMESTAMPTZ '${TODAY_DETAILS_SINCE}'
-     AND r.session_id NOT IN (SELECT session_id FROM team)
-     AND (f.session_id IS NOT NULL OR r.last_at < now() - interval '30 minutes')
+     AND (f.session_id IS NOT NULL OR r.completed OR r.last_at < now() - interval '30 minutes')
 )
 `;
 
@@ -1299,19 +1328,20 @@ WITH b AS (
   SELECT (DATE '${reportingDay(new Date(SURVEY_2_TEST_START))}'::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
          ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
 ),
-team AS (
-  SELECT s.session_id::text AS session_id FROM survey_submission s
-   WHERE s.user_id IN (SELECT id FROM ap_team_user) AND s.session_id IS NOT NULL
-),
+${STAFF_TEAM},
+${EARLIER},
 ${REWARDS_SWITCH},
 runs AS (
   SELECT e.session_id::text AS session_id, min(e.created_at) AS started_at, max(e.created_at) AS last_at,
          bool_or(e.q_id = '00001' AND coalesce(e.question_index, 0) < 10) AS classic,
          bool_or(e.question_index = 0 AND e.direction = 'forward' AND e.answered) AS next_q1,
-         bool_or(e.question_index >= 1) AS past_q1,
-         bool_or(e.q_id NOT IN (${FIRST_NINE})) AS reached_q10
+         bool_or(e.q_id <> '${Q1}') AS past_q1,
+         bool_or(e.q_id NOT IN (${FIRST_NINE})) AS reached_q10,
+         bool_or(e.direction = 'complete') AS completed
     FROM survey_behavior_event e, b
    WHERE e.created_at >= b.since_ts AND e.created_at < b.until_ts AND e.session_id IS NOT NULL
+     AND e.session_id NOT IN (SELECT session_id FROM team)
+     AND e.session_id NOT IN (SELECT session_id FROM earlier)
    GROUP BY 1
 ),
 finished AS (
@@ -1321,7 +1351,8 @@ finished AS (
      AND x.created_date_time >= b.since_ts AND x.created_date_time < b.until_ts
 ),
 placed AS (
-  SELECT r.session_id, f.session_id IS NOT NULL AS done, r.next_q1, r.past_q1, r.reached_q10,
+  SELECT r.session_id, f.session_id IS NOT NULL OR r.completed AS done, r.next_q1, r.past_q1,
+         r.reached_q10,
          CASE micro_rewards_arm(r.session_id) WHEN 'on' THEN 'With micro-rewards'
               ELSE 'Without micro-rewards' END AS half
     FROM runs r
@@ -1331,8 +1362,7 @@ placed AS (
                       WHERE r.started_at >= g.off_at AND r.started_at < g.back_at)
     LEFT JOIN finished f ON f.session_id = r.session_id
    WHERE NOT r.classic
-     AND r.session_id NOT IN (SELECT session_id FROM team)
-     AND (f.session_id IS NOT NULL OR r.last_at < now() - interval '30 minutes')
+     AND (f.session_id IS NOT NULL OR r.completed OR r.last_at < now() - interval '30 minutes')
 )
 `;
 const REWARDS_CAVEAT = `Each run is in the half its session drew, if it began while the switch was on: from its first switch-on on the admin page to its switch-off, but not while it was off in between. A run begun outside that is in neither. The halves are drawn apart from the last questions test's versions, so about half of each version's runs have the micro-rewards. A micro-reward adds no step: its seconds go into its question's time, and someone who leaves during one counts at that question. Read to the range's last day, whatever the range's first. The team's runs are left out, and a run still on a question (a step in the last half hour) waits until it finishes or leaves. The filters narrow it as they narrow the question funnel; the query reads all traffic.`;
