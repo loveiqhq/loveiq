@@ -751,7 +751,7 @@ export function createAgent(o: AgentOptions) {
           id: NUMBERS_ID,
           body:
             summary +
-            " (In the team's words: submissions are finished surveys; Survey submission CVR is finished surveys per visit; Payment CVR is the paid conversion rate, the share of finished surveys that paid.)",
+            " (In the team's words: submissions are finished surveys; Survey submission CVR is finished surveys per visit; Payment CVR is the paid conversion rate, the share of finished surveys that paid; sales count every payment, the EUR 1.99 unlock on the pre-unlock page as well as the full report, and 'Bought the full report' counts full reports alone.)",
         },
       ];
     } catch (err) {

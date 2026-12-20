@@ -54,7 +54,8 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
 - `server/language.ts`: English, German and Bosnian (20 Dec). Meet's live captions follow one language at
   a time, chosen per viewer: "Jarvis, German" (spoken or typed; "auf Deutsch", "na bosanskom", "back to
   English" too) switches Jarvis's own captions, and a meeting titled "[DE]", "(BS)" or "auf Deutsch" starts
-  in that language. Meet has no Bosnian or Croatian captions, so Bosnian goes through "Serbian (beta)", whose
+  in that language. Every other call is set to English as it starts, because Meet keeps the last choice
+  for the account. Meet has no Bosnian or Croatian captions, so Bosnian goes through "Serbian (beta)", whose
   Cyrillic is read back in Latin letters. Answers, fillers and the voice (ElevenLabs `language_code`, "hr"
   for Bosnian) follow the call's language. Meet's speech translation could detect languages by itself, but
   needs the organiser's plan, each speaker's consent and stops after 90 minutes. Sources:

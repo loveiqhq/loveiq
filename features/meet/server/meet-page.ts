@@ -354,70 +354,73 @@ export async function openMeet(o: MeetPageOptions) {
     },
 
     /**
-     * Meet's live-caption language, for the bot's own view (20 Dec): the drop-down Meet shows with
-     * the captions, else More options > Settings > Captions. True once an option named like `name`
-     * was picked; the controls it saw go to the log when it can't.
+     * Meet's live-caption language, for the bot's own view (20 Dec). Meet keeps it for the account from
+     * call to call, so every call sets its own. The captions bar names the language in use; when that
+     * isn't `want`, More options > Settings > Captions > "Meeting language" picks it by its code
+     * (`li[data-value="de-DE"]`, as a live probe found the list) and Settings closes again. True once
+     * Meet shows `want`.
      */
-    async captionLanguage(name: RegExp): Promise<boolean> {
-      const pick = async (): Promise<boolean> => {
-        const options = page.locator('[role="option"]:visible, [role="menuitemradio"]:visible');
-        const texts = (await options.allInnerTexts().catch(() => [] as string[])).map((t) =>
-          t.trim().split("\n")[0]!.trim()
-        );
-        const i = texts.findIndex((t) => name.test(t));
-        if (i < 0) {
-          o.log(
-            "caption languages seen: " + (texts.filter(Boolean).slice(0, 80).join(" | ") || "none")
-          );
-          await page.keyboard.press("Escape").catch(() => {});
-          return false;
-        }
-        await options.nth(i).click({ timeout: 3_000 });
-        await page.waitForTimeout(800);
-        return true;
-      };
-      // 1. the drop-down beside the captions: it shows the language in use
-      const tray = page
-        .locator(
-          ':is([role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="menu"]):visible'
-        )
-        .filter({ hasText: /English|German|Deutsch|Serbian|Croatian|Bosnian|language/i });
-      if (await tray.count().catch(() => 0)) {
-        await tray
+    async captionLanguage(want: { code: string; label: string }): Promise<boolean> {
+      const inBar = () =>
+        page
+          .locator('[role="combobox"][aria-label="Meeting language"]')
           .first()
-          .click({ timeout: 3_000 })
-          .catch(() => {});
-        await page.waitForTimeout(800);
-        if (await pick()) return true;
-      }
-      // 2. More options > Settings > Captions
-      const opened =
-        (await clickIfVisible('button[aria-label="More options"]')) &&
-        (await page.waitForTimeout(800),
-        await clickIfVisible('[role="menuitem"]:has-text("Settings")'));
-      if (!opened) {
-        o.log("caption language: no Settings menu");
-        // the More options menu may be open: close it again (review)
-        await page.keyboard.press("Escape").catch(() => {});
-        return false;
-      }
-      await page.waitForTimeout(1_200);
-      await clickIfVisible(
-        '[role="tab"]:has-text("Captions"), [role="dialog"] button:has-text("Captions")'
-      );
-      await page.waitForTimeout(800);
-      const select = page
-        .locator('[role="dialog"] :is([role="combobox"], [aria-haspopup="listbox"]):visible')
+          .innerText({ timeout: 2_000 })
+          .then((t) => t.replace(/^\s*language\s*/, "").trim())
+          .catch(() => "");
+      if ((await inBar()) === want.label) return true;
+      const settings = page.locator('[role="dialog"][aria-label="Settings"]:visible');
+      const select = settings
+        .locator('[role="combobox"]')
+        .filter({ hasText: "Meeting language" })
         .first();
-      let ok = false;
-      if (await select.count().catch(() => 0)) {
-        await select.click({ timeout: 3_000 }).catch(() => {});
+      const list = page.locator('ul[role="listbox"][aria-label="Meeting language"]:visible');
+      let shown = "";
+      try {
+        if (!(await settings.count())) {
+          await page.locator('button[aria-label="More options"]').first().click({ timeout: 3_000 });
+          await page
+            .locator('[role="menuitem"]:has-text("Settings")')
+            .first()
+            .click({ timeout: 3_000 });
+        }
+        await settings.locator('[role="tab"][aria-label="Captions"]').click({ timeout: 5_000 });
+        // the drop-down can miss a click while the tab settles: click until its list shows
+        await page.waitForTimeout(1_000);
+        for (let i = 0; i < 3 && !(await list.count()); i++) {
+          await select.click({ timeout: 3_000 });
+          await list
+            .first()
+            .waitFor({ timeout: 2_000 })
+            .catch(() => {});
+        }
+        // the list opens scrolled to the current pick; the click scrolls to the option first
+        await list
+          .first()
+          .locator(`li[role="option"][data-value="${want.code}"]`)
+          .click({ timeout: 3_000 });
         await page.waitForTimeout(800);
-        ok = await pick();
-      } else o.log("caption language: no drop-down under Settings > Captions");
-      // close the settings again, whatever happened
-      await page.keyboard.press("Escape").catch(() => {});
-      await clickIfVisible('[role="dialog"] button[aria-label="Close"]');
+        shown = (
+          (await select.innerText({ timeout: 2_000 })).trim().split("\n").pop() ?? ""
+        ).trim();
+      } catch (err) {
+        o.log("caption language: " + String(err).split("\n")[0]!.slice(0, 200));
+        // a menu left open by a failed step
+        await page.keyboard.press("Escape").catch(() => {});
+      }
+      // close Settings whatever happened: Escape shuts an open list, then the dialog's own button
+      if (await list.count().catch(() => 0)) await page.keyboard.press("Escape").catch(() => {});
+      for (let i = 0; i < 3 && (await settings.count().catch(() => 0)); i++) {
+        await settings
+          .locator('button[aria-label="Close dialog"]')
+          .first()
+          .click({ timeout: 2_000 })
+          .catch(() => page.keyboard.press("Escape").catch(() => {}));
+        await page.waitForTimeout(600);
+      }
+      const ok = shown === want.label || (await inBar()) === want.label;
+      if (!ok)
+        o.log(`caption language: wanted ${want.label}, Meet shows "${shown || (await inBar())}"`);
       return ok;
     },
 

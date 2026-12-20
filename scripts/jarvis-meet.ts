@@ -387,6 +387,8 @@ async function main() {
     say("join: " + j);
     if (j !== "joined") return void (await meet.close(), (process.exitCode = 1));
     await meet.captionsOn();
+    // English captions, whatever the last call on this account left (20 Dec)
+    await meet.captionLanguage(CAPTION_LANGUAGE.en);
     const seen = new Map<string, string>();
     onCaptions = (blocks) => blocks.forEach((b) => seen.set(b.id, b.speaker + ": " + b.text));
     await sleep(3_000);
@@ -727,9 +729,15 @@ async function main() {
   }, 15_000);
   // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
   await meet.openChat().catch(() => {});
-  // a meeting titled "[DE]", "(BS)", "auf Deutsch" is heard in that language from the start (20 Dec)
-  const startLang = values.topic ? meetingLanguage(values.topic) : null;
-  if (captions && startLang && startLang !== "en") await agent.listenIn(startLang);
+  // Meet keeps the caption language for the account from call to call, so every call sets its own:
+  // English, or the one its title names ("[DE]", "(BS)", "auf Deutsch") (20 Dec)
+  const startLang = (values.topic ? meetingLanguage(values.topic) : null) ?? "en";
+  if (captions && startLang !== "en") await agent.listenIn(startLang);
+  else if (captions)
+    say(
+      "caption language: " +
+        ((await meet.captionLanguage(CAPTION_LANGUAGE.en)) ? "English" : "NOT SET")
+    );
   const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
   if (!introducedRecently(code)) {
     // a meeting can turn chat off for participants (16 Dec): the intro chat must never stop the bot

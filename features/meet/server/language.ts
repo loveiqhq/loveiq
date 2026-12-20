@@ -7,11 +7,15 @@
  */
 export type Lang = "en" | "de" | "bs";
 
-/** How Meet names each in its caption languages, best first. */
-export const CAPTION_LANGUAGE: Record<Lang, RegExp> = {
-  en: /^English\b/i,
-  de: /^(?:German|Deutsch)\b/i,
-  bs: /^(?:Bosnian|Croatian|Serbian|Srpski|Hrvatski|Bosanski)\b/i,
+/**
+ * Meet's caption language for each: the option's code in Settings > Captions > "Meeting language",
+ * and the name the captions bar shows (a live probe, 20 Dec). Meet has no Bosnian or Croatian;
+ * Serbian is the closest.
+ */
+export const CAPTION_LANGUAGE: Record<Lang, { code: string; label: string }> = {
+  en: { code: "en-US", label: "English" },
+  de: { code: "de-DE", label: "German" },
+  bs: { code: "sr-RS", label: "Serbian (Serbia)" },
 };
 
 /** The language ElevenLabs is told to speak (Flash v2.5 has Croatian, the closest to Bosnian). */
