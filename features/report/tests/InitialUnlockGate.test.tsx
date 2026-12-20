@@ -833,8 +833,9 @@ describe("Choose your price, today's picker", () => {
     expect(own).toBeChecked();
   });
 
-  // Fatih's hotfix, 19 Dec 2026 (board "copy 2"): on both halves a line under the tiles, over
-  // the button, says EUR 0 is a valid price, and the own amount's field reads dashes.
+  // Fatih's hotfix, 19 Dec 2026 (board "copy 2" in Claude Design's "Paygate journey"): on both
+  // halves a line under the tiles, over the button, says EUR 0 is a valid price, and the own
+  // amount's field reads dashes.
   it.each(["choose_199", "choose_399"] as const)(
     "says under the tiles that €0 is a valid price, the own amount in dashes (%s)",
     (priceArm) => {
@@ -854,6 +855,9 @@ describe("Choose your price, today's picker", () => {
     renderChoose();
     expect(amount()).toHaveAccessibleDescription("€0 is a valid price too.");
     fireEvent.change(amount(), { target: { value: "0.30" } });
+    const hint = card().querySelector<HTMLElement>(".iug-choose__hint")!;
+    const note = card().querySelector<HTMLElement>(".iug-choose__zero-note")!;
+    expect(hint.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(amount()).toHaveAccessibleDescription(
       "Your own amount can be from €0.50 to €100. €0 is a valid price too."
     );

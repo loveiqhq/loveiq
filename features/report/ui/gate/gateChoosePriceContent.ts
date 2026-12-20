@@ -20,8 +20,9 @@ import { GATE_COPY, euros } from "./gateContent";
  * first row; its "Are you sure?" sheet is the same board with its picker's prices. On 9 Dec
  * ("many users don't seem to get they can unlock for 0€") it also took a headline, a badge and a
  * card title of its own (`head`), and both halves an own amount drawn as a fourth price tile,
- * "Or set your own". Fatih's hotfix of 19 Dec (board "copy 2") put dashes in that field where
- * "0.00" stood, and a line under the tiles on both halves: EUR 0 is a valid price.
+ * "Or set your own". Fatih's hotfix of 19 Dec (board "copy 2" in Claude Design's "Paygate
+ * journey") put dashes in that field where "0.00" stood, and a line under the tiles on both
+ * halves: EUR 0 is a valid price.
  * As the gate's other words (gateContent.ts):
  *   - prices print as the gate prints them, "€6.99" where the board writes "€6,99", and the
  *     income guide's "€2.000" as "€2,000" beside them;

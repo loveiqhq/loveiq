@@ -220,8 +220,9 @@
   text-align: center;
 }
 
-/* "€0 is a valid price too.", under the tiles on both halves (Fatih's hotfix, board "copy 2",
- * 19 Dec 2026): the board's grey 12px line, 10px under the grid as the hint sits. */
+/* "€0 is a valid price too.", under the tiles on both halves (Fatih's hotfix of 19 Dec 2026,
+ * board "copy 2" in Claude Design's "Paygate journey"): the board's grey 12px line, 10px under
+ * the grid as the hint sits. */
 .iug-choose__zero-note {
   margin: -6px 0 0;
   font-family: var(--font-sans), system-ui, sans-serif;

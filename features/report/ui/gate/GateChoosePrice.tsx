@@ -122,7 +122,7 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
 }) => {
   const name = useId();
   const hintId = useId();
-  const noteId = useId();
+  const zeroNoteId = useId();
   const busy = state.status === "redirecting";
   const failed = state.status === "error" && state.place === "card" ? state.message : null;
   const custom = choice.option === "custom";
@@ -209,7 +209,7 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
               placeholder={copy.ownPlaceholder}
               aria-label={copy.ownAria}
               aria-invalid={outOfRange || undefined}
-              aria-describedby={outOfRange ? `${hintId} ${noteId}` : noteId}
+              aria-describedby={outOfRange ? `${hintId} ${zeroNoteId}` : zeroNoteId}
               value={choice.amountText}
               onFocus={() => {
                 if (!custom) pick("custom");
@@ -240,7 +240,7 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
           {copy.ownRange(CHOOSE_PRICE_CUSTOM_MIN_CENTS, CHOOSE_PRICE_CUSTOM_MAX_CENTS)}
         </p>
       ) : null}
-      <p id={noteId} className="iug-choose__zero-note">
+      <p id={zeroNoteId} className="iug-choose__zero-note">
         {copy.zeroNote}
       </p>
 
