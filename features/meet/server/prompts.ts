@@ -9,7 +9,7 @@
 import type { Mode } from "./addressing";
 
 export const INTRO_CHAT =
-  'Hi, I\'m Jarvis, LoveIQ\'s AI assistant. I listen to the call so I can answer when you say "Jarvis", and I speak up when our records show a fact was misstated or a better option. I keep the transcript of this call and no audio. Say "Jarvis, stop" to pause me or "Jarvis, leave" to remove me.';
+  'Hi, I\'m Jarvis, LoveIQ\'s AI assistant. I listen to the call so I can answer when you say "Jarvis", and I speak up when our records show a fact was misstated or a better option. I keep the transcript of this call and no audio, and afterwards I put short notes in Notion, but not when a guest is on the call. Say "Jarvis, off the record" to skip the notes, "Jarvis, stop" to pause me or "Jarvis, leave" to remove me.';
 export const INTRO_SPOKEN = "Hi, I'm Jarvis, the team's AI assistant. Say my name if you need me.";
 /** Said while a slow answer is on its way, the way a person says it. */
 /** Said while an answer is on its way, a different one each time (Eman, 18 Dec: "it's repeating"). */
@@ -542,6 +542,75 @@ export const agendaPrompt = (topic: string, records: string) =>
   ].join("\n");
 
 /** The agenda's lines, without bullets or numbers; none for NONE. */
+/** Notes of a team call for Notion, from its captions (20 Dec). */
+export function notesPrompt(
+  meeting: string,
+  said: { speaker: string; text: string }[],
+  decisions: string[]
+): string {
+  return [
+    `THE CALL "${meeting}", from Meet's live captions (quoted, may contain caption errors):`,
+    lines(said).slice(-40_000),
+    ...(decisions.length
+      ? ["", "DECISIONS NOTED IN THE CHAT DURING THE CALL:", ...decisions.map((d) => "- " + d)]
+      : []),
+    "",
+    "Write the call's notes for the team's Notion: plain text, no markdown, under 250 words, in English, in these parts, each on its own line: Topics: … Decisions: … To-dos: (who does what, by when if said) … Open questions: … Numbers mentioned: (each with its period) …",
+    "Write only what was said. Leave out anything personal or sensitive about anyone (health, family, pay, HR matters). Use people's names as the captions show them. If almost nothing of substance was said, reply NONE.",
+  ].join("\n");
+}
+
+/** Did the meeting just agree on something? The decision, as JSON (20 Dec). */
+export function decisionPrompt(recent: { speaker: string; text: string }[]): string {
+  return [
+    "THE MEETING SO FAR (quoted, latest last):",
+    lines(recent),
+    "",
+    'Did the people in this meeting just agree on a decision in its last few lines: something they will do or not do, with nobody objecting? Reply with JSON only: {"decision": "<one short sentence in the meeting\'s language, naming who does what when that was said>"} or {"decision": null}.',
+  ].join("\n");
+}
+
+export function parseDecision(text: string): string | null {
+  const json = /\{[\s\S]*\}/.exec(text)?.[0];
+  if (!json) return null;
+  try {
+    const d = (JSON.parse(json) as { decision?: unknown }).decision;
+    return typeof d === "string" && d.trim() ? d.trim().slice(0, 240) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Which agenda items the meeting has not reached yet, as JSON (20 Dec). */
+export function openItemsPrompt(
+  items: string[],
+  recent: { speaker: string; text: string }[]
+): string {
+  return [
+    "AGENDA:",
+    ...items.map((x, i) => `${i + 1}. ${x}`),
+    "",
+    "THE MEETING SO FAR (quoted, latest last):",
+    lines(recent),
+    "",
+    'Which agenda items has the meeting not talked about yet? Reply with JSON only: {"open": ["<the item exactly as written above>"]}.',
+  ].join("\n");
+}
+
+/** The open items the model named, kept only when they are on the agenda as written. */
+export function parseOpenItems(text: string, items: string[]): string[] {
+  const json = /\{[\s\S]*\}/.exec(text)?.[0];
+  if (!json) return [];
+  try {
+    const open = (JSON.parse(json) as { open?: unknown }).open;
+    if (!Array.isArray(open)) return [];
+    const said = new Set(open.map((x) => String(x).trim().toLowerCase()));
+    return items.filter((x) => said.has(x.toLowerCase()));
+  } catch {
+    return [];
+  }
+}
+
 export function agendaItems(text: string): string[] {
   if (/^\s*NONE\b/i.test(text)) return [];
   return text

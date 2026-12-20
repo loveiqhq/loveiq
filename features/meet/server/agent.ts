@@ -10,6 +10,11 @@ import {
   deeperPrompt,
   missingFigures,
   agendaItems,
+  decisionPrompt,
+  notesPrompt,
+  openItemsPrompt,
+  parseDecision,
+  parseOpenItems,
   agendaPrompt,
   parseTodos,
   recapPrompt,
@@ -262,6 +267,8 @@ const SHARE_OK =
 const SHARE_NO = /^(?:no|nope|not now|not yet|later|don'?t|skip it|no thanks)\b/i;
 /** The team's task board, Notion's "Board": two databases share that name, so it goes by id (19 Dec). */
 export const BOARD = "398e0cbe-f1a3-8060-bba4-e2e14e170454";
+/** "Jarvis call notes" in Core Links: each call's notes go below it (20 Dec). */
+export const NOTES_PAGE = "43ce0cbe-f1a3-81f3-a9eb-d32c1e8631e2";
 
 /** "Open a pull request to …", "fix the typo in the pricing section on the landing page". */
 const WORK_ASK =
@@ -336,6 +343,11 @@ const ALL_FILLERS = new Set<string>([...FILLERS, ...Object.values(FILLERS_BY_LAN
 const isFiller = (s: string) => ALL_FILLERS.has(s);
 /** Its face nods along to someone's longer point at most this often (visi, 20 Dec). */
 const NOD_GAP_MS = 12_000;
+/** "Let's go with January", "machen wir", "dogovoreno": maybe a decision, so the model takes a look (20 Dec). */
+const DECISION_CUE =
+  /\b(?:let'?s (?:go with|do (?:it|that|this))|we(?:'ll| will) (?:go with|do)|(?:we )?(?:agreed|decided)|that'?s (?:decided|settled|the plan)|so the plan is|machen wir|einverstanden|entschieden|abgemacht|dogovoreno|dogovorili smo|idemo (?:s|sa) |odlu[cč]ili)\b/i;
+/** At most one look for a decision in this long. */
+const DECISION_GAP_MS = 45_000;
 /** Words still this long get an end-of-turn score. */
 const EOT_STILL_MS = 100;
 /** The same words, ignoring case and punctuation. */
@@ -497,6 +509,12 @@ export function createAgent(o: AgentOptions) {
   let greetings = 0;
   /** When its face last nodded along to someone's point. */
   let noddedAt = -Infinity;
+  /** The suggested agenda, and the decisions noted in the chat as they were made (20 Dec). */
+  let agendaList: string[] = [];
+  const noted: string[] = [];
+  let decisionAt = -Infinity;
+  /** "Jarvis, off the record": no notes from this call. */
+  let offRecord = false;
   /** Teammates seen this call (joined or spoke): two or more and a quiet room = people gathering. */
   const seen = new Set<string>();
   let gathered = false;
@@ -1230,10 +1248,45 @@ export function createAgent(o: AgentOptions) {
       await recap("asked");
     } else if (c.kind === "language") {
       await setLanguage(c.lang);
+    } else if (c.kind === "no-notes") {
+      offRecord = true;
+      await o.io.chat("Okay, no notes from this call.");
     } else {
       policy.setMode(c.mode);
       await o.io.chat(MODE_LINES[c.mode]);
     }
+  }
+
+  /** 5 minutes left, and the agenda items not reached yet, in the chat (20 Dec). */
+  async function timeCheck() {
+    let open: string[] = [];
+    if (agendaList.length && !(await o.io.hasOutsiders?.().catch(() => true))) {
+      const a = await (o.checker ?? o.answerer)
+        .ask(openItemsPrompt(agendaList, transcript.history().slice(-60)))
+        .catch(() => null);
+      open = a && !a.isError ? parseOpenItems(a.text, agendaList) : [];
+    }
+    await o.io
+      .chat(
+        open.length
+          ? `About 5 minutes left. Not covered yet: ${open.join("; ")}.`
+          : "About 5 minutes left in this meeting."
+      )
+      .catch(() => {});
+    log({ type: "time_check", open: open.length });
+  }
+
+  /** A decision the meeting just made, noted in the chat once; never with guests (20 Dec). */
+  async function noteDecision() {
+    if (paused || gone || (await o.io.hasOutsiders?.().catch(() => true))) return;
+    const a = await (o.checker ?? o.answerer)
+      .ask(decisionPrompt(transcript.history().slice(-12)))
+      .catch(() => null);
+    const d = a && !a.isError ? parseDecision(a.text) : null;
+    if (!d || noted.some((x) => x.toLowerCase() === d.toLowerCase())) return;
+    noted.push(d);
+    await o.io.chat(`Decision noted: ${d}`).catch(() => {});
+    log({ type: "decision_noted", decision: d });
   }
 
   /** Listen in another language: Meet's captions follow it, and answers come in it (20 Dec). */
@@ -1763,6 +1816,11 @@ export function createAgent(o: AgentOptions) {
       (/\byou\b/i.test(u.text) || CHANGE_START.test(u.text.trim()))
     )
       request = u.text;
+    // "let's go with January": a look at whether the meeting just decided something
+    if (!paused && DECISION_CUE.test(u.text) && t - decisionAt >= DECISION_GAP_MS) {
+      decisionAt = t;
+      later(() => noteDecision());
+    }
     // a longer point from someone else gets a nod from its face now and then
     if (
       !request &&
@@ -1883,6 +1941,17 @@ export function createAgent(o: AgentOptions) {
       }
     },
 
+    /** The call's notes for Notion (20 Dec): null off the record, or when little was said. */
+    async notes(meeting: string): Promise<string | null> {
+      const said = transcript.history().map((u) => ({ speaker: u.speaker, text: u.text }));
+      if (offRecord || said.filter((u) => !isSelf(u.speaker)).length < 6) return null;
+      const a = await (o.deep ?? o.answerer)
+        .ask(notesPrompt(meeting, said, noted))
+        .catch(() => null);
+      const text = a && !a.isError ? a.text.trim() : "";
+      return text && !/^NONE\b/i.test(text) ? text : null;
+    },
+
     /** The call's language from the start (its title says "[DE]"): Meet's captions follow it. */
     async listenIn(l: Lang) {
       await setLanguage(l, false);
@@ -1936,6 +2005,7 @@ export function createAgent(o: AgentOptions) {
       await o.io.chat(
         [`Suggested agenda for ${topic}:`, ...items.map((x, i) => `${i + 1}. ${x}`)].join("\n")
       );
+      agendaList = items;
       log({ type: "agenda", items });
     },
 
@@ -2004,7 +2074,7 @@ export function createAgent(o: AgentOptions) {
         }
         if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
           toldTime = true;
-          void o.io.chat("About 5 minutes left in this meeting.").catch(() => {});
+          later(() => timeCheck());
         }
         if (
           o.endsAt !== undefined &&

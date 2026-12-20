@@ -35,7 +35,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import type { Mode } from "@features/meet/server/addressing";
-import { createAgent } from "@features/meet/server/agent";
+import { NOTES_PAGE, createAgent } from "@features/meet/server/agent";
 import { createBrainClient } from "@features/meet/server/brain";
 import { buildBrief, parseCommitments } from "@features/meet/server/brief";
 import { weatherLine } from "@features/meet/server/weather";
@@ -712,6 +712,13 @@ async function main() {
   await status(captions ? "in_call" : "stuck", captions ? undefined : "captions would not turn on");
   // in a call, every 2 minutes: AP shows "No signal" when these stop
   const beat = captions ? setInterval(() => void status("in_call"), 120_000) : undefined;
+  // a guest at any point of the call means no notes from it (fail closed: an unreadable page counts)
+  let guestsSeen = !!values.outsiders;
+  const guestWatch = setInterval(() => {
+    void meet.hasOutsiders().then((g) => {
+      if (g) guestsSeen = true;
+    });
+  }, 60_000);
   // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
   await meet.openChat().catch(() => {});
   // a meeting titled "[DE]", "(BS)", "auf Deutsch" is heard in that language from the start (20 Dec)
@@ -745,6 +752,7 @@ async function main() {
     clearInterval(ticker);
     clearInterval(watcher);
     clearInterval(beat);
+    clearInterval(guestWatch);
     await agent.idle();
     // Follow-up drafts for Eman to look over; never sent from here.
     const said = agent.history().map((u) => `${u.speaker}: ${u.text}`);
@@ -767,6 +775,32 @@ async function main() {
         return undefined;
       }
     })();
+    // its own notes of the call, below "Jarvis call notes" in Notion (20 Dec): team calls only (write-back
+    // on), never a test call, never with a guest seen at any point, never off the record
+    if (
+      url !== "new" &&
+      values["write-back"] &&
+      !guestsSeen &&
+      !(await meet.hasOutsiders().catch(() => true))
+    ) {
+      const notes = await agent.notes(values.topic ?? "Team call").catch(() => null);
+      if (notes) {
+        const day = new Date(startedAt).toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          timeZone: "Europe/Berlin",
+        });
+        await brain
+          .call("write_to_notion", {
+            parent: NOTES_PAGE,
+            title: `${values.topic ?? "Team call"}, ${day}`,
+            content: notes,
+          })
+          .then((r) => log({ type: "notes_filed", reply: String(r).slice(0, 160) }))
+          .catch((err: unknown) => log({ type: "notes_failed", error: String(err).slice(0, 200) }));
+      }
+    }
     if (url !== "new")
       await brain
         .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))

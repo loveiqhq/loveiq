@@ -19,7 +19,8 @@ export type Command =
   | { kind: "repeat" }
   | { kind: "shorter" }
   | { kind: "recap" }
-  | { kind: "language"; lang: Lang };
+  | { kind: "language"; lang: Lang }
+  | { kind: "no-notes" };
 export type Address =
   { addressed: false } | { addressed: true; request: string; command?: Command };
 
@@ -118,6 +119,10 @@ const COMMANDS: [RegExp, Command][] = [
     { kind: "repeat" },
   ],
   [/^(shorter|say it shorter|short version|in one sentence|too long|tldr)$/, { kind: "shorter" }],
+  [
+    /^(off the record|don ?t take notes|no notes|stop taking notes|keine notizen|bez biljeski|bez zapisnika)$/,
+    { kind: "no-notes" },
+  ],
   [
     /^(recap|a recap|give us a recap|sum (it |this |that )?up|summari[sz]e( (this|the) (meeting|call))?|what did we decide|zusammenfassung|fass zusammen|fasse zusammen|rezime|sazmi|rezimiraj)$/,
     { kind: "recap" },

@@ -148,6 +148,7 @@ function harness(
     prime: (brief: string, commitments?: Parameters<typeof agent.prime>[1]) =>
       agent.prime(brief, commitments),
     agenda: (topic: string, brief: string) => agent.agenda(topic, brief),
+    notes: (meeting: string) => agent.notes(meeting),
   };
 }
 
@@ -1095,6 +1096,79 @@ describe("meet agent: its face follows the call (visi, 20 Dec)", () => {
     await h.advance(2500);
     expect(h.said.join(" ")).toContain("I couldn't find");
     expect(h.events).toContain("feel unsure");
+  });
+});
+
+describe("meet agent: chairs the meeting in the chat (20 Dec)", () => {
+  it("names the agenda items not covered yet when 5 minutes are left", async () => {
+    const h = harness({
+      endsAt: 6 * 60_000,
+      answer: "1. Pricing test results\n2. Landing page copy",
+      check: '{"open": ["Landing page copy"]}',
+    });
+    await h.agenda("LoveIQ Sync", "brief");
+    h.caption("b1", "Mark", "The pricing test results look good, conversion went up.");
+    await h.advance(70_000);
+    expect(h.chats).toContain("About 5 minutes left. Not covered yet: Landing page copy.");
+  });
+
+  it("notes a decision in the chat as it is made, once", async () => {
+    const h = harness({ check: '{"decision": "Move the pricing test to January."}' });
+    h.caption("b1", "Mark", "Should we move the pricing test to January?");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "Yes, let's go with January then.");
+    await h.advance(2000);
+    expect(h.chats).toContain("Decision noted: Move the pricing test to January.");
+    h.caption("b3", "Mark", "Okay, agreed, January it is.");
+    await h.advance(60_000);
+    expect(h.chats.filter((c) => c.startsWith("Decision noted"))).toHaveLength(1);
+  });
+
+  it("leaves talk without a decision alone", async () => {
+    const h = harness({ check: '{"decision": null}' });
+    h.caption("b1", "Mark", "I wonder what the numbers will say next week.");
+    await h.advance(2000);
+    expect(h.checker.ask).not.toHaveBeenCalled();
+    expect(h.chats).toEqual([]);
+  });
+});
+
+describe("meet agent: its own notes of the call (20 Dec)", () => {
+  const talk = async (h: ReturnType<typeof harness>) => {
+    const lines = [
+      "Let's look at the pricing test first.",
+      "Conversion went up by two points last week.",
+      "Agreed, then we keep the new price for another week.",
+      "Eman, can you check the checkout errors?",
+      "Sure, I'll look at them tomorrow.",
+      "And the landing copy waits until January.",
+    ];
+    for (const [i, l] of lines.entries()) {
+      h.caption("n" + i, i % 2 ? "Eman" : "Mark", l);
+      await h.advance(2000);
+    }
+  };
+
+  it("writes notes from the call, with the decisions noted during it", async () => {
+    const h = harness({
+      check: '{"decision": "Keep the new price for another week."}',
+      deep: "Topics: pricing test, checkout errors.",
+    });
+    await talk(h);
+    const notes = await h.notes("LoveIQ Sync");
+    expect(notes).toBe("Topics: pricing test, checkout errors.");
+    const prompt = String(h.deep.ask.mock.calls.at(-1)![0]);
+    expect(prompt).toContain("Conversion went up by two points last week.");
+    expect(prompt).toContain("Keep the new price for another week.");
+  });
+
+  it("writes none off the record", async () => {
+    const h = harness({ deep: "Topics: pricing test." });
+    h.caption("b0", "Mark", "Jarvis, off the record please.");
+    await h.advance(1500);
+    expect(h.chats).toContain("Okay, no notes from this call.");
+    await talk(h);
+    expect(await h.notes("LoveIQ Sync")).toBeNull();
   });
 });
 
