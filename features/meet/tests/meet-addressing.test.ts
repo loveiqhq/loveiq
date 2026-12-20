@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseAddress } from "@features/meet/server/addressing";
+import { BOT_NAMES, nameOnly, parseAddress } from "@features/meet/server/addressing";
 
 const NAMES = ["jarvis"];
 
@@ -87,5 +87,35 @@ describe("meet addressing: recap", () => {
   it("hears a request for a recap", () => {
     expect(parseAddress("Jarvis, recap", NAMES)).toMatchObject({ command: { kind: "recap" } });
     expect(parseAddress("Jarvis, sum it up", NAMES)).toMatchObject({ command: { kind: "recap" } });
+  });
+});
+
+describe("meet addressing: the name as Meet's captions cut or spell it (20 Dec full suite)", () => {
+  it("takes a cut-off name that opens the sentence", () => {
+    expect(parseAddress("Jar. What do you think about this page?", BOT_NAMES)).toEqual({
+      addressed: true,
+      request: "What do you think about this page?",
+    });
+  });
+
+  it("does not take the word jar anywhere else", () => {
+    expect(parseAddress("Jar of honey for the office", BOT_NAMES).addressed).toBe(false);
+    expect(parseAddress("I broke the jar. Sorry.", BOT_NAMES).addressed).toBe(false);
+  });
+
+  it("hears the Serbian captions' Đarvić", () => {
+    expect(parseAddress("đarvić Koliko smo izvještaja prodali prošlog mjeseca", BOT_NAMES)).toEqual(
+      {
+        addressed: true,
+        request: "Koliko smo izvještaja prodali prošlog mjeseca",
+      }
+    );
+  });
+
+  it("knows a line that only calls it", () => {
+    for (const s of ["Jar.", "Jarvis.", "Hey Jarvis,", "Džarvis", "Đar."])
+      expect(nameOnly(s, BOT_NAMES)).toBe(true);
+    for (const s of ["Jarvis, how many", "Jargon.", "Ja.", "Okay."])
+      expect(nameOnly(s, BOT_NAMES)).toBe(false);
   });
 });

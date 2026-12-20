@@ -326,3 +326,37 @@ describe("meet transcript: a sentence left open waits longer", () => {
     expect(t.tick(1600).map((u) => u.text)).toEqual(["Jarvis, how many?"]);
   });
 });
+
+describe("meet transcript: the bot's name alone opens a turn (20 Dec full suite)", () => {
+  it("waits for the question after a name Meet cut short, however sure the end-of-turn model is", () => {
+    // "Jar." went out alone in 200 ms and the question after it lost its name
+    const t = createTranscript({
+      settleMs: 900,
+      questionSettleMs: 450,
+      endOfTurn: () => 0.99,
+      opensTurn: (words) => /^jar\W*$/i.test(words),
+    });
+    t.push(snap("b1", "Sam", "Jar.", 0));
+    expect(t.tick(300)).toEqual([]);
+    t.push(snap("b1", "Sam", "Jar. What do you think about this page?", 900));
+    expect(t.tick(1200).map((u) => u.text)).toEqual(["Jar. What do you think about this page?"]);
+  });
+
+  it("still lets the name go out alone when nothing follows", () => {
+    const t = createTranscript({ settleMs: 900, opensTurn: (words) => /^jarvis\W*$/i.test(words) });
+    t.push(snap("b1", "Sam", "Jarvis.", 0));
+    expect(t.tick(1000)).toEqual([]);
+    expect(t.tick(1700).map((u) => u.text)).toEqual(["Jarvis."]);
+  });
+
+  it("waits on an article Meet closed with a question mark", () => {
+    // "what's the?" was answered as a whole question; "weather in Sarajevo tomorrow?" followed
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450, endOfTurn: () => 0.99 });
+    t.push(snap("b1", "Sam", "Jarvis, what's the?", 0));
+    expect(t.tick(500)).toEqual([]);
+    t.push(snap("b1", "Sam", "Jarvis, what's the weather in Sarajevo tomorrow?", 1100));
+    expect(t.tick(1400).map((u) => u.text)).toEqual([
+      "Jarvis, what's the weather in Sarajevo tomorrow?",
+    ]);
+  });
+});

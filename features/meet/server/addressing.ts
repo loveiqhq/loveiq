@@ -92,6 +92,22 @@ export function isName(word: string, names: readonly string[]): boolean {
   return names.some((n) => w === n || (w.length >= 5 && w[0] === n[0] && editDistance(w, n) <= 1));
 }
 
+/** The bot's name as Meet's English, German and Serbian captions write it ("Džarvis", "Đarvić"). */
+export const BOT_NAMES = ["jarvis", "dzarvis", "đarvis"];
+
+/** The start of a name, as Meet shows it before the rest arrives ("Jar.", 20 Dec full suite). */
+function cutName(word: string, names: readonly string[]): boolean {
+  const w = norm(word);
+  return w.length >= 3 && names.some((n) => n !== w && n.startsWith(w));
+}
+
+/** A line that only calls the bot: greetings and its name, or the start of it ("Hey Jar."). */
+export function nameOnly(text: string, names: readonly string[]): boolean {
+  const words = [...text.matchAll(/[\p{L}\p{N}'’]+/gu)].map((m) => m[0]);
+  const named = (w: string) => isName(w, names) || cutName(w, names);
+  return words.some(named) && words.every((w) => named(w) || GREETINGS.has(norm(w)));
+}
+
 const MODE_WORDS: [RegExp, Mode][] = [
   [/^(answer|answering|question|questions)$/, "answer"],
   [/^(correct|correction|corrections|fact check|fact checking)$/, "correct"],
@@ -161,7 +177,14 @@ export function parseAddress(text: string, names: readonly string[]): Address {
     start: m.index!,
     end: m.index! + m[0].length,
   }));
-  const i = tokens.findIndex((t) => isName(t.w, names));
+  // a name Meet cut short counts where it opens the sentence ("Jar. What do you think…", 20 Dec)
+  const i = tokens.findIndex(
+    (t, k) =>
+      isName(t.w, names) ||
+      (cutName(t.w, names) &&
+        tokens.slice(0, k).every((x) => GREETINGS.has(norm(x.w))) &&
+        /^[.,!?…]/.test(text.slice(t.end)))
+  );
   if (i < 0) return { addressed: false };
   const tok = tokens[i]!;
   const before = text.slice(0, tok.start);

@@ -35,6 +35,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import type { Mode } from "@features/meet/server/addressing";
+import { BOT_NAMES } from "@features/meet/server/addressing";
 import { NOTES_PAGE, createAgent } from "@features/meet/server/agent";
 import { createBrainClient } from "@features/meet/server/brain";
 import { buildBrief, parseCommitments } from "@features/meet/server/brief";
@@ -645,7 +646,7 @@ async function main() {
     drafts: !values["no-drafts"],
     mode,
     // "Džarvis": how Bosnian captions write it (and its "Džarvise" when called)
-    names: ["jarvis", "dzarvis"],
+    names: BOT_NAMES,
     debug: existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")),
     occasion: (n: string) => occasionFor(n, new Date(), occasions),
     // Meet labels the bot's own captions and chat "You". Its account name is not a self label: someone on

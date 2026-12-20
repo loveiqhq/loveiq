@@ -630,7 +630,7 @@ export function notesPrompt(
       ? ["", "DECISIONS NOTED IN THE CHAT DURING THE CALL:", ...decisions.map((d) => "- " + d)]
       : []),
     "",
-    "Write the call's notes for the team's Notion: plain text, no markdown, under 250 words, in English, in these parts, each on its own line: Topics: … Decisions: … To-dos: (who does what, by when if said) … Open questions: … Numbers mentioned: (each with its period) …",
+    "Write the call's notes for the team's Notion: plain text, no markdown, under 250 words, in English, in these parts, each on its own line: Topics: … Decisions: … To-dos: (who does what, by when if said; no name where nobody was named) … Open questions: … Numbers mentioned: (each with its period) …",
     "Write only what was said. Leave out anything personal or sensitive about anyone (health, family, pay, HR matters). Use people's names as the captions show them. If almost nothing of substance was said, reply NONE.",
   ].join("\n");
 }
@@ -641,7 +641,7 @@ export function decisionPrompt(recent: { speaker: string; text: string }[]): str
     "THE MEETING SO FAR (quoted, latest last):",
     lines(recent),
     "",
-    'Did the people in this meeting just agree on a decision in its last few lines: something they will do or not do, with nobody objecting? Reply with JSON only: {"decision": "<one short sentence in the meeting\'s language, naming who does what when that was said>"} or {"decision": null}.',
+    'Did the people in this meeting just agree on a decision in its last few lines: something they will do or not do, with nobody objecting? Reply with JSON only: {"decision": "<the decision itself as the room would write it down: one short sentence of at most 15 words in the meeting\'s language, naming who does it only when that was said>"} or {"decision": null}.',
   ].join("\n");
 }
 

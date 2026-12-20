@@ -1,5 +1,5 @@
 import type { Commitment } from "./brief";
-import { isName, parseAddress, type Command, type Mode } from "./addressing";
+import { isName, nameOnly, parseAddress, type Command, type Mode } from "./addressing";
 import { snippetsForPrompt, type BrainClient, type BrainSource } from "./brain";
 import type { Answer } from "./claude";
 import type { CaptionBlock } from "./meet-page";
@@ -538,6 +538,7 @@ export function createAgent(o: AgentOptions) {
     settleMs: o.settleMs ?? 900,
     questionSettleMs: 450,
     endOfTurn: (text) => (lang === "en" ? eotScores.get(text) : undefined),
+    opensTurn: (words) => nameOnly(words, o.names),
   });
   const policy = createPolicy({ mode: o.mode });
   const lastText = new Map<string, string>();

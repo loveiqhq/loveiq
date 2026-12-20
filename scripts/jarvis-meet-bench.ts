@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { BOT_NAMES } from "@features/meet/server/addressing";
 import { createAgent } from "@features/meet/server/agent";
 import { createBrainClient } from "@features/meet/server/brain";
 import { buildBrief, parseCommitments } from "@features/meet/server/brief";
@@ -149,7 +150,7 @@ async function main() {
     deep,
     thinker,
     mode: "answer",
-    names: ["jarvis", "dzarvis"],
+    names: BOT_NAMES,
     selfLabels: ["You"],
     log: (e) => void events.push(e),
   });
@@ -177,6 +178,9 @@ async function main() {
   }[] = [];
   let n = 0;
   for (const c of cases) {
+    // a pause between cases: each question runs heavy queries on the production database, and
+    // a burst of them set off its low-memory alarm (20 Dec)
+    if (n) await sleep(20_000);
     const lang = c.lang ?? "en";
     await agent.listenIn(lang);
     const speaker = "Bench " + ++n;

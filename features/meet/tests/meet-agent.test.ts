@@ -222,7 +222,8 @@ describe("meet agent: answers when its name is said", () => {
   it("asks back when it only hears its name, then answers the next sentence", async () => {
     const h = harness();
     h.caption("b1", "Mark", "Jarvis?");
-    await h.advance(1500);
+    // a name alone waits 1.6 s for the question that usually follows it (20 Dec full suite)
+    await h.advance(2000);
     expect(h.said).toEqual(["Yes?"]);
     h.stopTalking();
     h.caption("b2", "Mark", "how many reports did we sell?");
@@ -1091,7 +1092,7 @@ describe("meet agent: its face follows the call (visi, 20 Dec)", () => {
   it("warms to a hello and to thanks", async () => {
     const h = harness();
     h.caption("b1", "Mark", "Hello Jarvis");
-    await h.advance(1500);
+    await h.advance(2000);
     expect(h.said.join(" ")).toBe("Hi! What can I do for you?");
     expect(h.events).toContain("feel warm");
   });

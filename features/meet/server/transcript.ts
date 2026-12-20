@@ -133,11 +133,12 @@ const VOICE_QUIET_MS = 400;
 const NOISY_ROOM_MS = 2_500;
 /**
  * A turn that stops on a word nobody ends on ("How's", "the", "to", "Jarvis,"), or on a question mark
- * after "many" or "last" (Meet's guess while the sentence goes on), waits longer for the rest: Meet
- * showed "How's" and "how many?" for a second mid-sentence (19 Dec self-tests).
+ * after "many", "last" or an article (Meet's guess while the sentence goes on), waits longer for the
+ * rest: Meet showed "How's" and "how many?" for a second mid-sentence (19 Dec self-tests), and "what's
+ * the?" before "weather in Sarajevo tomorrow?" (20 Dec).
  */
 const OPEN_END =
-  /(?:,|\b(?:the|a|an|to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if|every|each)|\w['’](?:s|re|ve|ll|d|m))\s*$|\b(?:my|your|our|their|many|last)\W*\s*$/i;
+  /(?:,|\b(?:to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if)|\w['’](?:s|re|ve|ll|d|m))\s*$|\b(?:the|a|an|every|each|my|your|our|their|many|last)\W*\s*$/i;
 /** The same in German and Bosnian: an article, a joining word or a preposition left at the end (20 Dec). */
 const OPEN_END_DE_BS =
   /(?:^|[\s,])(?:der|die|das|den|dem|des|ein|eine|einen|einem|einer|und|oder|aber|weil|dass|wenn|ob|zu|von|mit|für|auf|bei|über|nach|vom|zum|zur|unser|unsere|i|ili|ali|jer|da|u|na|za|sa|od|o|po|kod|prema|koji|koja|koje|kao|što|šta|naš|naša)\s*$/iu;
@@ -161,6 +162,9 @@ export function createTranscript(opts: {
   questionSettleMs?: number;
   /** The end-of-turn model's score for exactly these words, once it has one. */
   endOfTurn?: (text: string) => number | undefined;
+  /** Words that only open a turn, however finished they look (the bot's name alone, "Jar."): they
+   *  wait as a dangling word does, for the question after them (20 Dec full suite). */
+  opensTurn?: (words: string) => boolean;
 }) {
   const blocks = new Map<string, Block>();
   const done: Utterance[] = [];
@@ -251,8 +255,10 @@ export function createTranscript(opts: {
           if (now - b.changedAt > FORGET_AFTER_MS) blocks.delete(id);
           continue;
         }
-        const openEnd = OPEN_END.test(b.text) || OPEN_END_DE_BS.test(b.text);
-        const eot = openEnd ? undefined : opts.endOfTurn?.(newWords(b.emitted, b.text));
+        const words = newWords(b.emitted, b.text);
+        const openEnd =
+          OPEN_END.test(b.text) || OPEN_END_DE_BS.test(b.text) || !!opts.opensTurn?.(words);
+        const eot = openEnd ? undefined : opts.endOfTurn?.(words);
         const settle = openEnd
           ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
           : eot !== undefined && eot >= EOT_DONE
