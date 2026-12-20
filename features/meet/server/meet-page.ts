@@ -50,6 +50,8 @@ type Jm = {
   autoAdmit: (on: boolean) => void;
   dump: () => string | null;
   voice: () => { quietMs: number; speakingMs: number; peak: number } | null;
+  offRecord: (on: boolean) => void;
+  tag: (text: string, seconds: number | null) => void;
 };
 
 const DENIED =
@@ -241,7 +243,7 @@ export async function openMeet(o: MeetPageOptions) {
     url: () => page.url(),
 
     /** Open the meeting and join, waiting to be let in. */
-    async join(waitMs = 5 * 60_000): Promise<"joined" | "denied" | "timeout"> {
+    async join(waitMs = 5 * 60_000): Promise<"joined" | "denied" | "timeout" | "signed_out"> {
       await page.goto(o.url === "new" ? "https://meet.google.com/new" : o.url, {
         waitUntil: "domcontentloaded",
       });
@@ -265,12 +267,17 @@ export async function openMeet(o: MeetPageOptions) {
           o.log(`join refused by Meet: "${refused[0]}"`);
           return "denied";
         }
+        // signed out: Meet asks for a name as it does a guest's. An anonymous "Jarvis (AI)" would knock
+        // on the call and its notes and guest checks would be wrong, so it stops and says so (20 Dec)
+        if (
+          await isVisible(
+            'button:has-text("Continue as guest"), input[aria-label="Your name"], input[placeholder="Your name"]'
+          )
+        ) {
+          o.log("join: Meet asks for a name, so the bot's Google sign-in is gone");
+          return "signed_out";
+        }
         if (!asked) {
-          await clickIfVisible('button:has-text("Continue as guest")');
-          const name = page
-            .locator('input[aria-label="Your name"], input[placeholder="Your name"]')
-            .first();
-          if (await name.isVisible().catch(() => false)) await name.fill(o.botName).catch(() => {});
           await clickIfVisible('[aria-label="Turn on camera"]');
           await clickIfVisible('[aria-label="Turn on microphone"]');
           // Already in this call on another device: Meet offers "Join here too" (never "Switch here").
@@ -537,6 +544,21 @@ export async function openMeet(o: MeetPageOptions) {
         .evaluate(([s, c]) => (window as unknown as { __jm: Jm }).__jm.show(s, c), [
           state,
           card ?? null,
+        ] as const)
+        .catch(() => {});
+    },
+    /** "Off the record" in a corner of its tile while it takes no notes (20 Dec). */
+    async offRecord(on: boolean): Promise<void> {
+      await page
+        .evaluate((v) => (window as unknown as { __jm: Jm }).__jm.offRecord(v), on)
+        .catch(() => {});
+    },
+    /** A small line on its tile for a while: where a number came from (20 Dec). */
+    async tag(text: string, seconds?: number): Promise<void> {
+      await page
+        .evaluate(([t, s]) => (window as unknown as { __jm: Jm }).__jm.tag(t, s), [
+          text,
+          seconds ?? null,
         ] as const)
         .catch(() => {});
     },

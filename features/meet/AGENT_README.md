@@ -60,6 +60,9 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   for Bosnian) follow the call's language. Meet's speech translation could detect languages by itself, but
   needs the organiser's plan, each speaker's consent and stops after 90 minutes. Sources:
   `research_notes/Jarvis multilingual hearing` (Eman's machine).
+- **Batch of 20 Dec afternoon:** "Jarvis, park that" (or "park the …") keeps a topic for later: listed at the end and in the notes. "Jarvis, what did I miss?" posts what was said before the asker joined (never with a guest). "Note that as a decision" and "make that a task for …" now ask first and save only on the same person's yes, and never with someone from outside on the call. Its tile shows "Off the record" while it takes no notes, the dashboard and period under a number answer, the agenda when it's suggested and what isn't covered at 5 minutes left. The recap at the end is followed by its first two lines out loud.
+- **Claude seats:** every `~/.config/jarvis-meet/claude-token.*` file is another seat. A session whose seat is used up asks the same question again on the next one.
+- **A lost sign-in:** when Meet asks for a name, the bot's Google sign-in is gone: it stops and AP alerts ("its Google sign-in is gone"). After every passing self-test the profile is copied to `chrome-profile.backup`. To restore: stop `org.loveiq.jarvis-meet`, then `rm -rf ~/.config/jarvis-meet/chrome-profile && cp -R ~/.config/jarvis-meet/chrome-profile.backup ~/.config/jarvis-meet/chrome-profile`, and run the quick self-test from its LaunchAgent (never Chrome over SSH: the keychain isn't there).
 - `server/addressing.ts`: is the bot being spoken to, and is it a command.
 - `server/policy.ts`: when a correction may be said: two turns for the group to fix it,
   2 s of silence, 3 minutes between interruptions, at most 5 a call; stop after 0.5 s of

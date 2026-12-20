@@ -71,6 +71,12 @@ const FILLER = new Set<string>([
   ...Object.values(THINK_FILLERS_BY_LANG).flat(),
 ]);
 const secret = (n: string) => readFileSync(join(DIR, n), "utf8").trim();
+/** Every other Claude seat on this Mac (claude-token.*): a session moves on when one is used up. */
+const claudeSeats = () =>
+  readdirSync(DIR)
+    .filter((f) => /^claude-token\.\w/.test(f))
+    .sort()
+    .map((f) => secret(f));
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
   return s.length ? s[Math.floor(s.length / 2)]! : 0;
@@ -87,16 +93,19 @@ async function main() {
   const env = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") };
   const today = new Date().toISOString().slice(0, 10);
   const answerer = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: answerSystemPrompt(today),
     env,
     model: "haiku",
   });
   const checker = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: reviewerSystemPrompt(),
     env,
     model: "haiku",
   });
   const deep = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: reviewerSystemPrompt(),
     env,
     model: "sonnet",
@@ -106,6 +115,7 @@ async function main() {
   const mcpConfig = join(DIR, "mcp-brain.json");
   const thinker = existsSync(mcpConfig)
     ? createClaudeSession({
+        seats: claudeSeats(),
         systemPrompt: thinkerSystemPrompt(today),
         env,
         model: "sonnet",

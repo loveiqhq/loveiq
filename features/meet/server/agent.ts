@@ -6,6 +6,7 @@ import type { CaptionBlock } from "./meet-page";
 import { parsePeriod, periodBefore } from "./period";
 import { createPolicy, type Delivery } from "./policy";
 import {
+  catchUpPrompt,
   whatIfPrompt,
   deeperPrompt,
   missingFigures,
@@ -110,6 +111,10 @@ export interface MeetIO {
   captionLanguage?(lang: Lang): Promise<boolean>;
   /** Take any card (a chart, evidence) off its tile at once. */
   clearCard?(): Promise<void>;
+  /** "Off the record" on its tile while it takes no notes (20 Dec). */
+  offRecord?(on: boolean): Promise<void>;
+  /** A small line on its tile for a while, the source of a number ("AP dashboard · Nov 2026"). */
+  tag?(text: string, seconds?: number): Promise<void>;
 }
 
 export interface Asker {
@@ -184,6 +189,12 @@ const NUMBER_QUESTION =
 const REVIEW_EVERY_MS = 6_000;
 const PREFETCH_FRESH_MS = 20_000;
 const AWAIT_FOLLOW_UP_MS = 8_000;
+/** A save is offered this long: only its asker's yes in that time saves it (20 Dec). */
+const WRITEBACK_YES_MS = 60_000;
+/** "What did I miss?" from someone here from the start: the last this long. */
+const CATCH_UP_MS = 10 * 60_000;
+const CATCH_UP =
+  /\b(?:what did i miss|what have i missed|catch me up|fill me in|was hab(?:e)? ich verpasst|[sš]ta sam propustio|sto sam propustio)\b/i;
 /** The rest of a question Meet cut in two comes this soon after its first half (2.6 s seen, 20 Dec). */
 const CONTINUE_MS = 4_000;
 const MIN_REVIEW_WORDS = 5;
@@ -384,6 +395,24 @@ const squashWords = (s: string) =>
 const MAX_DEEPER = 3;
 /** The pseudo-source holding the dashboard numbers; no brain record has this id. */
 const NUMBERS_ID = "ap/business-numbers";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "AP dashboard, 2026-11-01 to 2026-11-30" as its tile says it: "Nov 2026", or "1 Nov – 20 Dec 2026". */
+export function periodLabel(title: string): string {
+  const m = /(\d{4})-(\d{2})-(\d{2}) to (\d{4})-(\d{2})-(\d{2})/.exec(title);
+  if (!m) return "last 30 days";
+  const [y1, m1, d1, y2, m2, d2] = m.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const mon = (k: number) => MONTHS[k - 1] ?? "";
+  if (y1 === y2 && m1 === m2 && d1 === 1 && d2 === new Date(Date.UTC(y2, m2, 0)).getUTCDate())
+    return `${mon(m1)} ${y1}`;
+  return `${d1} ${mon(m1)}${y1 !== y2 ? " " + y1 : ""} – ${d2} ${mon(m2)} ${y2}`;
+}
 /**
  * Where the team can open a record (20 Dec): its own link when anyone on the team can open it
  * (Notion, Slack, Drive, our site), AP for the numbers; never a mailbox link, which opens only
@@ -647,6 +676,12 @@ export function createAgent(o: AgentOptions) {
   let pendingShare: { draft: Draft; until: number } | null = null;
   /** "Shall I add them?": the call's to-dos and decisions, waiting for a yes. */
   let pendingFollowUps: { f: FollowUps; until: number } | null = null;
+  /** "Shall I record this?": saved only on its asker's yes (20 Dec). */
+  let pendingWriteback: { speaker: string; item: Writeback; until: number } | null = null;
+  /** Topics parked for later ("Jarvis, park that"): listed at the end and in the notes. */
+  const parked: string[] = [];
+  /** When each person joined (Meet's notice), for "what did I miss?". */
+  const joinedAt = new Map<string, number>();
   /** The question in hand until its answer begins: the rest of it, if Meet cut it in two, joins it. */
   let asking: { id: number; speaker: string; request: string; at: number; begun: boolean } | null =
     null;
@@ -976,6 +1011,7 @@ export function createAgent(o: AgentOptions) {
     // the first half of a question whose rest came: its answer is dropped (20 Dec)
     const gone = () => id !== undefined && dropped.has(id);
     if (gone()) return;
+    if (CATCH_UP.test(request)) return void (await catchUp(speaker));
     // Guests on the call: general questions get a general answer; company ones get nothing.
     const [guests, muted] = await Promise.all([
       o.io.hasOutsiders?.().catch(() => true) ?? false,
@@ -1233,6 +1269,10 @@ export function createAgent(o: AgentOptions) {
                 : "")
           )
           .catch((err: unknown) => log({ type: "chat_failed", error: String(err).slice(0, 160) }));
+      // the dashboard and its period under a number answer, on its tile (20 Dec)
+      const dash = cited.find((s) => s.id === NUMBERS_ID);
+      if (dash && !guests)
+        void o.io.tag?.(`AP dashboard · ${periodLabel(dash.title)}`, 15)?.catch(() => {});
       if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
       if (!guests && !smallTalk) {
         // the thinker's figures come from its own lookups, which this check can't see (20 Dec)
@@ -1493,7 +1533,27 @@ export function createAgent(o: AgentOptions) {
       await setLanguage(c.lang);
     } else if (c.kind === "no-notes") {
       offRecord = true;
+      void o.io.offRecord?.(true)?.catch(() => {});
       await o.io.chat("Okay, no notes from this call.");
+      log({ type: "off_record" });
+    } else if (c.kind === "park") {
+      // the topic it names, or the last thing said that wasn't to Jarvis
+      const topic =
+        c.topic ??
+        transcript
+          .history()
+          .filter(
+            (u) => !isSelf(u.speaker) && !pausedAt(u) && !parseAddress(u.text, o.names).addressed
+          )
+          .at(-1)
+          ?.text.slice(0, 160);
+      if (!topic) {
+        await o.io.chat("Nothing to park yet.");
+        return;
+      }
+      parked.push(topic);
+      await o.io.chat(`Parked for later: ${topic}`);
+      log({ type: "parked", topic });
     } else {
       policy.setMode(c.mode);
       await o.io.chat(MODE_LINES[c.mode]);
@@ -1517,6 +1577,7 @@ export function createAgent(o: AgentOptions) {
         .catch(() => null);
       open = a && !a.isError ? parseOpenItems(a.text, agendaList) : [];
     }
+    if (open.length) show(tileState, { title: "Not covered yet", lines: open.slice(0, 5) });
     await o.io
       .chat(
         open.length
@@ -1600,32 +1661,92 @@ export function createAgent(o: AgentOptions) {
       await o.io.chat("Saving decisions and tasks is switched off for now.");
       return;
     }
+    // never with someone from outside on the call (fail closed), and only on its asker's yes (20 Dec)
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      await o.io.chat("Someone from outside LoveIQ is on this call, so I won't save that now.");
+      return;
+    }
     const said = recent()
       .map((l) => `${l.speaker}: ${l.text}`)
       .join("\n");
     const ask = async (q: string) => (await o.answerer.ask(`${said}\n\n${q}`)).text.trim();
-    if (wb.kind === "decision") {
-      const decision =
-        wb.text ||
-        (await ask(
-          "State the decision just made as one plain sentence someone would recognise months later. Reply with only that sentence."
-        ));
-      await o.brain.call("record_decision", { decision, actor: speaker });
-      await o.io.chat(`Recorded as a decision: ${decision}`);
+    const item: Writeback =
+      wb.kind === "decision"
+        ? {
+            kind: "decision",
+            text:
+              wb.text ||
+              (await ask(
+                "State the decision just made as one plain sentence someone would recognise months later. Reply with only that sentence."
+              )),
+          }
+        : {
+            kind: "task",
+            owner: wb.owner,
+            text:
+              wb.text ||
+              (await ask(
+                `Name the task just agreed for ${wb.owner} as a short title. Reply with only the title.`
+              )),
+          };
+    pendingWriteback = { speaker, item, until: now() + WRITEBACK_YES_MS };
+    await o.io.chat(
+      item.kind === "decision"
+        ? `Shall I record this decision: "${item.text}"? Say yes to save it.`
+        : `Shall I add this to the Board for ${item.owner}: "${item.text}"? Say yes to add it.`
+    );
+    if (voiced()) await sayAll("Shall I save that? Say yes.");
+    log({ type: "writeback_offered", kind: item.kind });
+  }
+
+  async function saveWriteback(speaker: string, item: Writeback) {
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      await o.io.chat("Someone from outside LoveIQ is on this call, so I won't save that now.");
+      return;
+    }
+    if (item.kind === "decision") {
+      await o.brain.call("record_decision", { decision: item.text, actor: speaker });
+      await o.io.chat(`Recorded as a decision: ${item.text}`);
     } else {
-      const title =
-        wb.text ||
-        (await ask(
-          `Name the task just agreed for ${wb.owner} as a short title. Reply with only the title.`
-        ));
-      const url = await addTask(title, wb.owner);
+      const url = await addTask(item.text, item.owner);
       await o.io.chat(
         url === null
-          ? `I couldn't add that to the Board, so it's only here: ${title} (for ${wb.owner}).`
-          : `Added to the Board: ${title} (for ${wb.owner}).${url ? " " + url : ""}`
+          ? `I couldn't add that to the Board, so it's only here: ${item.text} (for ${item.owner}).`
+          : `Added to the Board: ${item.text} (for ${item.owner}).${url ? " " + url : ""}`
       );
     }
-    log({ type: "writeback", kind: wb.kind });
+    log({ type: "writeback", kind: item.kind });
+  }
+
+  /** "What did I miss?": what was said before the asker joined; never with guests (20 Dec). */
+  async function catchUp(speaker: string) {
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      await o.io.chat("I'll leave the catch-up for the team.");
+      return;
+    }
+    const since = joinedAt.get(speaker.toLowerCase());
+    const before = transcript
+      .history()
+      .filter(
+        (u) =>
+          !isSelf(u.speaker) &&
+          !pausedAt(u) &&
+          (since === undefined ? now() - u.endedAt <= CATCH_UP_MS : u.startedAt < since)
+      )
+      .filter((u) => !(u.speaker === speaker && CATCH_UP.test(u.text)))
+      .map((u) => ({ speaker: u.speaker, text: u.text }));
+    if (!before.length) {
+      await o.io.chat("You haven't missed anything yet.");
+      log({ type: "catch_up", speaker, lines: 0 });
+      return;
+    }
+    show("thinking");
+    const a = await o.answerer.ask(catchUpPrompt(speaker, before.slice(-60)));
+    show("listening");
+    if (a.isError || !a.text.trim()) return;
+    for (const chunk of chatChunks(a.text.trim())) await o.io.chat(chunk);
+    if (voiced()) await sayAll("I've put a catch-up in the chat.");
+    log({ type: "catch_up", speaker, lines: before.length });
   }
 
   async function offerWork(speaker: string, request: string) {
@@ -1830,6 +1951,18 @@ export function createAgent(o: AgentOptions) {
     if (a.isError) return;
     for (const chunk of chatChunks(a.text)) await o.io.chat(chunk);
     if (why === "asked" && voiced()) await sayAll("I've put a recap in the chat.");
+    if (why === "end" && parked.length)
+      await o.io.chat(`Parked for later: ${parked.join("; ")}`).catch(() => {});
+    // the end of the meeting: the recap's first two lines, said in a few seconds (20 Dec)
+    if (why === "end" && voiced() && !(await o.io.hasOutsiders?.().catch(() => true))) {
+      const first = a.text
+        .split("\n")
+        .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((l) => l.replace(/[.!?…]?$/, "."));
+      if (first.length) await sayAll("Before we finish: " + first.join(" "));
+    }
     log({ type: "recap", why });
     // what was agreed goes on the Board and in the decision log, once someone says yes (19 Dec)
     if (o.writeback && !(await o.io.hasOutsiders?.().catch(() => true))) await offerFollowUps(said);
@@ -2034,6 +2167,22 @@ export function createAgent(o: AgentOptions) {
       if (NO_ONLY.test(reply)) {
         pendingWork = null;
         later(() => sayOrChat("Okay, I'll leave it."));
+        return;
+      }
+    }
+    // "Shall I record this decision?": a yes or a no from the person who asked (20 Dec)
+    if (pendingWriteback && t > pendingWriteback.until) pendingWriteback = null;
+    if (pendingWriteback && !paused && u.speaker === pendingWriteback.speaker) {
+      const reply = bare(u.text);
+      if (YES_ONLY.test(reply)) {
+        const w = pendingWriteback;
+        pendingWriteback = null;
+        later(() => saveWriteback(w.speaker, w.item));
+        return;
+      }
+      if (NO_ONLY.test(reply)) {
+        pendingWriteback = null;
+        later(() => o.io.chat("Okay, not saved."));
         return;
       }
     }
@@ -2267,7 +2416,7 @@ export function createAgent(o: AgentOptions) {
       if (offRecord || guestsSeen || said.filter((u) => !isSelf(u.speaker)).length < 6) return null;
       // a fresh session when given one: the call's own sessions have heard what was said in a pause
       const a = await (asker ?? o.deep ?? o.answerer)
-        .ask(notesPrompt(meeting, said, noted))
+        .ask(notesPrompt(meeting, said, noted, parked))
         .catch(() => null);
       const text = a && !a.isError ? a.text.trim() : "";
       return text && !/^NONE\b/i.test(text) ? text : null;
@@ -2282,6 +2431,7 @@ export function createAgent(o: AgentOptions) {
     onJoined(name: string, at: number) {
       const n = name.trim();
       if (!n || gone || isSelf(n)) return;
+      if (!joinedAt.has(n.toLowerCase())) joinedAt.set(n.toLowerCase(), at);
       seen.add(n.toLowerCase());
       if (greeted.has(n.toLowerCase())) return;
       arrivals.push({ name: n, at });
@@ -2328,6 +2478,7 @@ export function createAgent(o: AgentOptions) {
         [`Suggested agenda for ${topic}:`, ...items.map((x, i) => `${i + 1}. ${x}`)].join("\n")
       );
       agendaList = items;
+      show(tileState, { title: "Agenda", lines: items });
       log({ type: "agenda", items });
     },
 

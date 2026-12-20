@@ -1,4 +1,4 @@
-import { FILLERS, followUpPrompt } from "@features/meet/server/prompts";
+import { FILLERS, READ_TOOLS, followUpPrompt } from "@features/meet/server/prompts";
 import { describe, expect, it, vi } from "vitest";
 import { BOARD, createAgent } from "@features/meet/server/agent";
 import type { Mode } from "@features/meet/server/addressing";
@@ -86,6 +86,12 @@ function harness(
     clearCard: vi.fn(async () => {
       events.push("clear card");
     }),
+    offRecord: vi.fn(async (on: boolean) => {
+      events.push(on ? "off record" : "on record");
+    }),
+    tag: vi.fn(async (text: string) => {
+      events.push("tag " + text);
+    }),
     captionLanguage: vi.fn(async (lang: string) => {
       events.push("captions " + lang);
       return o.captionLanguage ?? true;
@@ -157,6 +163,7 @@ function harness(
     logs,
     caption: (id: string, speaker: string, text: string) =>
       agent.onCaptions([{ id, speaker, text }], t),
+    join: (name: string) => agent.onJoined(name, t),
     advance: async (ms: number) => {
       const end = t + ms;
       while (t < end) {
@@ -654,6 +661,11 @@ describe("meet agent: decisions, tasks and research, only when write-back is on"
     const h = harness({ writeback: true });
     h.caption("b1", "Mark", "Jarvis, note that as a decision: we test 3.99 next week");
     await h.advance(2000);
+    // it asks first, and saves only on the same person's yes (20 Dec)
+    expect(writes(h)).toEqual([]);
+    expect(h.chats.at(-1)).toContain('Shall I record this decision: "we test 3.99 next week"?');
+    h.caption("b2", "Mark", "Yes.");
+    await h.advance(2000);
     expect(writes(h)).toEqual([
       ["record_decision", { decision: "we test 3.99 next week", actor: "Mark" }],
     ]);
@@ -667,6 +679,11 @@ describe("meet agent: decisions, tasks and research, only when write-back is on"
         ? "Created in Board: draft the price email\nhttps://app.notion.com/p/t1\nid: t1"
         : "") as never);
     h.caption("b1", "Mark", "Jarvis, add a task for Eman: draft the price email");
+    await h.advance(2000);
+    expect(h.chats.at(-1)).toContain(
+      'Shall I add this to the Board for Eman: "draft the price email"?'
+    );
+    h.caption("b2", "Mark", "Yes, please.");
     await h.advance(2000);
     const [call] = writes(h);
     expect(call?.[0]).toBe("write_to_notion");
@@ -688,6 +705,8 @@ describe("meet agent: decisions, tasks and research, only when write-back is on"
       return "";
     }) as never);
     h.caption("b1", "Mark", "Jarvis, add a task for Eman: draft the price email");
+    await h.advance(2000);
+    h.caption("b2", "Mark", "Yes.");
     await h.advance(2000);
     expect(h.chats.at(-1)).toBe(
       "I couldn't add that to the Board, so it's only here: draft the price email (for Eman)."
@@ -1928,5 +1947,162 @@ describe("meet agent: sales by plan for a question about what was sold (20 Dec)"
       .filter((c: unknown[]) => c[0] === "get_business_numbers")
       .map((c: unknown[]) => c[1]);
     expect(asked.some((a) => "group_by" in (a as object))).toBe(false);
+  });
+});
+
+describe("meet agent: saving only after a yes, never with guests (20 Dec batch 1)", () => {
+  const writes = (h: ReturnType<typeof harness>) =>
+    h.brain.call.mock.calls.filter((c: unknown[]) =>
+      ["record_decision", "write_to_notion"].includes(c[0] as string)
+    ) as unknown[][];
+
+  it("does not save on someone else's yes", async () => {
+    const h = harness({ writeback: true });
+    h.caption("b1", "Mark", "Jarvis, note that as a decision: we test 3.99 next week");
+    await h.advance(2000);
+    h.caption("b2", "Eman", "Yes.");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([]);
+  });
+
+  it("leaves it unsaved on a no", async () => {
+    const h = harness({ writeback: true });
+    h.caption("b1", "Mark", "Jarvis, note that as a decision: we test 3.99 next week");
+    await h.advance(2000);
+    h.caption("b2", "Mark", "No.");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([]);
+    expect(h.chats.at(-1)).toBe("Okay, not saved.");
+  });
+
+  it("saves nothing with someone from outside on the call", async () => {
+    const h = harness({ writeback: true, guests: () => true });
+    h.caption("b1", "Mark", "Jarvis, note that as a decision: we test 3.99 next week");
+    await h.advance(2000);
+    h.caption("b2", "Mark", "Yes.");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([]);
+    expect(h.chats).toContain(
+      "Someone from outside LoveIQ is on this call, so I won't save that now."
+    );
+  });
+});
+
+describe("meet agent: park it, catch-up and its tile (20 Dec batch 1)", () => {
+  it("parks the topic just raised, and the notes list it", async () => {
+    const h = harness();
+    h.caption("b1", "Eman", "We should also redo the Black Friday banner at some point.");
+    await h.advance(2000);
+    h.caption("b2", "Mark", "Jarvis, park that.");
+    await h.advance(2000);
+    expect(h.chats).toContain(
+      "Parked for later: We should also redo the Black Friday banner at some point."
+    );
+    for (const [i, l] of [
+      "Let's look at the pricing test first.",
+      "Conversion went up by two points last week.",
+      "Agreed, then we keep the new price for another week.",
+      "Eman, can you check the checkout errors?",
+      "Sure, I'll look at them tomorrow.",
+      "And the landing copy waits until January.",
+    ].entries()) {
+      h.caption("n" + i, i % 2 ? "Eman" : "Mark", l);
+      await h.advance(2000);
+    }
+    let prompt = "";
+    const asker = {
+      ask: vi.fn(async (p: string) => {
+        prompt = p;
+        return { text: "Topics: pricing.", isError: false, ms: 1, firstTextMs: 1 };
+      }),
+    };
+    await h.notes("LoveIQ Sync", asker);
+    expect(prompt).toContain("PARKED FOR LATER");
+    expect(prompt).toContain("Black Friday banner");
+  });
+
+  it("parks a topic named in the command", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, park the Black Friday banner.");
+    await h.advance(2000);
+    expect(h.chats).toContain("Parked for later: the Black Friday banner");
+  });
+
+  it("catches up someone who joined late with what was said before they came", async () => {
+    const h = harness({ answer: "Before you joined: the pricing test moves to January." });
+    h.caption("b1", "Mark", "The pricing test moves to January.");
+    await h.advance(2000);
+    h.join("Ana");
+    h.caption("b2", "Mark", "And hiring is on hold.");
+    await h.advance(2000);
+    h.caption("b3", "Ana", "Jarvis, what did I miss?");
+    await h.advance(3000);
+    const prompt = String(h.answerer.ask.mock.calls.at(-1)![0]);
+    expect(prompt).toContain("CATCH-UP");
+    expect(prompt).toContain("pricing test moves to January");
+    expect(prompt).not.toContain("hiring is on hold");
+    expect(h.chats.at(-1)).toContain("Before you joined");
+  });
+
+  it("keeps the catch-up for the team when someone from outside is on the call", async () => {
+    const h = harness({ guests: () => true });
+    h.caption("b1", "Ana", "Jarvis, what did I miss?");
+    await h.advance(3000);
+    expect(h.chats.at(-1)).toBe("I'll leave the catch-up for the team.");
+  });
+
+  it("shows off the record on its tile", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, off the record.");
+    await h.advance(2000);
+    expect(h.events).toContain("off record");
+  });
+
+  it("puts the dashboard and its period on its tile under a number answer", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell last month?");
+    await h.advance(3000);
+    expect(h.events).toContain("tag AP dashboard · Nov 2026");
+  });
+
+  it("shows the agenda on its tile", async () => {
+    const h = harness({ deep: "1. Pricing test\n2. Hiring plan" });
+    await h.agenda("LoveIQ Sync", "a brief");
+    expect(h.events).toContain("card Agenda");
+  });
+
+  it("says a short wrap-up at the end of the meeting", async () => {
+    const h = harness({
+      endsAt: 80_000,
+      answer:
+        "Pricing moves to January.\nMarcus drafts the email by Friday.\nHiring stays on hold.",
+    });
+    for (let i = 0; i < 10; i++) {
+      h.caption("w" + i, i % 2 ? "Mark" : "Eman", `Point number ${i} about the plan.`);
+      await h.advance(2000);
+    }
+    await h.advance(10_000);
+    expect(h.said.join(" ")).toContain(
+      "Before we finish: Pricing moves to January. Marcus drafts the email by Friday."
+    );
+  });
+});
+
+describe("meet agent: when things fail, and what it may touch (20 Dec batch 1)", () => {
+  it("still answers when the brain cannot be reached", async () => {
+    const h = harness();
+    h.brain.search.mockRejectedValue(new Error("brain down") as never);
+    h.brain.call.mockRejectedValue(new Error("brain down") as never);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell last month?");
+    await h.advance(3000);
+    expect(h.said.join(" ")).toContain("We sold 29 reports");
+  });
+
+  it("gives the stronger model read-only tools only", () => {
+    expect(
+      READ_TOOLS.filter((t) =>
+        /record|write|post|send|queue|file_call|settle|export|report_meet|meet_bot/.test(t)
+      )
+    ).toEqual([]);
   });
 });

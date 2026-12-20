@@ -144,3 +144,41 @@ describe("meet claude: a picture with the question", () => {
     expect(JSON.parse(userMessage("Hi")).message.content).toEqual([{ type: "text", text: "Hi" }]);
   });
 });
+
+describe("meet claude: another seat when one is used up (20 Dec)", () => {
+  it("asks the same question again on the next seat", async () => {
+    const children = [
+      fakeCli([() => [result("You've hit your weekly limit · resets Dec 24 at 9pm", true)]]),
+      fakeCli([() => [delta("OK from B"), result("OK from B")]]),
+    ];
+    spawn.mockImplementation(() => children.shift());
+    const s = createClaudeSession({
+      systemPrompt: "x",
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "A" },
+      seats: ["B"],
+    });
+    const a = await s.ask("hello");
+    expect(a).toMatchObject({ text: "OK from B", isError: false });
+    expect(
+      (spawn.mock.calls[1]![2] as { env: NodeJS.ProcessEnv }).env.CLAUDE_CODE_OAUTH_TOKEN
+    ).toBe("B");
+    s.close();
+  });
+
+  it("gives the limit back when every seat is used up", async () => {
+    const children = [
+      fakeCli([() => [result("You've hit your weekly limit", true)]]),
+      fakeCli([() => [result("You've hit your weekly limit", true)]]),
+    ];
+    spawn.mockImplementation(() => children.shift());
+    const s = createClaudeSession({
+      systemPrompt: "x",
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "A" },
+      seats: ["B"],
+    });
+    const a = await s.ask("hello");
+    expect(a.isError).toBe(true);
+    expect(a.text).toMatch(/limit/);
+    s.close();
+  });
+});

@@ -24,6 +24,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -104,12 +105,39 @@ const fullScript = (slide: string) =>
     "[sleep:25]",
     "[chat:Jarvis, English]",
     "[sleep:12]",
+    // park it, catch-up and off the record (20 Dec): no brain lookups, so no load on the database
+    "Jarvis, park the Black Friday banner.",
+    "[sleep:8]",
+    "Jarvis, what did I miss?",
+    "[sleep:12]",
+    "[chat:Jarvis, off the record]",
+    "[sleep:8]",
     "Jarvis, walk us through how our pricing tests went this year, in detail.",
     // talk over its answer once it is well under way: nine new words is past any filler
     "[wait-new:(\\S+\\s+){9}]",
     "Sorry, sorry, let me jump in here for a second.",
     "[sleep:10]",
   ].join("|");
+
+/**
+ * A copy of the bot's Chrome profile right after a passing test (its sign-in just worked), so a lost
+ * sign-in comes back in a minute: AGENT_README, "A lost sign-in" (20 Dec).
+ */
+function backupProfile() {
+  const dir = join(homedir(), ".config", "jarvis-meet");
+  const to = join(dir, "chrome-profile.backup");
+  try {
+    rmSync(to, { recursive: true, force: true });
+    cpSync(join(dir, "chrome-profile"), to, {
+      recursive: true,
+      filter: (src) =>
+        !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton|RunningChromeVersion)/.test(src),
+    });
+    log("profile backed up");
+  } catch (err) {
+    log("profile backup failed: " + String(err).slice(0, 160));
+  }
+}
 
 const log = (m: string) => {
   mkdirSync(LOG_DIR, { recursive: true });
@@ -302,6 +330,9 @@ async function main() {
             "it went back to English",
             events.some((e) => e.type === "language" && e.lang === "en" && e.ok === true),
           ],
+          ["it parked a topic", events.some((e) => e.type === "parked")],
+          ["it answered what did I miss", events.some((e) => e.type === "catch_up")],
+          ["it went off the record", events.some((e) => e.type === "off_record")],
         ];
         log("full suite bot said: " + botLines.join(" ").slice(0, 1500));
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
@@ -334,6 +365,11 @@ async function main() {
           ],
           ["it answered the follow-up, no name needed", answered(/month before/i)],
           ["its answers reached the chat", !events.some((e) => e.type === "chat_failed")],
+          // Meet's settings, list and close button still where the bot looks for them (20 Dec)
+          [
+            "it set Meet's caption language",
+            /caption language: (?:English|German|Serbian)/.test(bot.out.join(" ")),
+          ],
           ["it showed the number's chart on its tile", events.some((e) => e.type === "tile_chart")],
         ];
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
@@ -365,6 +401,7 @@ async function main() {
       result,
     }) + "\n"
   );
+  if (result.startsWith("pass")) backupProfile();
   if (!result.startsWith("pass")) {
     log("bot said: " + bot.out.slice(-12).join(" | ").slice(-1500));
     if (tester) log("test speaker said: " + tester.out.slice(-12).join(" | ").slice(-1500));

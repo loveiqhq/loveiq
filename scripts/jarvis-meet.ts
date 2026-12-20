@@ -27,6 +27,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -99,6 +100,17 @@ const CACHED = [
 ];
 
 const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
+/** Every other Claude seat on this Mac (claude-token.*): a session moves on when one is used up (20 Dec). */
+const claudeSeats = () => {
+  try {
+    return readdirSync(DIR)
+      .filter((f) => /^claude-token\.\w/.test(f))
+      .sort()
+      .map((f) => secret(f));
+  } catch {
+    return [];
+  }
+};
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Names the team wants said a certain way: {"Dželila": "Jeh-lee-la"}. */
 const pronunciations = (): Record<string, string> => {
@@ -187,6 +199,7 @@ async function selfCheck(apiKey: string, profileDir: string): Promise<boolean> {
       "Claude (teamwork@ seat)",
       async () => {
         const c = createClaudeSession({
+          seats: claudeSeats(),
           systemPrompt: "Reply with the single word OK.",
           env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") },
           model: "haiku",
@@ -486,16 +499,19 @@ async function main() {
   const env = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") };
   const today = new Date().toISOString().slice(0, 10);
   const answerer = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: answerSystemPrompt(today),
     env,
     model: values.model,
   });
   const checker = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: reviewerSystemPrompt(),
     env,
     model: values.model,
   });
   const deep = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: reviewerSystemPrompt(),
     env,
     model: values["deep-model"],
@@ -520,6 +536,7 @@ async function main() {
   chmodSync(mcpConfig, 0o600);
   const allowedTools = READ_TOOLS.map((t) => `mcp__brain__${t}`);
   const thinker = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: thinkerSystemPrompt(today),
     env,
     model: values["deep-model"],
@@ -529,6 +546,7 @@ async function main() {
     timeoutMs: 120_000,
   });
   const drafter = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: thinkerSystemPrompt(today),
     env,
     model: values["deep-model"],
@@ -621,6 +639,8 @@ async function main() {
       feel: (n, h) => meet.feel(n, h),
       clearCard: () => meet.clearCard(),
       accent: (n) => meet.accent(n),
+      offRecord: (on) => meet.offRecord(on),
+      tag: (t, s) => meet.tag(t, s),
       captionLanguage: async (l) => {
         const ok = await meet.captionLanguage(CAPTION_LANGUAGE[l]);
         if (ok) speechLang = l;
@@ -693,7 +713,14 @@ async function main() {
   const joined = await meet.join();
   say("join: " + joined + (url === "new" ? " " + meet.url() : ""));
   if (joined !== "joined") {
-    await status("stuck", joined === "denied" ? "not let in" : "could not join: " + joined);
+    await status(
+      "stuck",
+      joined === "denied"
+        ? "not let in"
+        : joined === "signed_out"
+          ? "its Google sign-in is gone: sign teamwork@ in again on the Studio"
+          : "could not join: " + joined
+    );
     answerer.close();
     checker.close();
     deep.close();
@@ -779,6 +806,7 @@ async function main() {
       !(await meet.hasOutsiders().catch(() => true))
     ) {
       const noter = createClaudeSession({
+        seats: claudeSeats(),
         systemPrompt: reviewerSystemPrompt(),
         env,
         model: values["deep-model"],

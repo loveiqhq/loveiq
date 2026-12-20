@@ -119,3 +119,22 @@ describe("meet addressing: the name as Meet's captions cut or spell it (20 Dec f
       expect(nameOnly(s, BOT_NAMES)).toBe(false);
   });
 });
+
+describe("meet addressing: park it (20 Dec batch 1)", () => {
+  it("parks what was just said, or the topic it names", () => {
+    expect(parseAddress("Jarvis, park that.", BOT_NAMES)).toEqual({
+      addressed: true,
+      request: "park that.",
+      command: { kind: "park" },
+    });
+    expect(
+      parseAddress("Jarvis, park the Black Friday banner.", BOT_NAMES).addressed &&
+        parseAddress("Jarvis, park the Black Friday banner.", BOT_NAMES)
+    ).toMatchObject({
+      command: { kind: "park", topic: "the Black Friday banner" },
+    });
+    expect(parseAddress("Džarvis, parkiraj to.", BOT_NAMES)).toMatchObject({
+      command: { kind: "park" },
+    });
+  });
+});

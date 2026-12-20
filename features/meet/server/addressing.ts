@@ -20,7 +20,8 @@ export type Command =
   | { kind: "shorter" }
   | { kind: "recap" }
   | { kind: "language"; lang: Lang }
-  | { kind: "no-notes" };
+  | { kind: "no-notes" }
+  | { kind: "park"; topic?: string };
 export type Address =
   { addressed: false } | { addressed: true; request: string; command?: Command };
 
@@ -138,6 +139,10 @@ const COMMANDS: [RegExp, Command][] = [
     { kind: "no-notes" },
   ],
   [
+    /^(park (it|that|this)( for later)?|let s park (it|that|this)|put (it|that|this) in the parking lot|park das|parken|parkiraj( to| ovo)?|ostavi (to )?za kasnije)$/,
+    { kind: "park" },
+  ],
+  [
     /^(recap|a recap|give us a recap|sum (it |this |that )?up|summari[sz]e( (this|the) (meeting|call))?|what did we decide|zusammenfassung|fass zusammen|fasse zusammen|rezime|sazmi|rezimiraj)$/,
     { kind: "recap" },
   ],
@@ -157,6 +162,12 @@ function commandOf(request: string): Command | undefined {
     .trim();
   if (!r || r.split(" ").length > MAX_COMMAND_WORDS) return undefined;
   for (const [re, command] of COMMANDS) if (re.test(r)) return command;
+  // "park the Black Friday banner": the topic it names, as said (20 Dec)
+  const pk =
+    /^\s*(?:let'?s\s+)?park\s+(?!(?:it|that|this)\b)(.+?)(?:\s+for later)?[\s.!?…]*$/i.exec(
+      request
+    );
+  if (pk) return { kind: "park", topic: pk[1]!.trim() };
   // "German", "switch to Bosnian", "auf Deutsch", "na bosanskom": listen in that language
   const l =
     /^(?:(?:switch|change|go)(?: back)? to |(?:speak|talk|listen|answer)(?: in)? |back to |in |auf |na |sprich |pricaj |govori |slusaj )?(\p{L}+)$/u.exec(
