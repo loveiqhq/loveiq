@@ -2106,3 +2106,42 @@ describe("meet agent: when things fail, and what it may touch (20 Dec batch 1)",
     ).toEqual([]);
   });
 });
+
+describe("meet agent: the dashboard's own split for which country, device or channel (20 Dec)", () => {
+  const groups = (h: ReturnType<typeof harness>) =>
+    h.brain.call.mock.calls
+      .filter((c: unknown[]) => c[0] === "get_business_numbers")
+      .map((c: unknown[]) => (c[1] as { group_by?: string[] }).group_by?.[0])
+      .filter(Boolean);
+
+  it("asks for the sales by country tier for where buyers come from", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, which country do most buyers come from?");
+    await h.advance(3000);
+    expect(groups(h)).toContain("country_tier");
+  });
+
+  it("asks for the sales by device and by source", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, do more sales come from mobile or desktop?");
+    await h.advance(3000);
+    expect(groups(h)).toContain("device");
+    h.stopTalking();
+    h.caption("b2", "Mark", "Jarvis, which channel brings the most sales last month?");
+    await h.advance(3000);
+    expect(groups(h)).toContain("source");
+  });
+});
+
+describe("meet agent: one dashboard lookup a minute for the same numbers (20 Dec)", () => {
+  it("looks the same numbers up once, however often they are asked", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many visitors did we have last month?");
+    await h.advance(3000);
+    h.stopTalking();
+    h.caption("b2", "Mark", "Jarvis, how many visitors did we have last month, again?");
+    await h.advance(3000);
+    const calls = h.brain.call.mock.calls.filter((c: unknown[]) => c[0] === "get_business_numbers");
+    expect(calls).toHaveLength(1);
+  });
+});

@@ -183,7 +183,22 @@ const PROPOSAL =
   /\b(we should|we shouldn'?t|let'?s|i think we|i'?d suggest|i suggest|my idea|what if we|the plan is|we could|we need to|i propose|why don'?t we|how about we|i want us to|we'?re going to|my proposal|i'?d rather)\b/i;
 /** A question about what was sold: its answer also gets the sales by plan (20 Dec). */
 const SALES_WORDS =
-  /\b(?:sales|sold|sell|selling|reports?|purchases?|bought|buy|verkauf\w*|berichte?|prodali|prodaj\w*|izvje\w*)\b/i;
+  /\b(?:sales|sold|sell|selling|reports?|purchases?|bought|buy|buyers?|customers?|paying|verkauf\w*|berichte?|kunden|prodali|prodaj\w*|izvje\w*|kupc\w*)\b/i;
+/** "Which country, device or channel": the dashboard's own split by it (20 Dec bench). */
+const SPLITS: [RegExp, string][] = [
+  [/\b(?:countr(?:y|ies)|land|l[äa]nder\w*|zemlj\w*|dr[žz]av\w*)\b/i, "country_tier"],
+  [
+    /\b(?:devices?|mobile|desktop|phones?|tablets?|handy|ger[äa]te?\w*|mobiln\w*|ure[đd]aj\w*)\b/i,
+    "device",
+  ],
+  [/\b(?:sources?|channels?|google ads|meta|organic|ads|kanal\w*|quelle\w*|izvor\w*)\b/i, "source"],
+];
+const SPLIT_NAMES: Record<string, string> = {
+  plan: "plan (initial is the EUR 1.99 unlock, full_report the full report, all_reports the bundle of full reports)",
+  country_tier: "country tier",
+  device: "device",
+  source: "source",
+};
 const NUMBER_QUESTION =
   /\b(how many|how much|revenue|sales|sold|visitors|visits|conversion|sign-?ups|users|spend|spent|costs?|percent|numbers|wie viele?|wieviel|umsatz|verkauft|besucher|koliko|prodali|prodaja|prihod|posjet\w*)\b/i;
 const REVIEW_EVERY_MS = 6_000;
@@ -193,6 +208,8 @@ const AWAIT_FOLLOW_UP_MS = 8_000;
 const WRITEBACK_YES_MS = 60_000;
 /** "What did I miss?" from someone here from the start: the last this long. */
 const CATCH_UP_MS = 10 * 60_000;
+/** A dashboard lookup is reused this long within a call. */
+const NUMBERS_FRESH_MS = 60_000;
 const CATCH_UP =
   /\b(?:what did i miss|what have i missed|catch me up|fill me in|was hab(?:e)? ich verpasst|[sš]ta sam propustio|sto sam propustio)\b/i;
 /** The rest of a question Meet cut in two comes this soon after its first half (2.6 s seen, 20 Dec). */
@@ -593,6 +610,8 @@ export function createAgent(o: AgentOptions) {
   /** The period of the last number question, for "and the month before?" (20 Dec bench). */
   let lastPeriod: { since: string; until: string } | null = null;
   let lastSales = false;
+  /** Dashboard lookups of the last minute, by period and split. */
+  const numbersSeen = new Map<string, { at: number; sources: Promise<BrainSource[]> }>();
   /** When the look for a decision is due, after its cue (0: none). */
   let decisionDue = 0;
   /** "Jarvis, off the record": no notes from this call. */
@@ -813,51 +832,71 @@ export function createAgent(o: AgentOptions) {
       lastSales = sales;
     }
     const period = p ? { since: p.since, until: p.until } : { days: 30 };
-    try {
-      // a question about sales also gets them by plan: the journey line counts people, not sales,
-      // and split from it, October's 4 sales became "1 full report and 3 unlocks" (20 Dec)
-      const [out, byPlan] = await Promise.all([
-        o.brain.call("get_business_numbers", period),
-        sales
-          ? o.brain.call("get_business_numbers", { ...period, group_by: ["plan"] }).catch(() => "")
-          : Promise.resolve(""),
-      ]);
-      // the summary the dashboard shows, with what its words mean; the raw rows after "Row keys" only
-      // crowd it out (20 Dec: "81 submissions" was there, and the fast model said it had no count)
-      const summary = out
-        .replace(/\s+/g, " ")
-        .split(/ Row keys\b/)[0]!
-        .slice(0, 2_400);
-      const plans = String(byPlan)
-        .split("\n")
-        .filter((l) => /^- \w+: \d+ sales?\b/.test(l))
-        .map((l) => l.slice(2))
-        .join("; ");
-      return [
-        {
-          n: 0,
-          kind: "numbers",
-          title: "AP dashboard, " + (p ? p.since + " to " + p.until : "last 30 days"),
-          id: NUMBERS_ID,
-          body:
-            summary +
-            (plans
-              ? ` Sales by plan (initial is the EUR 1.99 unlock, full_report the full report, all_reports the bundle of full reports): ${plans}.`
-              : "") +
-            " (In the team's words: submissions are finished surveys; Survey submission CVR is finished surveys per visit; Payment CVR is the paid conversion rate, the share of finished surveys that paid; sales count every payment, the EUR 1.99 unlock as well as full reports. The journey line counts people, not sales: never split sales from it.)",
-        },
-      ];
-    } catch (err) {
-      log({ type: "brain_error", error: String(err) });
-      return [];
-    }
+    // a question about sales also gets them by plan (the journey line counts people, not sales, and
+    // split from it October's 4 sales became "1 full report and 3 unlocks"), and "which country,
+    // device or channel" the dashboard's own split by it (20 Dec)
+    const splits = [
+      ...(sales ? ["plan"] : []),
+      ...SPLITS.filter(([re]) => re.test(text)).map(([, g]) => g),
+    ].slice(0, 3);
+    // the same lookup within a minute (a question asked word by word, a follow-up) is answered from
+    // memory: every lookup runs heavy queries on the production database (20 Dec)
+    const key = JSON.stringify([period, splits]);
+    const hit = numbersSeen.get(key);
+    if (hit && now() - hit.at < NUMBERS_FRESH_MS) return hit.sources;
+    const sources = (async (): Promise<BrainSource[]> => {
+      try {
+        const [out, ...by] = await Promise.all([
+          o.brain.call("get_business_numbers", period),
+          ...splits.map((g) =>
+            o.brain.call("get_business_numbers", { ...period, group_by: [g] }).catch(() => "")
+          ),
+        ]);
+        // the summary the dashboard shows, with what its words mean; the raw rows after "Row keys" only
+        // crowd it out (20 Dec: "81 submissions" was there, and the fast model said it had no count)
+        const summary = out!
+          .replace(/\s+/g, " ")
+          .split(/ Row keys\b/)[0]!
+          .slice(0, 2_400);
+        const lines = splits
+          .map((g, i) => {
+            const rows = String(by[i] ?? "")
+              .split("\n")
+              .filter((l) => /^- [^:]{1,40}: \d+ sales?\b/.test(l))
+              .map((l) => l.slice(2).split(" · ")[0]!)
+              .join("; ");
+            return rows ? ` Sales by ${SPLIT_NAMES[g] ?? g}: ${rows}.` : "";
+          })
+          .join("");
+        return [
+          {
+            n: 0,
+            kind: "numbers",
+            title: "AP dashboard, " + (p ? p.since + " to " + p.until : "last 30 days"),
+            id: NUMBERS_ID,
+            body:
+              summary +
+              lines +
+              " (In the team's words: submissions are finished surveys; Survey submission CVR is finished surveys per visit; Payment CVR is the paid conversion rate, the share of finished surveys that paid; sales count every payment, the EUR 1.99 unlock as well as full reports. The journey line counts people, not sales: never split sales from it.)",
+          },
+        ];
+      } catch (err) {
+        log({ type: "brain_error", error: String(err) });
+        numbersSeen.delete(key);
+        return [];
+      }
+    })();
+    numbersSeen.set(key, { at: now(), sources });
+    return sources;
   }
 
   /** Brain records for a question or statement: search, plus the dashboard for a number question. */
   async function gather(text: string): Promise<BrainSource[]> {
     const [found, nums] = await Promise.all([
       search(text),
-      NUMBER_QUESTION.test(text) || periodBefore(text, lastPeriod)
+      NUMBER_QUESTION.test(text) ||
+      periodBefore(text, lastPeriod) ||
+      (SALES_WORDS.test(text) && SPLITS.some(([re]) => re.test(text)))
         ? numbers(text)
         : Promise.resolve([]),
     ]);
