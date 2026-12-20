@@ -3,6 +3,7 @@ import { isName, nameOnly, parseAddress, type Command, type Mode } from "./addre
 import { snippetsForPrompt, type BrainClient, type BrainSource } from "./brain";
 import type { Answer } from "./claude";
 import type { CaptionBlock } from "./meet-page";
+import { whatMoved } from "./dashboard";
 import { parsePeriod, periodBefore } from "./period";
 import { createPolicy, type Delivery } from "./policy";
 import {
@@ -1054,6 +1055,22 @@ export function createAgent(o: AgentOptions) {
     for (const c of picked) reminded.add(c.key);
     await o.io.chat(["Open from earlier meetings:", ...picked.map(promiseLine)].join("\n"));
     log({ type: "check_in", items: picked.length });
+  }
+
+  /** "What moved" at a scheduled call's check-in: the last 7 days against the 7 before (20 Dec). */
+  async function movedLine() {
+    if (paused || gone || o.endsAt === undefined) return;
+    if (await o.io.hasOutsiders?.().catch(() => true)) return;
+    const back = (n: number) =>
+      new Date(Date.parse(today() + "T12:00:00Z") - n * 86_400_000).toISOString().slice(0, 10);
+    const [week, before] = await Promise.all([
+      o.brain.call("get_business_numbers", { since: back(7), until: back(1) }),
+      o.brain.call("get_business_numbers", { since: back(14), until: back(8) }),
+    ]).catch(() => ["", ""]);
+    const line = whatMoved(week, before);
+    if (!line || paused || gone || (await o.io.hasOutsiders?.().catch(() => true))) return;
+    await o.io.chat(line);
+    log({ type: "what_moved" });
   }
 
   async function sayAll(text: string, card?: { title: string; lines: string[] }) {
@@ -2684,6 +2701,7 @@ export function createAgent(o: AgentOptions) {
         if (!checkedIn && firstHumanAt !== null && t - firstHumanAt >= CHECK_IN_AFTER_MS) {
           checkedIn = true;
           later(() => checkIn());
+          later(() => movedLine());
         }
         if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
           toldTime = true;

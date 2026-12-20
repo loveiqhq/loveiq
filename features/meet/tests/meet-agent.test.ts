@@ -2284,3 +2284,34 @@ describe("meet agent: counts for the meeting-health report (20 Dec)", () => {
     expect(h.talk().words).toEqual({});
   });
 });
+
+describe("meet agent: what moved, at a scheduled call's check-in (20 Dec)", () => {
+  const WEEK =
+    "Revenue: €15.92 · Avg. payment: €1.99 · 8 sales · Visitors: 2,310 · 120 submissions";
+  const BEFORE =
+    "Revenue: €9.95 · Avg. payment: €1.99 · 5 sales · Visitors: 2,400 · 109 submissions";
+
+  it("posts the last 7 days against the 7 before, once", async () => {
+    const h = harness({ endsAt: 60 * 60_000 });
+    // the recent week is asked first, then the one before it
+    const asked: string[] = [];
+    h.brain.call.mockImplementation(async (...args: unknown[]) => {
+      if (args[0] !== "get_business_numbers") return "";
+      asked.push(String((args[1] as { since?: string }).since));
+      return asked.length === 1 ? WEEK : BEFORE;
+    });
+    h.caption("a", "Mark", "Morning everyone, let's start.");
+    await h.advance(95_000);
+    expect(h.chats.filter((c) => c.startsWith("What moved"))).toEqual([
+      "What moved, the last 7 days against the 7 before: sales 8 (was 5), revenue €15.92 (was €9.95), visitors 2,310 (was 2,400), surveys 120 (was 109). From the AP dashboard.",
+    ]);
+    expect(Date.parse(asked[0]!) - Date.parse(asked[1]!)).toBe(7 * 86_400_000);
+  });
+
+  it("stays out of a call with no schedule", async () => {
+    const h = harness();
+    h.caption("a", "Mark", "Morning everyone, let's start.");
+    await h.advance(95_000);
+    expect(h.chats.filter((c) => c.startsWith("What moved"))).toEqual([]);
+  });
+});

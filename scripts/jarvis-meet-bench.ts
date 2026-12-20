@@ -28,23 +28,14 @@ import {
   THINK_FILLERS,
   thinkerSystemPrompt,
 } from "@features/meet/server/prompts";
+import { FIGURES as GOLD, type Metric } from "@features/meet/server/dashboard";
 import { FILLERS_BY_LANG, THINK_FILLERS_BY_LANG } from "@features/meet/server/language";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
 const OUT = join(homedir(), ".local", "share", "jarvis-meet", "bench");
-type Metric = "sales" | "revenue" | "visitors" | "submissions" | "ad_spend" | "cac";
 /** A number question's right answer, read from the dashboard at run time (20 Dec). */
 type Gold = { metric: Metric; period: "last month" | "this month" };
 type Case = { turns: string[]; lang?: Lang; long?: boolean; gold?: Gold };
-/** Where each figure stands in the dashboard's summary. */
-const GOLD: Record<Metric, RegExp> = {
-  sales: /Avg\. payment: €[\d.,]+ · (\d[\d,]*) sales/,
-  revenue: /Revenue: €([\d,]+\.\d{2})/,
-  visitors: /Visitors: ([\d,]+)/,
-  submissions: /· ([\d,]+) submissions/,
-  ad_spend: /Google Ads spend €([\d,]+\.\d{2})/,
-  cac: /CAC \(paid\): €([\d,]+\.\d{2})/,
-};
 /**
  * The accuracy set (`--accuracy`, nightly at 02:00): wider questions, each asked whole so the
  * database is asked once, and the number questions checked against the dashboard (20 Dec).
