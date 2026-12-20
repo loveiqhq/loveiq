@@ -750,16 +750,21 @@ export async function openMeet(o: MeetPageOptions) {
     async hasOutsiders(): Promise<boolean> {
       return page
         .evaluate(() => {
-          // Meet's own notices and labels, not what people say: captions and chat ("guest checkout")
-          // are left out of the text it reads (review, 20 Dec)
-          let text = document.body?.innerText ?? "";
-          document
-            .querySelectorAll('[role="region"][aria-label*="aption" i], [data-message-id]')
-            .forEach((el) => {
-              const t = (el as HTMLElement).innerText;
-              if (t) text = text.split(t).join(" ");
-            });
-          return /outside (your|the) organi[sz]ation|\(external\)|\bguest\b/i.test(text);
+          // Meet's own notices and labels, not what people say (review, 20 Dec): the visible text
+          // outside the captions and the chat, read node by node, so nobody can say Meet's notice
+          // away by repeating its words ("guest checkout" in a caption no longer counts either)
+          const skip = Array.from(
+            document.querySelectorAll('[role="region"][aria-label*="aption" i], [data-message-id]')
+          );
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          const parts: string[] = [];
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            const el = n.parentElement;
+            if (!el || skip.some((s) => s.contains(el))) continue;
+            if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true })) continue;
+            parts.push(n.nodeValue ?? "");
+          }
+          return /outside (your|the) organi[sz]ation|\(external\)|\bguest\b/i.test(parts.join(" "));
         })
         .catch(() => true);
     },
