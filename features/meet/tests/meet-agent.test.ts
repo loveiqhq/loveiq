@@ -2505,3 +2505,43 @@ describe("meet agent: what customers say, from the brain's customer_feedback (20
     );
   });
 });
+
+describe("meet agent: fixes from the 20 Dec review", () => {
+  it("doesn't take everyday talk of reviews or feedback for customers", async () => {
+    const h = harness();
+    h.caption("q", "Mark", "Jarvis, did Fatih finish the code review?");
+    await h.advance(3000);
+    expect(h.brain.call).not.toHaveBeenCalledWith("customer_feedback", expect.anything());
+  });
+
+  it("answers a remember question instead of saving it as a decision", async () => {
+    const h = harness({ writeback: true });
+    h.caption("q", "Mark", "Jarvis, remember what we decided about the price?");
+    await h.advance(3000);
+    expect(h.chats.join(" ")).not.toContain("Shall I record this decision");
+  });
+
+  it("keeps a guest's words out of the meeting-health counts", async () => {
+    const h = harness({ guests: () => true });
+    h.caption("a", "Jane Guest", "We loved the demo.");
+    await h.advance(12_000);
+    expect(h.talk().words).toEqual({});
+    expect(h.talk().guests).toBe(true);
+  });
+
+  it("goes on with the call while a standup's summary is written", async () => {
+    const h = harness({ deep: "Mark: done the banner; next the email; nothing blocking" });
+    h.join("Mark");
+    h.caption("s", "Mark", "Jarvis, run the standup.");
+    await h.advance(3000);
+    h.stopTalking();
+    h.caption("m1", "Mark", "Yesterday I finished the banner. Today the email.");
+    await h.advance(7000);
+    expect(h.said.join(" ")).toContain("Thanks, everyone.");
+    h.stopTalking();
+    // a question right after is answered, not held behind the summary
+    h.caption("q", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(3000);
+    expect(h.answerer.ask).toHaveBeenCalled();
+  });
+});

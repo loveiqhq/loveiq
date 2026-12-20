@@ -214,6 +214,7 @@ describe("guests on tomorrow's invites, researched before the call (20 Dec)", ()
         { email: "mark@loveiq.org", status: "ACCEPTED" },
         { email: "anna@praxis-berlin.de", status: "ACCEPTED", name: "Anna Weber" },
         { email: "no@else.com", status: "DECLINED" },
+        { email: "c_123@resource.calendar.google.com", status: "ACCEPTED" },
       ]),
       meeting([{ email: "anna@praxis-berlin.de", status: "ACCEPTED", name: "Anna Weber" }]),
     ]);

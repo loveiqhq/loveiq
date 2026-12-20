@@ -586,6 +586,8 @@ describe("three versions and a vote (20 Dec)", () => {
     await h.say("Marcus", "Version two.");
     await h.say("Eman", "I'd go with two");
     await h.say("Mark", "Option three.");
+    // ordinary talk in the window is not a vote
+    await h.say("Marcus", "Our number one problem is the checkout.");
     await h.wait(46_000);
     expect(h.chats.join("\n")).toContain("Votes: version 1: 0, version 2: 2, version 3: 1.");
     expect(h.said.join(" ")).toContain("Version 2 has it, with 2 of 3 votes.");

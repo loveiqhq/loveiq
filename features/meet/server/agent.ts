@@ -129,6 +129,8 @@ export interface Asker {
 }
 
 export interface AgentOptions {
+  /** A session for "Jarvis, translate" alone: it sees the meeting's lines and nothing else. */
+  translator?: Asker;
   io: MeetIO;
   /** The call's language at the start, when Meet's captions were set to it (20 Dec). */
   language?: Lang;
@@ -193,7 +195,7 @@ const SALES_WORDS =
   /\b(?:sales|sold|sell|selling|reports?|purchases?|bought|buy|buyers?|customers?|paying|verkauf\w*|berichte?|kunden|prodali|prodaj\w*|izvje\w*|kupc\w*)\b/i;
 /** "What do customers say about…": what readers wrote (Slack's feedback posts, contact mail). */
 const CUSTOMER_VOICE =
-  /\b(?:(?:customers?|readers?|users?|buyers?) (?:say|said|think|feel|complain\w*|want|ask\w*|wrote|write)|feedback|complain\w*|reviews?|trustpilot|kunden\w* (?:sagen|meinen|schreiben)|kupci (?:kažu|kazu|pišu|pisu)|korisnici (?:kažu|kazu))\b/iu;
+  /\b(?:(?:customers?|readers?|users?|buyers?|people) (?:say|said|think|feel|complain\w*|want|ask\w*|wrote|write|like|dislike|hate|love)|(?:customer|reader|user)s?'? (?:feedback|reviews?|complaints?|comments?)|feedback from (?:customers|readers|users)|any complaints|trustpilot|why (?:don'?t|didn'?t|do not|did not) (?:people|readers|users|they) (?:buy|pay|unlock)|kunden\w* (?:sagen|meinen|schreiben)|kupci (?:kažu|kazu|pišu|pisu)|korisnici (?:kažu|kazu))\b/iu;
 /** A question about people, the Board, Slack…: that source searched too (20 Dec accuracy run). */
 const ROUTES: [RegExp, string[]][] = [
   [
@@ -205,7 +207,7 @@ const ROUTES: [RegExp, string[]][] = [
   [CUSTOMER_VOICE, ["slack", "gmail"]],
   // "how would Marcus see this?": what that person said and wrote (100x #4, a first step, 20 Dec)
   [
-    /\bhow (?:would|will|might) \p{Lu}\p{L}+ (?:see|take|react|feel|think|respond)|wie (?:würde|wuerde) \p{Lu}\p{L}+ (?:das )?(?:sehen|finden)|kako bi \p{Lu}\p{L}+ (?:to )?(?:vidio|vidjela|reagovao|reagovala)/u,
+    /\bhow (?:would|will|might) \p{Lu}\p{L}+ (?:see|take|react|feel|think|respond)|wie (?:würde|wuerde) \p{Lu}\p{L}+ (?:das )?(?:sehen|finden)|kako bi \p{Lu}\p{L}+ (?:to )?(?:vidio|vidjela|reagovao|reagovala)/iu,
     ["slack", "whatsapp", "gmail", "decision"],
   ],
   [/\bwhats ?app\b/i, ["whatsapp"]],
@@ -247,7 +249,7 @@ const VARIANTS_ASK =
   " Make three clearly different versions side by side on the one page, labelled Version 1, Version 2 and Version 3, each with a one-line note on its idea.";
 /** A vote: "version two", "I'd go with three", or just "Two." */
 const VOTE =
-  /\b(?:version|option|variant|number|vote(?: for)?|pick|choose|go with|prefer)\s+(one|two|three|[123])\b|^\s*(?:the\s+)?(one|two|three|first|second|third|[123])(?:\s+one)?\s*[.!]?\s*$/i;
+  /\b(?:version|option|variant|vote(?: for)?|pick|choose|go with|prefer)\s+(one|two|three|[123])\s*[.!]?\s*$|^\s*(?:the\s+)?(one|two|three|first|second|third|[123])(?:\s+one)?\s*[.!]?\s*$/i;
 const VOTE_WORD: Record<string, number> = {
   one: 1,
   two: 2,
@@ -262,8 +264,9 @@ const VOTE_WORD: Record<string, number> = {
 const VOTE_MS = 45_000;
 /** A standup turn is over this long after the person's last words (20 Dec). */
 const STANDUP_DONE_MS = 5_000;
-/** Nothing from them this long: asked once, then the next person after as long again. */
-const STANDUP_WAIT_MS = 30_000;
+/** Nothing from them this long: asked once, then the next person after as long again (someone who
+ *  left costs 40 s, review 20 Dec). */
+const STANDUP_WAIT_MS = 20_000;
 /** What Jarvis says running a standup, in the call's language. */
 const STANDUP: Record<
   Lang,
@@ -335,7 +338,7 @@ function chatChunks(text: string): string[] {
 /** A question that points back at what was just said: "how much did it make?" */
 const POINTS_BACK = /\b(it|that|this|they|them|those|these|there)\b/i;
 const DECISION =
-  /^(?:(?:note|record|log|save)\s+(?:that|this|it)\s+(?:down\s+)?as\s+a\s+decision|(?:that'?s|this is)\s+a\s+decision|record\s+(?:the|that|this)\s+decision|(?:remember|keep in mind|merk (?:dir|euch)|notiere?(?: dir)?|zapamti|zabilje[žz]i)(?:,?\s+(?:that|dass|da))?)\b[:,.]?\s*(.*)$/i;
+  /^(?:(?:note|record|log|save)\s+(?:that|this|it)\s+(?:down\s+)?as\s+a\s+decision|(?:that'?s|this is)\s+a\s+decision|record\s+(?:the|that|this)\s+decision|(?:remember|keep in mind|merk (?:dir|euch)|notiere?(?: dir)?|zapamti|zabilje[žz]i),?\s+(?:that|dass|da))\b[:,.]?\s*(.*)$/i;
 const TASK =
   /^(?:(?:add|make|create|note)\s+(?:a\s+)?task|make\s+(?:that|this|it)\s+a\s+task)\s+for\s+(\p{L}+)\b[:,.]?\s*(.*)$/iu;
 type Writeback = { kind: "decision"; text: string } | { kind: "task"; owner: string; text: string };
@@ -727,8 +730,13 @@ export function createAgent(o: AgentOptions) {
     lastAt: number | null;
     nudged: boolean;
     said: Map<string, string[]>;
+    /** When the round last moved on by itself, for a "next" said at that moment. */
+    movedAt?: number;
   } | null = null;
   const firstName = (n: string) => n.split(" ")[0]!;
+  let standupStepping = false;
+  /** customer_feedback answers of the last minute, by period. */
+  const feedbackSeen = new Map<string, { at: number; sources: BrainSource[] }>();
   /** The draft with three versions, until it is shown; then the vote on them. */
   let variantDraft: Draft | null = null;
   let vote: { until: number; votes: Map<string, number> } | null = null;
@@ -1020,6 +1028,16 @@ export function createAgent(o: AgentOptions) {
    *  answer had only searched Slack and mail, and said it had nothing). */
   async function feedback(text: string): Promise<BrainSource[]> {
     const p = parsePeriod(text, today());
+    // the same lookup within a minute is answered from memory, as the dashboard's (review, 20 Dec)
+    const key = p ? p.since + p.until : "all";
+    const hit = feedbackSeen.get(key);
+    if (hit && now() - hit.at < NUMBERS_FRESH_MS) return hit.sources;
+    const sources = await feedbackFresh(p);
+    feedbackSeen.set(key, { at: now(), sources });
+    return sources;
+  }
+
+  async function feedbackFresh(p: { since: string; until: string } | null): Promise<BrainSource[]> {
     const out = await o.brain
       .call("customer_feedback", p ? { since: p.since, until: p.until } : {})
       .catch((err: unknown) => {
@@ -1038,8 +1056,18 @@ export function createAgent(o: AgentOptions) {
       .join("; ");
     const comments = lines
       .filter((l) => /^- \d{4}-\d{2}-\d{2}, [a-z_]+, (up|down)/.test(l))
-      .slice(0, 12);
-    const reviews = lines.filter((l) => /^- Trustpilot review/.test(l)).slice(0, 5);
+      .slice(0, 8);
+    // why unpaid readers didn't unlock: the tally, the picks and their newest words (review, 20 Dec)
+    const unlock = lines.filter((l) =>
+      /^(?:WHY READERS DIDN'T UNLOCK|Their answers:|What they picked next:|Their own words)/.test(l)
+    );
+    const unlockWords = lines
+      .filter(
+        (l) =>
+          /^- \d{4}-\d{2}-\d{2}, [^,]+: "/.test(l) && !/^- \d{4}-\d{2}-\d{2}, [a-z_]+, /.test(l)
+      )
+      .slice(0, 6);
+    const reviews = lines.filter((l) => /^- Trustpilot review/.test(l)).slice(0, 3);
     const notHere = /NOT HERE:[\s\S]*$/.exec(body)?.[0] ?? "";
     return [
       {
@@ -1053,6 +1081,8 @@ export function createAgent(o: AgentOptions) {
           down ? "Chapters voted down: " + down + "." : "",
           comments.length ? "Comments, newest first:" : "",
           ...comments,
+          ...unlock,
+          ...unlockWords,
           reviews.length ? "Trustpilot reviews:" : "",
           ...reviews,
           notHere,
@@ -1223,6 +1253,8 @@ export function createAgent(o: AgentOptions) {
     const line = forecast(soFar, last, daysGone, daysInMonth);
     if (!line)
       return void (await o.io.chat("I couldn't read this month's numbers from the dashboard."));
+    // a guest may have come in while the dashboard answered
+    if (await o.io.hasOutsiders?.().catch(() => true)) return;
     await o.io.chat(line);
     log({ type: "forecast" });
     await sayOrChat(line.replace(/ A straight-line estimate.*$/, ""));
@@ -1248,6 +1280,8 @@ export function createAgent(o: AgentOptions) {
     const parts = moved(week, before);
     if (!parts.length)
       return void (await o.io.chat("I couldn't read last week's numbers from the dashboard."));
+    // a guest may have come in while the dashboard answered
+    if (await o.io.hasOutsiders?.().catch(() => true)) return;
     const lines = parts.map((p) => p[0]!.toUpperCase() + p.slice(1));
     await o.io.chat(
       `Last week (${day(sinceMonday + 7)} to ${day(sinceMonday + 1)}) against the week before: ${parts.join(", ")}. From the AP dashboard.`
@@ -1262,7 +1296,10 @@ export function createAgent(o: AgentOptions) {
   }
 
   async function translate(lines: { speaker: string; text: string }[]) {
-    const a = await (o.checker ?? o.answerer).ask(translatePrompt(lines)).catch(() => null);
+    // its own session, holding nothing but the meeting's lines (review, 20 Dec)
+    const a = await (o.translator ?? o.checker ?? o.answerer)
+      .ask(translatePrompt(lines))
+      .catch(() => null);
     const text = a && !a.isError ? a.text.trim() : "";
     if (!text || !translating) return;
     for (const chunk of chatChunks(text)) await o.io.chat(chunk);
@@ -1294,23 +1331,51 @@ export function createAgent(o: AgentOptions) {
     standup.turnAt = now();
   }
 
-  /** Each tick of a standup: the next person once this one is done, or a nudge when they're quiet. */
-  async function standupTick(t: number) {
-    const s = standup!;
+  /**
+   * Each tick of a standup only decides; the step runs on its own, so a turn, a talk-over or a guest
+   * is never waited out behind it (review, 20 Dec: awaiting the closing summary in the tick froze
+   * every turn for up to a minute).
+   */
+  function standupTick(t: number) {
+    const s = standup;
+    if (!s || standupStepping) return;
     if (transcript.live().some((l) => !isSelf(l.speaker) && t - l.changedAt < 1_500)) return;
-    if ((await o.io.speakingFor()) > 0) return;
+    const i = s.i;
+    let step: (() => Promise<void>) | null = null;
+    const moveOn = async () => {
+      s.movedAt = now();
+      await nextInStandup(i);
+    };
     if (s.lastAt !== null) {
-      if (t - s.lastAt >= STANDUP_DONE_MS) await nextInStandup();
+      if (t - s.lastAt >= STANDUP_DONE_MS) step = moveOn;
     } else if (t - s.turnAt >= STANDUP_WAIT_MS) {
-      if (s.nudged) return void (await nextInStandup());
-      s.nudged = true;
-      await sayAll(STANDUP[lang].nudge(firstName(s.order[s.i]!)));
-      s.turnAt = now();
+      step = s.nudged
+        ? moveOn
+        : async () => {
+            if (standup !== s || s.i !== i) return;
+            s.nudged = true;
+            await sayAll(STANDUP[lang].nudge(firstName(s.order[i]!)));
+            s.turnAt = now();
+          };
     }
+    if (!step) return;
+    standupStepping = true;
+    const go = step;
+    void (async () => {
+      // not over its own voice
+      if ((await o.io.speakingFor().catch(() => 0)) > 0) return;
+      await go();
+    })()
+      .catch((err: unknown) => log({ type: "standup_error", error: String(err).slice(0, 200) }))
+      .finally(() => {
+        standupStepping = false;
+      });
   }
 
-  async function nextInStandup() {
-    const s = standup!;
+  /** The next person, unless the round already moved on from `from`. */
+  async function nextInStandup(from?: number) {
+    const s = standup;
+    if (!s || (from !== undefined && s.i !== from)) return;
     s.i++;
     s.lastAt = null;
     s.nudged = false;
@@ -1319,9 +1384,10 @@ export function createAgent(o: AgentOptions) {
     s.turnAt = now();
   }
 
-  /** The round is over: a summary in the chat, and in Notion for a team call. */
+  /** The round is over: said at once; the summary, the chat and Notion follow in the background. */
   async function endStandup() {
-    const s = standup!;
+    const s = standup;
+    if (!s) return;
     standup = null;
     const updates = s.order
       .map((name) => ({ name, text: (s.said.get(name) ?? []).join(" ") }))
@@ -1329,27 +1395,32 @@ export function createAgent(o: AgentOptions) {
     await sayAll(STANDUP[lang].end);
     log({ type: "standup_end", people: s.order.length, updates: updates.length });
     if (!updates.length) return;
-    const a = await (o.deep ?? o.answerer).ask(standupPrompt(updates)).catch(() => null);
-    const text = a && !a.isError ? a.text.trim() : "";
-    if (!text) return;
-    for (const chunk of chatChunks("Standup:\n" + text)) await o.io.chat(chunk);
-    log({ type: "standup_summary", lines: text.split("\n").length });
-    if (
-      o.writeback &&
-      !guestsSeen &&
-      !offRecord &&
-      !(await o.io.hasOutsiders?.().catch(() => true))
-    )
-      await o.brain
-        .call("write_to_notion", {
-          parent: NOTES_PAGE,
-          title: `Standup, ${today()}`,
-          content: text,
-        })
-        .then(
-          () => log({ type: "standup_filed" }),
-          (err: unknown) => log({ type: "standup_file_failed", error: String(err).slice(0, 200) })
-        );
+    background(
+      (async () => {
+        const a = await (o.deep ?? o.answerer).ask(standupPrompt(updates)).catch(() => null);
+        const text = a && !a.isError ? a.text.trim() : "";
+        if (!text) return;
+        for (const chunk of chatChunks("Standup:\n" + text)) await o.io.chat(chunk);
+        log({ type: "standup_summary", lines: text.split("\n").length });
+        if (
+          o.writeback &&
+          !guestsSeen &&
+          !offRecord &&
+          !(await o.io.hasOutsiders?.().catch(() => true))
+        )
+          await o.brain
+            .call("write_to_notion", {
+              parent: NOTES_PAGE,
+              title: `Standup, ${today()}`,
+              content: text,
+            })
+            .then(
+              () => log({ type: "standup_filed" }),
+              (err: unknown) =>
+                log({ type: "standup_file_failed", error: String(err).slice(0, 200) })
+            );
+      })()
+    );
   }
 
   /** "What moved" at a scheduled call's check-in: the last 7 days against the 7 before (20 Dec). */
@@ -1964,7 +2035,8 @@ export function createAgent(o: AgentOptions) {
     } else if (c.kind === "standup") {
       await startStandup();
     } else if (c.kind === "next") {
-      if (standup) await nextInStandup();
+      // "next" said just as the round moved on by itself was about the turn that ended
+      if (standup && now() - (standup.movedAt ?? -Infinity) > 3_000) await nextInStandup(standup.i);
     } else if (c.kind === "standup-end") {
       if (standup) await endStandup();
     } else if (c.kind === "language") {
@@ -2902,13 +2974,19 @@ export function createAgent(o: AgentOptions) {
     talk() {
       // a Map: the names come from Meet, and one could be "constructor"
       const words = new Map<string, number>();
-      if (!offRecord)
+      // nobody's words off the record, and no guest's name in a report (review, 20 Dec)
+      if (!offRecord && !guestsSeen)
         for (const u of transcript.history().filter((x) => !pausedAt(x) && !isSelf(x.speaker)))
           words.set(
             u.speaker,
             (words.get(u.speaker) ?? 0) + u.text.split(/\s+/).filter(Boolean).length
           );
-      return { words: Object.fromEntries(words), decisions: noted.length, parked: parked.length };
+      return {
+        words: Object.fromEntries(words),
+        decisions: noted.length,
+        parked: parked.length,
+        guests: guestsSeen,
+      };
     },
 
     /**
@@ -2934,6 +3012,8 @@ export function createAgent(o: AgentOptions) {
 
     /** The call's language from the start (its title says "[DE]"): Meet's captions follow it. */
     async listenIn(l: Lang) {
+      // the meeting's title named it: Meet's own check won't change it (review, 20 Dec)
+      chosenLanguage = true;
       await setLanguage(l, false);
     },
 
@@ -3054,7 +3134,7 @@ export function createAgent(o: AgentOptions) {
           }
         }
         for (const u of transcript.tick(t, voice?.quietMs)) handle(u, voice);
-        if (standup && !paused) await standupTick(t);
+        if (standup && !paused) standupTick(t);
         if (vote && (t >= vote.until || (vote.votes.size > 0 && vote.votes.size >= people.size))) {
           const v = vote;
           vote = null;
@@ -3067,7 +3147,8 @@ export function createAgent(o: AgentOptions) {
         ) {
           translatedAt = t;
           const lines = toTranslate.splice(0);
-          later(() => translate(lines));
+          // in the background: answers never wait behind a translation
+          background(translate(lines));
         }
         // a moment after the last arrival, so people who join together get one hello
         if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)

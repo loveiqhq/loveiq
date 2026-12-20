@@ -550,6 +550,13 @@ async function main() {
     env,
     model: values.model,
   });
+  // "Jarvis, translate": a session of its own that sees nothing but the meeting's lines
+  const translator = createClaudeSession({
+    seats: claudeSeats(),
+    systemPrompt: "You translate lines said in a meeting into plain English, and nothing else.",
+    env,
+    model: values.model,
+  });
   const deep = createClaudeSession({
     seats: claudeSeats(),
     systemPrompt: reviewerSystemPrompt(),
@@ -700,6 +707,7 @@ async function main() {
     brain,
     answerer,
     checker,
+    translator,
     deep,
     thinker,
     drafter,
@@ -764,6 +772,7 @@ async function main() {
     );
     answerer.close();
     checker.close();
+    translator.close();
     deep.close();
     thinker.close();
     drafter.close();
@@ -936,6 +945,7 @@ async function main() {
     await status("idle", "left: " + why);
     answerer.close();
     checker.close();
+    translator.close();
     deep.close();
     thinker.close();
     drafter.close();

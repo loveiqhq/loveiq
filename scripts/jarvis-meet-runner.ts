@@ -244,7 +244,8 @@ async function prepareGuests() {
   } catch {
     // the first evening
   }
-  if (hour < 17 || done._ran === today) return;
+  // off unless runner.json says "guestResearch": true: what it fetches about a guest is outside input
+  if (!config().guestResearch || hour < 17 || done._ran === today) return;
   const meetings = await readCalendar(
     new Date(now.getTime() + 6 * HOUR),
     new Date(now.getTime() + 30 * HOUR)
@@ -255,7 +256,8 @@ async function prepareGuests() {
   );
   let queued = 0;
   for (const g of externalGuests(ours)) {
-    if (queued >= 5) break;
+    // two a night: the Night Shift answers three, and the team's own questions come first
+    if (queued >= 2) break;
     const last = done[g.email];
     if (last && Date.parse(today) - Date.parse(last) < 30 * 24 * HOUR) continue;
     const question = guestQuestion(g);
@@ -264,12 +266,13 @@ async function prepareGuests() {
       .call("queue_research", {
         question,
         asked_by: "Jarvis (Meet bot)",
-        why: `Prepares the call "${g.meeting}"`,
+        // fixed: a meeting's title is outside input and must never reach the Night Shift (review, 20 Dec)
+        why: "Prepares a call with someone from outside the company",
       })
       .then(() => {
         queued++;
         done[g.email] = today;
-        log(`guest research queued for "${g.meeting}"`);
+        log("guest research queued for a call");
       })
       .catch((err: unknown) => log("guest research failed: " + String(err).slice(0, 120)));
   }

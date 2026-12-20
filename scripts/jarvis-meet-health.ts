@@ -49,12 +49,18 @@ for (const name of readdirSync(LOG_DIR).filter(
   const at = Date.parse(start.t);
   if (at < from || at >= monday.getTime()) continue;
   const talk = events.find((e) => e.type === "talk") as
-    { words?: Record<string, number>; decisions?: number; parked?: number } | undefined;
+    | { words?: Record<string, number>; decisions?: number; parked?: number; guests?: boolean }
+    | undefined;
   const answers = events.filter((e) => e.type === "answer");
   const gaps = answers.flatMap((a) => (typeof a.turnGapMs === "number" ? [a.turnGapMs] : []));
   calls.push({
     at: start.t,
-    topic: typeof start.topic === "string" && start.topic ? start.topic : "Call",
+    // a call with someone from outside: neither its title nor anyone's name in Notion
+    topic: talk?.guests
+      ? "A call with a guest"
+      : typeof start.topic === "string" && start.topic
+        ? start.topic
+        : "Call",
     minutes: (Date.parse(end.t) - at) / 60_000,
     words: talk?.words ?? {},
     decisions: talk?.decisions ?? events.filter((e) => e.type === "decision_noted").length,

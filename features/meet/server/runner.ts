@@ -17,7 +17,14 @@ export function externalGuests(
   return meetings.flatMap((m) =>
     m.attendees.flatMap((a) => {
       const domain = a.email.split("@")[1] ?? "";
-      if (!domain || OWN_DOMAINS.includes(domain) || a.status === "DECLINED" || seen.has(a.email))
+      // meeting rooms and shared calendars are on invites too, and are nobody
+      if (
+        !domain ||
+        OWN_DOMAINS.includes(domain) ||
+        /(?:^|\.)(?:resource|group)\.calendar\.google\.com$/.test(domain) ||
+        a.status === "DECLINED" ||
+        seen.has(a.email)
+      )
         return [];
       seen.add(a.email);
       return [
@@ -84,6 +91,8 @@ export type RunnerConfig = {
   work?: boolean;
   /** Meetings at once (1 to 3, default 1): each one after the first on a copy of the profile backup (20 Dec). */
   slots?: number;
+  /** Research tomorrow's outside guests the evening before (off by default: their pages are outside input). */
+  guestResearch?: boolean;
 };
 export type Join = { key: string; url: string; args: string[] };
 
