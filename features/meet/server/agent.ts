@@ -362,6 +362,9 @@ const DECISION_CUE =
   /\b(?:let'?s (?:go with|do (?:it|that|this))|we(?:'ll| will) (?:go with|do)|(?:we )?(?:agreed|decided)|that'?s (?:decided|settled|the plan)|so the plan is|machen wir|einverstanden|entschieden|abgemacht|dogovoreno|dogovorili smo|idemo (?:s|sa) |odlu[cč]ili)\b/i;
 /** At most one look for a decision in this long. */
 const DECISION_GAP_MS = 45_000;
+/** The decision itself may come as the next line ("Okay, we agreed then." ... "the pricing test moves
+ *  to January.", 1.9 s later, 20 Dec full suite): the look waits this long after the cue. */
+const DECISION_WAIT_MS = 3_000;
 /** "Did the price change work?", "since we switched": what a decision or change did (20 Dec). */
 const EFFECT =
   /\b(?:did (?:it|that|this|the [\w-]+(?: [\w-]+){0,3}) (?:work|help|pay off|change anything|make a difference)|since we (?:decided|changed|switched|launched|started|moved)|after we (?:decided|changed|switched|launched|started|moved)|(?:effect|impact|result)s? of (?:the|our|that|this))\b/i;
@@ -554,6 +557,8 @@ export function createAgent(o: AgentOptions) {
   let agendaList: string[] = [];
   const noted: string[] = [];
   let decisionAt = -Infinity;
+  /** When the look for a decision is due, after its cue (0: none). */
+  let decisionDue = 0;
   /** "Jarvis, off the record": no notes from this call. */
   let offRecord = false;
   /** A guest seen at any point: no notes from this call (sampled every 10 s, sticky). */
@@ -2103,8 +2108,7 @@ export function createAgent(o: AgentOptions) {
     // "let's go with January": a look at whether the meeting just decided something
     if (!paused && DECISION_CUE.test(u.text) && t - decisionAt >= DECISION_GAP_MS) {
       decisionAt = t;
-      // beside the answers, not in their queue: an answer never waits for this look (review)
-      background(noteDecision());
+      decisionDue = t + DECISION_WAIT_MS;
     }
     // a longer point from someone else gets a nod from its face now and then
     if (
@@ -2403,6 +2407,11 @@ export function createAgent(o: AgentOptions) {
           }
         } else {
           talkingOver.clear();
+        }
+        // beside the answers, not in their queue: an answer never waits for this look (review)
+        if (decisionDue && t >= decisionDue) {
+          decisionDue = 0;
+          background(noteDecision());
         }
         if (sharing && !stoppingShare && t - sharing.lastAt > SHARING_IDLE_MS)
           later(() => stopSharing("idle"));

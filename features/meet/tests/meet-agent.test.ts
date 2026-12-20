@@ -1155,7 +1155,8 @@ describe("meet agent: chairs the meeting in the chat (20 Dec)", () => {
     h.caption("b1", "Mark", "Should we move the pricing test to January?");
     await h.advance(1500);
     h.caption("b2", "Eman", "Yes, let's go with January then.");
-    await h.advance(2000);
+    // the look waits 3 s for the rest of the decision
+    await h.advance(4500);
     expect(h.chats).toContain("Decision noted: Move the pricing test to January.");
     h.caption("b3", "Mark", "Okay, agreed, January it is.");
     await h.advance(60_000);
@@ -1454,7 +1455,8 @@ describe("meet agent: privacy and pauses (review, 20 Dec)", () => {
     h.caption("p3", "Mark", "Jarvis, resume.");
     await h.advance(1500);
     h.caption("p4", "Eman", "Okay, let's go with the January launch.");
-    await h.advance(2000);
+    // the look waits 3 s for the rest of the decision
+    await h.advance(4000);
     const prompts = h.checker.ask.mock.calls.map((c: unknown[]) => String(c[0]));
     expect(prompts.some((p: string) => p.includes("January launch"))).toBe(true);
     expect(prompts.some((p: string) => p.includes("let Sam go"))).toBe(false);
@@ -1873,5 +1875,19 @@ describe("meet agent: the rest of a question Meet cut in two (20 Dec full suite)
     const asked = h.answerer.ask.mock.calls.map((c) => String(c[0]));
     expect(asked.every((p) => !p.includes("invoices"))).toBe(true);
     expect(h.chats.filter((c) => c.includes("We sold 29 reports"))).toHaveLength(1);
+  });
+});
+
+describe("meet agent: a decision said over two lines (20 Dec full suite)", () => {
+  it("waits for the decision that comes as the next line", async () => {
+    // "Okay, we agreed then." and, 1.9 s later, "the pricing test moves to January."
+    const h = harness({ check: '{"decision": "The pricing test moves to January."}' });
+    h.caption("b1", "Sam", "Okay, we agreed then.");
+    await h.advance(1200);
+    h.caption("b2", "Sam", "the pricing test moves to January.");
+    await h.advance(4000);
+    const prompt = String(h.checker.ask.mock.calls.at(-1)?.[0] ?? "");
+    expect(prompt).toContain("the pricing test moves to January.");
+    expect(h.chats).toContain("Decision noted: The pricing test moves to January.");
   });
 });
