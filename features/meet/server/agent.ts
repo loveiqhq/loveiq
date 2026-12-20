@@ -12,6 +12,7 @@ import {
   agendaItems,
   decisionPrompt,
   notesPrompt,
+  reasonPrompt,
   openItemsPrompt,
   parseDecision,
   parseOpenItems,
@@ -246,7 +247,8 @@ const SCREEN =
 const SMALL_TALK =
   /^(?:hey|hi|hello|hallo|guten (?:morgen|tag|abend)|wie geht'?s|wie geht es (?:dir|ihnen|euch)|wer bist du|danke|zdravo|ćao|cao|dobro jutro|dobar dan|kako si|kako ste|ko si ti|hvala|good (?:morning|afternoon|evening)|how are you|how'?s it going|how are things|how do you feel|who are you|what are you|what(?:'s| is) your name|what can you do|what do you do|are you (?:real|human|a (?:real )?(?:person|human|robot|bot)|an? ai|alive|listening|there|awake)|tell (?:me|us) (?:a|another|some) jokes?|(?:make|crack|tell) (?:us |me )?(?:a |another )?joke|say something funny|make (?:us|me) laugh|nice to (?:meet|have) you|thank(?:s| you)|welcome|introduce yourself|can you hear (?:me|us))\b/i;
 const isSmallTalk = (request: string) =>
-  SMALL_TALK.test(request.trim()) &&
+  // "How's yours?" on its own is small talk too: Meet now splits it from the thanks before it (20 Dec)
+  (SMALL_TALK.test(request.trim()) || RETURN_QUESTION.test(request)) &&
   request.trim().split(/\s+/).length <= 12 &&
   !NUMBER_QUESTION.test(request);
 /** "What do you think", "should we": a view with reasons, from the thinker. */
@@ -426,7 +428,7 @@ const CLOSING =
   /^(ok(ay)?|thanks|thank you|great|perfect|got it|cool|nice|that'?s (all|it|enough)|danke|super|perfekt|alles klar|hvala|fala|odlično|odlicno)\b/i;
 /** "How about you?", "how's yours": a question back, to whoever Jarvis is talking with (17 Dec). */
 const RETURN_QUESTION =
-  /\b(how about you|and you|what about you|how'?s yours|how is yours|how was yours|how'?s your (?:day|morning|week|evening)|how are you(?: doing)?)\b/i;
+  /\b(how about you|and you|what about you|how'?s yours|how is yours|how was yours|how'?s your (?:day|morning|week|evening)|how are you(?: doing)?|und dir|und du|und ihnen|a ti|a vi|kako si ti|kako ste vi)\b/i;
 /** After a short "thanks", a moment more for the rest of the reply ("Thanks." "It's good, how's yours?"). */
 const CLOSING_GRACE_MS = 6_000;
 /** When the open promises of the people here go in the chat: a minute and a half into the talk. */
@@ -1005,7 +1007,6 @@ export function createAgent(o: AgentOptions) {
           smallTalk,
           long,
           language: lang === "en" ? undefined : LANGUAGE_NAME[lang],
-          reason: !smallTalk && NUMBER_QUESTION.test(request),
           effect,
           opinion: deepThink && opinion,
           showing:
@@ -1074,6 +1075,8 @@ export function createAgent(o: AgentOptions) {
           ? chartFor(request, today(), { asked: false })
           : null;
         if (numbers && o.io.show) background(tileChart(numbers));
+        // why it moved: the stronger model checks with the brain's tools, and only the chat hears it
+        if (NUMBER_QUESTION.test(request) && o.thinker) background(explainNumber(request, a.text));
         if (!sources.length && o.writeback && !deepThink)
           background(followThrough(speaker, request));
         if (!deepThink && thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
@@ -1210,6 +1213,17 @@ export function createAgent(o: AgentOptions) {
     );
     log({ type: "chart", metrics: c.metrics, days: c.days });
     await startSharing({ spoken: spoken + ".", why: [], html: "" });
+  }
+
+  /** Why a number moved, from the stronger model with the brain's tools; in the chat only when the
+   *  data shows it (20 Dec: the fast model, asked out loud, guessed a reason and took it back). */
+  async function explainNumber(request: string, said: string) {
+    const a = await o.thinker!.ask(reasonPrompt(request, said)).catch(() => null);
+    const text = a && !a.isError ? a.text.trim() : "";
+    if (!text || /^NONE\b/i.test(text)) return;
+    if (await o.io.hasOutsiders?.().catch(() => true)) return;
+    for (const chunk of chatChunks("Why: " + text)) await o.io.chat(chunk);
+    log({ type: "reason", chars: text.length });
   }
 
   /** A number it answered, as a chart on its own tile for 20 s, with no screen share (20 Dec). */
@@ -2114,6 +2128,8 @@ export function createAgent(o: AgentOptions) {
     async prime(brief: string, open: Commitment[] = []) {
       commitments.push(...open);
       if (!brief) return;
+      // its numbers count as seen: a figure from the brief is not "unconfirmed" (20 Dec)
+      seenText = (seenText + " " + brief).slice(-200_000);
       const msg = briefMessage(brief);
       await Promise.all([o.answerer.ask(msg), o.deep?.ask(msg)]);
       log({ type: "brief", chars: brief.length });

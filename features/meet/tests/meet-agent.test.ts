@@ -36,6 +36,8 @@ function harness(
     answerDelayMs?: number;
     /** Someone from outside the company is on the call (checked as the page would). */
     guests?: () => boolean;
+    /** The stronger model with the brain's tools: its reply to anything. */
+    think?: string;
   } = {}
 ) {
   let t = 0;
@@ -117,6 +119,12 @@ function harness(
     answerer,
     checker,
     deep: o.deep === undefined ? undefined : deep,
+    thinker:
+      o.think === undefined
+        ? undefined
+        : {
+            ask: vi.fn(async () => ({ text: o.think!, isError: false, ms: 10, firstTextMs: 5 })),
+          },
     today: () => "2026-12-15",
     mode: o.mode ?? "answer",
     names: ["jarvis", "dzarvis"],
@@ -1251,11 +1259,43 @@ describe("meet agent: an analyst in every call (20 Dec)", () => {
     expect(String(h.answerer.ask.mock.calls.at(-1)![0])).toContain("before and after");
   });
 
-  it("asks for the reason behind a number with the answer", async () => {
-    const h = harness();
+  it("explains why a number moved in the chat, from the stronger model with data (20 Dec)", async () => {
+    const h = harness({
+      think:
+        "Down from 41 in October to 29 in November, likely because ad spend fell from €320 to €140 (AP).",
+    });
     h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(3000);
+    // the spoken answer is the number alone: a reason it guessed was heard, then taken back (20 Dec)
+    expect(String(h.answerer.ask.mock.calls.at(-1)![0])).not.toContain("the main reason");
+    expect(h.chats.join("\n")).toContain("Why: Down from 41 in October");
+  });
+
+  it("says nothing about why when the data shows no clear reason", async () => {
+    const h = harness({ think: "NONE" });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(3000);
+    expect(h.chats.join("\n")).not.toContain("Why:");
+  });
+
+  it("does not flag a figure from the pre-call numbers as unconfirmed", async () => {
+    const h = harness({ answer: "October had 4 sales, €14.46." });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "check_answer"
+        ? '- "October had 4 sales, €14.46.": €14.46 is not in the records'
+        : "Sales by month: 2026-11: 29 sales") as never);
+    await h.prime("Monthly numbers: 2026-10: 4 sales, €14.46; 2026-11: 29 sales, €57.71.");
+    h.caption("b1", "Mark", "Jarvis, how much did we make in October?");
     await h.advance(2500);
-    expect(String(h.answerer.ask.mock.calls.at(-1)![0])).toContain("the main reason");
+    expect(h.chats.join("\n")).not.toContain("Checking my numbers");
+  });
+
+  it("takes a lone 'How's yours?' as small talk, with no records search", async () => {
+    const h = harness({ answer: "Going well, thanks!" });
+    h.caption("b1", "Mark", "Jarvis, how's yours?");
+    await h.advance(2000);
+    expect(h.logs).toContainEqual(expect.objectContaining({ type: "answer", smallTalk: true }));
+    expect(h.brain.search).not.toHaveBeenCalled();
   });
 });
 

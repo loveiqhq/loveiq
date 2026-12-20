@@ -193,8 +193,6 @@ export function answerPrompt(o: {
   showing?: { spoken: string; why: string[] };
   /** The call's language when it isn't English ("German", "Bosnian"): answers come in it. */
   language?: string;
-  /** A question about a number: the reason it moved goes with it, when the records show one. */
-  reason?: boolean;
   /** "Did the price change work?": what a decision or change did, before and after. */
   effect?: boolean;
 }): string {
@@ -223,11 +221,6 @@ export function answerPrompt(o: {
     ...(o.effect
       ? [
           "They ask what a decision or change did. Find in the records when it was decided or launched (decisions carry dates), then compare the number it was meant to move in equal periods before and after it with your tools, and say both numbers with their dates. Say it is a before and after comparison, not proof: other things changed too.",
-        ]
-      : []),
-    ...(o.reason
-      ? [
-          "If the records show why this number moved (more or less traffic, ad spend, a test, a price change), add the main reason in one short sentence with its period; leave it out when they don't.",
         ]
       : []),
     ...(o.long
@@ -597,6 +590,21 @@ export const agendaPrompt = (topic: string, records: string) =>
   ].join("\n");
 
 /** The agenda's lines, without bullets or numbers; none for NONE. */
+/**
+ * Why a number moved, for the stronger model with the brain's tools, written for the chat (20 Dec).
+ * Asked of the fast spoken model, a reason was guessed out loud and then taken back mid-sentence.
+ */
+export function reasonPrompt(request: string, answer: string): string {
+  return [
+    `Someone in the meeting asked: ${request}`,
+    `You answered: ${answer}`,
+    "",
+    "Use your tools to find why this number moved compared with the period before: the same number for both periods first, then traffic by channel, ad spend, conversion, experiments, decisions and price changes in those dates.",
+    "Write at most two short sentences for the meeting chat: the change with both numbers and their periods, then the main reason with its number and source. Say 'likely' when the data only suggests it.",
+    "If the data does not show a clear reason, reply with only NONE. Never guess, and never repeat a number you did not read from a tool.",
+  ].join("\n");
+}
+
 /** Notes of a team call for Notion, from its captions (20 Dec). */
 export function notesPrompt(
   meeting: string,

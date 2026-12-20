@@ -163,11 +163,12 @@ describe("Jarvis has a personality", () => {
     expect(h.said.join(" ")).toContain("Hi! What can I do for you?");
   });
 
-  it("keeps facts with the fast answerer", async () => {
+  it("keeps facts with the fast answerer; the thinker only looks for why, afterwards (20 Dec)", async () => {
     const h = harness();
     await h.say("Eman", "Jarvis, how many reports did we sell in November?");
     expect(h.answerer.ask).toHaveBeenCalled();
-    expect(h.thinker.ask).not.toHaveBeenCalled();
+    const asked = h.thinker.ask.mock.calls.map((c: unknown[]) => String(c[0]));
+    expect(asked.every((p: string) => p.includes("find why this number moved"))).toBe(true);
   });
 });
 
