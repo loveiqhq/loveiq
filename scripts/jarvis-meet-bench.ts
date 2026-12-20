@@ -35,7 +35,7 @@ const DIR = join(homedir(), ".config", "jarvis-meet");
 const OUT = join(homedir(), ".local", "share", "jarvis-meet", "bench");
 /** A number question's right answer, read from the dashboard at run time (20 Dec). */
 type Gold = { metric: Metric; period: "last month" | "this month" };
-type Case = { turns: string[]; lang?: Lang; long?: boolean; gold?: Gold };
+type Case = { turns: string[]; lang?: Lang; long?: boolean; gold?: Gold; miss?: boolean };
 /**
  * The accuracy set (`--accuracy`, nightly at 02:00): wider questions, each asked whole so the
  * database is asked once, and the number questions checked against the dashboard (20 Dec).
@@ -85,6 +85,32 @@ const ACCURACY: Case[] = [
   },
 ];
 const ACCURACY_RUN = process.argv.includes("--accuracy");
+/**
+ * What real calls of the last week couldn't answer ("I don't have…"), asked again each night so a
+ * fix shows up as answered (the first step of learning from its misses, 20 Dec): five at most,
+ * from calls it joined (never its test calls), the question as it was asked.
+ */
+function recentMisses(): Case[] {
+  const logs = join(homedir(), ".local", "share", "jarvis-meet");
+  const since = Date.now() - 7 * 86_400_000;
+  const asked = new Set<string>();
+  for (const name of readdirSync(logs).filter(
+    (n) => /^\d{4}-.+\.jsonl$/.test(n) && !n.endsWith("-new.jsonl")
+  )) {
+    const at = Date.parse(name.slice(0, 19).replace(/T(\d\d)-(\d\d)-(\d\d)/, "T$1:$2:$3"));
+    if (!(at >= since)) continue;
+    for (const line of readFileSync(join(logs, name), "utf8").split("\n")) {
+      if (!line.includes('"type":"answer"')) continue;
+      try {
+        const e = JSON.parse(line) as { request?: string; text?: string };
+        if (e.request && e.text && NO_ANSWER.test(e.text.trim())) asked.add(e.request.trim());
+      } catch {
+        // a torn line
+      }
+    }
+  }
+  return [...asked].slice(0, 5).map((q) => ({ turns: [q], miss: true }));
+}
 /** The digits of a figure, however it is written ("€1,384.97", "57,71", "9.609"). */
 const digits = (s: string) => s.replace(/\D/g, "");
 const CASES: Case[] = [
@@ -140,7 +166,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
   const cases: Case[] = ACCURACY_RUN
-    ? ACCURACY
+    ? [...ACCURACY, ...recentMisses()]
     : existsSync(join(DIR, "bench.json"))
       ? // a question, or a list of turns (a follow-up after its question)
         (JSON.parse(readFileSync(join(DIR, "bench.json"), "utf8")) as (string | string[])[]).map(
@@ -350,6 +376,14 @@ async function main() {
     medianBrainMs: median(results.map((r) => r.gatherMs)),
     medianClaudeFirstMs: median(results.map((r) => r.claudeFirstMs)),
     set: ACCURACY_RUN ? "accuracy" : "bench",
+    // last week's unanswered questions from real calls, asked again: how many it answers now
+    misses: (() => {
+      const again = results.filter((r) => cases.some((c) => c.miss && c.turns[0] === r.q));
+      return {
+        asked: again.length,
+        answered: again.filter((r) => r.said && !NO_ANSWER.test(r.said)).length,
+      };
+    })(),
     // the number questions with a right answer, and how many it got right
     gold: (() => {
       const checked = cases
