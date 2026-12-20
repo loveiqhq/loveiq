@@ -361,7 +361,10 @@ test.describe("Survey 2.0's last questions, versions A and B", () => {
   });
 });
 
-/** Gets through today's details page: name, email, the newsletter left off, country, postal code. */
+/**
+ * Gets through today's details page: the name, then the email with the newsletter left off. Its
+ * miss-out sheet's Not now submits: the page asks no country or postal code since 19 Dec 2026.
+ */
 async function passDetailsPage(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: DETAILS })).toBeVisible();
   await page.getByLabel("Name or nickname").fill(NAME);
@@ -372,10 +375,6 @@ async function passDetailsPage(page: Page): Promise<void> {
   await expect(missOut).toBeVisible();
   await page.waitForTimeout(450);
   await missOut.getByRole("button", { name: "Not now" }).click();
-  await page.getByPlaceholder(/search for a country/i).fill("Germany");
-  await page.getByRole("option", { name: "Germany" }).first().click();
-  await page.getByLabel(/^Postal code in Germany/).fill("101");
-  await next(page).click();
 }
 
 // Mark's six micro-rewards (card "Six micro-rewards in survey", boards P3-* of 16 Dec 2026).
