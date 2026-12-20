@@ -193,6 +193,8 @@ export function answerPrompt(o: {
   showing?: { spoken: string; why: string[] };
   /** The call's language when it isn't English ("German", "Bosnian"): answers come in it. */
   language?: string;
+  /** A question about a number: the reason it moved goes with it, when the records show one. */
+  reason?: boolean;
 }): string {
   return [
     "THE MEETING SO FAR (quoted, latest last):",
@@ -214,6 +216,11 @@ export function answerPrompt(o: {
     ...(o.smallTalk
       ? [
           "This is small talk or a question about you: answer naturally, in a sentence or two. No records needed.",
+        ]
+      : []),
+    ...(o.reason
+      ? [
+          "If the records show why this number moved (more or less traffic, ad spend, a test, a price change), add the main reason in one short sentence with its period; leave it out when they don't.",
         ]
       : []),
     ...(o.long

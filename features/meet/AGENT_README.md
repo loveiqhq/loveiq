@@ -84,6 +84,9 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   team's Board backlog, by id (two Notion databases are called "Board"), and the chat says so only
   when Notion took it. After a recap, Jarvis lists the call's to-dos and decisions in the chat and
   adds them after a yes from anyone.
+- An analyst in every call (20 Dec): a question about one of the chart's numbers ("how many reports did we
+  sell last week?") gets that chart on Jarvis's own tile for 20 s, with no screen share, and the answer
+  adds the main reason the number moved when the records show one.
 - Chairing (20 Dec), in the chat only: when 5 minutes are left it names the agenda items not covered yet,
   and a decision the meeting just made gets one "Decision noted" line (a cue such as "let's go with",
   "agreed" or "dogovoreno" asks the fast model, at most every 45 s; never with guests).

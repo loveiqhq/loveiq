@@ -42,7 +42,7 @@ type Jm = {
   play: (d: string, r: number) => number;
   stop: () => void;
   queued: () => number;
-  show: (s: TileState, c: { title: string; lines: string[] } | null) => void;
+  show: (s: TileState, c: { title: string; lines: string[]; image?: string } | null) => void;
   feel: (name: string, holdSeconds: number | null) => void;
   accent: (name: string | null) => void;
   snapshot: () => string | null;
@@ -523,7 +523,10 @@ export async function openMeet(o: MeetPageOptions) {
         .catch(() => null);
     },
     /** What the bot's camera tile shows. */
-    async show(state: TileState, card?: { title: string; lines: string[] }): Promise<void> {
+    async show(
+      state: TileState,
+      card?: { title: string; lines: string[]; image?: string }
+    ): Promise<void> {
       await page
         .evaluate(([s, c]) => (window as unknown as { __jm: Jm }).__jm.show(s, c), [
           state,

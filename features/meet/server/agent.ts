@@ -97,7 +97,7 @@ export interface MeetIO {
   /** What the bot's video tile shows, when it has one. */
   show?(
     state: "listening" | "thinking" | "speaking" | "paused",
-    card?: { title: string; lines: string[] }
+    card?: { title: string; lines: string[]; image?: string }
   ): Promise<void>;
   /** A feeling on its face (visi's names: delighted, warm, curious, unsure…), when the tile has one. */
   feel?(name: string, holdSeconds?: number): Promise<void>;
@@ -289,7 +289,7 @@ const CHART_WORDS: [RegExp, string][] = [
   [/\b(?:surveys? start(?:ed|s)?|survey starts)\b/i, "survey_starts"],
   [/\b(?:finished surveys?|surveys? finished|submissions?)\b/i, "submissions"],
   [/\b(?:reports? opened|report opens?)\b/i, "report_opens"],
-  [/\b(?:sales|reports? (?:sold|paid))\b/i, "reports_paid"],
+  [/\b(?:sales|sold|sell|reports? (?:sold|paid))\b/i, "reports_paid"],
   [/\brevenue\b/i, "revenue"],
   [/\bads? spend\b/i, "ad_spend"],
 ];
@@ -298,10 +298,12 @@ const MONEY = new Set(["revenue", "ad_spend"]);
 /** The chart a request asks for: one or two of show_chart's metrics and how many days, or null. */
 export function chartFor(
   request: string,
-  today: string
+  today: string,
+  o: { asked?: boolean } = {}
 ): { metrics: string[]; days: number } | null {
-  // a chart is asked for by name, or "show us" with a number right after; not a draft or a chat answer
-  if (!CHART_ASK.test(request) || CHAT_REQUEST.test(request)) return null;
+  // a chart is asked for by name, or "show us" with a number right after; not a draft or a chat
+  // answer. Without being asked (`asked: false`): the chart of a number someone asked about.
+  if ((o.asked !== false && !CHART_ASK.test(request)) || CHAT_REQUEST.test(request)) return null;
   // in the order they were said: the first one decides the kind
   const found = CHART_WORDS.map(([re, id]) => ({ id, at: request.search(re) }))
     .filter((m) => m.at >= 0)
@@ -633,10 +635,12 @@ export function createAgent(o: AgentOptions) {
   const isSelf = (speaker: string) =>
     o.selfLabels.some((l) => l.toLowerCase() === speaker.trim().toLowerCase());
   const voiced = () => (o.voice ?? true) && policy.mode() !== "quiet";
+  let tileState: "listening" | "thinking" | "speaking" | "paused" = "listening";
   const show = (
     state: "listening" | "thinking" | "speaking" | "paused",
-    card?: { title: string; lines: string[] }
+    card?: { title: string; lines: string[]; image?: string }
   ) => {
+    tileState = state;
     void o.io.show?.(state, card)?.catch(() => {});
   };
   /** A feeling on its face for a few seconds, when the tile has a face. */
@@ -983,6 +987,7 @@ export function createAgent(o: AgentOptions) {
           smallTalk,
           long,
           language: lang === "en" ? undefined : LANGUAGE_NAME[lang],
+          reason: !smallTalk && NUMBER_QUESTION.test(request),
           opinion: deepThink && opinion,
           showing:
             sharing && !guests
@@ -1045,6 +1050,11 @@ export function createAgent(o: AgentOptions) {
       if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
       if (!guests && !smallTalk) {
         background(verify(a.text, sources));
+        // the number it was asked about, as a chart on its own tile (an analyst in every call, 20 Dec)
+        const numbers = NUMBER_QUESTION.test(request)
+          ? chartFor(request, today(), { asked: false })
+          : null;
+        if (numbers && o.io.show) background(tileChart(numbers));
         if (!sources.length && o.writeback && !deepThink)
           background(followThrough(speaker, request));
         if (!deepThink && thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
@@ -1181,6 +1191,27 @@ export function createAgent(o: AgentOptions) {
     );
     log({ type: "chart", metrics: c.metrics, days: c.days });
     await startSharing({ spoken: spoken + ".", why: [], html: "" });
+  }
+
+  /** A number it answered, as a chart on its own tile for 20 s, with no screen share (20 Dec). */
+  async function tileChart(c: { metrics: string[]; days: number }) {
+    const text = await o.brain.call("show_chart", c).then(String, () => "");
+    const pic = /Picture: (https:\/\/www\.loveiq\.org\/api\/admin\/digest-image\/\S+)/.exec(
+      text
+    )?.[1];
+    if (!pic) return;
+    const title = (text.split("\n")[0] ?? "").replace(/\.$/, "");
+    const png = await fetch(pic, { signal: AbortSignal.timeout(10_000) })
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .catch(() => null);
+    // a guest may have joined meanwhile: company numbers stay off its tile
+    if (!png || (await o.io.hasOutsiders?.().catch(() => true))) return;
+    show(tileState, {
+      title,
+      lines: [],
+      image: "data:image/png;base64," + Buffer.from(png).toString("base64"),
+    });
+    log({ type: "tile_chart", metrics: c.metrics, days: c.days });
   }
 
   async function startSharing(d: Draft) {
@@ -1953,7 +1984,8 @@ export function createAgent(o: AgentOptions) {
     async notes(meeting: string): Promise<string | null> {
       const said = transcript
         .history()
-        .filter((u) => !pauses.some(([a, b]) => u.startedAt >= a && u.startedAt <= b))
+        // anything overlapping a pause, not only what started in one (review, 20 Dec)
+        .filter((u) => !pauses.some(([a, b]) => u.startedAt <= b && u.endedAt >= a))
         .map((u) => ({ speaker: u.speaker, text: u.text }));
       if (offRecord || guestsSeen || said.filter((u) => !isSelf(u.speaker)).length < 6) return null;
       const a = await (o.deep ?? o.answerer)

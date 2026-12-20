@@ -75,6 +75,11 @@ function harness(
     accent: vi.fn(async (name?: string) => {
       events.push("accent " + (name ?? "any"));
     }),
+    show: vi.fn(
+      async (_state: string, card?: { title: string; lines: string[]; image?: string }) => {
+        if (card) events.push("card " + card.title + (card.image ? " +image" : ""));
+      }
+    ),
     captionLanguage: vi.fn(async (lang: string) => {
       events.push("captions " + lang);
       return o.captionLanguage ?? true;
@@ -1199,6 +1204,36 @@ describe("meet agent: its own notes of the call (20 Dec)", () => {
     expect(h.chats).toContain("Okay, no notes from this call.");
     await talk(h);
     expect(await h.notes("LoveIQ Sync")).toBeNull();
+  });
+});
+
+describe("meet agent: an analyst in every call (20 Dec)", () => {
+  it("puts the chart of a number it was asked for on its own tile, not the shared screen", async () => {
+    const png = vi.fn(async () => new Response(new Uint8Array([137, 80, 78, 71])));
+    vi.stubGlobal("fetch", png);
+    try {
+      const h = harness();
+      h.brain.call.mockImplementation((async (name: string) =>
+        name === "show_chart"
+          ? "Reports sold, 7 days to 14 Dec 2026.\nOver the 7 days: 12, 2 a day.\nPicture: https://www.loveiq.org/api/admin/digest-image/metric-trend?d=abc&s=def"
+          : "Sales by month: 2026-11: 29 sales") as never);
+      h.caption("b1", "Mark", "Jarvis, how many reports did we sell last week?");
+      await h.advance(3000);
+      expect(h.brain.call).toHaveBeenCalledWith("show_chart", {
+        metrics: ["reports_paid"],
+        days: 7,
+      });
+      expect(h.events).toContain("card Reports sold, 7 days to 14 Dec 2026 +image");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("asks for the reason behind a number with the answer", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2500);
+    expect(String(h.answerer.ask.mock.calls.at(-1)![0])).toContain("the main reason");
   });
 });
 
