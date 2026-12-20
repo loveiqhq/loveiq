@@ -194,6 +194,7 @@ function harness(
     agenda: (topic: string, brief: string) => agent.agenda(topic, brief),
     notes: (meeting: string, asker?: { ask: (p: string) => Promise<Answer> }) =>
       agent.notes(meeting, asker),
+    followUps: (asker?: { ask: (p: string) => Promise<Answer> }) => agent.followUps(asker),
   };
 }
 
@@ -2206,5 +2207,59 @@ describe("meet agent: Meet's own language check (its prompt after ~30 s of speec
     await h.meetHears("French");
     expect(h.events).toEqual(["check closed"]);
     expect(h.chats).toEqual([]);
+  });
+});
+
+describe("meet agent: follow-up drafts after the call (20 Dec)", () => {
+  const asker = () => ({
+    ask: vi.fn(
+      async (_p: string) =>
+        ({
+          text: "## Mark\n- send the price email\nDraft: Hi Mark…",
+          isError: false,
+        }) as unknown as Answer
+    ),
+  });
+  const talk = async (h: ReturnType<typeof harness>) => {
+    for (const [i, l] of [
+      "I'll send the price email by Friday.",
+      "Great, thanks.",
+      "Fatih takes the banner.",
+      "Okay.",
+      "Anything else?",
+      "No, that's it.",
+    ].entries()) {
+      h.caption("f" + i, i % 2 ? "Eman" : "Mark", l);
+      await h.advance(1500);
+    }
+  };
+
+  it("drafts them from what was said", async () => {
+    const h = harness();
+    await talk(h);
+    const a = asker();
+    expect(await h.followUps(a)).toMatch(/^## Mark/);
+    expect(a.ask.mock.calls[0]![0]).toContain("Mark: I'll send the price email by Friday.");
+  });
+
+  it("drafts nothing off the record", async () => {
+    const h = harness();
+    h.caption("o", "Eman", "Jarvis, off the record.");
+    await h.advance(2000);
+    await talk(h);
+    const a = asker();
+    expect(await h.followUps(a)).toBeNull();
+    expect(a.ask).not.toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: the Board for a period (20 Dec)", () => {
+  it("searches the Board with the period's start as well", async () => {
+    const h = harness();
+    h.caption("b", "Mark", "Jarvis, what's on the Board this week?");
+    await h.advance(3000);
+    const calls = h.brain.search.mock.calls as [string, { since?: string; sources?: string[] }?][];
+    expect(calls.some(([, o]) => o?.sources?.includes("notion") && !!o.since)).toBe(true);
+    expect(calls.some(([, o]) => o?.sources?.includes("notion") && !o.since)).toBe(true);
   });
 });

@@ -55,7 +55,10 @@ export function snippetsForPrompt(sources: BrainSource[], maxBody = 300, withUrl
 
 export interface BrainClient {
   call(name: string, args: Record<string, unknown>): Promise<string>;
-  search(query: string, opts?: { limit?: number; sources?: string[] }): Promise<BrainSource[]>;
+  search(
+    query: string,
+    opts?: { limit?: number; sources?: string[]; since?: string }
+  ): Promise<BrainSource[]>;
 }
 
 export function createBrainClient(o: {
@@ -97,6 +100,7 @@ export function createBrainClient(o: {
     async search(query, opts = {}) {
       const args: Record<string, unknown> = { query, limit: opts.limit ?? 4 };
       if (opts.sources) args.sources = opts.sources;
+      if (opts.since) args.since = opts.since;
       return parseSources(await call("search_company_context", args));
     },
   };

@@ -47,7 +47,6 @@ import { createEot } from "@features/meet/server/eot";
 import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
-  followUpPrompt,
   FILLERS,
   THINK_FILLERS,
   INTRO_CHAT,
@@ -100,6 +99,31 @@ const CACHED = [
 ];
 
 const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
+/**
+ * A team call's notes in Slack too, with the Notion link (20 Dec): only when an incoming webhook for
+ * the notes channel is in ~/.config/jarvis-meet/slack-notes-webhook (0600). Off until then.
+ */
+async function notesToSlack(title: string, notes: string, notionReply: string) {
+  let hook = "";
+  try {
+    hook = readFileSync(join(homedir(), ".config/jarvis-meet/slack-notes-webhook"), "utf8").trim();
+  } catch {
+    return;
+  }
+  if (!/^https:\/\/hooks\.slack\.com\//.test(hook)) return;
+  const link = /https:\/\/(?:www\.)?notion\.so\/\S+/.exec(notionReply)?.[0]?.replace(/[).,]+$/, "");
+  const text = `*${title}*\n${notes.slice(0, 2800)}${link ? `\n<${link}|Notes in Notion>` : ""}`;
+  const r = await fetch(hook, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  console.info(
+    JSON.stringify({ type: r?.ok ? "notes_slack" : "notes_slack_failed", status: r?.status })
+  );
+}
+
 /** Every other Claude seat on this Mac (claude-token.*): a session moves on when one is used up (20 Dec). */
 const claudeSeats = () => {
   try {
@@ -801,49 +825,49 @@ async function main() {
     // its own notes of the call first, below "Jarvis call notes" in Notion (20 Dec): team calls only
     // (write-back on), never a test call, never with a guest seen at any point, never off the record. A
     // fresh session writes them: the call's own sessions have heard what was said in a pause (review).
-    if (
+    const team =
       url !== "new" &&
       values["write-back"] &&
       !guestsSeen &&
-      !(await meet.hasOutsiders().catch(() => true))
-    ) {
-      const noter = createClaudeSession({
-        seats: claudeSeats(),
-        systemPrompt: reviewerSystemPrompt(),
-        env,
-        model: values["deep-model"],
-        effort: "medium",
+      !(await meet.hasOutsiders().catch(() => true));
+    const noter = createClaudeSession({
+      seats: claudeSeats(),
+      systemPrompt: reviewerSystemPrompt(),
+      env,
+      model: values["deep-model"],
+      effort: "medium",
+    });
+    const notes = team
+      ? await agent.notes(values.topic ?? "Team call", noter).catch(() => null)
+      : null;
+    // follow-up drafts (who agreed to what, a short message each), never sent: with the notes in
+    // Notion, else for Eman on this Mac (a guest's call, a test call)
+    const followUps = await agent.followUps(noter).catch(() => null);
+    noter.close();
+    if (notes) {
+      const day = new Date(startedAt).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "Europe/Berlin",
       });
-      const notes = await agent.notes(values.topic ?? "Team call", noter).catch(() => null);
-      noter.close();
-      if (notes) {
-        const day = new Date(startedAt).toLocaleDateString("en-GB", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          timeZone: "Europe/Berlin",
-        });
-        await brain
-          .call("write_to_notion", {
-            parent: NOTES_PAGE,
-            title: `${values.topic ?? "Team call"}, ${day}`,
-            content: notes,
-          })
-          .then((r) => log({ type: "notes_filed", reply: String(r).slice(0, 160) }))
-          .catch((err: unknown) => log({ type: "notes_failed", error: String(err).slice(0, 200) }));
-      }
-    }
-    // Follow-up drafts for Eman to look over; never sent from here.
-    const said = agent.history().map((u) => `${u.speaker}: ${u.text}`);
-    if (said.length >= 6) {
-      const r = await deep.ask(followUpPrompt(said.join("\n").slice(-12_000)));
-      if (!r.isError && r.text.trim() && r.text.trim() !== "NONE") {
-        const dir = join(LOG_DIR, "followups");
-        mkdirSync(dir, { recursive: true });
-        const draft = join(dir, logFile.split("/").pop()!.replace(".jsonl", ".md"));
-        writeFileSync(draft, r.text.trim() + "\n");
-        say("follow-up drafts: " + draft);
-      }
+      const title = `${values.topic ?? "Team call"}, ${day}`;
+      const content = followUps
+        ? `${notes}\n\nFollow-up drafts (not sent):\n${followUps.replace(/^#+\s*/gm, "").replace(/^[-*]\s+/gm, "• ")}`
+        : notes;
+      await brain
+        .call("write_to_notion", { parent: NOTES_PAGE, title, content })
+        .then(async (r) => {
+          log({ type: "notes_filed", reply: String(r).slice(0, 160) });
+          await notesToSlack(title, notes, String(r));
+        })
+        .catch((err: unknown) => log({ type: "notes_failed", error: String(err).slice(0, 200) }));
+    } else if (followUps) {
+      const dir = join(LOG_DIR, "followups");
+      mkdirSync(dir, { recursive: true });
+      const draft = join(dir, logFile.split("/").pop()!.replace(".jsonl", ".md"));
+      writeFileSync(draft, followUps + "\n");
+      say("follow-up drafts: " + draft);
     }
     // The call's counts for AP's Meet bot page (nothing anyone said); never the test calls it starts
     // itself, which had filled that page (all 21 "ad hoc" calls of 19 Dec were tests).

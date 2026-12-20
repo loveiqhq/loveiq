@@ -7,6 +7,7 @@ import { parsePeriod, periodBefore } from "./period";
 import { createPolicy, type Delivery } from "./policy";
 import {
   catchUpPrompt,
+  followUpPrompt,
   whatIfPrompt,
   deeperPrompt,
   missingFigures,
@@ -913,7 +914,15 @@ export function createAgent(o: AgentOptions) {
   async function routedSearch(text: string): Promise<BrainSource[]> {
     const sources = [...new Set(ROUTES.filter(([re]) => re.test(text)).flatMap(([, s]) => s))];
     if (!sources.length) return [];
-    return o.brain.search(text, { limit: 6, sources }).catch(() => [] as BrainSource[]);
+    // "on the Board this week": that period's records too, with their status (20 Dec)
+    const since = parsePeriod(text, today())?.since;
+    const [named, dated] = await Promise.all([
+      o.brain.search(text, { limit: 6, sources }).catch(() => [] as BrainSource[]),
+      since
+        ? o.brain.search(text, { limit: 8, sources, since }).catch(() => [] as BrainSource[])
+        : Promise.resolve([] as BrainSource[]),
+    ]);
+    return [...dated, ...named.filter((s) => !dated.some((d) => d.id === s.id))];
   }
 
   /** Brain records for a question or statement: search, plus the dashboard for a number question. */
@@ -2504,6 +2513,27 @@ export function createAgent(o: AgentOptions) {
       // a fresh session when given one: the call's own sessions have heard what was said in a pause
       const a = await (asker ?? o.deep ?? o.answerer)
         .ask(notesPrompt(meeting, said, noted, parked))
+        .catch(() => null);
+      const text = a && !a.isError ? a.text.trim() : "";
+      return text && !/^NONE\b/i.test(text) ? text : null;
+    },
+
+    /**
+     * After the call: who agreed to do what, with a short draft message each, never sent (20 Dec).
+     * Not off the record, not what was said in a pause; a fresh session writes them, as the notes.
+     */
+    async followUps(asker?: Asker): Promise<string | null> {
+      const said = transcript.history().filter((u) => !pausedAt(u));
+      if (offRecord || said.filter((u) => !isSelf(u.speaker)).length < 6) return null;
+      const a = await (asker ?? o.deep ?? o.answerer)
+        .ask(
+          followUpPrompt(
+            said
+              .map((u) => `${u.speaker}: ${u.text}`)
+              .join("\n")
+              .slice(-12_000)
+          )
+        )
         .catch(() => null);
       const text = a && !a.isError ? a.text.trim() : "";
       return text && !/^NONE\b/i.test(text) ? text : null;
