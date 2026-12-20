@@ -848,6 +848,17 @@ describe("Choose your price, today's picker", () => {
     }
   );
 
+  // Tabbing from the prices to the field and on to the button passes the line under the tiles, so
+  // the field says it too: after the range, while a typed amount can't be charged.
+  it("has the own amount's field say that €0 is a valid price, after the range when that shows", () => {
+    renderChoose();
+    expect(amount()).toHaveAccessibleDescription("€0 is a valid price too.");
+    fireEvent.change(amount(), { target: { value: "0.30" } });
+    expect(amount()).toHaveAccessibleDescription(
+      "Your own amount can be from €0.50 to €100. €0 is a valid price too."
+    );
+  });
+
   // Marcus, 9 Dec 2026 (boards "copy 3" and "copy 4"): Trustpilot under the card, before the box
   // that says why, on both halves; as on the exit page, only with the site's switch on and both
   // numbers configured, never typed in.

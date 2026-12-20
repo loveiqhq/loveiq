@@ -250,8 +250,9 @@ boards win.
   own amount in euros". Picking, the limits (EUR 0.50 to 100, or 0) and the sheet for 0 are
   unchanged.
 - **"€0 is a valid price too." (both halves, Fatih's hotfix of 19 Dec 2026):** a grey line under
-  the four tiles, over the button. The same hotfix put the dashes in the own amount's box, which
-  read "€ 0.00" until then.
+  the four tiles, over the button; the own amount's field gives it to a screen reader as its
+  description, after the range while that shows. The same hotfix put the dashes in the own
+  amount's box, which read "€ 0.00" until then.
 - **Trustpilot under the price card (both halves):** the exit page's badge
   (`features/report/ui/gate/TrustpilotBadge.tsx`), with the same rule: the site's switch on and
   both numbers configured.
