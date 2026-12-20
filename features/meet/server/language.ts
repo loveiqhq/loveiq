@@ -26,6 +26,13 @@ export const SWITCHED: Record<Lang, string> = {
   bs: "Važi, sada slušam na bosanskom.",
 };
 
+/** The chat's labels under an answer, in the call's language (20 Dec). */
+export const LABELS: Record<Lang, { sources: string; why: string }> = {
+  en: { sources: "Sources", why: "Why" },
+  de: { sources: "Quellen", why: "Warum" },
+  bs: { sources: "Izvori", why: "Zašto" },
+};
+
 /** Said while an answer is on its way, in the call's language. */
 export const FILLERS_BY_LANG: Record<Exclude<Lang, "en">, readonly string[]> = {
   de: ["Moment.", "Einen Moment.", "Ich schaue nach.", "Sekunde."],

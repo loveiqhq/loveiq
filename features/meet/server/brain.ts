@@ -44,8 +44,10 @@ export function parseSources(text: string): BrainSource[] {
 export function snippetsForPrompt(sources: BrainSource[], maxBody = 300, withUrls = false): string {
   return sources
     .map((s) => {
-      const body =
-        s.body.length > maxBody ? s.body.slice(0, maxBody).replace(/\s\S*$/, "") + "…" : s.body;
+      // the dashboard's numbers whole: cut to 300 like a search hit, its finished surveys and paid
+      // rate never reached the model, which then said it had no count (20 Dec)
+      const cap = s.kind === "numbers" ? Math.max(maxBody, 2_600) : maxBody;
+      const body = s.body.length > cap ? s.body.slice(0, cap).replace(/\s\S*$/, "") + "…" : s.body;
       return `[${s.n}] ${s.kind}${s.date ? ", " + s.date : ""}: ${s.title.slice(0, 90)}. ${body} (id ${s.id})${withUrls && s.url ? " url " + s.url : ""}`;
     })
     .join("\n");

@@ -192,7 +192,11 @@ describe("meet agent: answers when its name is said", () => {
     expect(prompt).toContain("Mark asks you: how many reports did we sell in November?");
     expect(prompt).toContain("Pricing 3.0: arms A3/B3");
     expect(h.said).toEqual(["We sold 29 reports in November.", "Most were the €1.99 start."]);
-    expect(h.chats.at(-1)).toContain("Sources: Pricing 3.0 (decision, 2026-10-06)");
+    // only what the answer drew on: the dashboard's 29, not the Pricing 3.0 record it didn't use
+    expect(h.chats.at(-1)).toContain(
+      "Sources: AP dashboard, 2026-11-01 to 2026-11-30 https://www.loveiq.org/admin/ap"
+    );
+    expect(h.chats.at(-1)).not.toContain("Pricing 3.0 (decision");
   });
 
   it("stays silent when nobody says its name", async () => {
@@ -1290,6 +1294,22 @@ describe("meet agent: an analyst in every call (20 Dec)", () => {
     expect(h.chats.join("\n")).not.toContain("Checking my numbers");
   });
 
+  it("reads the number check's report without its '(nearest there …)' note (20 Dec)", async () => {
+    const h = harness({ answer: "October had 4 sales, €14.46, and a 16 day streak." });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "check_answer"
+        ? '- "October had 4 sales, €14.46, and a 16 day streak.": €14.46 (nearest there: 14, 15); 16 (nearest there: 15) are not in the records'
+        : "Sales by month: 2026-11: 29 sales") as never);
+    await h.prime("Monthly numbers: 2026-10: 4 sales, €14.46.");
+    h.caption("b1", "Mark", "Jarvis, how much did we make in October?");
+    await h.advance(2500);
+    const check = h.chats.find((c) => c.startsWith("Checking my numbers")) ?? "";
+    // the brief's €14.46 is known; 16 is not, and is named without the note
+    expect(check).toBe(
+      "Checking my numbers: I couldn't find 16 in the records I used, so treat it as unconfirmed."
+    );
+  });
+
   it("takes a lone 'How's yours?' as small talk, with no records search", async () => {
     const h = harness({ answer: "Going well, thanks!" });
     h.caption("b1", "Mark", "Jarvis, how's yours?");
@@ -1446,9 +1466,121 @@ describe("meet agent: privacy and pauses (review, 20 Dec)", () => {
   });
 });
 
+describe("meet agent: audit of answers in a call (20 Dec)", () => {
+  const DASH =
+    'AP-ANALYTICS NUMBERS for 2026-12-13 to 2026-12-19: As the dashboard shows the period: - Visitors: 2,427 - Survey submission CVR: 3.3% · 81 submissions - Payment CVR: 9.9% · of submissions · 8 paid so far - Revenue: €55.96 Behind those: 9 paid sales. Row keys, as the dashboard counts them: submissions (finished surveys) [{"day":"2026-12-19","submissions":9}]';
+
+  it("gives the fast model the dashboard's summary with what its words mean, not its raw rows", async () => {
+    const h = harness();
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "get_business_numbers" ? DASH : "") as never);
+    h.caption("b1", "Mark", "Jarvis, how many people finished the survey last week?");
+    await h.advance(2500);
+    const prompt = String(h.answerer.ask.mock.calls.at(-1)![0]);
+    expect(prompt).toContain("81 submissions");
+    expect(prompt).toContain("submissions are finished surveys");
+    expect(prompt).not.toContain('"day"');
+  });
+
+  it("cites only the records the answer used", async () => {
+    const h = harness({ answer: "Last month we sold 29 reports, per the AP dashboard." });
+    h.brain.search.mockResolvedValue([
+      {
+        n: 1,
+        kind: "gmail",
+        title: "Email: Monthly uptime report",
+        id: "gmail/thread:1",
+        body: "Uptime 99.9% in November.",
+      },
+      {
+        n: 2,
+        kind: "ga4",
+        title: "Google Analytics — November 2026",
+        id: "ga4/monthly:2026-11",
+        body: "Sessions 12,400.",
+      },
+    ]);
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "get_business_numbers"
+        ? "Paid sales: 29 in November 2026, revenue €57.71."
+        : "") as never);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell last month?");
+    await h.advance(2500);
+    const line = h.chats.find((c) => c.includes("Sources:")) ?? "";
+    expect(line).toContain("AP dashboard");
+    expect(line).not.toContain("uptime");
+    expect(line).not.toContain("Google Analytics");
+  });
+
+  it("looks further with the stronger model when the fast answer doesn't have it", async () => {
+    const h = harness({
+      answer:
+        "That count for last week isn't in the records I have. I can look it up after the call.",
+      think: "81 people finished the survey from 13 to 19 Dec, per the AP dashboard.",
+      deep: "unused",
+    });
+    h.caption("b1", "Mark", "Jarvis, how many people finished the survey last week?");
+    await h.advance(3000);
+    const chat = h.chats.join("\n");
+    expect(chat).toContain("More on Mark's question: 81 people finished the survey");
+    expect(chat).not.toContain("Why:");
+  });
+
+  it("does not doubt the stronger model's figures, which come from its own lookups", async () => {
+    const h = harness({ think: "I'd do it: 67 readers reached the paywall and 2 bought." });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "check_answer"
+        ? '- "I\'d do it: 67 readers reached the paywall and 2 bought.": 67 (nearest there: 59) is not in the records'
+        : "") as never);
+    h.caption("b1", "Mark", "Jarvis, what do you think about a one-step checkout?");
+    await h.advance(3000);
+    expect(h.chats.join("\n")).not.toContain("Checking my numbers");
+  });
+
+  it("knows the time of day for small talk", async () => {
+    const h = harness({ answer: "Good, thanks!" });
+    h.caption("b1", "Mark", "Jarvis, how's your day going?");
+    await h.advance(2000);
+    expect(String(h.answerer.ask.mock.calls.at(-1)![0])).toMatch(
+      /Now: \w+day (?:morning|afternoon|evening|night), \d\d:\d\d in Berlin/
+    );
+  });
+
+  it("answers what was promised from the promise list", async () => {
+    const h = harness();
+    await h.prime("brief", [
+      {
+        key: "k1",
+        owner: "Hana",
+        day: "2026-12-18",
+        meeting: "LoveIQ Sync",
+        text: "Sign off the AP homepage: by end of day",
+        status: "open",
+      },
+    ]);
+    h.caption("b1", "Mark", "Jarvis, what did we promise in the last LoveIQ Sync?");
+    await h.advance(2500);
+    expect(String(h.answerer.ask.mock.calls.at(-1)![0])).toContain("Sign off the AP homepage");
+  });
+
+  it("labels the sources in the call's language", async () => {
+    const h = harness({ answer: "Wir haben 29 Berichte verkauft." });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "get_business_numbers" ? "Paid sales: 29 in November 2026." : "") as never);
+    h.caption("b0", "Marcus", "Jarvis, German please.");
+    await h.advance(1500);
+    h.stopTalking();
+    h.caption("b1", "Marcus", "Jarvis, wie viele Berichte haben wir im November verkauft?");
+    await h.advance(2500);
+    expect(h.chats.join("\n")).toContain("Quellen:");
+  });
+});
+
 describe("meet agent: sources people can click (20 Dec)", () => {
   it("links a Notion page and AP's numbers, never a mailbox", async () => {
-    const h = harness();
+    const h = harness({
+      answer: "Lower prices won the Pricing 3.0 test, per the Test Repository.",
+    });
     h.brain.search.mockResolvedValue([
       {
         n: 1,
@@ -1473,7 +1605,8 @@ describe("meet agent: sources people can click (20 Dec)", () => {
     expect(line).toContain("https://app.notion.com/p/Lower-prices-3f2e");
     expect(line).not.toContain("mail.google.com");
     expect(line).not.toContain("notion/task:");
-    expect(line).toContain("Email: Monthly uptime report (gmail)");
+    // the uptime email had nothing to do with the answer: not cited at all (20 Dec)
+    expect(line).not.toContain("uptime");
   });
 });
 

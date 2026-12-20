@@ -167,8 +167,9 @@ describe("Jarvis has a personality", () => {
     const h = harness();
     await h.say("Eman", "Jarvis, how many reports did we sell in November?");
     expect(h.answerer.ask).toHaveBeenCalled();
+    // the thinker never gives the spoken answer here: only the look for why, or a deeper look
     const asked = h.thinker.ask.mock.calls.map((c: unknown[]) => String(c[0]));
-    expect(asked.every((p: string) => p.includes("find why this number moved"))).toBe(true);
+    expect(asked.every((p: string) => !p.startsWith("THE MEETING SO FAR"))).toBe(true);
   });
 });
 

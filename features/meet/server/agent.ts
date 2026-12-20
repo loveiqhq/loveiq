@@ -42,6 +42,7 @@ import { createSentenceSplitter } from "./speech";
 import { createTranscript, type Utterance } from "./transcript";
 import {
   FILLERS_BY_LANG,
+  LABELS,
   LANGUAGE_NAME,
   SWITCHED,
   THINK_FILLERS_BY_LANG,
@@ -341,7 +342,11 @@ const SHARING_FOLLOW_MS = 90_000;
 /** How often it checks for guests while a draft is on screen or offered. */
 const GUEST_CHECK_MS = 5_000;
 /** Words in an answer that say it is unsure. */
-const HEDGE = /\b(not sure|couldn'?t find|no record|don'?t know|I think)\b/i;
+const HEDGE =
+  /\b(not sure|couldn'?t find|no record|don'?t know|I think|don'?t have|isn'?t in the records|not in (?:the records|what I have)|(?:look|pull|check) (?:it|that|this|the [\w-]+(?: [\w-]+)?) up after the call)\b/i;
+/** "What did we promise?": the open promises go with the question (20 Dec). */
+const PROMISES =
+  /\b(promis\w*|commit\w*|to-?dos?|action items?|follow-?ups?|zugesagt|versprochen|obe[cć]al\w*)\b/i;
 /** A sentence of an answer that says it does not know: its face looks unsure while it says so. */
 const UNSURE =
   /\b(?:not sure|couldn'?t find|no record|don'?t know|nicht sicher|weiß (?:ich )?nicht|keine daten|ne znam|nisam sigur|nema podataka)/i;
@@ -387,6 +392,20 @@ function sourceLink(s: BrainSource): string | null {
   if (s.id === NUMBERS_ID || /^analytics\//.test(s.id)) return "https://www.loveiq.org/admin/ap";
   if (/^(?:ga4|gsc)\//.test(s.id)) return "https://www.loveiq.org/admin/ap/sources";
   return null;
+}
+/** A record the answer drew on: it holds one of the answer's figures, or two of its longer words. */
+function usedBy(s: BrainSource, answer: string): boolean {
+  const text = " " + squash(`${s.title} ${s.body}`) + " ";
+  const figures = [...answer.matchAll(/\d[\d.,]*\d|\d/g)].map((m) => squash(m[0]));
+  if (figures.some((f) => text.includes(" " + f + " "))) return true;
+  const words = [
+    ...new Set(
+      squash(answer)
+        .split(" ")
+        .filter((w) => w.length >= 6)
+    ),
+  ];
+  return words.filter((w) => text.includes(" " + w)).length >= 2;
 }
 /** A record as the chat names it: its title and link, or its kind and date when it has no link. */
 function sourceLine(s: BrainSource): string {
@@ -659,6 +678,25 @@ export function createAgent(o: AgentOptions) {
     tileState = state;
     void o.io.show?.(state, card)?.catch(() => {});
   };
+  /** The day and time in Berlin, for answers that touch on it ("this morning"); 20 Dec: at 9:23 it
+   *  said it had been helping "all afternoon". */
+  const nowLine = () => {
+    const d = new Date(now());
+    const f = (x: Intl.DateTimeFormatOptions) =>
+      d.toLocaleString("en-GB", { timeZone: "Europe/Berlin", ...x });
+    const hour = Number(f({ hour: "2-digit", hour12: false }));
+    const part =
+      hour < 5
+        ? "night"
+        : hour < 12
+          ? "morning"
+          : hour < 18
+            ? "afternoon"
+            : hour < 22
+              ? "evening"
+              : "night";
+    return `${f({ weekday: "long" })} ${part}, ${f({ hour: "2-digit", minute: "2-digit", hour12: false })} in Berlin`;
+  };
   /** A feeling on its face for a few seconds, when the tile has a face. */
   const feel = (name: string, holdSeconds: number) => {
     void o.io.feel?.(name, holdSeconds)?.catch(() => {});
@@ -690,13 +728,21 @@ export function createAgent(o: AgentOptions) {
         "get_business_numbers",
         p ? { since: p.since, until: p.until } : { days: 30 }
       );
+      // the summary the dashboard shows, with what its words mean; the raw rows after "Row keys" only
+      // crowd it out (20 Dec: "81 submissions" was there, and the fast model said it had no count)
+      const summary = out
+        .replace(/\s+/g, " ")
+        .split(/ Row keys\b/)[0]!
+        .slice(0, 2_400);
       return [
         {
           n: 0,
           kind: "numbers",
           title: "AP dashboard, " + (p ? p.since + " to " + p.until : "last 30 days"),
           id: NUMBERS_ID,
-          body: out.replace(/\s+/g, " ").slice(0, 1500),
+          body:
+            summary +
+            " (In the team's words: submissions are finished surveys; Survey submission CVR is finished surveys per visit; Payment CVR is the paid conversion rate, the share of finished surveys that paid.)",
         },
       ];
     } catch (err) {
@@ -1007,6 +1053,8 @@ export function createAgent(o: AgentOptions) {
           smallTalk,
           long,
           language: lang === "en" ? undefined : LANGUAGE_NAME[lang],
+          now: nowLine(),
+          promises: PROMISES.test(request) ? commitments.slice(0, 12).map(promiseLine) : undefined,
           effect,
           opinion: deepThink && opinion,
           showing:
@@ -1043,7 +1091,8 @@ export function createAgent(o: AgentOptions) {
       await speech;
       if (written) {
         for (const chunk of chatChunks(a.text)) await o.io.chat(chunk);
-        background(verify(a.text, sources));
+        // the thinker's figures come from its own lookups, which this check can't see (20 Dec)
+        if (!deepThink) background(verify(a.text, sources));
         engaged = { speaker, until: now() + CONVERSATION_MS };
         lastAnswer = a.text;
         log({
@@ -1062,24 +1111,40 @@ export function createAgent(o: AgentOptions) {
       // small talk stays spoken: a "doing well, thanks" in the chat is noise
       // the copy in the chat is a nicety: in a meeting with its chat off (17 Dec) the answer must
       // still count, and still open the window for a follow-up without the name
-      const cited = sources.slice(0, 2).filter((s) => s.id && s.title);
+      // only records the answer drew on, the dashboard first (20 Dec: the top search hits were cited
+      // whatever the answer said: an uptime email under a sales answer)
+      const cited = [
+        ...sources.filter((s) => s.id === NUMBERS_ID),
+        ...sources.filter((s) => s.id !== NUMBERS_ID),
+      ]
+        .filter((s) => s.id && s.title && usedBy(s, a.text))
+        .slice(0, 2);
       if (!smallTalk)
         await o.io
-          .chat(a.text + (cited.length ? "\nSources: " + cited.map(sourceLine).join(" · ") : ""))
+          .chat(
+            a.text +
+              (cited.length
+                ? `\n${LABELS[lang].sources}: ` + cited.map(sourceLine).join(" · ")
+                : "")
+          )
           .catch((err: unknown) => log({ type: "chat_failed", error: String(err).slice(0, 160) }));
       if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
       if (!guests && !smallTalk) {
-        background(verify(a.text, sources));
+        // the thinker's figures come from its own lookups, which this check can't see (20 Dec)
+        if (!deepThink) background(verify(a.text, sources));
         // the number it was asked about, as a chart on its own tile (an analyst in every call, 20 Dec)
         const numbers = NUMBER_QUESTION.test(request)
           ? chartFor(request, today(), { asked: false })
           : null;
         if (numbers && o.io.show) background(tileChart(numbers));
-        // why it moved: the stronger model checks with the brain's tools, and only the chat hears it
-        if (NUMBER_QUESTION.test(request) && o.thinker) background(explainNumber(request, a.text));
         if (!sources.length && o.writeback && !deepThink)
           background(followThrough(speaker, request));
-        if (!deepThink && thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
+        // an answer without the record looks further; one with it gets why the number moved, both
+        // from the stronger model with the brain's tools, in the chat only (20 Dec)
+        if (!deepThink && thin(sources, a.text, request))
+          background(digDeeper(speaker, request, a.text));
+        else if (NUMBER_QUESTION.test(request) && o.thinker)
+          background(explainNumber(request, a.text));
       }
       if (sharing) sharing.lastAt = now();
       // the window opens when it stops talking, not when its answer is queued (17 Dec)
@@ -1222,7 +1287,7 @@ export function createAgent(o: AgentOptions) {
     const text = a && !a.isError ? a.text.trim() : "";
     if (!text || /^NONE\b/i.test(text)) return;
     if (await o.io.hasOutsiders?.().catch(() => true)) return;
-    for (const chunk of chatChunks("Why: " + text)) await o.io.chat(chunk);
+    for (const chunk of chatChunks(`${LABELS[lang].why}: ${text}`)) await o.io.chat(chunk);
     log({ type: "reason", chars: text.length });
   }
 
@@ -1599,16 +1664,27 @@ export function createAgent(o: AgentOptions) {
   }
 
   /** An answer with fewer than two records behind it, or one that says it is unsure. */
-  const thin = (sources: BrainSource[], text: string) =>
-    sources.filter((s) => s.id !== NUMBERS_ID).length < 2 || HEDGE.test(text);
+  // the dashboard's numbers are the record for a number: they don't need two more behind them, but
+  // they are not the record for why it moved (20 Dec)
+  const thin = (sources: BrainSource[], text: string, request = "") => {
+    if (HEDGE.test(text)) return true;
+    const records = sources.filter((s) => s.id !== NUMBERS_ID).length;
+    const dashboard = sources.some((s) => s.id === NUMBERS_ID);
+    return records < 2 && (!dashboard || /\b(why|warum|za[sš]to)\b/i.test(request));
+  };
 
   /** After a thin answer: more records and the stronger model, posted only when it adds something. */
   async function digDeeper(speaker: string, request: string, first: string) {
-    if (!o.deep || deepened >= MAX_DEEPER) return;
+    // the stronger model with the brain's tools when there is one: it can look the number up
+    const asker = o.thinker ?? o.deep;
+    if (!asker || deepened >= MAX_DEEPER) return;
     deepened++;
     const more = await o.brain.search(withContext(request), { limit: 10 }).catch(() => []);
-    const r = await o.deep.ask(
-      deeperPrompt({ speaker, request, first, snippets: snippetsForPrompt(more, 600, true) })
+    const r = await asker.ask(
+      deeperPrompt({ speaker, request, first, snippets: snippetsForPrompt(more, 600, true) }) +
+        (o.thinker
+          ? "\nUse your tools (the dashboard's numbers, the brain's search) to look it up before you answer."
+          : "")
     );
     const text = r.text.trim();
     if (r.isError || !text || /NOTHING_NEW/.test(text)) return;

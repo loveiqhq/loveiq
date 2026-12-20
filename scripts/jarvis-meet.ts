@@ -310,7 +310,7 @@ async function main() {
   let speechLang: Lang = "en";
   const synth = async (sentence: string) => {
     const chunks: Uint8Array[] = [];
-    for await (const pcm of speechStream(speakable(sentence, pron), {
+    for await (const pcm of speechStream(speakable(sentence, pron, speechLang), {
       apiKey,
       voiceId: values.voice,
       languageCode: TTS_LANGUAGE[speechLang],
@@ -369,7 +369,7 @@ async function main() {
       return;
     }
     try {
-      for await (const pcm of speechStream(speakable(sentence, pron), {
+      for await (const pcm of speechStream(speakable(sentence, pron, speechLang), {
         apiKey,
         voiceId: values.voice,
         languageCode: TTS_LANGUAGE[speechLang],

@@ -62,6 +62,9 @@ const fullScript = (slide: string) =>
     "[sleep:2]",
     "Jarvis, how are you?",
     "Jarvis, tell us a joke.",
+    // a decision, which it notes in the chat (20 Dec)
+    "Okay, we agreed then: the pricing test moves to January.",
+    "[sleep:8]",
     "[shot:start]",
     `[present:${slide}]`,
     "[sleep:5]",
@@ -199,7 +202,10 @@ async function main() {
   cpSync(join(profiles, "chrome-profile"), join(profiles, "chrome-profile-speaker"), {
     recursive: true,
     force: true,
-    filter: (src) => !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton)/.test(src),
+    // a Chrome that did not close cleanly leaves a dangling RunningChromeVersion link: copying it
+    // crashed the test (20 Dec)
+    filter: (src) =>
+      !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton|RunningChromeVersion)/.test(src),
   });
   const bot = start(
     [
@@ -211,6 +217,8 @@ async function main() {
       "Sam",
       // a scheduled meeting's title: its agenda goes in the chat (test calls are never counted in AP)
       ...(FULL ? ["--topic", "LoveIQ Sync"] : []),
+      // a meeting that "ends" 9 minutes in, so the 5-minute check against the agenda runs (20 Dec)
+      ...(FULL ? ["--ends-at", new Date(Date.now() + 9 * 60_000).toISOString()] : []),
     ],
     "bot"
   );
@@ -279,6 +287,8 @@ async function main() {
             events.some((e) => e.type === "written_answer"),
           ],
           ["it stopped when talked over", events.some((e) => e.type === "yield")],
+          ["it noted the decision in the chat", events.some((e) => e.type === "decision_noted")],
+          ["it kept time against the agenda", events.some((e) => e.type === "time_check")],
           [
             "it heard German and answered in German",
             answerIn(/berichte|verkauft/i, "de", /\b(?:wir|haben|Berichte|im|verkauft)\b/i),
@@ -323,6 +333,7 @@ async function main() {
           ],
           ["it answered the follow-up, no name needed", answered(/month before/i)],
           ["its answers reached the chat", !events.some((e) => e.type === "chat_failed")],
+          ["it showed the number's chart on its tile", events.some((e) => e.type === "tile_chart")],
         ];
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
         const failed = checks.filter(([, ok]) => !ok).map(([n]) => n);
