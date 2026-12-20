@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Meeting } from "@features/meet/server/calendar";
-import { accuracyLine, toJoin, selfTestStatus, selfTestWeek } from "@features/meet/server/runner";
+import {
+  accuracyLine,
+  toJoin,
+  selfTestStatus,
+  selfTestWeek,
+  externalGuests,
+  guestQuestion,
+} from "@features/meet/server/runner";
 
 const meeting = (o: Partial<Meeting> = {}): Meeting => ({
   uid: "u1",
@@ -186,5 +193,55 @@ describe("meet runner: the accuracy run in AP's note (20 Dec)", () => {
       accuracyLine({ at: "2026-12-10T01:10:00Z", gold: { right: 7, of: 9 } }, now)
     ).toBeUndefined();
     expect(accuracyLine(null, now)).toBeUndefined();
+  });
+});
+
+describe("guests on tomorrow's invites, researched before the call (20 Dec)", () => {
+  const meeting = (attendees: { email: string; status: string; name?: string }[]) => ({
+    uid: "u",
+    start: new Date("2026-12-21T09:00:00Z"),
+    end: new Date("2026-12-21T09:30:00Z"),
+    summary: "Expert talk",
+    description: "",
+    meetUrl: "https://meet.google.com/abc-defg-hij",
+    organizer: "mark@loveiq.org",
+    attendees,
+  });
+
+  it("finds the people from outside the company, once each", () => {
+    const g = externalGuests([
+      meeting([
+        { email: "mark@loveiq.org", status: "ACCEPTED" },
+        { email: "anna@praxis-berlin.de", status: "ACCEPTED", name: "Anna Weber" },
+        { email: "no@else.com", status: "DECLINED" },
+      ]),
+      meeting([{ email: "anna@praxis-berlin.de", status: "ACCEPTED", name: "Anna Weber" }]),
+    ]);
+    expect(g.map((x) => x.email)).toEqual(["anna@praxis-berlin.de"]);
+  });
+
+  it("asks about them by name and organisation, never by address", () => {
+    const q = guestQuestion({
+      email: "anna@praxis-berlin.de",
+      name: "Anna Weber",
+      meeting: "Expert talk",
+      start: new Date("2026-12-21T09:00:00Z"),
+    })!;
+    expect(q).toContain("who is Anna Weber of praxis-berlin.de?");
+    expect(q).not.toContain("anna@");
+  });
+
+  it("leaves out someone on a personal mailbox without a name", () => {
+    expect(
+      guestQuestion({ email: "x123@gmail.com", meeting: "Expert talk", start: new Date() })
+    ).toBeNull();
+    expect(
+      guestQuestion({
+        email: "x123@gmail.com",
+        name: "Lena K",
+        meeting: "Expert talk",
+        start: new Date(),
+      })
+    ).toContain("who is Lena K?");
   });
 });

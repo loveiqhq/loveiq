@@ -1,5 +1,51 @@
 import type { Meeting } from "./calendar";
 
+/** The company's own mail domains: anyone else on an invite is a guest. */
+const OWN_DOMAINS = ["loveiq.org", "novutalent.com", "appliedpsychometrics.org"];
+/** Personal mailboxes: the domain says nothing about the person, and is never researched. */
+const PERSONAL =
+  /^(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|gmx|web|proton|protonmail|aol|t-online)\.\w+(?:\.\w+)?$/;
+
+/** The guests on these meetings' invites, once each: people from outside the company (20 Dec). */
+export function externalGuests(
+  meetings: Meeting[]
+): { email: string; name?: string; meeting: string; start: Date }[] {
+  const seen = new Set<string>();
+  return meetings.flatMap((m) =>
+    m.attendees.flatMap((a) => {
+      const domain = a.email.split("@")[1] ?? "";
+      if (!domain || OWN_DOMAINS.includes(domain) || a.status === "DECLINED" || seen.has(a.email))
+        return [];
+      seen.add(a.email);
+      return [
+        { email: a.email, ...(a.name ? { name: a.name } : {}), meeting: m.summary, start: m.start },
+      ];
+    })
+  );
+}
+
+/**
+ * The Night Shift's question about a guest, before the call: by name and organisation, never the
+ * address itself; null for someone on a personal mailbox whose name the invite doesn't give.
+ */
+export function guestQuestion(g: {
+  email: string;
+  name?: string;
+  meeting: string;
+  start: Date;
+}): string | null {
+  const domain = g.email.split("@")[1] ?? "";
+  const org = PERSONAL.test(domain) ? "" : domain;
+  if (!g.name && !org) return null;
+  const who = g.name ? (org ? `${g.name} of ${org}` : g.name) : `the guest from ${org}`;
+  const day = g.start.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "Europe/Berlin",
+  });
+  return `Before LoveIQ's call "${g.meeting}" on ${day}: who is ${who}? Their role, organisation and public work, and every past contact with LoveIQ (emails, calls, the Therapists & Coaches board).`;
+}
+
 /**
  * Which calendar meetings the bot should join now. Invite teamwork@ to a meeting and it comes;
  * a line "jarvis: off" in the invite keeps it out, "jarvis: quiet" (or answer, suggest,

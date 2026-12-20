@@ -20,6 +20,8 @@ import { claimCall, releaseCall } from "@features/meet/server/busy";
 import { meetingsBetween } from "@features/meet/server/calendar";
 import {
   accuracyLine,
+  externalGuests,
+  guestQuestion,
   selfTestStatus,
   selfTestWeek,
   toJoin,
@@ -193,4 +195,53 @@ readCalendar(new Date(), new Date(Date.now() + 24 * HOUR))
   .catch((err: unknown) => log("runner started; calendar not readable: " + String(err)));
 setInterval(() => void poll().catch((err: unknown) => log("poll failed: " + String(err))), POLL_MS);
 setInterval(heartbeat, 5 * 60_000);
+
+/**
+ * Tomorrow's guests, researched the evening before (20 Dec): from 17:00 Berlin, once a day, each
+ * guest from outside the company goes to the brain's Night Shift, at most once a month a person;
+ * the answer is in the brain by morning, before the call. Asked by name and organisation only.
+ */
+const RESEARCHED = join(DIR, "guests-researched.json");
+async function prepareGuests() {
+  const now = new Date();
+  const hour = Number(
+    now.toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Berlin" })
+  );
+  const today = now.toISOString().slice(0, 10);
+  let done: Record<string, string> = {};
+  try {
+    done = JSON.parse(readFileSync(RESEARCHED, "utf8")) as Record<string, string>;
+  } catch {
+    // the first evening
+  }
+  if (hour < 17 || done._ran === today) return;
+  const meetings = await readCalendar(
+    new Date(now.getTime() + 6 * HOUR),
+    new Date(now.getTime() + 30 * HOUR)
+  );
+  for (const g of externalGuests(meetings)) {
+    const last = done[g.email];
+    if (last && Date.parse(today) - Date.parse(last) < 30 * 24 * HOUR) continue;
+    const question = guestQuestion(g);
+    if (!question) continue;
+    await brain
+      .call("queue_research", {
+        question,
+        asked_by: "Jarvis (Meet bot)",
+        why: `Prepares the call "${g.meeting}"`,
+      })
+      .then(() => {
+        done[g.email] = today;
+        log(`guest research queued for "${g.meeting}"`);
+      })
+      .catch((err: unknown) => log("guest research failed: " + String(err).slice(0, 120)));
+  }
+  done._ran = today;
+  writeFileSync(RESEARCHED, JSON.stringify(done), { mode: 0o600 });
+}
+setInterval(
+  () => void prepareGuests().catch((err: unknown) => log("guests: " + String(err))),
+  HOUR
+);
+void prepareGuests().catch((err: unknown) => log("guests: " + String(err)));
 heartbeat();
