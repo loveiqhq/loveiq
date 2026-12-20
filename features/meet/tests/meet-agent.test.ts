@@ -1563,6 +1563,25 @@ describe("meet agent: audit of answers in a call (20 Dec)", () => {
     expect(String(h.answerer.ask.mock.calls.at(-1)![0])).toContain("Sign off the AP homepage");
   });
 
+  it("keeps the promise list from a guest, even asked without 'we' (review)", async () => {
+    const h = harness({ guests: () => true });
+    await h.prime("brief", [
+      {
+        key: "k1",
+        owner: "Hana",
+        day: "2026-12-18",
+        meeting: "LoveIQ Sync",
+        text: "Sign off the AP homepage: by end of day",
+        status: "open",
+      },
+    ]);
+    h.caption("b1", "Guest", "Jarvis, what did Hana promise?");
+    await h.advance(2500);
+    expect(h.answerer.ask.mock.calls.map((c: unknown[]) => String(c[0])).join("\n")).not.toContain(
+      "Sign off the AP homepage"
+    );
+  });
+
   it("labels the sources in the call's language", async () => {
     const h = harness({ answer: "Wir haben 29 Berichte verkauft." });
     h.brain.call.mockImplementation((async (name: string) =>

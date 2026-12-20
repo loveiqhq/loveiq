@@ -240,7 +240,7 @@ const DISLIKED =
   /\b(not now|that'?s (wrong|not right)|no,? that'?s|we know|not helpful|irrelevant|don'?t interrupt|enough)\b/i;
 /** A question about the company itself, which guests never get an answer to. */
 const COMPANY =
-  /\b(we|our|us|loveiq|applied psychometrics|revenue|sales|sold|customers?|users?|team|reports?|price|pricing|survey|dashboard|numbers?|kpis?|decid\w*|plans?|roadmap|experiments?|notion|slack|email|whatsapp|meeting notes|wir|unser\w*|ihr|euer|eure\w*|umsatz|verkauf\w*|bericht\w*|kunden?|preis\w*|zahlen|mi|na[sš]\w*|va[sš]\w*|prodaj\w*|prodal\w*|prihod\w*|izvje[sš]taj\w*|izve[sš]taj\w*|kupc\w*|cijen\w*|cen\w*|brojev\w*)\b/i;
+  /\b(we|our|us|loveiq|applied psychometrics|revenue|sales|sold|customers?|users?|team|reports?|price|pricing|survey|dashboard|numbers?|kpis?|decid\w*|plans?|roadmap|experiments?|notion|slack|email|whatsapp|meeting notes|promis\w*|commit\w*|to-?dos?|action items?|wir|unser\w*|ihr|euer|eure\w*|umsatz|verkauf\w*|bericht\w*|kunden?|preis\w*|zahlen|mi|na[sš]\w*|va[sš]\w*|prodaj\w*|prodal\w*|prihod\w*|izvje[sš]taj\w*|izve[sš]taj\w*|kupc\w*|cijen\w*|cen\w*|brojev\w*)\b/i;
 /** A question about what is on the shared screen. */
 const SCREEN =
   /\b(screen|slide|deck|chart|graph|on this page|what (?:we|you) see|shared|sharing|look at (?:this|that))\b/i;
@@ -1054,7 +1054,11 @@ export function createAgent(o: AgentOptions) {
           long,
           language: lang === "en" ? undefined : LANGUAGE_NAME[lang],
           now: nowLine(),
-          promises: PROMISES.test(request) ? commitments.slice(0, 12).map(promiseLine) : undefined,
+          // never with a guest on the call: promises are company records (review, 20 Dec)
+          promises:
+            !guests && PROMISES.test(request)
+              ? commitments.slice(0, 12).map(promiseLine)
+              : undefined,
           effect,
           opinion: deepThink && opinion,
           showing:
