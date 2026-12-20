@@ -506,7 +506,9 @@ export default function SignUpFlow({
       </aside>
 
       {/* The form's column: the main part, then the page's contentinfo with the legal links. */}
-      <div className="flex flex-1 flex-col px-4 pb-8 sm:px-12 lg:px-20">
+      {/* min-w-0: beside the 460px panel, Firefox kept this column at its widest content and the
+          page ran 56px past a 1024px screen. */}
+      <div className="flex min-w-0 flex-1 flex-col px-4 pb-8 sm:px-12 lg:px-20">
         <main id="main-content" className="flex flex-1 flex-col pt-8">
           <ol
             aria-label="Sign-up progress"

@@ -2,16 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
+import { pageMetadata } from "@shared/seo/page-metadata";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
-
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/privacy-policy",
   title: "Privacy Policy | LoveIQ",
   description: "LoveIQ Privacy Policy - How we collect, use, and protect your personal data.",
-  alternates: {
-    canonical: `${siteUrl}/privacy-policy`,
-  },
-};
+});
 
 export default function PrivacyPolicyPage() {
   return (
@@ -110,6 +107,11 @@ export default function PrivacyPolicyPage() {
                 <li>Time and date of access</li>
                 <li>Interaction logs</li>
                 <li>Whether our emails were opened and their links clicked</li>
+                <li>
+                  The country your internet connection comes from, looked up from your IP address
+                  when you finish the survey. It sets your report&apos;s regional price.
+                </li>
+                <li>Your browser&apos;s time zone, so our emails reach you at a sensible hour</li>
                 <li>
                   Where your visit came from: the campaign details in the link you clicked, the
                   click ID that Google or Meta adds to the link and the name of the website that
@@ -435,13 +437,13 @@ export default function PrivacyPolicyPage() {
               </ul>
               <p className="mb-4">
                 These posts show your email address masked (for example a***@example.com), where
-                your visit came from, the landing page you saw, your device type, the country you
-                chose, how far you got and how long each step took. A note about a return also shows
-                what brought you back and how long you read. They never contain your answers. If you
-                have asked us to restrict the processing of your data, you are left out of them.
-                Purchases, contact requests and feedback on a report also reach the team in Slack,
-                with your email address masked. Our legal basis is our legitimate interest in
-                following and improving our service (Art. 6(1)(f) GDPR).
+                your visit came from, the landing page you saw, your device type, your country (from
+                your internet connection), how far you got and how long each step took. A note about
+                a return also shows what brought you back and how long you read. They never contain
+                your answers. If you have asked us to restrict the processing of your data, you are
+                left out of them. Purchases, contact requests and feedback on a report also reach
+                the team in Slack, with your email address masked. Our legal basis is our legitimate
+                interest in following and improving our service (Art. 6(1)(f) GDPR).
               </p>
               <p className="mb-4">
                 A request for a free talk with one of our experts is different: we need it to call

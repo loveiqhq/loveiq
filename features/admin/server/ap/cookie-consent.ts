@@ -24,7 +24,7 @@ export interface CookieDay {
   site: string;
   /** Browsers whose first answer was that day. */
   first: number;
-  /** Answers changed later, in Cookie settings. */
+  /** Answers saved later, in Cookie settings: a change, or the same choice again. */
   changes: number;
   /** Of the first answers: each choice, and what they allowed. */
   acceptAll: number;
@@ -99,7 +99,7 @@ export interface CookieBanner {
   days: { from: string; to: string } | null;
   /** False when the answers couldn't be read: every figure is then blank, never zero. */
   read: boolean;
-  /** The answers, each choice's and category's share of them, and the later changes. */
+  /** The answers, each choice's and category's share of them, and the later answers. */
   stats: MiniStat[];
   /**
    * The banner's reach, from PostHog: the people who saw it, and the shares of them who answered
@@ -132,7 +132,7 @@ const FIGURES: Array<{
   },
   { label: "Ads allowed", info: "landing.cookie-ads", of: (c) => c.advertisement, share: true },
   {
-    label: "Later changes",
+    label: "Later answers",
     info: "landing.cookie-changes",
     of: (c) => c.changes,
     note: "in Cookie settings",
@@ -183,7 +183,7 @@ const reachValue = (f: (typeof REACH)[number], r: Reach) =>
 /**
  * The section over a range: loveiq.org's answers from COOKIE_CONSENT_FROM on. A browser's first
  * answer counts once, by what it chose, so the shares are of browsers, not of clicks; its later
- * changes count apart. `read` null or left out: the answers couldn't be read. `reach`: PostHog's
+ * answers count apart. `read` null or left out: the answers couldn't be read. `reach`: PostHog's
  * people who saw the banner over the same days (fetchCookieBannerReach); null or left out, or a
  * failed read, leaves its figures blank.
  */

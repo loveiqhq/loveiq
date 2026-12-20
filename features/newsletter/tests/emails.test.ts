@@ -11,6 +11,7 @@ import {
   welcomeEmail,
   type Common,
 } from "../emails/series";
+import { CTA_GRADIENT, pill } from "../emails/kit";
 import { MAIN_LINK, newsletterLink } from "../logic/links";
 import { LIBRARY, PAPERS } from "@features/guides/content/body-confidence-lists";
 
@@ -283,6 +284,42 @@ describe("the newsletter's six emails", () => {
   });
 });
 
+describe("Mark's feedback of 7 Dec 2026 (#all-loveiq)", () => {
+  it.each(both())(
+    "%s: loads Lora and Manrope from the site's own font files, out of Outlook's sight",
+    (_name, email) => {
+      const block = email.html.match(
+        /<!--\[if !mso\]><!-->\n<style>([\s\S]*?)<\/style>\n<!--<!\[endif\]-->/
+      );
+      expect(block).not.toBeNull();
+      const faces = [
+        ...block![1]!.matchAll(
+          /font-family: "(\w+)";[^}]*url\("https:\/\/www\.loveiq\.org\/fonts\/([^"]+)"\)/g
+        ),
+      ];
+      expect(new Set(faces.map((f) => f[1]))).toEqual(new Set(["Lora", "Manrope"]));
+      const served = readdirSync(join(process.cwd(), "public/fonts"));
+      for (const [, , file] of faces) expect(served).toContain(file);
+    }
+  );
+
+  it("email 1 breaks the line after “behind LoveIQ.”", () => {
+    const { email } = named[1];
+    expect(email.html).toContain("one of the people behind LoveIQ.<br>You took the LoveIQ test");
+    expect(email.text).toContain("one of the people behind LoveIQ.\nYou took the LoveIQ test");
+  });
+
+  it("email 6 draws each number in a circle of its own, which the text beside it can't stretch", () => {
+    const { email } = named[6];
+    for (const n of ["1", "2", "3"])
+      expect(email.html).toMatch(
+        new RegExp(
+          `<td width="36" style="width:36px; vertical-align:top;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="width:32px; height:32px;[^"]*">${n}</td></tr></table></td>`
+        )
+      );
+  });
+});
+
 /**
  * Email 4 as Mark's board "NL-Email4-Promo" draws it (canvas "Body Confidence Guide", 7 Dec
  * 2026), with his review of the same day held: Mira in her new words, and the guide's own price,
@@ -415,5 +452,51 @@ describe("email 4, the guide's promotional email", () => {
       "On 20 June 2025 you took the LoveIQ test"
     );
     expect(at(null, "Europe/Berlin")).toContain("When you took the LoveIQ test, you told us");
+  });
+});
+
+describe("Mark's last touches (#all-loveiq, 9 Dec 2026)", () => {
+  it.each(every(named))(
+    "%s: the header's logo is the white mark, as on his boards and the site",
+    (_name, email) => {
+      expect(email.html).toContain("/images/email/newsletter/loveiq-mark.png");
+      expect(email.html).not.toContain("/images/loveiq-mark-512.png");
+    }
+  );
+
+  it.each(every(named))(
+    "%s: loads Plus Jakarta Sans for the labels his boards set in it",
+    (_name, email) => {
+      expect(email.html).toMatch(
+        /font-family: "Plus Jakarta Sans";[^}]*plus-jakarta-sans-latin\.cd8db90c\.woff2/
+      );
+    }
+  );
+
+  it("email 1's \"Why we started with sex\" is medium, and email 3's two pedals are ink", () => {
+    expect(named[1].email.html).toMatch(/font-weight:500;[^"]*">Why we started with sex</);
+    expect(named[3].email.html).toContain('<b style="color:#161021;">accelerator</b>');
+    expect(named[3].email.html).toContain('<b style="color:#161021;">brake</b>');
+  });
+});
+
+describe("the buttons' contrast (Eman, 14 Dec 2026)", () => {
+  /** WCAG's relative luminance of a #rrggbb colour. */
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+
+  it("keeps the buttons' white text at 4.5:1 or more at every stop of their gradient", () => {
+    const stops = CTA_GRADIENT.match(/#[0-9a-f]{6}/gi)!;
+    expect(stops).toHaveLength(3);
+    for (const stop of stops)
+      expect(1.05 / (luminance(stop) + 0.05), stop).toBeGreaterThanOrEqual(4.5);
+    expect(pill("https://www.loveiq.org/", "Read it")).toContain(
+      `background-image:${CTA_GRADIENT}`
+    );
   });
 });

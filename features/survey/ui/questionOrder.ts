@@ -244,10 +244,12 @@ const SURVEY_2_ONLY: ReadonlySet<string> = new Set(SURVEY_2_ONLY_QIDS);
 export function askedScreens(
   questions: SurveyQuestion[],
   arm: QuestionOrderArm,
-  prefilled: readonly string[]
+  prefilled: readonly string[],
+  /** Hidden questions this run answered before they were hidden: they keep their screens. */
+  kept: readonly string[] = []
 ): SurveyQuestion[] {
   return orderAskedQuestions(questions, arm)
-    .filter((q) => !isHidden(q.qId))
+    .filter((q) => !isHidden(q.qId) || kept.includes(q.qId))
     .filter((q) => !prefilled.includes(q.qId));
 }
 

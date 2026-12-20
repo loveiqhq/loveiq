@@ -102,6 +102,7 @@ import {
   isPayToStartPage,
   payToStartOfferOf,
   proxy,
+  REDIRECT_DOMAINS,
   shouldCountSurveyView,
   shouldCountVisit,
 } from "@/proxy";
@@ -109,6 +110,7 @@ import { renderBrandHeader } from "@shared/emails/shared";
 import { __resetSystemFlagsCacheForTests } from "@shared/flags/system-flags";
 import logger from "@shared/observability/logger";
 import { reportingDay } from "@shared/time/reporting-day";
+import { stageConfig } from "@/infra/lib/config";
 
 function makeNextRequest(
   url = "http://localhost:3000/",
@@ -1044,6 +1046,7 @@ describe("proxy — consent-independent daily unique-visit count", () => {
       liqDv?: string;
       liqDs?: string;
       cookie?: string;
+      referer?: string;
     } = {}
   ) {
     const url = `http://localhost:3000${opts.path ?? "/"}`;
@@ -1053,6 +1056,7 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     if (opts.accept) headers.set("accept", opts.accept);
     if (opts.secPurpose) headers.set("sec-purpose", opts.secPurpose);
     if (opts.cookie) headers.set("cookie", opts.cookie);
+    if (opts.referer) headers.set("referer", opts.referer);
     return {
       method: opts.method ?? "GET",
       headers,
@@ -1076,10 +1080,116 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     expect(shouldCountVisit(makeVisitRequest({ dest: "document" }))).toBe(true);
   });
 
-  it("falls back to Accept: text/html when sec-fetch-dest is absent", () => {
+  // Real page loads only (13 Dec 2026): about half of the visits counted in the 30 days to
+  // 11 Dec were scanners, file fetches and scripts, not people.
+  const HTML = "text/html,application/xhtml+xml";
+  const SAFARI_16_3 =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.3 Mobile/15E148 Safari/604.1";
+  const CHROME =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
+
+  it("reads Accept: text/html only for Safari before 16.4, which sends no sec-fetch-dest", () => {
+    const oldMac =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Safari/605.1.15";
+    for (const ua of [SAFARI_16_3, oldMac])
+      expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: HTML, ua })), ua).toBe(true);
+    expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: "*/*", ua: SAFARI_16_3 }))).toBe(
+      false
+    );
+  });
+
+  it("reads Accept: text/html for any browser on an iPhone or iPad before iOS 16.4: all are WebKit", () => {
+    // Apps' own views name no Safari (Instagram, Facebook, TikTok); Chrome and Edge on an iPhone
+    // are WebKit too. None sends fetch metadata before iOS 16.4 (round 4, 13 Dec 2026).
+    for (const ua of [
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 15_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 243.1.0.14.111 (iPhone13,3; iOS 15_5; en_US; en-US; scale=3.00; 1170x2532; 382468104)",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_1_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/20B110 [FBAN/FBIOS;FBDV/iPhone12,1;FBMD/iPhone;FBSN/iOS;FBSV/16.1.2;FBSS/2;FBID/phone;FBLC/de_DE;FBOP/5]",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 15_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 musical_ly_25.1.1 JsSdk/2.0 NetType/WIFI Channel/App Store ByteLocale/en Region/US",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/120.0.2210.150 Version/16.0 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/112.0.5615.46 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (iPad; CPU OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: HTML, ua })), ua).toBe(true);
+    // From 16.4 they name their page load, so a bare Accept is a script's.
     expect(
-      shouldCountVisit(makeVisitRequest({ dest: null, accept: "text/html,application/xhtml+xml" }))
-    ).toBe(true);
+      shouldCountVisit(
+        makeVisitRequest({
+          dest: null,
+          accept: HTML,
+          ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 16_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/112.0.5615.46 Mobile/15E148 Safari/604.1",
+        })
+      )
+    ).toBe(false);
+  });
+
+  it("does not count a script that only asks for HTML, whatever browser it names", () => {
+    for (const ua of [
+      "TestAgent/1.0",
+      "python-requests/2.32.3",
+      "Go-http-client/1.1",
+      CHROME,
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.4 Mobile/15E148 Safari/604.1",
+      // Android's web view writes Version/4.0, but it is Chrome.
+      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36",
+      // An app's own view on iOS 16.4 or later sends fetch metadata, as Safari does.
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21C62 Instagram 312.0.0.32.112 (iPhone14,5; iOS 17_2; en_US; en; scale=3.00; 1170x2532; 556079525)",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: HTML, ua })), ua).toBe(false);
+    // The same browser counts when it names its page load.
+    expect(shouldCountVisit(makeVisitRequest({ ua: CHROME }))).toBe(true);
+    expect(
+      shouldCountSurveyView(makeVisitRequest({ path: "/survey", dest: null, accept: HTML }))
+    ).toBe(false);
+  });
+
+  it("does not count a file: no page's path holds a dot", () => {
+    for (const path of [
+      "/.env",
+      "/wp-login.php",
+      "/favicon.ico",
+      "/sitemap.xml",
+      "/llms.txt",
+      "/.git/config",
+      "/.well-known/security.txt",
+      "/wp-content/plugins/x.y/readme",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ path })), path).toBe(false);
+    for (const path of [
+      "/",
+      "/glossary/aftercare",
+      "/report/rpt_abcdefghij0123456789",
+      "/mira/guide",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ path })), path).toBe(true);
+  });
+
+  it("does not count a fetch that names one of our redirect domains as its referrer", () => {
+    // No browser does: those domains only answer with a redirect to www (infra/lib/config.ts).
+    const domains = stageConfig("prod", "000000000000").redirectDomains;
+    expect(domains).toContain("loveiq.de");
+    // The proxy's copy is infra's list, all of it (the app's build can't import infra).
+    expect([...REDIRECT_DOMAINS].sort()).toEqual([...domains].sort());
+    for (const d of domains)
+      for (const referer of [`https://${d}/`, `http://${d.toUpperCase()}`])
+        expect(shouldCountVisit(makeVisitRequest({ referer })), referer).toBe(false);
+    // The fetch seen on 12 Dec 2026: an old iPhone's name, no fetch metadata, a domain of ours.
+    expect(
+      shouldCountVisit(
+        makeVisitRequest({
+          dest: null,
+          accept: HTML,
+          referer: "http://tryloveiq.com",
+          ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1",
+        })
+      )
+    ).toBe(false);
+    for (const referer of [
+      "https://www.google.com/",
+      "https://www.loveiq.org/glossary",
+      "https://chatgpt.com/",
+      "not an address",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ referer })), referer).toBe(true);
   });
 
   it("ignores non-GET / api / admin / jarvis / login / _next / bots / prefetch / non-document", () => {
@@ -1433,7 +1543,7 @@ describe("short links", () => {
 
   it("redirects a person's click to the tagged landing page and counts it", async () => {
     await proxy(shortLinkRequest("/K3X9P2A"));
-    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true);
+    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true, false);
     expect(mockRedirect).toHaveBeenCalledTimes(1);
     const [target, init] = mockRedirect.mock.calls[0] as unknown as [
       URL,
@@ -1455,13 +1565,19 @@ describe("short links", () => {
     await proxy(shortLinkRequest("/k3x9p2a", { cookie: "loveiq_probe=1" }));
     await proxy(shortLinkRequest("/k3x9p2a", { purpose: "prefetch;prerender" }));
     expect(mockFollowShortLink.mock.calls).toEqual([
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
     ]);
     expect(mockRedirect).toHaveBeenCalledTimes(5);
+  });
+
+  it("counts a teammate's click, marked as the team's, so AP can leave it out", async () => {
+    await proxy(shortLinkRequest("/k3x9p2a", { cookie: "a=1; loveiq_team=1" }));
+    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true, true);
+    expect(mockRedirect).toHaveBeenCalledTimes(1);
   });
 
   it("counts a click from TikTok's in-app browser", async () => {
@@ -1470,7 +1586,7 @@ describe("short links", () => {
         ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 musical_ly_37.4.0 JsSdk/2.0 NetType/WIFI Channel/App Store ByteLocale/en Region/US",
       })
     );
-    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true);
+    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true, false);
   });
 
   it("lets a code nobody created fall through to the page, like any unknown path", async () => {

@@ -10,14 +10,25 @@
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { countryCodesByTier } from "@features/pricing/logic/reportPricing";
-import { SURVEY_SHEET_IDS, type SurveySheetId } from "@features/survey/surveySheets";
 import { hogqlTable } from "@features/ux-review/server/review";
-import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import { SURVEY_2_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import logger from "@shared/observability/logger";
 
 import { windowOf } from "./filters";
-import { OWN_HOST } from "./referrers";
+import { AI_HOST, inHogql, OWN_HOST, SEARCH_HOST } from "./referrers";
+import { AP_SHEET_IDS, MISS_OUT_SHEET, type ApSheetId } from "./sheet-days";
 import { teamUserIds } from "./team";
+
+// The sheets' ids and days live in sheet-days.ts, where the browser reads them without this file's
+// server code; this file's readers still find them here.
+export {
+  AP_SHEET_IDS,
+  MISS_OUT_SHEET,
+  SHEET_FIRST_DAYS,
+  SHEET_LAST_DAYS,
+  SHEETS_FROM,
+  type ApSheetId,
+} from "./sheet-days";
 
 export const POSTHOG_FROM = "2026-08-23";
 const HOST = "www.loveiq.org";
@@ -48,9 +59,11 @@ const CACHE_MS = 5 * 60_000;
 let staffCache: { at: number; ids: Promise<string[] | null> } | null = null;
 
 /**
- * The PostHog visits of the team's own finished surveys (its accounts: teamUserIds), whose
- * people every figure leaves out. Read every five minutes; null when they can't be read
- * (logged), which leaves nobody out rather than failing the page.
+ * The PostHog visits whose people every figure leaves out: the team's own finished surveys (its
+ * accounts: teamUserIds) and every visit that opened AP-Analytics, which only a signed-in teammate
+ * can (on 12 Dec 2026, 5 of the 8 people who used AP were in no team survey and browsed the site
+ * besides). Read every five minutes; null when the surveys' can't be read (logged), which leaves
+ * nobody out rather than failing the page; unreadable AP visits leave only those out.
  */
 export function teamVisits(): Promise<string[] | null> {
   const now = Date.now();
@@ -72,6 +85,7 @@ export function teamVisits(): Promise<string[] | null> {
         .map((r) => r.posthog_session_id)
         .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
     })
+    .then(async (surveys) => [...new Set([...surveys, ...(await adminVisits())])])
     .catch((err: unknown) => {
       logger.warn({ err }, "AP: the team's PostHog visits could not be read");
       staffCache = null;
@@ -79,6 +93,22 @@ export function teamVisits(): Promise<string[] | null> {
     });
   staffCache = { at: now, ids };
   return ids;
+}
+
+/** The PostHog visits that opened an AP-Analytics page; none when they can't be read. */
+async function adminVisits(): Promise<string[]> {
+  try {
+    const r = await rows(
+      `SELECT DISTINCT $session_id FROM events WHERE properties.$pathname LIKE '/admin/ap%' AND timestamp >= toDateTime('${POSTHOG_FROM} 00:00:00', 'UTC') LIMIT 5000`,
+      5000
+    );
+    return r.ok
+      ? r.value.map((row) => String(row[0])).filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+      : [];
+  } catch (err) {
+    logger.warn({ err }, "AP: the team's AP-Analytics visits could not be read");
+    return [];
+  }
 }
 
 /** A HogQL condition leaving out the PostHog people behind the team's own visits. */
@@ -371,7 +401,27 @@ export interface SurveyIntroClicks {
   reachedQ1: number;
   /** Tapped the silhouette on the intro card (it has no text, only its aria-label). */
   silhouette: number;
+  /** Set when the read stopped before the range's end, at the short guide's start (GUIDE_FROM). */
+  until?: string;
 }
+
+/**
+ * When the short guide began to take the intro's place on the survey page: Survey 2.0's runs see
+ * it from its switch-on, and every run since 11 Dec 2026 (survey_guide_all). It has its own Skip
+ * Intro, Trust Zone link and consent on the same page, and PostHog can't tell its visits from the
+ * intro's: with them, the intro's silhouette taps read 2.4% of the visits from 28 Nov to 11 Dec
+ * against 4.2% from 12 to 28 Nov. So the intro's clicks are read up to then.
+ */
+const GUIDE_FROM = new Date(SURVEY_2_TEST_START);
+/** "28 Nov 2026, 18:01", as the page says when the intro's clicks stop. */
+const GUIDE_FROM_LABEL = GUIDE_FROM.toLocaleString("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Berlin",
+});
 
 /**
  * Sessions on the survey page and what they clicked in the intro: the silhouette, Skip Intro,
@@ -379,13 +429,20 @@ export interface SurveyIntroClicks {
  * question. PostHog's autocapture names a button by its text (or its aria-label in the
  * elements chain), so a renamed button needs this list too.
  * The report's pre-wizard runs on the same page with its own Skip Intro (class wz-skip), so
- * that one is left out here and counted for the report page.
+ * that one is left out here and counted for the report page. Read up to the short guide's start
+ * (GUIDE_FROM), whose visits PostHog can't tell apart; a range from then on has none to read.
  */
 export async function fetchSurveyIntroClicks(
   from: string,
   to: string
 ): Promise<PostHogResult<SurveyIntroClicks>> {
-  const { since, until } = windowOf({ from, to });
+  const { since, until: end } = windowOf({ from, to });
+  const until = end > GUIDE_FROM ? GUIDE_FROM : end;
+  if (until <= since)
+    return {
+      ok: false,
+      error: `From ${GUIDE_FROM_LABEL} the short guide began to take the intro's place, and PostHog can't tell its clicks from the intro's: pick a range that starts before then.`,
+    };
   const q = `
     SELECT uniqExact($session_id) AS opened,
            uniqExactIf($session_id, properties.$el_text = 'Skip Intro' AND elements_chain NOT LIKE '%wz-skip%') AS skipped,
@@ -418,44 +475,11 @@ export async function fetchSurveyIntroClicks(
       answered: answered ?? 0,
       reachedQ1: reachedQ1 ?? 0,
       silhouette: silhouette ?? 0,
+      ...(until < end ? { until: GUIDE_FROM_LABEL } : {}),
     },
   };
 }
 
-/**
- * The first day a sheet between the survey's questions opened on the live site: the opt-in's
- * miss-out sheet on 16 Nov 2026 (Mark's six followed on 17 Nov, the expert's and State of
- * Desire's on 18 Nov).
- */
-export const SHEETS_FROM = "2026-11-16";
-
-/**
- * The opt-in's "Sure you want to miss out?" sheet (features/survey/optInSheet.ts): AP's last
- * sheet, after the survey's own. It has no switch (always on) and its own events,
- * survey_optin_sheet_shown and survey_optin_sheet_closed, whose `outcome` "yes" is its tap.
- */
-export const MISS_OUT_SHEET = "missOut";
-
-/** The sheets AP reads: the survey's (features/survey/surveySheets.ts) and the miss-out sheet. */
-export type ApSheetId = SurveySheetId | typeof MISS_OUT_SHEET;
-export const AP_SHEET_IDS: readonly ApSheetId[] = [...SURVEY_SHEET_IDS, MISS_OUT_SHEET];
-
-/**
- * Each sheet's first day on the live site (Berlin), from its switch's switch-on in system_flags
- * (the miss-out sheet has no switch: its release). A range that starts earlier counts it from then.
- */
-export const SHEET_FIRST_DAYS: Readonly<Record<ApSheetId, string>> = {
-  science: "2026-11-17",
-  trustpilot: "2026-11-17",
-  expert: "2026-11-18",
-  halfway: "2026-11-17",
-  desire: "2026-11-18",
-  reportMap: "2026-11-17",
-  // The premium survey upsell: the day it is planned to go live (Tuesday's deploy). Set to the
-  // day its switch went on if that day moves.
-  upsell: "2026-12-15",
-  [MISS_OUT_SHEET]: SHEETS_FROM,
-};
 const isApSheetId = (value: unknown): value is ApSheetId =>
   typeof value === "string" && (AP_SHEET_IDS as readonly string[]).includes(value);
 
@@ -488,7 +512,7 @@ export interface SurveySheetsSeen {
 
 /**
  * The sheets in each question order's runs, as the page's question funnel splits them; `control2`
- * the Survey 2.0 test's Control, the new order's runs begun from its switch-on.
+ * the Survey 2.0 test's Control, the new order's runs begun from its switch-on to its end.
  */
 export type SurveySheetsByOrder = Record<
   "survey" | "test" | "survey2" | "control2",
@@ -527,7 +551,7 @@ const NO_SHEET: SheetFigures = {
  * carries on; the miss-out sheet opens on the last question, so finishing is going on). A sheet
  * opened in the last 30 minutes and not closed yet is still being read, neither left nor settled. Mark's measures (17 Nov 2026), signed off with the sheets' Test
  * Repository row at the 19 Nov sync. The new order's runs begun from Survey 2.0's switch-on are
- * read once more on their own (`control2`): the Survey 2.0 test's Control.
+ * read once more on their own (`control2`), up to the test's end: the Survey 2.0 test's Control.
  */
 export async function fetchSurveySheets(
   from: string,
@@ -539,7 +563,7 @@ export async function fetchSurveySheets(
   // The Survey 2.0 test's Control. Its branches below leave 'control2' unaliased: HogQL reads a
   // SELECT alias in WHERE before the column, so 'control2' AS run_order made this false for
   // every row (the Control's sheets read 0 on production, 28 Nov 2026).
-  const test2 = `run_order = 'test' AND began >= ${at(new Date(SURVEY_2_TEST_START))}`;
+  const test2 = `run_order = 'test' AND began >= ${at(new Date(SURVEY_2_TEST_START))} AND began < ${at(new Date(SURVEY_2_TEST_END))}`;
   // Left with it open: never closed it, answered or finished nothing after it opened (a reload
   // while it was open never reopens it and sends no close, but the run carries on), and 30
   // minutes have passed.
@@ -873,7 +897,7 @@ const NOT_FORCED = `person_id NOT IN (SELECT person_id FROM events
           AND timestamp >= toDateTime('${POSTHOG_FROM} 00:00:00', 'UTC')
           AND match(toString(properties.$current_url), '[?&]variant='))`;
 
-/** The people at each step of the landing hero's presenter video (version B), from PostHog. */
+/** The people at each step of the video page's presenter video (its hero), from PostHog. */
 export interface HeroVideo {
   /** Had at least half of the video's box on screen (cta_seen 'hero_video'): the shares' base. */
   saw: number;
@@ -889,18 +913,6 @@ export interface HeroVideo {
   failed: number;
 }
 
-/**
- * The landing hero's presenter video (version B), step by step: the people PostHog recorded who
- * saw it, tapped play, saw it start, reached each quarter and watched it to the end, and those
- * whose start failed. People, not visits: what share of those who see the video tap play is
- * the question it answers. Anyone who ever forced a version is left out with the team.
- */
-/**
- * The landing arms whose hero is the presenter video: #6's version B and #10's version A, the
- * same page. Round 4's new page plays the same film in a card of its own, with the same events,
- * so the block reads the video page alone, as it did in round 3 (every hero video event from
- * 13 Oct to 14 Nov 2026 carries white_video: checked in PostHog on 14 Nov).
- */
 /** One Berlin day of the cookie banner's reach: the people who first saw it that day, and of them
  * who answered it in the range and who chose Accept all. */
 export interface CookieReachDay {
@@ -952,8 +964,21 @@ export async function fetchCookieBannerReach(
   };
 }
 
+/**
+ * The landing arms whose hero is the presenter video: #6's version B and the control (A) of #10
+ * and #12, the same page. The pain-point pages (#10's B, #12's C) play the same film in a card of
+ * their own, with the same events, so the block reads the video page alone, as it did in round 3
+ * (every hero video event from 13 Oct to 14 Nov 2026 carries white_video: checked in PostHog on
+ * 14 Nov).
+ */
 const VIDEO_PAGE_ARMS = ["white_video", "video"] as const;
 
+/**
+ * The video page's presenter video, step by step: the people PostHog recorded who saw it, tapped
+ * play, saw it start, reached each quarter and watched it to the end, and those whose start
+ * failed. People, not visits: what share of those who see the video tap play is the question it
+ * answers. Anyone who ever forced a version is left out with the team.
+ */
 export async function fetchHeroVideo(from: string, to: string): Promise<PostHogResult<HeroVideo>> {
   const { since, until } = windowOf({ from, to });
   const q = `
@@ -1173,4 +1198,133 @@ export async function fetchVisitAudience(
     }
   }
   return { ok: true, value: out };
+}
+
+/** A page path from a visit's first address: "/" for the home page. */
+const PATH_OF =
+  "if(extract(url, '^https?://[^/]+(/[^?#]*)') = '', '/', extract(url, '^https?://[^/]+(/[^?#]*)'))";
+
+/** Visits that carried the same tags and landed on the same page. */
+export interface LandingGroup extends SessionTags {
+  path: string;
+}
+
+/**
+ * The live site's visits that came from a search engine or an AI assistant (by tag or, on an
+ * untagged visit, referrer; `aiSources` are the utm_source names classifySource reads as AI),
+ * grouped by the page their first view landed on. Narrowed in the query, so a page that names a
+ * reader (a report's token) does not fill the row cap.
+ */
+export async function fetchSearchAiLandings(
+  from: string,
+  to: string,
+  aiSources: readonly string[]
+): Promise<PostHogResult<LandingGroup[]>> {
+  const names = aiSources.map((s) => `'${s.replaceAll("'", "")}'`).join(", ");
+  const q = `
+    SELECT src, med, ads, fb, ${REF}, path, count() AS n
+    FROM (
+      SELECT ${TAGS}, ${PATH_OF} AS path
+      FROM (${firstViews(from, to, await notStaff())})
+    )
+    WHERE match(r, '${inHogql(AI_HOST)}') OR match(r, '${inHogql(SEARCH_HOST)}')
+       OR src IN (${names}) OR med = 'organic'
+    GROUP BY src, med, ads, fb, r, path
+    ORDER BY n DESC
+    LIMIT 5000`;
+  const r = await rows(q, 5000);
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: r.value.map(([src, med, ads, fb, ref, path, n]) => ({
+      ...tagsOf(src, med, ads, fb, ref),
+      path: String(path),
+      sessions: Number(n) || 0,
+    })),
+  };
+}
+
+/** The glossary's pages, as PostHog reads them. */
+export interface GlossaryRead {
+  /** Page views and the visits that viewed the term, per Berlin day and term. */
+  views: Array<{ day: string; slug: string; views: number; visits: number }>;
+  /** Per Berlin day, every term's page views and the visits that viewed any term, each once. */
+  days: Array<{ day: string; views: number; visits: number }>;
+  /** Visits whose first page was the term, and those that started the survey in that visit. */
+  firsts: Array<{ day: string; slug: string; visits: number; started: number }>;
+}
+
+/**
+ * Glossary term pages (/glossary/<slug>) from PostHog's page views on the live site, the team's
+ * own people left out: views per term and day, each day's views and visits (a visit once), and
+ * per term and day the visits that began on it and whether the survey was started
+ * (survey_started) in that same visit.
+ */
+export async function fetchGlossary(
+  from: string,
+  to: string
+): Promise<PostHogResult<GlossaryRead>> {
+  const { since, until } = windowOf({ from, to });
+  const range = `properties.$host = '${HOST}' AND timestamp >= ${at(since)} AND timestamp < ${at(until)}${await notStaff()}`;
+  const slug = "'^/glossary/([^/?#]+)'";
+  const viewsQ = `
+    SELECT toString(toDate(toTimeZone(timestamp, 'Europe/Berlin'))) AS d,
+           extract(properties.$pathname, ${slug}) AS slug,
+           count() AS views, uniqExact($session_id) AS visits
+    FROM events
+    WHERE event = '$pageview' AND properties.$pathname LIKE '/glossary/%' AND ${range}
+    GROUP BY d, slug
+    ORDER BY d, views DESC
+    LIMIT 5000`;
+  const daysQ = `
+    SELECT toString(toDate(toTimeZone(timestamp, 'Europe/Berlin'))) AS d,
+           count() AS views, uniqExact($session_id) AS visits
+    FROM events
+    WHERE event = '$pageview' AND properties.$pathname LIKE '/glossary/%' AND ${range}
+    GROUP BY d
+    ORDER BY d
+    LIMIT 5000`;
+  // A visit whose survey_started came with no page view in the range has no first page: its
+  // NULL is made '' here, as HogQL's != keeps a NULL (it read as a term on 1 Jan 1970).
+  const firstsQ = `
+    SELECT d, slug, count() AS visits, countIf(started > 0) AS started
+    FROM (
+      SELECT $session_id AS sid,
+             toString(toDate(toTimeZone(minIf(timestamp, event = '$pageview'), 'Europe/Berlin'))) AS d,
+             extract(coalesce(argMinIf(properties.$pathname, timestamp, event = '$pageview'), ''), ${slug}) AS slug,
+             countIf(event = 'survey_started') AS started
+      FROM events
+      WHERE event IN ('$pageview', 'survey_started') AND notEmpty($session_id) AND ${range}
+      GROUP BY sid
+      HAVING slug != ''
+    )
+    GROUP BY d, slug
+    ORDER BY d, visits DESC
+    LIMIT 5000`;
+  const [v, d, f] = await Promise.all([rows(viewsQ, 5000), rows(daysQ, 5000), rows(firstsQ, 5000)]);
+  if (!v.ok) return v;
+  if (!d.ok) return d;
+  if (!f.ok) return f;
+  return {
+    ok: true,
+    value: {
+      views: v.value.map(([day, s, views, visits]) => ({
+        day: String(day).slice(0, 10),
+        slug: String(s),
+        views: Number(views) || 0,
+        visits: Number(visits) || 0,
+      })),
+      days: d.value.map(([day, views, visits]) => ({
+        day: String(day).slice(0, 10),
+        views: Number(views) || 0,
+        visits: Number(visits) || 0,
+      })),
+      firsts: f.value.map(([day, s, visits, started]) => ({
+        day: String(day).slice(0, 10),
+        slug: String(s),
+        visits: Number(visits) || 0,
+        started: Number(started) || 0,
+      })),
+    },
+  };
 }

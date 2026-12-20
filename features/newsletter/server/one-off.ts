@@ -25,9 +25,34 @@ import { SENDER_NAME, seriesEmail } from "../logic/catalog";
 import { MAIN_LINK, newsletterLink } from "../logic/links";
 import { bodyConfidenceEmail } from "../emails/series";
 import { stillYes } from "./consent";
-import { LIST_ID, getJson, mayEmail, readerLinks, zoneOf } from "./reader";
+import { DEFAULT_TIME_ZONE } from "../logic/time-zone";
+import { type SendHour, localTime } from "../logic/schedule";
+import { LIST_ID, getJson, mayEmail, readerLinks, zonesOf } from "./reader";
 
 export const ONE_OFF_PER_RUN = 50;
+/** Email 4's send window: this many hours from the reader's send hour, where they live. */
+export const SEND_WINDOW_HOURS = 3;
+
+/**
+ * Each person's best hour (Eman, 14 Dec 2026: "the best time for each user and time zone …
+ * especially for USA users"): one of the series' two send hours, 10:00 or 20:00 in their own
+ * time zone. A newsletter reader keeps the one the series gave them; anyone else gets the one
+ * nearer the time of day they took the test (when they said yes to our emails): 20:00 for
+ * who took it from 15:00 to 02:59 there, 10:00 for the rest.
+ */
+export function sendHourOf(testedAt: string | null, timeZone: string): SendHour {
+  const ms = testedAt ? Date.parse(testedAt) : NaN;
+  if (Number.isNaN(ms)) return 10;
+  const { hour } = localTime(ms, timeZone);
+  return hour >= 15 || hour < 3 ? 20 : 10;
+}
+
+/** Whether it is now the person's send window: their send hour and the hours after it. */
+export function inSendWindow(nowMs: number, timeZone: string, sendHour: number): boolean {
+  const { hour } = localTime(nowMs, timeZone);
+  return hour >= sendHour && hour < sendHour + SEND_WINDOW_HOURS;
+}
+
 /** The answer at 16001 that email 4 is for (data/survey-data.ts; migration 20260614170000). */
 export const BODY_CONFIDENCE_OPTION = "Feeling more confident in my own body";
 /** PostgREST hands out at most this many rows a read. */
@@ -43,6 +68,10 @@ export interface OneOffContext {
 export interface OneOffRun {
   sent: number;
   failed: number;
+  /** Sends the mail service put off (a rate limit): their claims are freed for the next run. */
+  retried: number;
+  /** People it fits whose send window (sendHourOf) is not now: a later run sends theirs. */
+  waiting?: number;
   stoppedEarly: boolean;
 }
 
@@ -64,6 +93,8 @@ interface ReaderRow {
   paused_until: string | null;
   unsubscribed_at: string | null;
   series_sent_at: string | null;
+  send_hour: number;
+  time_zone: string;
 }
 
 const chunks = <T>(xs: T[], size: number): T[][] =>
@@ -127,7 +158,7 @@ async function readersOf(userIds: number[]): Promise<Map<number, ReaderRow>> {
   for (const part of chunks(userIds, 200)) {
     const rows = await getJson<ReaderRow[]>(
       `/rest/v1/newsletter_subscriber?user_id=in.(${part.join(",")})` +
-        "&select=user_id,topics,frequency,paused_until,unsubscribed_at,series_sent_at"
+        "&select=user_id,topics,frequency,paused_until,unsubscribed_at,series_sent_at,send_hour,time_zone"
     );
     for (const r of rows) readers.set(r.user_id, r);
   }
@@ -148,6 +179,8 @@ interface Facts {
   yes: Set<number>;
   readers: Map<number, ReaderRow>;
   buyers: Set<string | undefined>;
+  /** Each survey's time zone. */
+  zones: Map<number, string>;
 }
 
 /** One person's email 4: "stop" when no email can go this run (no unsubscribe secret). */
@@ -155,13 +188,17 @@ async function sendOne(
   ctx: OneOffContext,
   s: Survey,
   facts: Facts
-): Promise<"sent" | "failed" | "skipped" | "stop"> {
+): Promise<"sent" | "failed" | "retry" | "skipped" | "waiting" | "stop"> {
   const def = seriesEmail(4)!;
   const email = s.app_user?.email?.trim().toLowerCase();
   if (!email || s.app_user?.processing_restricted_at || facts.buyers.has(email)) return "skipped";
   if (!facts.yes.has(s.user_id!)) return "skipped";
   const reader = facts.readers.get(s.user_id!);
   if (reader && !readerTakesIt(reader, ctx.nowMs)) return "skipped";
+  // A newsletter reader keeps the series' zone and hour; anyone else's come from their test.
+  const timeZone = reader?.time_zone ?? facts.zones.get(s.id) ?? DEFAULT_TIME_ZONE;
+  const sendHour = reader?.send_hour ?? sendHourOf(s.marketing_opt_in_at, timeZone);
+  if (!inSendWindow(ctx.nowMs, timeZone, sendHour)) return "waiting";
   if (!(await mayEmail(email))) return "skipped";
   const links = readerLinks(email, def.stage);
   if (!links) return "stop";
@@ -175,7 +212,7 @@ async function sendOne(
     unsubscribeUrl: reader ? links.unsubscribeUrl : links.oneClick,
     guideUrl: newsletterLink(`${site}${GUIDE_LANDING_PATH}`, def.stage, MAIN_LINK),
     testedAt: s.marketing_opt_in_at,
-    timeZone: await zoneOf(s.id),
+    timeZone,
     nowMs: ctx.nowMs,
   });
   const outcome = await claimAndSend(
@@ -193,12 +230,12 @@ async function sendOne(
     }
   );
   // "retry" (a rate limit) dropped its claim: the next run tries them again.
-  return outcome === "sent" || outcome === "failed" ? outcome : "skipped";
+  return outcome === "already" ? "skipped" : outcome;
 }
 
 export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOffRun> {
   const def = seriesEmail(4)!;
-  const run: OneOffRun = { sent: 0, failed: 0, stoppedEarly: false };
+  const run: OneOffRun = { sent: 0, failed: 0, retried: 0, waiting: 0, stoppedEarly: false };
 
   // Each person's newest survey that said yes to our emails.
   const surveys = await readAll<Survey>(
@@ -223,9 +260,10 @@ export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOff
   if (!fits.length) return run;
 
   const users = fits.map((s) => s.user_id!);
-  const [yes, readers, purchases] = await Promise.all([
+  const [yes, readers, zones, purchases] = await Promise.all([
     stillYes(users),
     readersOf(users),
+    zonesOf(fits.map((s) => s.id)),
     readAll<{ id: number; customer_email: string | null }>(
       "/rest/v1/guide_purchase?guide=eq.body_confidence&status=in.(paid,refunded)&select=id,customer_email"
     ),
@@ -234,24 +272,32 @@ export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOff
     yes,
     readers,
     buyers: new Set(purchases.map((p) => p.customer_email?.trim().toLowerCase())),
+    zones,
   };
 
   for (const s of fits) {
-    if (run.sent + run.failed >= ONE_OFF_PER_RUN) break;
+    // A put-off send counts too: a mail service that refuses every send isn't asked 380 times.
+    if (run.sent + run.failed + run.retried >= ONE_OFF_PER_RUN) break;
     if (ctx.outOfTime()) {
       run.stoppedEarly = true;
       break;
     }
+    let outcome: Awaited<ReturnType<typeof sendOne>>;
     try {
-      const outcome = await sendOne(ctx, s, facts);
-      if (outcome === "stop") break;
-      if (outcome === "sent") run.sent++;
-      else if (outcome === "failed") run.failed++;
+      outcome = await sendOne(ctx, s, facts);
     } catch (err) {
       // One person's error (a read, their claim) leaves the rest to go.
       run.failed++;
       logger.warn({ err, submissionId: s.id }, "newsletter: email 4 failed for one person");
+      continue;
     }
+    // No unsubscribe link can be made, so no email may go: the run stops on an error, never a
+    // quiet "sent 0, failed 0", which reads as done.
+    if (outcome === "stop") throw new Error("newsletter: email 4 has no unsubscribe links");
+    if (outcome === "sent") run.sent++;
+    else if (outcome === "failed") run.failed++;
+    else if (outcome === "retry") run.retried++;
+    else if (outcome === "waiting") run.waiting = (run.waiting ?? 0) + 1;
   }
   return run;
 }

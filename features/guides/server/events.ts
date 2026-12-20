@@ -24,6 +24,30 @@ const LISTS: Record<string, number> = {
 };
 const TABS = new Set(["books", "listen", "watch", "people", "research"]);
 const SHARES = new Set(["whatsapp", "email", "copy", "sheet"]);
+/** The paywall's notices (features/guide-purchase/ui/unlockContent.ts), or "none". */
+const UNLOCK_VIEWS = new Set(["none", "cancelled", "refunded", "unpaid", "invalid", "error"]);
+/** The buy buttons: the landing page's offer card and its links, the paywall's card and bar. */
+const BUY_PLACES = new Set(["landing-card", "landing-link", "unlock-card", "unlock-sticky"]);
+/** Why a checkout didn't open (features/guide-purchase/ui/useGuideCheckout.ts). */
+const CHECKOUT_FAILURES = new Set([
+  "unavailable",
+  "rate_limited",
+  "expired",
+  "failed",
+  "unreachable",
+  "timeout",
+]);
+/** How the checkout came back (features/guide-purchase/ui/GuideCheckoutStatus.tsx). */
+const CHECKOUT_STATES = new Set([
+  "paid",
+  "expired",
+  "failed",
+  "refunded",
+  "unavailable",
+  "slow",
+  "error",
+  "unknown",
+]);
 
 /**
  * An event's props from the one detail the browser may send: ids and numbers only, so no words
@@ -75,6 +99,17 @@ export function guideEventProps(
     case "match_start":
     case "match_step":
       return matchProps(name, d);
+    case "landing_view":
+    case "opened":
+      return detail === undefined ? {} : null;
+    case "unlock_view":
+      return UNLOCK_VIEWS.has(d) ? { notice: d } : null;
+    case "buy_click":
+      return BUY_PLACES.has(d) ? { place: d } : null;
+    case "checkout_failed":
+      return CHECKOUT_FAILURES.has(d) ? { reason: d } : null;
+    case "checkout_status":
+      return CHECKOUT_STATES.has(d) ? { state: d } : null;
   }
 }
 

@@ -2,6 +2,7 @@
 # Runs ON the host, via SSM, from CI.
 #   bash deploy.sh <IMAGE> <STAGE> <COMMIT_SHA>   deploy IMAGE (ECR ref pinned by digest)
 #   bash deploy.sh rollback                       redeploy the previous image
+#   bash deploy.sh restart                        redeploy the running image (fresh containers, no downtime; previous kept)
 # Invoked as `bash` (zip extraction drops exec bits) from /opt/loveiq/host, a directory that is
 # REPLACED on every infra change: nothing durable lives there. State is in /opt/loveiq/{state,run}
 # and /opt/loveiq/*.env. Never prints secrets: no `set -x`, values only pass through pipes and
@@ -26,8 +27,14 @@ if [[ "${1:-}" == rollback ]]; then
   read -r IMAGE STAGE EXPECTED_SHA < "$STATE/previous"
   [[ $EXPECTED_SHA == - ]] && EXPECTED_SHA="" || true
   log "rolling back to $IMAGE"
+elif [[ "${1:-}" == restart ]]; then # Jarvis's auto-fix and Eman's restart: same flow, same release
+  [[ -s $STATE/current ]] || die "no current release recorded"
+  read -r IMAGE STAGE EXPECTED_SHA < "$STATE/current"
+  [[ $EXPECTED_SHA == - ]] && EXPECTED_SHA="" || true
+  RESTART=1
+  log "restarting $IMAGE"
 else
-  IMAGE=${1:?usage: deploy.sh <IMAGE@sha256:...> <STAGE> [SHA] | rollback}
+  IMAGE=${1:?usage: deploy.sh <IMAGE@sha256:...> <STAGE> [SHA] | rollback | restart}
   STAGE=${2:?stage required}
   EXPECTED_SHA=${3:-}
 fi
@@ -356,7 +363,7 @@ if [[ -n $ACTIVE ]]; then
 fi
 
 # --- 5. record -----------------------------------------------------------------------------------
-[[ ! -s $STATE/current ]] || write_atomic "$STATE/previous" < "$STATE/current"
+[[ -n ${RESTART:-} || ! -s $STATE/current ]] || write_atomic "$STATE/previous" < "$STATE/current" # a restart keeps the rollback target
 echo "$IMAGE $STAGE ${EXPECTED_SHA:--}" | write_atomic "$STATE/current"
 echo "$IDLE" | write_atomic "$STATE/active"
 docker image prune -f >/dev/null   # dangling layers only: the previous release stays for rollback

@@ -4,6 +4,7 @@ import { MIRA_HOME } from "@features/mira/server/config";
 import { getMiraAccount } from "@features/mira/server/session";
 import { MiraAppFrame } from "@features/mira/ui/MiraAppFrame";
 import { MiraFrame } from "@features/mira/ui/MiraShell";
+import { pageMetadata } from "@shared/seo/page-metadata";
 
 /**
  * A Mira address that isn't there (round-2 SET-5): a check that doesn't exist, a session id that
@@ -14,8 +15,14 @@ import { MiraFrame } from "@features/mira/ui/MiraShell";
  * this metadata when a route's generateMetadata calls notFound(), as every Mira route that can
  * answer "not here" does (assessments/[check], recordings/[id]); [...missing] has its own.
  */
+// Its link preview too: without its own openGraph and twitter it showed the home page's title and
+// description. No address, as for the site's 404 (app/not-found.tsx).
 export const metadata: Metadata = {
-  title: "Page not found | LoveIQ",
+  ...pageMetadata({
+    path: null,
+    title: "Page not found | LoveIQ",
+    description: "The page you're looking for doesn't exist.",
+  }),
   robots: { index: false, follow: false },
 };
 

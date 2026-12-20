@@ -32,7 +32,7 @@ describe("AP: who saw the €1.99 page", () => {
   });
 
   // One failed request must not blank the Payment page's "Paywall shown" or the price test's
-  // "Reached the paywall": the read is tried once more first.
+  // "Saw the page": the read is tried once more first.
   it("tries a failed read once more before it says who saw the page can't be read", async () => {
     mockFetchAllRows
       .mockResolvedValueOnce(null)

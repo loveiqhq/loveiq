@@ -43,11 +43,21 @@ const MAP_OFFER: LightMapOffer = "price";
  * 0.65, mapZoom in WizardReportMap.tsx). Measured 10 Dec: 0.90 on a 1080p screen, 0.70 on a
  * 13-inch laptop, 0.52 at 1366x650; only a window under about 600px tall scrolls, and it draws
  * no scroll bar (see the region below). A screen 500px tall or less (a phone on its side)
- * scrolls at 1.2 with its legend held, as production did. The zoom is set in --map-zoom, which
- * only the desktop class reads.
+ * scrolls at 1.2 with its legend held, as production did. The desktop's zoom is set in
+ * --map-zoom, which only the desktop class reads.
+ *
+ * The card is scaled with a transform, as Hana's board draws it, not with CSS zoom: real iOS
+ * Safari does not shrink text under zoom (an iPhone 17e on iOS 18.7, 13 Dec 2026). In a card
+ * drawn at 0.7872 its 10px chapter names stayed 10px, five were cut with "…" and four part
+ * labels took two lines, where Chrome, Firefox and Playwright's WebKit cut one name. A transform
+ * scales the text with the card everywhere. It leaves the card's layout box as it was, so the
+ * box around the card takes the drawn size: 214px and the card's own height (--map-h, measured
+ * below), each times --map-s.
  */
-const MAP_ZOOM_CLASS =
-  "[zoom:0.7872] [@media(max-width:374px)]:[zoom:0.729] sm:[zoom:var(--map-zoom,1.2)]";
+const MAP_SCALE_CLASS =
+  "[--map-s:0.7872] [@media(max-width:374px)]:[--map-s:0.729] sm:[--map-s:var(--map-zoom,1.2)]";
+/** From 640px, the 48px under the card, inside its scale, that keep its shadow whole. */
+const SHADOW_ROOM = 48;
 /**
  * Hana's card is set in Plus Jakarta Sans, as the wizard's map is (WizardReportMap.tsx). Its
  * featured chapters are medium (500), a weight the site's Jakarta faces leave out, so it asks
@@ -280,9 +290,9 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
   const regionRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<HTMLDivElement | null>(null);
-  // From 640px the map takes the height left to it (MAP_ZOOM_CLASS). It is measured before the
+  // From 640px the map takes the height left to it (MAP_SCALE_CLASS). It is measured before the
   // screen is painted, and again when the window or the heading changes size (a font arriving
-  // can re-wrap the heading). The map itself is not watched: its own zoom changes its size. So
+  // can re-wrap the heading). The map itself is not watched: its own scale changes its size. So
   // it is measured again once a font has loaded: the card's own family (JAKARTA) is first asked
   // for when the sheet draws it, and until it arrives a fallback can wrap a part label one line
   // differently (CI's Chrome on Linux, 11 Dec: Jakarta came 65ms after the fit, and the screen
@@ -301,17 +311,24 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
     ) {
       return;
     }
+    const card = map.firstElementChild;
     const fit = () => {
+      // The card's own height, which its scale leaves as it is: the box around it is drawn at
+      // that height times the scale, at every width (MAP_SCALE_CLASS).
+      const natural = card instanceof HTMLElement ? card.offsetHeight : 0;
+      if (natural > 0) map.style.setProperty("--map-h", `${natural}px`);
       if (!window.matchMedia(DESKTOP_QUERY).matches || window.matchMedia(SHORT_QUERY).matches) {
         map.style.removeProperty("--map-zoom");
         return;
       }
-      const zoom = Number(map.style.getPropertyValue("--map-zoom")) || MAP_ZOOM_MAX;
-      const drawn = map.getBoundingClientRect();
-      const top = drawn.top - region.getBoundingClientRect().top + region.scrollTop;
+      const top =
+        map.getBoundingClientRect().top - region.getBoundingClientRect().top + region.scrollTop;
       const room =
         region.clientHeight - top - (parseFloat(getComputedStyle(row).marginBottom) || 0);
-      map.style.setProperty("--map-zoom", String(fitMapZoom(room, drawn.height / zoom)));
+      map.style.setProperty(
+        "--map-zoom",
+        String(fitMapZoom(room, natural > 0 ? natural + SHADOW_ROOM : 0))
+      );
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -377,15 +394,20 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
         >
           {/* Hana's 169px slot on a phone: the map drawn at 0.7872 is 168.46px. Under 375px it
               keeps 156px (0.729), so the legend's pill still fits beside it at 360px. From 640px
-              the 48px under the card, inside the zoom, keep its shadow (10px down, 44px blur)
-              above the footer at any size. */}
+              the 48px under the card, inside its scale, keep its shadow (10px down, 44px blur)
+              above the footer at any size. The box is the card's drawn size; 730px, about the
+              card's own height, stands in until it is measured. */}
           <div className="w-[169px] flex-none sm:w-auto [@media(max-width:374px)]:w-[156px]">
-            <div ref={mapRef} data-report-map className={`${MAP_ZOOM_CLASS} sm:pb-[48px]`}>
+            <div
+              ref={mapRef}
+              data-report-map
+              className={`${MAP_SCALE_CLASS} relative h-[calc(var(--map-h,730px)*var(--map-s))] w-[calc(214px*var(--map-s))] sm:h-[calc((var(--map-h,730px)_+_48px)*var(--map-s))]`}
+            >
               {/* One column at every width (Mark at the sync, 10 Dec), 214px as Hana draws it:
                   measured with the real fonts from 0.46 to 1.2, no chapter name is cut but "3
                   Highest Scoring Archetypes", as before. */}
               <div
-                className="relative box-border w-[214px] overflow-hidden rounded-[20px] border-[1.5px] border-solid border-[#e0d7fe] bg-white pb-[14px] pl-[10.5px] pr-[10px] pt-[13px] shadow-[0_10px_44px_rgba(22,16,33,0.28)]"
+                className="absolute left-0 top-0 box-border w-[214px] origin-top-left overflow-hidden rounded-[20px] border-[1.5px] border-solid border-[#e0d7fe] bg-white pb-[14px] pl-[10.5px] pr-[10px] pt-[13px] shadow-[0_10px_44px_rgba(22,16,33,0.28)] [text-rendering:geometricPrecision] [transform:scale(var(--map-s))]"
                 style={{ fontFamily: JAKARTA }}
               >
                 {WIZARD_DRAWER.map((part, i) => (

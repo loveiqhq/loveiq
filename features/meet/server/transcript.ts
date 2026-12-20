@@ -1,0 +1,296 @@
+/**
+ * Meet's live captions, turned into finished utterances.
+ *
+ * The page script reports each caption block (one speaker's turn) as a snapshot of its
+ * current text. Meet keeps rewriting that text: it corrects words already on screen, grows
+ * the block while the person talks, and lets old lines scroll out of the box. A turn is
+ * finished once its text has been still for `settleMs`; only the words not emitted before
+ * go out, so a block that continues after a pause, scrolls, or gets one earlier word
+ * corrected never repeats what was already said.
+ *
+ * Meet also gives old text a new block (while one person keeps talking, or when its layout
+ * shifts): those words are not said again. And one sentence Meet splits across two blocks is said
+ * once, whole. (Both seen in the 15 Dec live test.)
+ */
+export interface CaptionSnapshot {
+  blockId: string;
+  speaker: string;
+  text: string;
+  at: number;
+}
+
+export interface Utterance {
+  speaker: string;
+  text: string;
+  startedAt: number;
+  endedAt: number;
+}
+
+interface Block {
+  speaker: string;
+  text: string;
+  emitted: string;
+  /** When it was last said, to tell Meet's late endings from new speech. */
+  emittedAt: number;
+  startedAt: number;
+  changedAt: number;
+  /** Opened with words its speaker had already said: those are not new. */
+  redrawn: boolean;
+}
+
+/** Blocks finished this long ago are forgotten, so a long meeting does not grow the map. */
+const FORGET_AFTER_MS = 10 * 60_000;
+
+const wordsOf = (s: string) => s.split(/\s+/).filter(Boolean);
+const norm = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/**
+ * The words of `text` that come after what `emitted` already said: the longest tail of
+ * `emitted` (four words down to one) found in `text` marks where the new words start.
+ * A one-word anchor must be at least four letters, so "the" or "a" never cuts a sentence.
+ */
+export function newWords(emitted: string, text: string): string {
+  const said = wordsOf(emitted).map(norm).filter(Boolean);
+  const raw = wordsOf(text);
+  const now = raw.map(norm);
+  if (said.length === 0) return raw.join(" ");
+  for (let n = Math.min(4, said.length); n >= 1; n--) {
+    const tail = said.slice(said.length - n);
+    if (n === 1 && tail[0]!.length < 4) continue;
+    for (let i = now.length - n; i >= 0; i--) {
+      if (tail.every((w, j) => now[i + j] === w)) return raw.slice(i + n).join(" ");
+    }
+  }
+  // No anchor: Meet rewrote the last words ("checkout" became "check out", 15 Dec). The words that
+  // still spell out what was said, letter for letter, are skipped.
+  const was = said.join("");
+  let k = 0;
+  let spelled = "";
+  while (k < now.length && now[k] && was.startsWith(spelled + now[k])) spelled += now[k++];
+  // the word Meet rewrote ("your?" became "yours?", 19 Dec) is the same word said again, not a new one
+  const rest = was.slice(spelled.length);
+  if (rest && k < now.length && close(rest, now[k]!)) k++;
+  if (spelled.length >= Math.min(12, was.length)) return raw.slice(k).join(" ");
+  return raw.join(" ");
+}
+
+/** One word written two ways: one is the start of the other, or they differ by a letter or two. */
+function close(a: string, b: string): boolean {
+  if (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a))) return true;
+  if (Math.abs(a.length - b.length) > 2) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++)
+      row[j] = Math.min(
+        prev[j]! + 1,
+        row[j - 1]! + 1,
+        prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    prev = row;
+  }
+  return prev[b.length]! <= 2;
+}
+
+/** Meet often finishes a sentence it already showed only when its speaker talks again. */
+const LATE_MS = 6_000;
+
+/**
+ * The late end of a sentence already said ("How's" ... "yours?", 20 s later, 19 Dec debug call) is
+ * not new speech: lowercase words up to the end of that sentence, at most two, are dropped.
+ */
+function lateEnd(emitted: string, next: string, text: string): string {
+  const words = wordsOf(next);
+  // a sentence end that still stands means a new sentence; Meet also moves its own question
+  // marks ("last?" became "last month", 19 Dec), and then the sentence was not over
+  const ended = ENDS_SENTENCE.test(emitted) && text.startsWith(emitted);
+  if (ended || !words[0] || !/^\p{Ll}/u.test(words[0])) return next;
+  const end = words.slice(0, 2).findIndex((w) => ENDS_SENTENCE.test(w));
+  return end < 0 ? next : words.slice(end + 1).join(" ");
+}
+
+/** A new block that opens with this many words its speaker said in the last three minutes holds
+ *  old text: live speech reaches the captions a word or two at a time. */
+const HEARD_MIN_WORDS = 5;
+const RECENT_MS = 3 * 60_000;
+const tokens = (s: string) => wordsOf(s).filter((w) => norm(w));
+
+/** How many leading words of `now` appear, in order and unbroken, somewhere in `said`. */
+function heardPrefix(said: string[], now: string[]): number {
+  let best = 0;
+  for (let i = 0; i < said.length && best < now.length; i++) {
+    let k = 0;
+    while (k < now.length && i + k < said.length && said[i + k] === now[k]) k++;
+    best = Math.max(best, k);
+  }
+  return best;
+}
+
+/** A sentence Meet split in two: the second block starts at most this long after the first stops. */
+const SPLIT_GAP_MS = 1_500;
+/** A voice quiet this long has finished its turn; words still this long will do, noise or not. */
+const VOICE_QUIET_MS = 400;
+const NOISY_ROOM_MS = 2_500;
+/**
+ * A turn that stops on a word nobody ends on ("How's", "the", "to", "Jarvis,"), or on a question mark
+ * after "many" or "last" (Meet's guess while the sentence goes on), waits longer for the rest: Meet
+ * showed "How's" and "how many?" for a second mid-sentence (19 Dec self-tests).
+ */
+const OPEN_END =
+  /(?:,|\b(?:the|a|an|to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if|every|each)|\w['’](?:s|re|ve|ll|d|m))\s*$|\b(?:my|your|our|their|many|last)\W*\s*$/i;
+const OPEN_SETTLE_MS = 1_600;
+const ENDS_SENTENCE = /[.?!…]["')\]]*\s*$/;
+
+/**
+ * @param settleMs how long a statement's text must be still before it counts as finished
+ * @param questionSettleMs a shorter wait for text ending in "?" (Meet adds it to questions), so an answer can start sooner */
+export function createTranscript(opts: { settleMs: number; questionSettleMs?: number }) {
+  const blocks = new Map<string, Block>();
+  const done: Utterance[] = [];
+  /** `next` carries on the sentence `first` left unfinished. */
+  const continues = (first: Block, next: Block) =>
+    first !== next &&
+    first.speaker === next.speaker &&
+    next.startedAt > first.startedAt &&
+    !ENDS_SENTENCE.test(first.text) &&
+    next.startedAt >= first.changedAt - 300 &&
+    next.startedAt - first.changedAt <= SPLIT_GAP_MS;
+  const open = (x: Block) => x.text !== x.emitted;
+  /** This speaker's words in their other blocks of the last three minutes, in order. */
+  const recentWords = (speaker: string, at: number, except?: Block) =>
+    [...blocks.values()]
+      .filter((x) => x !== except && x.speaker === speaker && at - x.changedAt <= RECENT_MS)
+      .sort((a, z) => a.startedAt - z.startedAt)
+      .flatMap((x) => tokens(x.text).map(norm));
+  /** What a block says that was not said before; one holding old text first unrolls words heard. */
+  const fresh = (b: Block) => {
+    const next = newWords(b.emitted, b.text);
+    if (!b.redrawn)
+      return b.emitted && b.changedAt - b.emittedAt >= LATE_MS
+        ? lateEnd(b.emitted, next, b.text)
+        : next;
+    if (!next) return next;
+    const head = tokens(b.emitted).map(norm);
+    const tail = tokens(next);
+    const k = heardPrefix(recentWords(b.speaker, b.changedAt, b), [...head, ...tail.map(norm)]);
+    return tail.slice(Math.max(0, k - head.length)).join(" ");
+  };
+
+  return {
+    /** Record what a caption block says now. */
+    push(s: CaptionSnapshot): void {
+      const b = blocks.get(s.blockId);
+      if (!b) {
+        const words = tokens(s.text);
+        const w = words.map(norm);
+        let emitted = "";
+        let redrawn = false;
+        // a turn carried on in a new block that repeats it from the start: the old one goes unsaid
+        const carried = [...blocks.values()].find((x) => {
+          const xw = tokens(x.text).map(norm);
+          return (
+            open(x) &&
+            x.speaker === s.speaker &&
+            xw.length >= 2 &&
+            xw.length <= w.length &&
+            xw.every((v, i) => w[i] === v)
+          );
+        });
+        if (carried) {
+          emitted = carried.emitted;
+          carried.emitted = carried.text;
+        } else {
+          const k = heardPrefix(recentWords(s.speaker, s.at), w);
+          if (k >= HEARD_MIN_WORDS) {
+            emitted = words.slice(0, k).join(" ");
+            redrawn = true;
+          }
+        }
+        blocks.set(s.blockId, {
+          speaker: s.speaker,
+          text: s.text,
+          emitted,
+          emittedAt: carried?.emittedAt ?? 0,
+          startedAt: s.at,
+          changedAt: s.at,
+          redrawn,
+        });
+        return;
+      }
+      if (b.text === s.text) return;
+      if (b.text === b.emitted) b.startedAt = s.at;
+      b.text = s.text;
+      b.changedAt = s.at;
+    },
+
+    /**
+     * Turns whose text has been still for the settle time, oldest first. Given `othersQuietMs` (how
+     * long since anyone else on the call made a sound), a turn also waits for a quiet moment.
+     */
+    tick(now: number, othersQuietMs?: number | null): Utterance[] {
+      const out: Utterance[] = [];
+      for (const [id, b] of blocks) {
+        if (b.text === b.emitted) {
+          if (now - b.changedAt > FORGET_AFTER_MS) blocks.delete(id);
+          continue;
+        }
+        const settle = OPEN_END.test(b.text)
+          ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
+          : opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
+            ? opts.questionSettleMs
+            : opts.settleMs;
+        if (now - b.changedAt < settle) continue;
+        // still making a sound: not finished, however still the words on screen (Meet's captions
+        // stalled on "How many?" mid-question, 19 Dec self-test); in a noisy room, words that have
+        // stood still long enough will do
+        if (
+          othersQuietMs != null &&
+          othersQuietMs < VOICE_QUIET_MS &&
+          now - b.changedAt < NOISY_ROOM_MS
+        )
+          continue;
+        // a sentence cut off mid-way waits for its other half, and is said with it
+        if ([...blocks.values()].some((n) => open(n) && continues(b, n))) continue;
+        const parts = [b];
+        for (
+          let p;
+          (p = [...blocks.values()].find(
+            (q) => open(q) && !parts.includes(q) && continues(q, parts[0]!)
+          ));
+        )
+          parts.unshift(p);
+        const text = parts.map(fresh).filter(Boolean).join(" ");
+        for (const p of parts) {
+          p.emitted = p.text;
+          p.emittedAt = now;
+        }
+        if (text)
+          out.push({
+            speaker: b.speaker,
+            text,
+            startedAt: parts[0]!.startedAt,
+            endedAt: b.changedAt,
+          });
+      }
+      out.sort((a, z) => a.endedAt - z.endedAt);
+      done.push(...out);
+      return out;
+    },
+
+    /** Everything finished so far, oldest first. */
+    history(): Utterance[] {
+      return [...done];
+    },
+
+    /** Words being spoken right now that have not settled yet, for talk-over detection. */
+    live(): { speaker: string; text: string; changedAt: number }[] {
+      return [...blocks.values()]
+        .filter((b) => b.text !== b.emitted)
+        .map((b) => ({
+          speaker: b.speaker,
+          text: newWords(b.emitted, b.text),
+          changedAt: b.changedAt,
+        }));
+    },
+  };
+}

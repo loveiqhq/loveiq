@@ -164,7 +164,7 @@ export const FACES = [
 export const INCLUDED = UNLOCK_COPY.card.features;
 
 /** The questions, in the board's order; every one starts open. */
-export function faqItems(price: string, guaranteeDays: number) {
+export function faqItems(price: string, guaranteeDays: number, specialists = true) {
   return [
     {
       q: "What is the Body Confidence Guide?",
@@ -196,7 +196,10 @@ export function faqItems(price: string, guaranteeDays: number) {
     },
     {
       q: "Is this therapy?",
-      a: "No. It’s an educational and practical guide built on methods therapists use. If you need more support, it shows you how to find a qualified specialist near you.",
+      // The specialist finder only where the guide shows it (guide_specialists), as INCLUDED.
+      a: specialists
+        ? "No. It’s an educational and practical guide built on methods therapists use. If you need more support, it shows you how to find a qualified specialist near you."
+        : "No. It’s an educational and practical guide built on methods therapists use. If you need more support, it shows you where to start.",
     },
   ];
 }

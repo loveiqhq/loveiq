@@ -35,6 +35,7 @@ const patchSchema = z.object({
 // switch anyone could reach short of a hand-written database write. Any flag with
 // a money consequence belongs in this set on the day it ships.
 const ALLOWED_KEYS = new Set([
+  "meet_bot",
   "survey_submissions",
   "nurture_sequence",
   "report_paywall_enforced",

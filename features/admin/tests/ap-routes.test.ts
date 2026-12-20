@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockVerifyAdminSession = vi.fn();
@@ -127,6 +130,26 @@ describe("AP route guard", () => {
     expect((await statusGet(new Request("http://localhost/api/admin/ap/status"))).status).toBe(401);
     mockCheckRateLimit.mockResolvedValueOnce({ allowed: false });
     expect((await statusGet(new Request("http://localhost/api/admin/ap/status"))).status).toBe(429);
+  });
+});
+
+describe("GET /api/admin/ap/status", () => {
+  it("names the database AP reads by the stage it runs for, never assuming production (13 Dec 2026)", async () => {
+    database();
+    mockHogql.mockResolvedValue({ ok: true, rows: [] });
+    const read = async () =>
+      (
+        (await (await statusGet(new Request("http://localhost/api/admin/ap/status"))).json()) as {
+          database: { name: string; ok: boolean };
+        }
+      ).database;
+    vi.stubEnv("DEPLOY_ENV", "staging");
+    expect(await read()).toEqual({ name: "Staging", ok: true });
+    vi.stubEnv("DEPLOY_ENV", "production");
+    expect(await read()).toEqual({ name: "Production", ok: true });
+    // A laptop pointed at any database: not named, rather than called production.
+    vi.stubEnv("DEPLOY_ENV", "");
+    expect(await read()).toEqual({ name: "Database", ok: true });
   });
 });
 
@@ -819,6 +842,7 @@ describe("GET /api/admin/ap/catalog", () => {
     ]);
     expect(body.tables.filter((t) => t.source === "gsc").map((t) => t.name)).toEqual([
       "search_console_daily",
+      "search_console_query_daily",
     ]);
     expect(google.slice(0, 2).map(({ key, group }) => ({ key, group }))).toEqual([
       { key: ["date", "channel"], group: "Traffic" },
@@ -944,6 +968,23 @@ describe("GET /api/admin/ap/catalog/rows", () => {
       newest: "2026-10-14T08:52:00.500Z",
     });
     expect(mockHogql.mock.calls[0]![0]).toContain("max(timestamp)");
+    // AP's own page views are no sign the site is fresh, as in the sidebar's line.
+    expect(mockHogql.mock.calls[0]![0]).toContain(
+      "AND coalesce(properties.$pathname, '') NOT LIKE '/admin%'"
+    );
+  });
+
+  // On AWS the Google token comes from the host's file: a request's header is never read for it.
+  it("never reads a Google token from the request, on any AP route", () => {
+    const dir = join(process.cwd(), "app/api/admin/ap");
+    const routes = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) =>
+      f.endsWith("route.ts")
+    );
+    expect(routes.length).toBeGreaterThan(10);
+    for (const f of routes)
+      expect(readFileSync(join(dir, f), "utf8"), f).not.toMatch(
+        /readVercelOidcToken|x-vercel-oidc/
+      );
   });
 
   it("counts a Google table's rows, a row per channel or campaign per day", async () => {

@@ -1,10 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 
 import type { StudioState } from "@features/admin/server/ap/mira-studio";
 import {
-  AREAS,
   MODEL_CHOICES,
   type CoachConfig,
   type CoachExample,
@@ -60,6 +69,146 @@ const SECTIONS: Array<[string, string]> = [
   ["examples", "Examples"],
 ];
 
+/** A section's name as its link in the studio's menu reads. */
+const sectionName = (id: string, cfg: Cfg) =>
+  id === "who" && cfg.identity.name.trim()
+    ? "Who " + cfg.identity.name.trim() + " is"
+    : (SECTIONS.find(([s]) => s === id)?.[1] ?? "Who");
+
+/** The part of the studio that edits each part of the settings (Mira's own sections: PLACE). */
+const SECTION_OF: Record<string, string> = {
+  identity: "who",
+  model: "model",
+  questions: "questions",
+  sources: "knowledge",
+  nudges: "nudges",
+  safety: "safety",
+  legal: "legal",
+  style: "style",
+  examples: "examples",
+};
+
+/**
+ * Each setting's label on screen, by its key ("types.title": a key under another one). Empty: a
+ * group the screen shows no label for. A key not here is shown as it is.
+ */
+const LABELS: Record<string, string> = {
+  name: "Name",
+  challenge: "Challenge",
+  character: "Character and backstory",
+  starterChips: "Starter chips",
+  openingMessage: "Opening message",
+  intakeInvitation: "Invitation to the intake questions",
+  intakeReplyButtons: "",
+  "intakeReplyButtons.0": "Reply button: yes",
+  "intakeReplyButtons.1": "Reply button: later",
+  disclaimer: "Disclaimer shown under the chat",
+  question: "Question",
+  options: "Answers",
+  instruction: "Instruction",
+  title: "Title",
+  authors: "Authors",
+  year: "Year",
+  link: "Link",
+  citation: "Citation",
+  card: "The card Mira reads",
+  labels: "",
+  type: "Type",
+  evidence: "Evidence level",
+  priority: "Priority",
+  copyright: "Copyright",
+  usedFor: "Used for",
+  tags: "Tags",
+  studiedIn: "Studied in",
+  instructions: "Instructions for writing nudge emails",
+  senderName: "Sender name",
+  preheader: "Preview line",
+  subjectSuffix: "Subject line suffix",
+  types: "Nudge types",
+  "types.title": "Type name",
+  teaser: "Subject",
+  button: "Button",
+  example: "Example",
+  do: "Do",
+  dont: "Don’t",
+  rules: "Stop or hand over",
+  topic: "If the user talks about",
+  action: "Then Mira",
+  area: "Area",
+  scales: "",
+  label: "Scale name",
+  left: "Left end",
+  right: "Right end",
+  leftInstruction: "What Mira does at the left end",
+  rightInstruction: "What Mira does at the right end",
+  tag: "Situation",
+  source: "Source",
+  lead: "The situation, as Mira reads it",
+  rationale: "Rationale",
+};
+/** What names a row on screen: a question's words, a source's title, a rule's topic, … */
+const ROW_NAMES = ["question", "title", "name", "label", "topic", "area", "heading"];
+
+/**
+ * Where a setting the server refused sits, in the studio's words: "config.safety.rules.8.action"
+ * is "Safety › Stop or hand over › row 9 › Then Mira" (the row's topic instead, once it has one).
+ */
+function fieldName(path: string, cfg: Cfg): string {
+  const [root, top = "", ...rest] = path.split(".");
+  if (root !== "config") return path;
+  if (top === "instructions") {
+    const heading = cfg.instructions.sections[Number(rest[1])]?.heading ?? "";
+    return [sectionName(PLACE[heading] ?? "who", cfg), "What Mira reads", heading]
+      .filter(Boolean)
+      .join(" › ");
+  }
+  const words = [sectionName(SECTION_OF[top] ?? "who", cfg)];
+  let at: unknown = cfg[top as keyof Cfg];
+  let parent = top;
+  for (const key of rest) {
+    if (/^\d+$/.test(key)) {
+      const item = Array.isArray(at) ? (at as unknown[])[Number(key)] : undefined;
+      const own =
+        item && typeof item === "object"
+          ? ROW_NAMES.map((k) => (item as Record<string, unknown>)[k]).find(
+              (v): v is string => typeof v === "string" && v.trim() !== ""
+            )
+          : undefined;
+      words.push(
+        LABELS[parent + "." + key] ??
+          (own
+            ? "“" + own.trim() + "”"
+            : (typeof item === "string" ? "item " : "row ") + (Number(key) + 1))
+      );
+      at = item;
+    } else {
+      const label = LABELS[parent + "." + key] ?? LABELS[key] ?? key;
+      if (label) words.push(label);
+      at = at && typeof at === "object" ? (at as Record<string, unknown>)[key] : undefined;
+      parent = key;
+    }
+  }
+  return words.join(" › ");
+}
+
+/**
+ * "+ Add" starts an empty row to fill in. One still empty when the settings are saved or tested
+ * holds nothing, so it is left out rather than refused.
+ */
+function withoutEmptyRows(c: Cfg): Cfg {
+  const some = (...xs: string[]) => xs.some((x) => x.trim() !== "");
+  return {
+    ...c,
+    safety: {
+      ...c.safety,
+      do: c.safety.do.filter((x) => some(x)),
+      dont: c.safety.dont.filter((x) => some(x)),
+      rules: c.safety.rules.filter((r) => some(r.topic, r.action)),
+    },
+    legal: c.legal.filter((l) => some(l.area, l.do, l.dont)),
+  };
+}
+
 /** Where each of Mira's instruction sections is edited (by its heading); the rest go under "Who". */
 const PLACE: Record<string, string> = {
   "Who you are": "who",
@@ -109,6 +258,23 @@ const slug = (name: string) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 32);
 
+/** Sizes a text field to its words (nothing to measure while it is hidden). */
+const fit = (el: HTMLTextAreaElement | null) => {
+  if (!el?.scrollHeight) return;
+  el.style.height = "auto";
+  el.style.height = el.scrollHeight + 2 + "px";
+};
+
+/**
+ * A text field as tall as its words, so nothing is cut: fitted again whenever its words change
+ * (typing, a load, a restored version). ponytail: not on a window resize; typing fits it again.
+ */
+function FitText(props: ComponentProps<"textarea">) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => fit(ref.current), [props.value]);
+  return <textarea ref={ref} {...props} />;
+}
+
 async function post(body: Record<string, unknown>, url = API) {
   const res = await fetch(url, {
     method: "POST",
@@ -123,11 +289,13 @@ export default function ApCoachStudio() {
   const [data, setData] = useState<StudioState | null>(null);
   const [cfg, setCfg] = useState<Cfg | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState<null | "load" | "save" | "publish" | "restore" | "new">("load");
+  const [busy, setBusy] = useState<null | "load" | "save" | "publish" | "restore" | "new" | "code">(
+    "load"
+  );
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string; fields?: string[] } | null>(
     null
   );
-  const [panel, setPanel] = useState<null | "versions" | "test" | "new" | "publish">(null);
+  const [panel, setPanel] = useState<null | "versions" | "test" | "new" | "publish" | "code">(null);
 
   const load = useCallback(async (coach: string, after?: { tone: "ok" | "bad"; text: string }) => {
     setBusy("load");
@@ -154,12 +322,24 @@ export default function ApCoachStudio() {
     void load("mira");
   }, [load]);
 
-  // Unsaved changes: the browser asks before the page goes.
+  // Unsaved changes: the browser asks before the page goes, and the studio before a link opens
+  // another AP page (the sidebar's links never unload the page).
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    const leave = (e: MouseEvent) => {
+      const href = (e.target as Element).closest?.("a[href]")?.getAttribute("href");
+      if (!href || href.startsWith("#") || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      if (!window.confirm("Leave the coach studio? Your unsaved changes will be lost.")) {
+        e.preventDefault();
+      }
+    };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    document.addEventListener("click", leave, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", leave, true);
+    };
   }, [dirty]);
 
   const update = (fn: (c: Cfg) => void) => {
@@ -185,14 +365,19 @@ export default function ApCoachStudio() {
 
   async function save(): Promise<string | null> {
     if (!cfg) return null;
+    // Off the screen too, so a refused row's number is the one the editor sees.
+    const sent = withoutEmptyRows(cfg);
+    setCfg(sent);
     setBusy("save");
-    const r = await post({ action: "save", coach, config: cfg, expectedSavedAt: savedAt });
+    const r = await post({ action: "save", coach, config: sent, expectedSavedAt: savedAt });
     setBusy(null);
     if (!r.ok) {
       setMsg({
         tone: "bad",
         text: String(r.out.error ?? "Unable to save. Try again."),
-        fields: Array.isArray(r.out.fields) ? (r.out.fields as string[]) : undefined,
+        fields: Array.isArray(r.out.fields)
+          ? (r.out.fields as string[]).map((f) => fieldName(f, sent))
+          : undefined,
       });
       return null;
     }
@@ -253,6 +438,28 @@ export default function ApCoachStudio() {
     });
   }
 
+  /** Back to the settings in code: the published version the screen shows comes off. */
+  async function backToCode(version: number) {
+    setBusy("code");
+    const r = await post({ action: "back-to-code", coach, version });
+    setBusy(null);
+    setPanel(null);
+    if (!r.ok) {
+      setMsg({
+        tone: "bad",
+        text: String(r.out.error ?? "Unable to go back to the settings in code. Try again."),
+      });
+      return;
+    }
+    await load(coach, {
+      tone: "ok",
+      text:
+        "Mira is back on the settings in code from her next reply, everywhere within a minute. Version " +
+        version +
+        " stays in Versions, ready to restore.",
+    });
+  }
+
   async function open(next: string) {
     if (next === coach) return;
     if (dirty) {
@@ -262,7 +469,7 @@ export default function ApCoachStudio() {
     await load(next);
   }
 
-  async function create(form: { name: string; challenge: string; area: string }) {
+  async function create(form: { name: string; challenge: string }) {
     const id = slug(form.name);
     if (!/^[a-z][a-z0-9-]{1,31}$/.test(id)) {
       setMsg({ tone: "bad", text: "Give the coach a name that starts with a letter." });
@@ -272,7 +479,10 @@ export default function ApCoachStudio() {
     const r = await post({ action: "new-coach", coach: id, ...form });
     setBusy(null);
     if (!r.ok) {
-      setMsg({ tone: "bad", text: String(r.out.error ?? "Unable to create the coach.") });
+      setMsg({
+        tone: "bad",
+        text: String(r.out.error ?? "Unable to set up the coach. Try again."),
+      });
       return;
     }
     setPanel(null);
@@ -287,22 +497,36 @@ export default function ApCoachStudio() {
     : data.draft
       ? { label: "Draft", tone: "bg-ap-ground text-ap-body" }
       : data.published
-        ? { label: "Live", tone: "bg-[#e3f6ea] text-[#1d6b3a]" }
-        : { label: "Settings in code", tone: "bg-ap-ground text-ap-body" };
-  const versionLine = data.draft
+        ? { label: inApp ? "Live" : "Ready", tone: "bg-[#e3f6ea] text-[#1d6b3a]" }
+        : { label: inApp ? "Settings in code" : "Not set up", tone: "bg-ap-ground text-ap-body" };
+  const live = data.published;
+  const draftLine = data.draft
     ? "Draft of version " +
       data.draft.version +
       " · saved " +
       when(data.draft.savedAt) +
       " by " +
       data.draft.savedBy
-    : data.published
-      ? "Version " +
-        data.published.version +
-        " · published " +
-        when(data.published.publishedAt) +
-        (data.published.publishedBy ? " by " + data.published.publishedBy : "")
-      : "Not published yet: Mira uses the settings in code";
+    : null;
+  // In the app: always which settings Mira uses now, after the draft if there is one.
+  const versionLine = inApp
+    ? [
+        draftLine,
+        "Mira uses: " +
+          (live
+            ? "Version " + live.version + " (published " + when(live.publishedAt) + ")"
+            : "Settings in code"),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : (draftLine ??
+      (live
+        ? "Version " +
+          live.version +
+          " · published " +
+          when(live.publishedAt) +
+          (live.publishedBy ? " by " + live.publishedBy : "")
+        : "Not set up yet: starts from Mira’s live settings"));
 
   return (
     <div className="flex min-h-full flex-col lg:flex-row">
@@ -368,20 +592,24 @@ export default function ApCoachStudio() {
             >
               {msg.text}
               {msg.fields?.length ? (
-                <span className="mt-1 block text-[12px]">Check: {msg.fields.join(", ")}</span>
+                <span className="mt-1 block text-[12px]">Check: {msg.fields.join("; ")}</span>
               ) : null}
             </div>
           ) : null}
 
+          {/* Held just under AP's top bar on phones (--ap-bar, ApShell), and one row high at every
+              width, sideways when it doesn't fit: wrapped, it grew to three rows at 390px and hid
+              under the bar, and the headings jumped to landed under both (13 Dec 2026). */}
           <nav
             aria-label="Coach settings"
-            className="sticky top-0 z-10 -mx-1 mt-6 bg-white/95 py-2 backdrop-blur"
+            className="sticky top-[var(--ap-bar,0px)] z-10 -mx-1 mt-6 bg-white/95 py-2 backdrop-blur"
           >
-            <ul className="m-0 flex list-none flex-wrap gap-2 p-1">
-              {SECTIONS.map(([id, label]) => (
-                <li key={id}>
-                  <a href={"#" + id} className={PILL}>
-                    {id === "who" ? "Who " + cfg.identity.name + " is" : label}
+            <ul className="m-0 flex list-none gap-2 overflow-x-auto p-1">
+              {SECTIONS.map(([id]) => (
+                // last:pr-1: room for the last link's focus ring once the row is scrolled to its end
+                <li key={id} className="shrink-0 last:pr-1">
+                  <a href={"#" + id} className={cx(PILL, "whitespace-nowrap")}>
+                    {sectionName(id, cfg)}
                   </a>
                 </li>
               ))}
@@ -402,7 +630,27 @@ export default function ApCoachStudio() {
 
       {panel === "versions" ? (
         <Drawer title="Versions" onClose={() => setPanel(null)}>
-          <VersionList data={data} busy={busy === "restore"} onRestore={(v) => void restore(v)} />
+          <VersionList
+            data={data}
+            busy={busy === "restore"}
+            onRestore={(v) => void restore(v)}
+            onBackToCode={
+              inApp
+                ? () => {
+                    // Going back reloads the studio, which would drop the edits.
+                    if (dirty) {
+                      setPanel(null);
+                      setMsg({
+                        tone: "bad",
+                        text: "Save your changes first, or reload to drop them.",
+                      });
+                      return;
+                    }
+                    setPanel("code");
+                  }
+                : undefined
+            }
+          />
         </Drawer>
       ) : null}
       {panel === "test" ? (
@@ -413,9 +661,18 @@ export default function ApCoachStudio() {
       {panel === "publish" ? (
         <PublishDialog
           inApp={inApp}
+          first={!data.published}
           name={cfg.identity.name}
           busy={busy === "publish" || busy === "save"}
           onPublish={(note) => void publish(note)}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
+      {panel === "code" && live ? (
+        <BackToCodeDialog
+          version={live.version}
+          busy={busy === "code"}
+          onConfirm={() => void backToCode(live.version)}
           onClose={() => setPanel(null)}
         />
       ) : null}
@@ -519,7 +776,13 @@ function Section({
 }) {
   const head = useId();
   return (
-    <section id={id} aria-labelledby={head} className="scroll-mt-20 pt-12">
+    // A jump puts the section's top 3rem under AP's bar, and its heading 3rem lower (pt-12): clear of
+    // the menu (3.75rem, more with a scrollbar the system draws).
+    <section
+      id={id}
+      aria-labelledby={head}
+      className="scroll-mt-[calc(var(--ap-bar,0px)_+_3rem)] pt-12"
+    >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 id={head} className="font-serif text-[30px] font-medium leading-tight text-ap-ink">
           {title}
@@ -638,7 +901,7 @@ function WhoSection({ cfg, update }: Edit) {
   const [chip, setChip] = useState("");
   return (
     <Section id="who" title={"Who " + id.name + " is"}>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Name">
           {(f) => (
             <input
@@ -659,41 +922,13 @@ function WhoSection({ cfg, update }: Edit) {
             />
           )}
         </Field>
-        <Field label="Area">
-          {(f) => (
-            <select
-              id={f}
-              value={id.area}
-              onChange={(e) =>
-                update((c) => void (c.identity.area = e.target.value as Cfg["identity"]["area"]))
-              }
-              className={INPUT}
-            >
-              {AREAS.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
       </div>
-      <Field label="Promise on the coach card">
-        {(f) => (
-          <input
-            id={f}
-            value={id.promise}
-            onChange={(e) => update((c) => void (c.identity.promise = e.target.value))}
-            className={INPUT}
-          />
-        )}
-      </Field>
       <Field
         label="Character and backstory"
         hint="The team's short description of the character. Mira reads the full text under “What Mira reads”."
       >
         {(f) => (
-          <textarea
+          <FitText
             id={f}
             value={id.character}
             onChange={(e) => update((c) => void (c.identity.character = e.target.value))}
@@ -754,7 +989,7 @@ function WhoSection({ cfg, update }: Edit) {
         hint="Not shown in the app yet: a new chat opens with the starter chips."
       >
         {(f) => (
-          <textarea
+          <FitText
             id={f}
             value={id.openingMessage}
             onChange={(e) => update((c) => void (c.identity.openingMessage = e.target.value))}
@@ -767,7 +1002,7 @@ function WhoSection({ cfg, update }: Edit) {
         hint="Sent right after Mira’s first reply, with the two reply buttons."
       >
         {(f) => (
-          <textarea
+          <FitText
             id={f}
             value={id.intakeInvitation}
             onChange={(e) => update((c) => void (c.identity.intakeInvitation = e.target.value))}
@@ -793,7 +1028,7 @@ function WhoSection({ cfg, update }: Edit) {
       </div>
       <Field label="Disclaimer shown under the chat">
         {(f) => (
-          <textarea
+          <FitText
             id={f}
             value={id.disclaimer}
             onChange={(e) => update((c) => void (c.identity.disclaimer = e.target.value))}
@@ -801,39 +1036,6 @@ function WhoSection({ cfg, update }: Edit) {
           />
         )}
       </Field>
-      <div>
-        <p className={LABEL}>Languages</p>
-        <div className="flex flex-wrap gap-4 text-[14px] text-ap-body">
-          {(
-            [
-              ["en", "English"],
-              ["de", "Deutsch"],
-            ] as const
-          ).map(([code, name]) => (
-            <label key={code} className="inline-flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={id.languages.includes(code)}
-                onChange={(e) =>
-                  update((c) => {
-                    const keep = c.identity.languages.filter((l) => l !== code);
-                    c.identity.languages = e.target.checked
-                      ? [...keep, code]
-                      : keep.length
-                        ? keep
-                        : ["en"];
-                  })
-                }
-                className="h-[18px] w-[18px] accent-ap-purple"
-              />
-              {name}
-            </label>
-          ))}
-        </div>
-        <p className={HINT}>
-          Mira replies in the person’s language either way; this is the coach card’s list.
-        </p>
-      </div>
       <Instructions cfg={cfg} update={update} place="who" />
     </Section>
   );
@@ -899,11 +1101,11 @@ function ModelSection({ cfg, update }: Edit) {
         </Field>
         <Field
           label="Where data is processed"
-          hint="EU only needs another provider (Google Cloud or Amazon Bedrock in the EU): an open decision."
+          hint="Anthropic may process it in the USA, Europe, Asia or Australia, as Mira’s privacy notice says. Its API was chosen on 19 Nov 2026, to revisit before Mira leaves the beta."
         >
           {(f) => (
             <select id={f} value="eu-us" disabled className={INPUT}>
-              <option value="eu-us">EU and US (Anthropic)</option>
+              <option value="eu-us">Stored in the USA (Anthropic)</option>
             </select>
           )}
         </Field>
@@ -940,7 +1142,6 @@ function QuestionsSection({ cfg, update }: Edit) {
                 question: "New question",
                 answerType: "open",
                 instruction: "",
-                required: true,
               });
             })
           }
@@ -976,11 +1177,17 @@ function QuestionsSection({ cfg, update }: Edit) {
               </button>
             </div>
             <div className="min-w-0">
-              <input
+              <FitText
                 aria-label="Question"
                 value={q.question}
-                onChange={(e) => update((c) => void (c.questions[i]!.question = e.target.value))}
-                className={cx(INPUT, "font-semibold")}
+                rows={1}
+                onChange={(e) =>
+                  update(
+                    (c) =>
+                      void (c.questions[i]!.question = e.target.value.replace(/\s*\n\s*/g, " "))
+                  )
+                }
+                className={cx(INPUT, "resize-none font-semibold")}
               />
               <p className={HINT}>Marker: {q.id}</p>
             </div>
@@ -1004,45 +1211,39 @@ function QuestionsSection({ cfg, update }: Edit) {
                 ))}
               </select>
               {q.answerType === "single" || q.answerType === "multi" || q.answerType === "slots" ? (
-                <input
+                <FitText
                   aria-label={"Answers for " + q.id}
                   value={(q.options ?? []).join(" · ")}
+                  rows={1}
                   onChange={(e) =>
                     update(
                       (c) =>
                         void (c.questions[i]!.options = e.target.value
-                          .split("·")
+                          .split(/[·\n]/)
                           .map((s) => s.trim())
                           .filter(Boolean))
                     )
                   }
                   placeholder="Answers, split by ·"
-                  className={cx(INPUT, "mt-2 text-[13px]")}
+                  className={cx(INPUT, "mt-2 resize-none text-[13px]")}
                 />
               ) : null}
             </div>
-            <textarea
+            <FitText
               aria-label={"Instruction for " + q.id}
               value={q.instruction ?? ""}
               onChange={(e) => update((c) => void (c.questions[i]!.instruction = e.target.value))}
               placeholder="e.g. Only ask if it came up"
               className={cx(AREA, "min-h-[64px] text-[13px]")}
             />
-            <div className="flex items-center gap-2">
-              <Toggle
-                on={q.required !== false}
-                label={"Required: " + q.question}
-                onChange={(v) => update((c) => void (c.questions[i]!.required = v))}
-              />
-              <button
-                type="button"
-                aria-label={"Remove: " + q.question}
-                onClick={() => update((c) => void c.questions.splice(i, 1))}
-                className={BTN_QUIET}
-              >
-                ×
-              </button>
-            </div>
+            <button
+              type="button"
+              aria-label={"Remove: " + q.question}
+              onClick={() => update((c) => void c.questions.splice(i, 1))}
+              className={cx(BTN_QUIET, "justify-self-start")}
+            >
+              ×
+            </button>
           </li>
         ))}
       </ol>
@@ -1124,7 +1325,7 @@ function KnowledgeSection({ cfg, update }: Edit) {
         {[
           [cfg.sources.length, "sources"],
           [cfg.sources.filter((s) => s.active).length, "active"],
-          [words.toLocaleString("en-GB"), "words Mira reads"],
+          [words.toLocaleString("en-GB"), "words on active cards"],
         ].map(([n, l]) => (
           <div key={String(l)} className="rounded-2xl border border-ap-line px-4 py-3">
             <p className="font-serif text-[26px] text-ap-ink">{n}</p>
@@ -1133,7 +1334,7 @@ function KnowledgeSection({ cfg, update }: Edit) {
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-ap-purple/50 bg-[#faf8ff] px-4 py-4">
-        <p className="min-w-0 flex-1 text-[14px] text-ap-body">
+        <p className="grow basis-60 text-[14px] text-ap-body">
           <span className="block font-semibold text-ap-ink">Add a source</span>
           From a text file (TXT or Markdown: its words become the card), or by hand. A PDF: paste
           its summary for now.
@@ -1405,7 +1606,7 @@ function NudgesSection({ cfg, update }: Edit) {
     <Section
       id="nudges"
       title="Daily nudges by email"
-      intro="How Mira checks in between chats: only to people who switched nudges on, every day at the time they picked in Settings."
+      intro="How Mira checks in between chats: once a day, at the time each person picked in Settings, to everyone who hasn't switched nudges off (they're on for every new account). None go out while the server's daily send is off (MIRA_NUDGES_ENABLED)."
       right={
         <Toggle
           on={n.enabled}
@@ -1416,7 +1617,7 @@ function NudgesSection({ cfg, update }: Edit) {
     >
       <Field label="Instructions for writing nudge emails">
         {(f) => (
-          <textarea
+          <FitText
             id={f}
             value={n.instructions}
             onChange={(e) => update((c) => void (c.nudges.instructions = e.target.value))}
@@ -1461,7 +1662,9 @@ function NudgesSection({ cfg, update }: Edit) {
         </Field>
       </div>
       <p className={LABEL}>Nudge types</p>
-      <div className="grid gap-4 md:grid-cols-2">
+      {/* One shrinkable column under 768px, and a name field that gives way to its switch: a
+          320px phone's cards ran 28px past the section (round 4, 13 Dec 2026). */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {n.types.map((t, i) => (
           <div key={t.id} className="rounded-2xl border border-ap-line p-4">
             <div className="flex items-start justify-between gap-3">
@@ -1469,7 +1672,10 @@ function NudgesSection({ cfg, update }: Edit) {
                 aria-label="Type name"
                 value={t.title}
                 onChange={(e) => update((c) => void (c.nudges.types[i]!.title = e.target.value))}
-                className={cx(INPUT, "border-transparent px-0 py-0 text-[16px] font-semibold")}
+                className={cx(
+                  INPUT,
+                  "min-w-0 border-transparent px-0 py-0 text-[16px] font-semibold"
+                )}
               />
               <Toggle
                 on={t.on}
@@ -1493,7 +1699,7 @@ function NudgesSection({ cfg, update }: Edit) {
                   <span className="text-[12px] text-ap-muted">{subject("")}</span>
                 ) : null}
               </div>
-              <textarea
+              <FitText
                 aria-label={"Example for " + t.title}
                 value={t.example}
                 onChange={(e) => update((c) => void (c.nudges.types[i]!.example = e.target.value))}
@@ -1547,11 +1753,12 @@ function ListEditor({
             <span aria-hidden="true" className="mt-2.5 text-[13px] text-ap-muted">
               {tone === "do" ? "✓" : "✕"}
             </span>
-            <input
+            <FitText
               aria-label={title + " " + (i + 1)}
               value={it}
+              rows={1}
               onChange={(e) => onChange(items.map((x, j) => (j === i ? e.target.value : x)))}
-              className={INPUT}
+              className={cx(INPUT, "resize-none")}
             />
             <button
               type="button"
@@ -1603,11 +1810,12 @@ function SafetySection({ cfg, update }: Edit) {
               key={i}
               className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.4fr)_auto] sm:items-center"
             >
-              <input
+              <FitText
                 aria-label="If the user talks about"
                 value={r.topic}
+                rows={1}
                 onChange={(e) => update((c) => void (c.safety.rules[i]!.topic = e.target.value))}
-                className={cx(INPUT, "font-semibold")}
+                className={cx(INPUT, "resize-none font-semibold")}
               />
               <select
                 aria-label={"Mira, for " + r.topic}
@@ -1623,11 +1831,12 @@ function SafetySection({ cfg, update }: Edit) {
                   </option>
                 ))}
               </select>
-              <input
+              <FitText
                 aria-label={"Then Mira, for " + r.topic}
                 value={r.action}
+                rows={1}
                 onChange={(e) => update((c) => void (c.safety.rules[i]!.action = e.target.value))}
-                className={INPUT}
+                className={cx(INPUT, "resize-none")}
               />
               <button
                 type="button"
@@ -1679,7 +1888,7 @@ function LegalSection({ cfg, update }: Edit) {
         {cfg.legal.map((l, i) => (
           <li
             key={i}
-            className="grid gap-2 px-4 py-3 md:grid-cols-[minmax(0,0.7fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_auto] md:items-start"
+            className="grid gap-2 px-4 py-3 md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-start"
           >
             <input
               aria-label="Area"
@@ -1687,13 +1896,13 @@ function LegalSection({ cfg, update }: Edit) {
               onChange={(e) => update((c) => void (c.legal[i]!.area = e.target.value))}
               className={cx(INPUT, "font-semibold")}
             />
-            <textarea
+            <FitText
               aria-label={"Do, " + l.area}
               value={l.do}
               onChange={(e) => update((c) => void (c.legal[i]!.do = e.target.value))}
               className={cx(AREA, "min-h-[72px] text-[13px] text-[#276749]")}
             />
-            <textarea
+            <FitText
               aria-label={"Don’t, " + l.area}
               value={l.dont}
               onChange={(e) => update((c) => void (c.legal[i]!.dont = e.target.value))}
@@ -1743,7 +1952,7 @@ function StyleSection({ cfg, update }: Edit) {
                     }
                     className={cx(INPUT, "text-[13px]")}
                   />
-                  <textarea
+                  <FitText
                     aria-label={"What Mira does at the " + side + " end of " + s.label}
                     value={side === "left" ? s.leftInstruction : s.rightInstruction}
                     onChange={(e) =>
@@ -1761,35 +1970,14 @@ function StyleSection({ cfg, update }: Edit) {
         ))}
       </div>
       <div className="rounded-2xl border border-ap-line p-4">
-        <p className={LABEL}>What Mira may use, for new accounts</p>
-        {(
-          [
-            [
-              "rememberChats",
-              "Remember our conversations",
-              "Mira keeps past chats, so people don’t have to start over",
-            ],
-            ["useResults", "Use assessment results", "The LoveIQ result tailors the coaching"],
-          ] as const
-        ).map(([k, title, note]) => (
-          <div
-            key={k}
-            className="flex items-center gap-4 border-t border-ap-line py-3 first:border-t-0"
-          >
-            <Toggle
-              on={st.memory[k]}
-              label={title}
-              onChange={(v) => update((c) => void (c.style.memory[k] = v))}
-            />
-            <span>
-              <span className="block text-[14px] font-semibold text-ap-ink">{title}</span>
-              <span className="block text-[13px] text-ap-muted">{note}</span>
-            </span>
-          </div>
-        ))}
+        <p className={LABEL}>What Mira may use</p>
+        <p className="text-[14px] leading-relaxed text-ap-body">
+          Each person chooses in Settings; nothing here changes it. Mira remembers past chats unless
+          they switch it off. She uses their LoveIQ result only if they tick it at sign-up or turn
+          it on later.
+        </p>
         <p className={HINT}>
-          Each person can change these in Settings. Chats are kept 12 months after the last message
-          (the daily clean-up).
+          Chats are kept 12 months after the last message (the daily clean-up).
         </p>
       </div>
       <Instructions cfg={cfg} update={update} place="style" />
@@ -1822,7 +2010,7 @@ function ExamplesSection({ cfg, update }: Edit) {
       intro="Model chats Mira uses as reference points for tone, pacing and tricky moments. Active ones become her lessons, a negative one as “Never do this”."
     >
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-ap-purple/50 bg-[#faf8ff] px-4 py-4">
-        <p className="min-w-0 flex-1 text-[14px] text-ap-body">
+        <p className="grow basis-60 text-[14px] text-ap-body">
           <span className="block font-semibold text-ap-ink">Add a conversation</span>
           TXT or JSONL, one chat per file, with “User:” and “Mira:” lines. It is kept with the
           example for the team; Mira reads the lesson you write.
@@ -1927,17 +2115,18 @@ function ExampleRow({
       <div className="mt-3 grid gap-3 md:grid-cols-3">
         <Field label="The situation, as Mira reads it">
           {(f) => (
-            <input
+            <FitText
               id={f}
               value={ex.lead}
-              onChange={(e) => set((x) => void (x.lead = e.target.value))}
-              className={INPUT}
+              rows={1}
+              onChange={(e) => set((x) => void (x.lead = e.target.value.replace(/\s*\n\s*/g, " ")))}
+              className={cx(INPUT, "resize-none")}
             />
           )}
         </Field>
         <Field label="Instruction">
           {(f) => (
-            <textarea
+            <FitText
               id={f}
               value={ex.instruction}
               onChange={(e) => set((x) => void (x.instruction = e.target.value))}
@@ -1947,7 +2136,7 @@ function ExampleRow({
         </Field>
         <Field label="Rationale">
           {(f) => (
-            <textarea
+            <FitText
               id={f}
               value={ex.rationale}
               onChange={(e) => set((x) => void (x.rationale = e.target.value))}
@@ -1968,46 +2157,62 @@ function VersionList({
   data,
   busy,
   onRestore,
+  onBackToCode,
 }: {
   data: StudioState;
   busy: boolean;
   onRestore: (v: number) => void;
+  /** For the coach in the app; shown while a version is published. */
+  onBackToCode?: () => void;
 }) {
   if (!data.versions.length)
     return (
       <p className="text-[14px] text-ap-muted">No versions yet: Mira uses the settings in code.</p>
     );
   return (
-    <ol className="m-0 flex list-none flex-col gap-3 p-0">
-      {data.versions.map((v) => (
-        <li key={v.version} className="rounded-2xl border border-ap-line px-4 py-3">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[15px] font-semibold text-ap-ink">
-              Version {v.version}{" "}
-              <span className="ml-1 rounded-full bg-ap-ground px-2 py-0.5 text-[12px] font-semibold text-ap-body">
-                {v.status === "published" ? "Live" : v.status === "draft" ? "Draft" : "Earlier"}
-              </span>
-            </p>
-            {v.status !== "draft" ? (
-              <button
-                type="button"
-                className={BTN_LINE}
-                disabled={busy}
-                onClick={() => onRestore(v.version)}
-              >
-                Restore as draft
-              </button>
-            ) : null}
-          </div>
-          <p className="mt-1 text-[13px] text-ap-muted">
-            {v.publishedAt
-              ? "Published " + when(v.publishedAt) + (v.publishedBy ? " by " + v.publishedBy : "")
-              : "Saved " + when(v.savedAt) + " by " + v.savedBy}
+    <>
+      {data.published && onBackToCode ? (
+        <div className="mb-4 rounded-2xl bg-ap-ground px-4 py-3">
+          <p className="text-[14px] leading-relaxed text-ap-body">
+            Mira uses version {data.published.version} as it was published, so changes in our code,
+            like prices, don’t reach her.
           </p>
-          {v.note ? <p className="mt-1 text-[13px] text-ap-body">{v.note}</p> : null}
-        </li>
-      ))}
-    </ol>
+          <button type="button" className={cx(BTN_LINE, "mt-3")} onClick={onBackToCode}>
+            Back to settings in code
+          </button>
+        </div>
+      ) : null}
+      <ol className="m-0 flex list-none flex-col gap-3 p-0">
+        {data.versions.map((v) => (
+          <li key={v.version} className="rounded-2xl border border-ap-line px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[15px] font-semibold text-ap-ink">
+                Version {v.version}{" "}
+                <span className="ml-1 rounded-full bg-ap-ground px-2 py-0.5 text-[12px] font-semibold text-ap-body">
+                  {v.status === "published" ? "Live" : v.status === "draft" ? "Draft" : "Earlier"}
+                </span>
+              </p>
+              {v.status !== "draft" ? (
+                <button
+                  type="button"
+                  className={BTN_LINE}
+                  disabled={busy}
+                  onClick={() => onRestore(v.version)}
+                >
+                  Restore as draft
+                </button>
+              ) : null}
+            </div>
+            <p className="mt-1 text-[13px] text-ap-muted">
+              {v.publishedAt
+                ? "Published " + when(v.publishedAt) + (v.publishedBy ? " by " + v.publishedBy : "")
+                : "Saved " + when(v.savedAt) + " by " + v.savedBy}
+            </p>
+            {v.note ? <p className="mt-1 text-[13px] text-ap-body">{v.note}</p> : null}
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -2024,7 +2229,7 @@ function TestChat({ cfg, dirty }: { cfg: Cfg; dirty: boolean }) {
     setText("");
     setBusy(true);
     setError(null);
-    const r = await post({ config: cfg, turns: next.slice(-16) }, API + "/test");
+    const r = await post({ config: withoutEmptyRows(cfg), turns: next.slice(-16) }, API + "/test");
     setBusy(false);
     if (!r.ok) {
       setError(String(r.out.error ?? "Mira couldn’t answer. Try again."));
@@ -2035,8 +2240,8 @@ function TestChat({ cfg, dirty }: { cfg: Cfg; dirty: boolean }) {
   return (
     <div className="flex h-full flex-col">
       <p className="text-[13px] leading-snug text-ap-muted">
-        {dirty ? "With your unsaved changes. " : ""}Nothing here is kept or counted: it is the team
-        trying the settings out.
+        {dirty ? "With your unsaved changes. " : ""}Nothing here is kept, but each reply counts
+        toward Mira’s monthly AI budget.
       </p>
       <ol
         aria-live="polite"
@@ -2092,6 +2297,15 @@ function TestChat({ cfg, dirty }: { cfg: Cfg; dirty: boolean }) {
   );
 }
 
+/** Escape closes the drawer or dialog on top. */
+function useEscape(onClose: () => void) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+}
+
 function Drawer({
   title,
   onClose,
@@ -2102,11 +2316,7 @@ function Drawer({
   children: ReactNode;
 }) {
   const head = useId();
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  useEscape(onClose);
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-ap-ink/30" onClick={onClose}>
       <div
@@ -2140,6 +2350,7 @@ function Dialog({
   children: ReactNode;
 }) {
   const head = useId();
+  useEscape(onClose);
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-ap-ink/30 px-4"
@@ -2163,12 +2374,15 @@ function Dialog({
 
 function PublishDialog({
   inApp,
+  first,
   name,
   busy,
   onPublish,
   onClose,
 }: {
   inApp: boolean;
+  /** Nothing is published now: Mira runs on the settings in code until this. */
+  first: boolean;
   name: string;
   busy: boolean;
   onPublish: (note: string) => void;
@@ -2178,15 +2392,17 @@ function PublishDialog({
   return (
     <Dialog title={"Publish " + name + "?"} onClose={onClose}>
       <p className="mt-2 text-[15px] leading-relaxed text-ap-body">
-        {inApp
-          ? "Mira uses these settings from her next reply, everywhere within a minute. The last version stays in Versions, ready to restore."
-          : "This coach isn’t in the app yet, so publishing changes nothing people see."}
+        {!inApp
+          ? "This coach isn’t in the app yet, so publishing changes nothing people see."
+          : "Mira uses these settings from her next reply, everywhere within a minute. Publishing freezes her instructions as they are now, so later changes in our code, like prices, won’t reach her until someone goes back to the settings in code." +
+            (first ? "" : " The last version stays in Versions, ready to restore.")}
       </p>
       <Field label="What changed (optional)">
         {(f) => (
           <input
             id={f}
             value={note}
+            autoFocus
             maxLength={500}
             onChange={(e) => setNote(e.target.value)}
             className={cx(INPUT, "mt-1")}
@@ -2210,18 +2426,47 @@ function PublishDialog({
   );
 }
 
+/** Asks before Mira goes back to the settings in code. */
+function BackToCodeDialog({
+  version,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  version: number;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog title="Back to the settings in code?" onClose={onClose}>
+      <p className="mt-2 text-[15px] leading-relaxed text-ap-body">
+        From her next reply, Mira goes back to the instructions in our code, everywhere within a
+        minute. Version {version} stays in Versions, so you can restore it later.
+      </p>
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <button type="button" className={BTN_QUIET} autoFocus onClick={onClose}>
+          Not now
+        </button>
+        <button type="button" className={BTN_DARK} disabled={busy} onClick={onConfirm}>
+          {busy ? "Going back…" : "Back to settings in code"}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
 function NewCoachDialog({
   busy,
   onCreate,
   onClose,
 }: {
   busy: boolean;
-  onCreate: (f: { name: string; challenge: string; area: string }) => void;
+  onCreate: (f: { name: string; challenge: string }) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
   const [challenge, setChallenge] = useState("");
-  const [area, setArea] = useState<string>("body");
   return (
     <Dialog title="New coach" onClose={onClose}>
       <p className="mt-2 text-[14px] leading-relaxed text-ap-body">
@@ -2233,7 +2478,7 @@ function NewCoachDialog({
         onSubmit={(e) => {
           e.preventDefault();
           if (name.trim() && challenge.trim())
-            onCreate({ name: name.trim(), challenge: challenge.trim(), area });
+            onCreate({ name: name.trim(), challenge: challenge.trim() });
         }}
       >
         <Field label="Name">
@@ -2241,6 +2486,7 @@ function NewCoachDialog({
             <input
               id={f}
               value={name}
+              autoFocus
               maxLength={40}
               onChange={(e) => setName(e.target.value)}
               className={INPUT}
@@ -2256,17 +2502,6 @@ function NewCoachDialog({
               onChange={(e) => setChallenge(e.target.value)}
               className={INPUT}
             />
-          )}
-        </Field>
-        <Field label="Area">
-          {(f) => (
-            <select id={f} value={area} onChange={(e) => setArea(e.target.value)} className={INPUT}>
-              {AREAS.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.label}
-                </option>
-              ))}
-            </select>
           )}
         </Field>
         <div className="flex justify-end gap-2">

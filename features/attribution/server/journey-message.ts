@@ -276,7 +276,9 @@ export async function refreshJourneyMessage(
    * the state and therefore never advanced past "completed" for those readers —
    * the update silently no-opped.
    */
-  witnessed: JourneyState
+  witnessed: JourneyState,
+  /** Off for the one look again a payment's redraw takes (below), so it never loops. */
+  recheck = true
 ): Promise<void> {
   if (!isSlackBotConfigured()) return;
   // The reader's #report-reactivations post carries the same rail (reactivation-post.ts):
@@ -321,6 +323,16 @@ export async function refreshJourneyMessage(
       blocks: message.blocks,
     });
     if (ok) await markState(submissionId, drawn);
+    if (ok && recheck && witnessed === "paid") {
+      // A payment's redraw and the report's open come a few hundred milliseconds apart, and
+      // this one may have read before the open existed while the report's own redraw drew it.
+      // Once more from the data as it is now, so a step reached meanwhile is never drawn over.
+      const now = await buildSubmissionJourney(submissionId);
+      const reached = now ? journeyStateOf(now.milestones) : null;
+      if (reached && isAdvance(drawn, reached)) {
+        await refreshJourneyMessage(submissionId, reached, false);
+      }
+    }
   } catch (err) {
     logger.warn({ err, submissionId }, "journey-message: refresh failed");
   } finally {

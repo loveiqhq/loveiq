@@ -11,13 +11,13 @@ Use this file as the canonical source for pinned framework, runtime, and test-to
 | Key           | Value    | Source of truth            | Notes                                     |
 | ------------- | -------- | -------------------------- | ----------------------------------------- |
 | `node`        | `22`     | `.github/workflows/ci.yml` | CI baseline and recommended local runtime |
-| `next`        | `16.4.6` | `package.json`             | App Router runtime                        |
+| `next`        | `16.5.1` | `package.json`             | App Router runtime                        |
 | `react`       | `19.3.1` | `package.json`             | UI runtime                                |
 | `react-dom`   | `19.3.1` | `package.json`             | UI runtime                                |
 | `typescript`  | `6.0.3`  | `package.json`             | Type-checking baseline                    |
 | `tailwindcss` | `3.4.19` | `package.json`             | Styling system                            |
 | `vitest`      | `5.0.5`  | `package.json`             | Unit and integration tests                |
-| `playwright`  | `1.64.1` | `package.json`             | End-to-end tests                          |
+| `playwright`  | `1.66.0` | `package.json`             | End-to-end tests                          |
 | `eslint`      | `9.39.2` | `package.json`             | Linting baseline                          |
 
 ## Update Rule

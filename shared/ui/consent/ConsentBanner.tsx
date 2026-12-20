@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -68,7 +69,12 @@ function onConsentChange(onChange: () => void) {
 const isUnanswered = () => !readConsent(document.cookie).decided;
 
 export default function ConsentBanner({ offerReviews }: { offerReviews: boolean }) {
-  const showBanner = useSyncExternalStore(onConsentChange, isUnanswered, () => false);
+  const unanswered = useSyncExternalStore(onConsentChange, isUnanswered, () => false);
+  // AP-Analytics is the team's own tool: no banner there. It covered the admin's tiles, and its
+  // reach and answers would count the team as visitors. The stored answer still reaches Google and
+  // Clarity on every page.
+  const onAdmin = usePathname()?.startsWith("/admin") ?? false;
+  const showBanner = unanswered && !onAdmin;
   const [toggles, setToggles] = useState<Toggles>({
     functional: false,
     analytics: false,

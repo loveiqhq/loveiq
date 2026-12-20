@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { instantScroll } from "./fixtures/instant-scroll";
+import { pageOverflow } from "./fixtures/page-width";
 
 /**
  * Round 4's arm B (`pain_point`): Marcus's new landing page (Claude Design "LoveIQ landing
@@ -161,10 +162,7 @@ test.describe("Landing arm B (round 4) — the pain-point page", () => {
     await openPage(page);
     for (const width of [320, 360, 390, 414, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
-      const over = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-      );
-      expect(over, `${width}px`).toBeLessThanOrEqual(0);
+      expect(await pageOverflow(page), `${width}px`).toBeLessThanOrEqual(0);
     }
   });
 

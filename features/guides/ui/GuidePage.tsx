@@ -2,6 +2,7 @@ import type { GuideContent } from "@features/guides/server/content";
 import { Credibility } from "./Credibility";
 import { ForYou } from "./ForYou";
 import { GuideHeader } from "./GuideHeader";
+import { GuideOpened } from "./GuideOpened";
 import { GuideRoot } from "./GuideRoot";
 import { Help } from "./Help";
 import { Hero } from "./Hero";
@@ -38,6 +39,7 @@ export function GuidePage({
   return (
     <GuideRoot>
       <ShareRateProvider>
+        <GuideOpened />
         <GuideHeader copy={c.header} sections={c.navSections} specialists={specialists} />
         <main id="main-content">
           <Hero copy={c.hero} />

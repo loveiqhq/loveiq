@@ -73,6 +73,13 @@ html {
   text-size-adjust: 100%;
 }
 
+/* An anchor jump glides, except for anyone who asks for less motion (round 4, 13 Dec 2026). */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
 body {
   margin: 0;
   min-height: 100%;
@@ -432,10 +439,22 @@ input.autofill-dark:-internal-autofill-previewed {
   opacity: 1;
   transform: translateY(0);
 }
+/* Without JavaScript nothing adds `.animate`, so every reveal would stay at opacity 0: until
+   December 2026 a browser with JavaScript off showed the home page with all 46 of its reveals
+   invisible. (Crawlers that read the raw HTML, such as GPTBot, had the text either way; this is
+   for readers that render the page without running scripts.) It matches only where scripting
+   is off: a browser that runs JavaScript still reveals on scroll, so the landing test's arms
+   render as before. The pain-point page's own rules further down predate it. */
+@media (scripting: none) {
+  .animate-on-scroll {
+    opacity: 1;
+    transform: none;
+  }
+}
 /* Pay to start's fly-ins (features/pay-to-start/ui/landing): under reduced motion its content
    is simply there, as `.animate-on-load` does for the hero above. Scoped to that page, so the
    landing, whose arms are under test, renders as before; the landing's `.animate-on-scroll`
-   still has no such rule. */
+   still has no reduced-motion rule. */
 @media (prefers-reduced-motion: reduce) {
   .pts-page .animate-on-scroll,
   .iug-page .animate-on-scroll,
@@ -629,7 +648,9 @@ input.autofill-dark:-internal-autofill-previewed {
   box-shadow: 0 14px 30px -12px rgba(191, 102, 217, 0.7);
 }
 
-@media (prefers-reduced-motion: reduce) {
+/* The curve's end state at once: under reduced motion, and without JavaScript, where nothing
+   adds `.animate` to start the drawing. */
+@media (prefers-reduced-motion: reduce), (scripting: none) {
   .w-draw-line {
     stroke-dashoffset: 0;
   }
@@ -703,8 +724,8 @@ input.autofill-dark:-internal-autofill-previewed {
 /* The observer that adds `.is-visible` is JavaScript, so without it (or for a reader who
    asked for less motion) this content is simply shown. Before, it stayed at opacity 0:
    with JavaScript off, production hid all 19 such blocks on /about and all 40 on
-   /trust-zone (3 Nov 2026). Scoped to reveal-on-scroll; the landing's
-   `.animate-on-scroll` arms are under test and untouched. */
+   /trust-zone (3 Nov 2026). The landing's `.animate-on-scroll` got the same no-JavaScript
+   rule in December 2026, next to its own definition. */
 @media (scripting: none) {
   .reveal-on-scroll {
     opacity: 1;
@@ -734,6 +755,56 @@ input.autofill-dark:-internal-autofill-previewed {
 }
 .stagger-5 {
   transition-delay: 500ms;
+}
+
+/* The About page's vision diagram (ChallengeVisionSection): its three labels (Identity, Needs,
+   Pattern) take turns, its glow breathes and its ring turns. These keyframes lived in the
+   component's <style jsx>, which with no styled-jsx registry reaches the page only once
+   JavaScript runs: without it every label stayed at opacity 0 (Dec 2026). Here they come with
+   the stylesheet, so the labels cycle with or without JavaScript. */
+@keyframes mist-cycle {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(4px);
+    filter: blur(8px);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0px);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0px);
+  }
+  50% {
+    opacity: 0;
+    transform: scale(1.05) translateY(-4px);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes pulse-core {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.3;
+  }
+  50% {
+    transform: scale(1.2);
+    opacity: 0.5;
+  }
+}
+@keyframes rotate-slow {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
 }
 
 /* Hero character-by-character animation */
@@ -4142,4 +4213,43 @@ body {
   .pp-fly {
     animation: none;
   }
+}
+
+/* Survey: the sticky footer covers the bottom of the page, so a field the page scrolls to (a
+   focused field, a refused Next's red line) stops above it and the cookie bar under it. WebKit
+   does not scroll a focused field that is already in the window, so a scroll margin on the field
+   alone left it half under the footer (8 Dec). Short windows have no sticky footer. */
+@media (min-height: 501px) {
+  html:has([data-survey-footer]) {
+    scroll-padding-bottom: calc(var(--liq-consent-h, 0px) + 112px);
+  }
+}
+
+/* AP-Analytics' form fields (features/admin/ui/ap/ApShell.tsx), every page's in one place
+   (round 4, 13 Dec 2026). Under 640px a field is 16px: iOS Safari zooms into a focused field under
+   16px, and the filter bar's, the tables' filters, the explorer's and Coach studio's were 12-15px.
+   A placeholder reads 4.5:1 (the browser's grey read 2.3:1 on the sidebar's search). A select
+   draws its own chevron: Safari draws a native one about 22px tall whatever its min-height, so the
+   filter bar's selects sat half the height of the 44px date fields beside them. */
+@media (max-width: 639px) {
+  .ap-shell :is(input, select, textarea) {
+    font-size: 16px;
+  }
+}
+.ap-shell ::placeholder {
+  color: rgb(var(--ap-muted));
+  opacity: 1;
+}
+/* No field wider than its box (the 16px text and the chevron's room took a few past it at 320px);
+   :where() keeps a field's own max-width class in charge. */
+:where(.ap-shell) :is(input, select, textarea) {
+  max-width: 100%;
+}
+.ap-shell select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%236b6678' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 12px center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  padding-right: 34px;
 }

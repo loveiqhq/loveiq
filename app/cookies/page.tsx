@@ -2,16 +2,13 @@ import type { Metadata } from "next";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
 import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
+import { pageMetadata } from "@shared/seo/page-metadata";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
-
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/cookies",
   title: "Cookie Policy | LoveIQ",
   description: "LoveIQ Cookie Policy - Information about cookies and tracking technologies we use.",
-  alternates: {
-    canonical: `${siteUrl}/cookies`,
-  },
-};
+});
 
 export default function CookiesPage() {
   return (

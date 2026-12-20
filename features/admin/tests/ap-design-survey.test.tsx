@@ -193,7 +193,10 @@ describe("the Survey page, Marcus's design", () => {
     const funnelHead = within(funnel()).getAllByRole("row")[0]!;
     for (const name of ["Reached", "Funnel", "% of start", "% of prev.", "Exits", "Drop-out rate"])
       expect(within(funnelHead).getByRole("button", { name: `About ${name}` })).toBeTruthy();
-    expect(within(funnelHead).getByRole("button", { name: "Sort by Median time" })).toBeTruthy();
+    // Both orders' runs in the range: the time is theirs together, and its heading says so.
+    expect(
+      within(funnelHead).getByRole("button", { name: "Sort by Median time (all versions)" })
+    ).toBeTruthy();
     expect(within(funnelHead).getByRole("button", { name: "About Exits per day" })).toBeTruthy();
     const wizardHead = within(
       screen.getByRole("table", { name: "Intro wizard cards" })

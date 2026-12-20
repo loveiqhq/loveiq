@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { App } from "aws-cdk-lib";
@@ -10,6 +11,7 @@ import { buildBackup, buildStage } from "../lib/app";
 import { BACKUP_EXPIRY_DAYS, BACKUP_LOCK_DAYS } from "../lib/backup-stack";
 import { repositoryName, stageConfig } from "../lib/config";
 import { HOST_AMI, POSTHOG_EU_EGRESS } from "../lib/host-stack";
+import { COMPANY_SITES, siteRequestSource, type StaticSite } from "../lib/sites-stack";
 
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
@@ -66,6 +68,15 @@ describe("database", () => {
       DeletionProtection: false,
       BackupRetentionPeriod: 7,
     });
+  });
+
+  it("warns of low memory under 10% free, 5% on a 1 GiB instance (staging flapped at 10%)", () => {
+    const threshold = (t: typeof prod.data) =>
+      Object.values(t.findResources("AWS::CloudWatch::Alarm"))
+        .map((a) => a.Properties)
+        .find((p) => p.MetricName === "FreeableMemory").Threshold;
+    expect(threshold(prod.data)).toBeCloseTo(2048 * 0.1 * 1024 ** 2);
+    expect(threshold(staging.data)).toBeCloseTo(1024 * 0.05 * 1024 ** 2);
   });
 
   it("opens no port to any address range", () => {
@@ -415,6 +426,21 @@ describe("edge", () => {
     ]);
   });
 
+  it("reaches the app through Origin Shield in the host's region, and S3 and the PostHog relay directly", () => {
+    for (const [t, appOrigin] of [
+      [prod.edge, "origin.aws.loveiq.org"],
+      [staging.edge, "origin.aws-staging.loveiq.org"],
+    ] as const) {
+      const origins = site(t).Origins as { DomainName: unknown; OriginShield?: unknown }[];
+      expect(origins.find((o) => o.DomainName === appOrigin)?.OriginShield).toEqual({
+        Enabled: true,
+        OriginShieldRegion: "eu-central-1",
+      });
+      for (const o of origins.filter((o) => o.DomainName !== appOrigin))
+        expect(o.OriginShield).toBeUndefined();
+    }
+  });
+
   it("never caches dynamic responses and forwards everything but Host", () => {
     const d = site(prod.edge);
     expect(d.DefaultCacheBehavior).toMatchObject({
@@ -515,13 +541,129 @@ describe("edge", () => {
     expect(distributions(staging.edge)).toHaveLength(1);
   });
 
-  it("counts with WAF on prod first, and has none on staging", () => {
-    prod.edge.hasResourceProperties("AWS::WAFv2::WebACL", {
-      Scope: "CLOUDFRONT",
-      Rules: Match.arrayWith([Match.objectLike({ OverrideAction: { Count: {} } })]),
+  it("blocks with WAF on prod, counting only the rules our own traffic meets; none on staging", () => {
+    const [acl] = Object.values(prod.edge.findResources("AWS::WAFv2::WebACL")).map(
+      (r) => r.Properties
+    );
+    expect(acl.Scope).toBe("CLOUDFRONT");
+    const rule = (name: string) => acl.Rules.find((r: { Name: string }) => r.Name === name);
+    const overrides = (name: string): { Name: string; ActionToUse: unknown }[] =>
+      rule(name).Statement.ManagedRuleGroupStatement.RuleActionOverrides ?? [];
+    const groups = [
+      "AWSManagedRulesAmazonIpReputationList",
+      "AWSManagedRulesKnownBadInputsRuleSet",
+      "AWSManagedRulesCommonRuleSet",
+    ];
+    for (const group of groups) {
+      expect(rule(group).OverrideAction).toEqual({ None: {} });
+      for (const o of overrides(group)) expect(o.ActionToUse).toEqual({ Count: {} });
+    }
+    const countOnly = (name: string) => overrides(name).map((o) => o.Name);
+    expect(countOnly("AWSManagedRulesAmazonIpReputationList")).toEqual([]);
+    expect(countOnly("AWSManagedRulesKnownBadInputsRuleSet")).toEqual([
+      "ReactJSRCE_BODY",
+      "Log4JRCE_BODY",
+      "JavaDeserializationRCE_BODY",
+    ]);
+    const common = countOnly("AWSManagedRulesCommonRuleSet");
+    expect(common).toEqual(
+      expect.arrayContaining(["SizeRestrictions_BODY", "GenericLFI_BODY", "NoUserAgent_HEADER"])
+    );
+    for (const blocks of [
+      "UserAgent_BadBots_HEADER",
+      "RestrictedExtensions_URIPATH",
+      "GenericLFI_URIPATH",
+    ])
+      expect(common).not.toContain(blocks);
+    expect(rule("RatePerIp").Action).toEqual({ Count: {} });
+    // Jarvis's OAuth sign-in names a localhost callback in its query: only that page gets past the
+    // EC2-metadata query rule, which counts in the group and blocks by its label everywhere else.
+    expect(common).toContain("EC2MetaDataSSRF_QUERYARGUMENTS");
+    const ssrf = rule("SsrfQueryExceptSignIn");
+    expect(ssrf.Priority).toBeGreaterThan(rule("AWSManagedRulesCommonRuleSet").Priority);
+    expect(ssrf.Action).toEqual({ Block: {} });
+    expect(ssrf.Statement).toEqual({
+      AndStatement: {
+        Statements: [
+          {
+            LabelMatchStatement: {
+              Scope: "LABEL",
+              Key: "awswaf:managed:aws:core-rule-set:EC2MetaDataSSRF_QueryArguments",
+            },
+          },
+          {
+            NotStatement: {
+              Statement: {
+                ByteMatchStatement: {
+                  FieldToMatch: { UriPath: {} },
+                  PositionalConstraint: "EXACTLY",
+                  SearchString: "/auth/v1/oauth/authorize",
+                  TextTransformations: [{ Priority: 0, Type: "NONE" }],
+                },
+              },
+            },
+          },
+        ],
+      },
     });
     staging.edge.resourceCountIs("AWS::WAFv2::WebACL", 0);
     expect(site(prod.edge).WebACLId).toBeDefined();
+  });
+
+  it("logs only what the WAF blocks, and the React rule's matches, to Frankfurt for 30 days", () => {
+    const bucket = "aws-waf-logs-loveiq-prod-111111111111";
+    prod.edge.hasResourceProperties("AWS::WAFv2::LoggingConfiguration", {
+      LogDestinationConfigs: [`arn:aws:s3:::${bucket}`],
+      RedactedFields: Match.arrayWith([
+        { UriPath: {} },
+        { QueryString: {} },
+        { SingleHeader: { Name: "cookie" } },
+        { SingleHeader: { Name: "authorization" } },
+        { SingleHeader: { Name: "x-csrf-token" } },
+        { SingleHeader: { Name: "referer" } },
+      ]),
+      LoggingFilter: {
+        DefaultBehavior: "DROP",
+        Filters: [
+          {
+            Behavior: "KEEP",
+            Requirement: "MEETS_ANY",
+            Conditions: [
+              { ActionCondition: { Action: "BLOCK" } },
+              {
+                LabelNameCondition: {
+                  LabelName: "awswaf:managed:aws:known-bad-inputs:ReactJSRCE_Body",
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    prod.alerts.hasResourceProperties("AWS::S3::Bucket", {
+      BucketName: bucket,
+      LifecycleConfiguration: {
+        Rules: [Match.objectLike({ ExpirationInDays: 30, Status: "Enabled" })],
+      },
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+    });
+    prod.alerts.hasResourceProperties("AWS::S3::BucketPolicy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: "s3:PutObject",
+            Principal: { Service: "delivery.logs.amazonaws.com" },
+          }),
+        ]),
+      },
+    });
+    staging.edge.resourceCountIs("AWS::WAFv2::LoggingConfiguration", 0);
+    staging.alerts.resourceCountIs("AWS::S3::Bucket", 0);
   });
 });
 
@@ -727,6 +869,49 @@ stat -f %Lp ${dir}/crontab 2>/dev/null || stat -c %a ${dir}/crontab`,
     );
   });
 
+  it("the deploy command also restarts the running release and frees disk (Jarvis's auto-fix)", () => {
+    const doc = Object.values(prod.host.findResources("AWS::SSM::Document")).find(
+      (d) => d.Properties.Name === "LoveIQ-Deploy-prod"
+    )!;
+    expect(doc.Properties.Content.parameters.Action.allowedValues).toEqual([
+      "deploy",
+      "rollback",
+      "restart",
+      "prune",
+    ]);
+    const run = JSON.stringify(doc.Properties.Content.mainSteps[0].inputs.runCommand);
+    expect(run).toContain("deploy.sh restart");
+    expect(run).toContain("docker ps -q --filter health=unhealthy | xargs -r docker restart");
+    expect(run).toContain("docker image prune -af --filter until=168h");
+  });
+
+  it("deploy.sh restart redeploys the running release and keeps the rollback target", () => {
+    const src = readFileSync(`${__dirname}/../host/deploy.sh`, "utf8");
+    const inputs = src.slice(
+      src.indexOf('if [[ "${1:-}" == rollback ]]'),
+      src.indexOf("case $STAGE in")
+    );
+    const record = src.split("\n").find((l) => l.includes('write_atomic "$STATE/previous"'));
+    const dir = mkdtempSync(join(tmpdir(), "deploy-"));
+    writeFileSync(join(dir, "current"), "img@sha256:aa prod abc1234\n");
+    writeFileSync(join(dir, "previous"), "img@sha256:bb prod def5678\n");
+    const run = (action: string) =>
+      execFileSync("bash", [
+        "-c",
+        `set -euo pipefail; STATE=${dir}; log() { :; }; die() { exit 1; }; write_atomic() { cat > "$1"; }
+set -- ${action}
+${inputs}
+echo "$IMAGE|$STAGE|$EXPECTED_SHA|\${RESTART:-}"
+${record}`,
+      ])
+        .toString()
+        .trim();
+    expect(run("restart")).toBe("img@sha256:aa|prod|abc1234|1");
+    expect(readFileSync(join(dir, "previous"), "utf8")).toBe("img@sha256:bb prod def5678\n");
+    expect(run("rollback")).toBe("img@sha256:bb|prod|def5678|");
+    expect(readFileSync(join(dir, "previous"), "utf8")).toBe("img@sha256:aa prod abc1234\n");
+  });
+
   it("deploy.sh takes images only from the stage's own registry", () => {
     const src = readFileSync(`${__dirname}/../host/deploy.sh`, "utf8");
     const repoLine = src.split("\n").find((l) => l.includes("REPO=loveiq-"));
@@ -810,10 +995,150 @@ describe("database backup tunnel", () => {
         .map((s) => s.Action)
         .flat()
         .sort()
-    ).toEqual(["ssm:ResumeSession", "ssm:StartSession", "ssm:TerminateSession"].sort());
+    ).toEqual(
+      [
+        "ssm:ResumeSession",
+        "ssm:StartSession",
+        "ssm:TerminateSession",
+        "ssmmessages:OpenDataChannel",
+      ].sort()
+    );
+    const open = statements.find((s) => s.Action === "ssmmessages:OpenDataChannel");
+    expect(open.Condition).toEqual({
+      StringEquals: { "ssm:resourceTag/aws:ssmmessages:session-id": `\${aws:userid}` },
+    });
     const start = statements.find((s) => s.Action === "ssm:StartSession");
     expect(JSON.stringify(start.Resource)).toContain("document/LoveIQ-DbTunnel-prod");
     expect(JSON.stringify(start.Resource)).not.toContain("AWS-StartPortForwarding");
     staging.ci.resourceCountIs("AWS::SSM::Document", 0);
+  });
+});
+
+describe("company sites (moved off Vercel, 6 Dec 2026)", () => {
+  // Each case was measured on the live Vercel sites before the move (scratch probe, 6 Dec 2026).
+  type Out = { uri?: string; status?: number; location?: string };
+  const run = (
+    site: StaticSite,
+    uri: string,
+    host = site.domain,
+    qs: Record<string, string> = {}
+  ): Out => {
+    const handler = new Function(`${siteRequestSource(site)}; return handler;`)() as (
+      e: unknown
+    ) => {
+      uri?: string;
+      statusCode?: number;
+      headers?: Record<string, { value: string }>;
+    };
+    const querystring = Object.fromEntries(Object.entries(qs).map(([k, v]) => [k, { value: v }]));
+    const r = handler({ request: { uri, querystring, headers: { host: { value: host } } } });
+    return r.statusCode
+      ? { status: r.statusCode, location: r.headers?.location?.value }
+      : { uri: r.uri };
+  };
+  const ap = COMPANY_SITES.find((s) => s.domain === "appliedpsychometrics.org")!;
+  const novu = COMPANY_SITES.find((s) => s.domain === "novutalent.com")!;
+
+  it("serves clean URLs and 308s the .html, /index and trailing-slash forms, as Vercel did", () => {
+    expect(run(ap, "/")).toEqual({ uri: "/index.html" });
+    expect(run(ap, "/privacy")).toEqual({ uri: "/privacy.html" });
+    expect(run(ap, "/404")).toEqual({ uri: "/404.html" });
+    expect(run(ap, "/does-not-exist")).toEqual({ uri: "/does-not-exist.html" });
+    expect(run(ap, "/robots.txt")).toEqual({ uri: "/robots.txt" });
+    expect(run(ap, "/fonts/inter.woff2")).toEqual({ uri: "/fonts/inter.woff2" });
+    expect(run(ap, "/index.html")).toEqual({ status: 308, location: "/" });
+    expect(run(ap, "/index")).toEqual({ status: 308, location: "/" });
+    expect(run(ap, "/privacy.html")).toEqual({ status: 308, location: "/privacy" });
+    expect(run(ap, "/privacy/")).toEqual({ status: 308, location: "/privacy" });
+    expect(run(ap, "/404.html")).toEqual({ status: 308, location: "/404" });
+    expect(run(novu, "/imprint.html")).toEqual({ status: 308, location: "/imprint" });
+  });
+
+  it("keeps each site's vercel.json redirects, status and query string included", () => {
+    expect(run(ap, "/impressum", ap.domain, { x: "1" })).toEqual({
+      status: 308,
+      location: "/imprint?x=1",
+    });
+    expect(run(ap, "/legal")).toEqual({ status: 308, location: "/imprint" });
+    expect(run(ap, "/datenschutz")).toEqual({ status: 308, location: "/privacy" });
+    expect(run(ap, "/privacy-policy")).toEqual({ status: 308, location: "/privacy" });
+    // novutalent.com's own imprint since 13 Dec 2026 (appliedpsychometrics.org's before).
+    expect(run(novu, "/imprint")).toEqual({ uri: "/imprint.html" });
+    expect(run(novu, "/impressum", novu.domain, { x: "1" })).toEqual({
+      status: 308,
+      location: "/imprint?x=1",
+    });
+    expect(run(novu, "/datenschutz")).toEqual({ status: 307, location: "/privacy" });
+    expect(run(novu, "/legal")).toEqual({ uri: "/legal.html" }); // no such redirect there: 404
+  });
+
+  it("never redirects to another site: leading slashes and backslashes collapse to one", () => {
+    expect(run(ap, "//evil.com/")).toEqual({ status: 308, location: "/evil.com" });
+    expect(run(ap, "/\\evil.com/")).toEqual({ status: 308, location: "/evil.com" });
+    expect(run(ap, "///evil.com/x.html")).toEqual({ status: 308, location: "/evil.com/x" });
+    expect(run(novu, "//evil.com/index")).toEqual({ uri: "/evil.com/index.html" });
+  });
+
+  it("308s www to the apex with path and query", () => {
+    expect(run(ap, "/privacy", "www.appliedpsychometrics.org", { q: "1" })).toEqual({
+      status: 308,
+      location: "https://appliedpsychometrics.org/privacy?q=1",
+    });
+    expect(run(novu, "/", "www.novutalent.com")).toEqual({
+      status: 308,
+      location: "https://novutalent.com/",
+    });
+  });
+
+  const sites = prod.sites!;
+  it("gives each site its apex and www on one certificate, behind CloudFront with its headers", () => {
+    for (const s of COMPANY_SITES) {
+      sites.hasResourceProperties("AWS::CertificateManager::Certificate", {
+        DomainName: s.domain,
+        SubjectAlternativeNames: [`www.${s.domain}`],
+        ValidationMethod: "DNS",
+      });
+      sites.hasResourceProperties("AWS::CloudFront::Distribution", {
+        DistributionConfig: Match.objectLike({ Aliases: [s.domain, `www.${s.domain}`] }),
+      });
+      sites.hasResourceProperties("AWS::CloudFront::ResponseHeadersPolicy", {
+        ResponseHeadersPolicyConfig: Match.objectLike({
+          SecurityHeadersConfig: Match.objectLike({
+            ContentSecurityPolicy: { ContentSecurityPolicy: s.csp, Override: true },
+            StrictTransportSecurity: Match.objectLike({ AccessControlMaxAgeSec: 63072000 }),
+          }),
+        }),
+      });
+    }
+    expect(staging.sites).toBeUndefined();
+  });
+
+  it("lets only each repository's main branch deploy, to its own bucket and distribution", () => {
+    for (const s of COMPANY_SITES) {
+      sites.hasResourceProperties("AWS::IAM::Role", {
+        RoleName: `loveiq-site-deploy-${s.domain.replace(/\./g, "-")}`,
+        AssumeRolePolicyDocument: Match.objectLike({
+          Statement: [
+            Match.objectLike({
+              Condition: {
+                StringEquals: {
+                  "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                  "token.actions.githubusercontent.com:sub": s.githubSubject,
+                },
+              },
+            }),
+          ],
+        }),
+      });
+      expect(s.githubSubject).toMatch(
+        /^repo:loveiqhq@250740810\/([a-z-]+)@\d+:ref:refs\/heads\/main:job_workflow_ref:loveiqhq\/\1\/\.github\/workflows\/deploy\.yml@refs\/heads\/main$/
+      );
+    }
+    sites.resourceCountIs("AWS::IAM::OIDCProvider", 0); // the account's one, made by staging's Ci
+    sites.resourcePropertiesCountIs(
+      "AWS::S3::Bucket",
+      { VersioningConfiguration: { Status: "Enabled" } },
+      COMPANY_SITES.length
+    );
   });
 });

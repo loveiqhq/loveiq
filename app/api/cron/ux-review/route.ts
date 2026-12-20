@@ -14,8 +14,8 @@
  * function and cannot open a browser, so model prose is the only thing it could
  * publish. A finding earns a Slack post by being REPRODUCED at the viewport the
  * session reported — that is scripts/verify-ux-findings.mjs, every hour
- * in CI, replying in the submission's own thread. On those same five findings
- * the probes reject all five.
+ * in CI, posting in #prod-alerts with a link to the reader's survey entry. On those
+ * same five findings the probes reject all five.
  *
  * So this route now: claims each observation once, refuses the ones our own
  * events contradict, finalises the rest so they are not re-queried, and once a
@@ -195,7 +195,7 @@ export async function GET(request: Request) {
       const sessionEvents = await fetchSessionEvents(finding.sessionId);
       if (sessionEvents === null) {
         // Fails open on purpose, but not silently: this is the only thing
-        // standing between unverified model prose and a reader's thread.
+        // standing between unverified model prose and #prod-alerts.
         logger.warn(
           { session: finding.sessionId },
           "ux-review: session events unreadable, refusal check skipped"
@@ -231,8 +231,8 @@ export async function GET(request: Request) {
        *
        * A finding earns a Slack post by being REPRODUCED in a real browser at
        * the viewport the session reported. That is scripts/verify-ux-findings.mjs,
-       * which runs every hour in CI and posts into the submission's own
-       * thread. Correctness check on the same five: the probes reject all of them.
+       * which runs every hour in CI and posts in #prod-alerts, linking the reader's
+       * survey entry. Correctness check on the same five: the probes reject all of them.
        *
        * AND IT IS NOT WRITTEN TO THE BRAIN EITHER, for the same reason.
        *
@@ -276,19 +276,24 @@ export async function GET(request: Request) {
      */
     if (reportingHour() >= DIGEST_HOUR_BERLIN) {
       if (await tryClaimSlackAlert("ux_review_digest", "daily", dayKey)) {
-        const { text, blocks } = buildDigestMessage(
+        const { text, blocks, needsAttention } = buildDigestMessage(
           await fetchDailyStats(),
           await fetchVerificationStats(),
           await fetchCoverageStats()
         );
-        const fitted = fitBlocks(blocks, text);
-        await notifySlack({
-          channel: "survey",
-          kind: "ux_review_digest",
-          username: "ux_review",
-          text,
-          blocks: fitted.blocks,
-        });
+        // #prod-alerts, and only on a day with something to act on: the daily all-clear in
+        // #incoming-surveys was noise to the people who read that channel (Marcus; Eman agreed
+        // 12 Dec 2026). A quiet day still closes its claim, so the digest audit keeps its day.
+        if (needsAttention) {
+          const fitted = fitBlocks(blocks, text);
+          await notifySlack({
+            channel: "ops",
+            kind: "ux_review_digest",
+            username: "ux_review",
+            text,
+            blocks: fitted.blocks,
+          });
+        }
         await markSlackAlertDelivered("ux_review_digest", "daily", dayKey);
       }
     }

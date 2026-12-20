@@ -1,16 +1,13 @@
 import type { Metadata } from "next";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
+import { pageMetadata } from "@shared/seo/page-metadata";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
-
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/terms-of-use",
   title: "Terms of Use | LoveIQ",
   description: "LoveIQ Terms of Use - Rules and guidelines for using our platform.",
-  alternates: {
-    canonical: `${siteUrl}/terms-of-use`,
-  },
-};
+});
 
 export default function TermsOfUsePage() {
   return (

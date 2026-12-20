@@ -126,8 +126,11 @@ function build(
 export function welcomeEmail(c: Common): KitEmail {
   const n = name(c.firstName);
   const subject = "Welcome to LoveIQ. The science of better sex, in your inbox.";
-  const intro =
-    "I’m Marcus, one of the people behind LoveIQ. You took the LoveIQ test and asked for hints and insights. Before the first newsletter, here’s who we are and why we do this.";
+  // Two lines, as on the board since Mark's 7 Dec edit: a line break after "behind LoveIQ."
+  const intro = [
+    "I’m Marcus, one of the people behind LoveIQ.",
+    "You took the LoveIQ test and asked for hints and insights. Before the first newsletter, here’s who we are and why we do this.",
+  ];
   const who = [
     "LoveIQ is made by Applied Psychometrics, a small team in Berlin. Psychometrics simply means measuring how people think, feel and act. We believe measuring the mind should become as normal as tracking your sleep or your steps.",
     "So we build tests that help you understand how you think, feel and love, based on real research. Each one comes with a report and small steps you can try in daily life.",
@@ -167,12 +170,12 @@ export function welcomeEmail(c: Common): KitEmail {
     tagline: "Understand yourself. Grow measurably.",
     footnotes,
     rows: [
-      opening([n ? `Welcome, ${e(n)}.` : "Welcome."], [e(intro)]),
+      opening([n ? `Welcome, ${e(n)}.` : "Welcome."], [intro.map(e).join("<br>")], 16),
       paras(who.map(e)),
       favour(c.siteUrl),
       checklist(c.siteUrl, "How we build our tests", tests.map(e)),
       paras([
-        `<span style="display:block; margin:0 0 14px; font-family:Lora, Georgia, 'Times New Roman', serif; font-size:24px; line-height:30px; color:#161021;">Why we started with sex</span>In a large US study of adults, a struggle with sexuality was one of the things most closely linked to being unhappy.`,
+        `<span style="display:block; margin:0 0 14px; font-family:Lora, Georgia, 'Times New Roman', serif; font-size:24px; line-height:30px; font-weight:500; letter-spacing:-0.24px; color:#161021;">Why we started with sex</span>In a large US study of adults, a struggle with sexuality was one of the things most closely linked to being unhappy.`,
       ]),
       statCard(
         "2×",
@@ -195,7 +198,7 @@ export function welcomeEmail(c: Common): KitEmail {
     text: [
       n ? `Welcome, ${n}.` : "Welcome.",
       "",
-      intro,
+      ...intro,
       "",
       ...who.flatMap((p) => [p, ""]),
       "ONE QUICK FAVOUR: MOVE US TO YOUR MAIN INBOX",
@@ -373,7 +376,7 @@ export function pedalsEmail(
       ),
       banner("means"),
       paras([
-        `Researchers John Bancroft and Erick Janssen say desire has two pedals${note(2)}.<br>The <b>accelerator</b> reacts to your turn-ons. The <b>brake</b> reacts to turn-offs.<br>So when desire fades, the brake is often pressed hard. Easing the brake often helps more than pushing the gas.`,
+        `Researchers John Bancroft and Erick Janssen say desire has two pedals${note(2)}.<br>The ${bold("accelerator")} reacts to your turn-ons. The ${bold("brake")} reacts to turn-offs.<br>So when desire fades, the brake is often pressed hard. Easing the brake often helps more than pushing the gas.`,
       ]),
       paras([
         "One strong brake sits in your own head.<br>Instead of feeling the moment, your attention moves to how you’re perceived. For many women, it’s about how their body looks. For many men, it’s about how well they perform.",

@@ -28,7 +28,7 @@ const req = () =>
   new Request("https://www.loveiq.org/api/cron/newsletter", {
     headers: { authorization: `Bearer ${SECRET}` },
   });
-const runWith = (oneOff: { sent: number; failed: number; error: boolean }) => ({
+const runWith = (oneOff: { sent: number; failed: number; error: boolean; retried?: number }) => ({
   enrolled: { optin: 0, backlog: 0 },
   sent: 0,
   failed: 0,
@@ -57,6 +57,19 @@ describe("/api/cron/newsletter: email 4's one-off send in the run's record", () 
     await GET(req());
     expect(recorded).toEqual([
       { status: "error", message: expect.stringContaining("email 4 once: stopped by an error") },
+    ]);
+  });
+
+  it("says how many sends were put off, and records an error when none went", async () => {
+    result = runWith({ sent: 0, failed: 0, error: false, retried: 4 });
+    await GET(req());
+    expect(recorded).toEqual([
+      {
+        status: "error",
+        message: expect.stringContaining(
+          "email 4 once: sent 0, failed 0, 4 put off to the next run"
+        ),
+      },
     ]);
   });
 });

@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -83,7 +83,7 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -95,7 +95,7 @@ jobs:
           --reporter=blob --shard=${{ matrix.shard }}/4
       # Uploaded even when a test failed, so the merge shows which one. `.vitest` is a dot folder,
       # which upload-artifact leaves out unless told.
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: vitest-blob-${{ matrix.shard }}
@@ -119,7 +119,7 @@ jobs:
             echo "SHARD_FAILED=1" >> "$GITHUB_ENV"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -176,7 +176,7 @@ jobs:
     if: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push') && github.actor != 'dependabot[bot]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -225,14 +225,14 @@ jobs:
     #     applying through the Supabase MCP produces if the file is not renamed after.
     # Nine of these had accumulated silently because this only ran when remembered.
     #
-    # It does NOT skip. It reads the live schema through get_schema_artifacts()
+    # On main and PRs into main it does NOT skip. It reads the live schema through get_schema_artifacts()
     # with the service-role key, which is already a repository secret — except on
     # Dependabot runs, which GitHub gives no secrets at all, so it exits 2 there every
     # time. Excluded for the same reason as the integration job above.
     if: ${{ (github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push') && github.actor != 'dependabot[bot]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -250,6 +250,9 @@ jobs:
       # Exit codes: 0 clean, 1 new drift, 2 could not check. There is no longer
       # a path where this passes without having read the database.
       - name: Check migration drift
+        # Production's schema, so main and PRs into main only. Staging carries migrations that have not
+        # shipped, so it failed here on every push (5 to 7 Dec 2026) and its red stopped meaning anything.
+        if: ${{ github.ref == 'refs/heads/main' || github.base_ref == 'main' }}
         run: npm run check:migration-drift
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -272,6 +275,7 @@ jobs:
         run: npm run check:migration-order
 
       - name: Check PostgREST columns exist
+        if: ${{ github.ref == 'refs/heads/main' || github.base_ref == 'main' }} # production's schema too
         run: npm run check:postgrest-columns
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -284,7 +288,7 @@ jobs:
     needs: [lint]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -362,7 +366,7 @@ jobs:
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -438,7 +442,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: no-database-in-e2e
           NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9
           NEXT_PUBLIC_SUPABASE_ANON_KEY: no-database-in-e2e
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: playwright-report-${{ matrix.project }}-${{ matrix.shard }}

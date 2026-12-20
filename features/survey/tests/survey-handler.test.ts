@@ -60,6 +60,7 @@ process.env.SES_ACCESS_KEY_ID = "test";
 process.env.SES_SECRET_ACCESS_KEY = "test";
 
 import { POST } from "@/app/api/survey/route";
+import { countryNameForCode } from "@/data/countries";
 import { ensurePersonalReportForSubmission } from "@features/report/server/personalReport";
 import {
   __resetSurveyStatusCacheForTests,
@@ -1419,5 +1420,157 @@ describe("POST /api/survey — a finished survey is never stranded", () => {
     const json = await (await POST(makeRequest(validBody()))).json();
     expect(posts).toBe(2);
     expect(json.reportToken).toMatch(/^rpt_/);
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────
+// No country or postal code question since 19 Dec 2026 (Mark, 16 Dec): the country from the
+// network, the time zone from the browser
+// ────────────────────────────────────────────────────────────────────────
+
+describe("POST /api/survey: the country from the network, the time zone from the browser", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    process.env.SUPABASE_URL = "https://test.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
+    mockGetClientIp.mockReturnValue("1.2.3.4");
+    mockFetchWithTimeout.mockResolvedValue({
+      ok: true,
+      json: async () => [],
+      text: async () => "",
+    });
+    mockResendEmailsSend.mockResolvedValue({ data: { id: "e1" } });
+    __resetSurveyStatusCacheForTests(false);
+    mockIsFeatureEnabled.mockImplementation(
+      (async (key: string) =>
+        key !== "report_gate_archetype_reveal" &&
+        key !== "report_gate_choose_price") as unknown as () => Promise<boolean>
+    );
+    allowCsrf();
+    allowRateLimit();
+    allowCooldown();
+  });
+
+  const post = (body: unknown, headers: Record<string, string> = {}) =>
+    POST(
+      new Request("http://localhost:3000/api/survey", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      })
+    );
+
+  const rpcAnswers = () => {
+    const call = mockFetchWithTimeout.mock.calls.find((c) =>
+      (c[0] as string).includes("/rpc/submit_survey")
+    );
+    return JSON.parse((call![1] as { body: string }).body).p_answers as Record<string, unknown>;
+  };
+
+  const consentPatches = () =>
+    mockFetchWithTimeout.mock.calls
+      .filter(
+        (c) =>
+          (c[0] as string).includes("/rest/v1/survey_submission?") &&
+          (c[1] as { method?: string } | undefined)?.method === "PATCH" &&
+          String((c[1] as { body?: string }).body).includes("terms_version")
+      )
+      .map((c) => JSON.parse((c[1] as { body: string }).body) as Record<string, unknown>);
+
+  it("names a country by its code as the survey's list does", () => {
+    expect(countryNameForCode("DE")).toBe("Germany");
+    expect(countryNameForCode("us")).toBe("United States");
+    expect(countryNameForCode("AQ")).toBeNull();
+    expect(countryNameForCode(null)).toBeNull();
+  });
+
+  it("stores the network's country as the country answer when the reader gave none", async () => {
+    mockSupabaseRpcOk();
+    const res = await post(validBody(), { "cloudfront-viewer-country": "DE" });
+    expect(res.status).toBe(200);
+    expect(rpcAnswers()["15001"]).toBe("Germany");
+  });
+
+  it("keeps a country the reader picked (a classic run, or a draft begun before)", async () => {
+    mockSupabaseRpcOk();
+    await post(
+      { ...validBody(), answers: { ...validBody().answers, "15001": "Austria" } },
+      { "cloudfront-viewer-country": "DE" }
+    );
+    expect(rpcAnswers()["15001"]).toBe("Austria");
+  });
+
+  it("adds no country without the platform's header", async () => {
+    mockSupabaseRpcOk();
+    await post(validBody());
+    expect(rpcAnswers()).not.toHaveProperty("15001");
+  });
+
+  it("adds no country for a code the survey's list lacks, or a header that isn't a code", async () => {
+    mockSupabaseRpcOk();
+    await post(validBody(), { "cloudfront-viewer-country": "AQ" });
+    expect(rpcAnswers()).not.toHaveProperty("15001");
+    mockFetchWithTimeout.mockClear();
+    mockSupabaseRpcOk();
+    await post(validBody(), { "cloudfront-viewer-country": "germany" });
+    expect(rpcAnswers()).not.toHaveProperty("15001");
+  });
+
+  it("stamps the browser's time zone with the consent record", async () => {
+    mockSupabaseRpcOk();
+    await post({ ...validBody(), timeZone: "America/Denver" });
+    expect(consentPatches()[0]).toMatchObject({
+      time_zone: "America/Denver",
+      consent_at: expect.any(String),
+      terms_version: expect.any(String),
+    });
+  });
+
+  it("drops a time zone that isn't one, and still takes the survey", async () => {
+    for (const timeZone of [
+      "Mars/Olympus_Mons",
+      "+05:00",
+      "EST5EDT",
+      "Europe/" + "a".repeat(80),
+      42,
+    ]) {
+      mockFetchWithTimeout.mockClear();
+      mockSupabaseRpcOk();
+      const res = await post({ ...validBody(), timeZone });
+      expect(res.status).toBe(200);
+      expect(consentPatches()[0]).not.toHaveProperty("time_zone");
+    }
+  });
+
+  it("stamps consent without the time zone while its column is missing (deploy before migration)", async () => {
+    mockSupabaseRpcOk();
+    mockFetchWithTimeout.mockImplementation(
+      async (url: string, init?: { method?: string; body?: string }) => {
+        if (
+          url.includes("/rest/v1/survey_submission?") &&
+          init?.method === "PATCH" &&
+          String(init.body).includes("time_zone")
+        ) {
+          return {
+            ok: false,
+            status: 400,
+            json: async () => ({}),
+            text: async () =>
+              '{"code":"PGRST204","message":"Could not find the \'time_zone\' column of \'survey_submission\' in the schema cache"}',
+          };
+        }
+        return { ok: true, status: 200, json: async () => [], text: async () => "" };
+      }
+    );
+    const res = await post({ ...validBody(), timeZone: "Europe/Berlin" });
+    expect(res.status).toBe(200);
+    const patches = consentPatches();
+    expect(patches).toHaveLength(2);
+    expect(patches[0]).toHaveProperty("time_zone", "Europe/Berlin");
+    expect(patches[1]).not.toHaveProperty("time_zone");
+    expect(patches[1]).toMatchObject({
+      consent_at: expect.any(String),
+      terms_version: expect.any(String),
+    });
   });
 });

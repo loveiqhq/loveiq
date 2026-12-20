@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { parseAddress } from "@features/meet/server/addressing";
+
+const NAMES = ["jarvis"];
+
+describe("meet addressing: is the bot being spoken to, and what do they want", () => {
+  it("hears its name at the start, with a greeting or without", () => {
+    expect(parseAddress("Jarvis, what did we sell in November?", NAMES)).toEqual({
+      addressed: true,
+      request: "what did we sell in November?",
+    });
+    expect(parseAddress("Hey Jarvis what did we decide about pricing", NAMES)).toEqual({
+      addressed: true,
+      request: "what did we decide about pricing",
+    });
+  });
+
+  it("hears its name at the end of a question", () => {
+    expect(parseAddress("How many reports did we sell last week, Jarvis?", NAMES)).toEqual({
+      addressed: true,
+      request: "How many reports did we sell last week?",
+    });
+  });
+
+  it("hears its name between commas in the middle", () => {
+    expect(parseAddress("Can you check, Jarvis, what we decided on pricing", NAMES)).toEqual({
+      addressed: true,
+      request: "Can you check what we decided on pricing",
+    });
+  });
+
+  it("forgives the captions' usual mishearings but not other names", () => {
+    expect(parseAddress("Jervis, are you there?", NAMES).addressed).toBe(true);
+    expect(parseAddress("Travis, are you there?", NAMES).addressed).toBe(false);
+  });
+
+  it("ignores its name in the middle of a sentence about it", () => {
+    expect(
+      parseAddress("Yesterday I asked Jarvis about the newsletter and it was right", NAMES)
+        .addressed
+    ).toBe(false);
+    expect(parseAddress("Let's look at the numbers", NAMES).addressed).toBe(false);
+  });
+
+  it("turns short requests into commands", () => {
+    expect(parseAddress("Jarvis, stop.", NAMES)).toEqual({
+      addressed: true,
+      request: "stop.",
+      command: { kind: "pause" },
+    });
+    expect(parseAddress("Jarvis please leave the call", NAMES)).toMatchObject({
+      command: { kind: "leave" },
+    });
+    expect(parseAddress("Jarvis, correct mode", NAMES)).toMatchObject({
+      command: { kind: "mode", mode: "correct" },
+    });
+    expect(parseAddress("Jarvis, switch to chat mode", NAMES)).toMatchObject({
+      command: { kind: "mode", mode: "suggest" },
+    });
+    expect(parseAddress("Jarvis you can talk again", NAMES)).toMatchObject({
+      command: { kind: "resume" },
+    });
+  });
+
+  it("does not mistake a question that mentions stopping for a command", () => {
+    const a = parseAddress("Jarvis, when did we stop the Calendly calls and why?", NAMES);
+    expect(a).toEqual({ addressed: true, request: "when did we stop the Calendly calls and why?" });
+  });
+
+  it("treats its bare name as a call for attention", () => {
+    expect(parseAddress("Jarvis?", NAMES)).toEqual({ addressed: true, request: "" });
+  });
+});
+
+describe("meet addressing: more commands", () => {
+  it("repeats and shortens on request", () => {
+    expect(parseAddress("Jarvis, repeat that", NAMES)).toMatchObject({
+      command: { kind: "repeat" },
+    });
+    expect(parseAddress("Jarvis, say it shorter", NAMES)).toMatchObject({
+      command: { kind: "shorter" },
+    });
+  });
+});
+
+describe("meet addressing: recap", () => {
+  it("hears a request for a recap", () => {
+    expect(parseAddress("Jarvis, recap", NAMES)).toMatchObject({ command: { kind: "recap" } });
+    expect(parseAddress("Jarvis, sum it up", NAMES)).toMatchObject({ command: { kind: "recap" } });
+  });
+});

@@ -1,0 +1,86 @@
+import type { Meeting } from "./calendar";
+
+/**
+ * Which calendar meetings the bot should join now. Invite teamwork@ to a meeting and it comes;
+ * a line "jarvis: off" in the invite keeps it out, "jarvis: quiet" (or answer, suggest,
+ * correct) sets how much it says. Anyone on the invite from outside the company's domains
+ * starts it in the mode where it shares no company records.
+ */
+export type RunnerConfig = {
+  /** Only meetings these people set up (empty = anyone's). */
+  organizers: string[];
+  /** Email domains of the company; everyone else counts as an outsider. */
+  companyDomains: string[];
+  /** Save decisions, tasks and research requests from its calls (on after the team knows). */
+  writeback?: boolean;
+  /** Offer a pull request for a small fix asked for in a call (scripts/jarvis-work.ts). */
+  work?: boolean;
+};
+export type Join = { key: string; url: string; args: string[] };
+
+const JOIN_EARLY_MS = 60_000;
+const MODES = ["quiet", "answer", "suggest", "correct"];
+/** Room and group calendars on an invite are not people. */
+const NOT_A_PERSON = /\.calendar\.google\.com$/;
+
+export function toJoin(
+  meetings: Meeting[],
+  now: Date,
+  joined: Set<string>,
+  cfg: RunnerConfig
+): Join[] {
+  const t = now.getTime();
+  const out: Join[] = [];
+  for (const m of meetings) {
+    const key = m.uid + "@" + m.start.toISOString();
+    if (joined.has(key) || t < m.start.getTime() - JOIN_EARLY_MS || t >= m.end.getTime()) continue;
+    if (cfg.organizers.length && !cfg.organizers.includes(m.organizer ?? "")) continue;
+    const setting = /^\s*jarvis:\s*(\w+)/im.exec(m.description)?.[1]?.toLowerCase();
+    if (setting === "off") continue;
+    const args = [m.meetUrl, "--topic", m.summary, "--ends-at", m.end.toISOString()];
+    if (setting && MODES.includes(setting)) args.push("--mode", setting);
+    const outsiders = m.attendees.some(
+      (a) =>
+        !NOT_A_PERSON.test(a.email) && !cfg.companyDomains.includes(a.email.split("@")[1] ?? "")
+    );
+    if (outsiders) args.push("--outsiders");
+    if (cfg.writeback && !outsiders) args.push("--write-back");
+    if (cfg.work && !outsiders) args.push("--work");
+    out.push({ key, url: m.meetUrl, args });
+  }
+  return out;
+}
+
+/** One self-test's result, as scripts/jarvis-meet-selftest.ts appends it to selftest-history.jsonl. */
+export type SelfTestRun = { at: string; suite: "daily" | "full"; pass: boolean; result: string };
+
+const HOUR_MS = 3_600_000;
+const berlinTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Berlin",
+  });
+
+/**
+ * What AP's "Right now" shows while no call runs (19 Dec): a failed daily self-test is "stuck" for
+ * two hours, which alerts the team once; after that, and for a failed nightly full test, the failure
+ * stays in the detail for a day. A later pass of the same test clears it.
+ */
+export function selfTestStatus(
+  runs: SelfTestRun[],
+  now: Date
+): { state: "idle" | "stuck"; detail?: string } {
+  const age = (r: SelfTestRun) => now.getTime() - Date.parse(r.at);
+  const failed = (["daily", "full"] as const)
+    .map((suite) => runs.filter((r) => r.suite === suite).at(-1))
+    .filter((r): r is SelfTestRun => !!r && !r.pass && age(r) < 26 * HOUR_MS);
+  if (!failed.length) return { state: "idle" };
+  const say = (r: SelfTestRun) =>
+    `${r.suite === "daily" ? "Daily" : "Nightly full"} self-test failed at ${berlinTime(r.at)}: ` +
+    r.result.replace(/^fail:\s*/, "");
+  const daily = failed.find((r) => r.suite === "daily");
+  if (daily && age(daily) < 2 * HOUR_MS)
+    return { state: "stuck", detail: say(daily).slice(0, 300) };
+  return { state: "idle", detail: failed.map(say).join(" ").slice(0, 300) };
+}

@@ -30,14 +30,16 @@ When the limit rises, staging moves to its own account and prod stays where it i
 | `LoveIQ-<stage>-Host`    | eu-central-1 | The EC2 host (Docker Compose, see `infra/host/`), Elastic IP, recover and reboot alarms, image registry, static-files bucket, host role (its own parameters only), host watch alarms, Route 53 sub-zone for the origin name. |
 | `LoveIQ-<stage>-Edge`    | us-east-1    | CloudFront, WAF, the viewer-request function, certificates, and (prod) the alias-domain redirects.                                                                                                                           |
 | `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub role `deploy` (deploy.yml). No GitHub role deploys infrastructure.                                                                                                                                            |
+| `LoveIQ-prod-Sites`      | us-east-1    | Prod account only: appliedpsychometrics.org and novutalent.com (S3, CloudFront, vercel.json's headers and redirects, a GitHub deploy role per site repository).                                                              |
 | `LoveIQ-backup`          | eu-central-1 | Management account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                                            |
 
 Logs: Vector on each host ships every container's output to CloudWatch Logs, group
 `/loveiq/<stage>/app` (30 days, one stream per service). Read them with
 `aws logs tail /loveiq/prod/app --follow` or CloudWatch Logs Insights.
 
-Request path: viewer → CloudFront (TLS, WAF, host allow-list) → Caddy on the host (only
-CloudFront's address ranges, and only with the `X-Origin-Verify` header) → Next.js. Static
+Request path: viewer → CloudFront (TLS, WAF, host allow-list) → Origin Shield in Frankfurt
+(one layer next to the host, so distant edges don't reopen connections to it) → Caddy on the host
+(only CloudFront's address ranges, and only with the `X-Origin-Verify` header) → Next.js. Static
 `/_next/static` files come from S3. `/relay/*` goes
 straight to PostHog EU.
 
@@ -89,7 +91,7 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
 | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | Host `DiskFilling`                                                                                         | root disk over 80%                                                                 | `docker system df`; `docker builder prune`                            |
 | Host `LowMemory`                                                                                           | under 10% of the host's memory free for 15 min                                     | `docker stats`                                                        |
-| Host `ContainerNearMemoryCap`                                                                              | a container above 90% of its `mem_limit` for 15 min                                | `journalctl -u loveiq-watch` names it; raise its cap or find the leak |
+| Host `ContainerNearMemoryCap`                                                                              | a container above 80% of its `mem_limit` for 15 min                                | `journalctl -u loveiq-watch` names it; raise its cap or find the leak |
 | Host `ContainerKilled`                                                                                     | the kernel killed a container for memory                                           | `journalctl -k \| grep "Killed process"`                              |
 | Host `ContainerRestarted`                                                                                  | a container crashed and Docker restarted it                                        | `docker logs` of that container                                       |
 | Host `ContainerUnhealthy`                                                                                  | a healthcheck failing for 10 min                                                   | `docker ps`                                                           |
@@ -116,7 +118,7 @@ installed by `deploy.sh`) in namespace `LoveIQ/<stage>`, which only that stage's
   denies every parameter except its own app path and origin value (the other stage's and its own
   `/loveiq/<stage>/db` logins included).
   No template holds a value: parameters are made by hand or script, never by CloudFormation.
-- WAF starts in count mode. After a week with no false positives, set `waf: "block"` for prod
+- Prod's WAF counted for its first week (3–15 Dec 2026) and blocks since 15 Dec, except the rules our own traffic meets (body, cookie and size rules, a missing user agent, and the per-address rate rule), which still count (see `infra/lib/edge-stack.ts`). The EC2-metadata query rule counts in its group too but blocks by its label everywhere except Jarvis's OAuth sign-in page (`/auth/v1/oauth/authorize`, where it checks no query argument), whose localhost callback it took for an attack until 20 Dec 2026. To undo, set `waf: "count"` and deploy the Edge stack. Blocked requests, and the React rule's matches, are logged to S3 in Frankfurt (`aws-waf-logs-loveiq-prod-<account>`, made by the Alerts stack): kept 30 days, with the page, its query, the referring page, cookies and sign-in headers blanked (a report link carries its token in the page path).
   in `infra/lib/config.ts`.
 - `npm test` asserts all of the above, plus the backup lock and the GitHub role bindings.
 

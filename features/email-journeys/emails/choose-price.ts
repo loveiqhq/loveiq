@@ -153,17 +153,23 @@ export function choosePriceEmail({
   return { subject, html, text };
 }
 
-/** I4, a day after I3, to a reader who still hasn't chosen a price. */
+export interface PriceReminderParams extends ReaderEmailParams {
+  /** You choose the price went the calendar day before: only then does it say "Yesterday". */
+  wroteYesterday?: boolean;
+}
+
+/** I4, a day after I3 (at most two), to a reader who still hasn't chosen a price. */
 export function priceReminderEmail({
   firstName,
   reportUrl,
   siteUrl,
   unsubscribeUrl,
-}: ReaderEmailParams): KitEmail {
+  wroteYesterday = false,
+}: PriceReminderParams): KitEmail {
   const name = greetingName(firstName);
   const subject = "Your Core Archetype is still unopened";
   const previewText = "You decide what it’s worth, even €0. It’s one tap away.";
-  const wrote = "Yesterday we wrote that you decide what your Core Archetype is worth to you.";
+  const wrote = `${wroteYesterday ? "Yesterday we" : "We"} wrote that you decide what your Core Archetype is worth to you.`;
   const still =
     "It’s still waiting: pay what feels fair, or unlock it for free if money is tight right now.";
   const html = shell({

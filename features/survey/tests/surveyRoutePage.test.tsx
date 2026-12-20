@@ -38,18 +38,18 @@ beforeEach(() => {
 
 describe("/survey and Survey 2.0's switch", () => {
   it("tells the page when the switch gives this visit Survey 2.0", async () => {
-    mockSurvey2.mockResolvedValue("forced");
+    mockSurvey2.mockResolvedValue(true);
     const element = (await Page({
       searchParams: Promise.resolve({ order: "survey2" }),
     })) as PageElement;
     expect(mockSurvey2).toHaveBeenCalledWith("survey2");
-    expect(element.props.survey2).toBe("forced");
+    expect(element.props.survey2).toBe(true);
   });
 
   it("gives today's survey when it doesn't", async () => {
-    mockSurvey2.mockResolvedValue("off");
+    mockSurvey2.mockResolvedValue(false);
     const element = (await Page()) as PageElement;
-    expect(element.props.survey2).toBe("off");
+    expect(element.props.survey2).toBe(false);
   });
 });
 
@@ -57,14 +57,14 @@ describe("/survey and Survey 2.0's switch", () => {
 // engine keeps the halfway sheet and the report map from the half that chooses its price.
 describe("/survey and the price test's switch", () => {
   it("hands the page the price test's answer, next to Survey 2.0's", async () => {
-    mockSurvey2.mockResolvedValue("off");
+    mockSurvey2.mockResolvedValue(false);
     mockGatePrice.mockResolvedValue(true);
     const element = (await Page({
       searchParams: Promise.resolve({ price: "1" }),
     })) as PageElement;
     expect(mockGatePrice).toHaveBeenCalledWith("1");
     expect(element.props.gatePrice).toBe(true);
-    expect(element.props.survey2).toBe("off");
+    expect(element.props.survey2).toBe(false);
   });
 });
 
@@ -72,21 +72,21 @@ describe("/survey and the price test's switch", () => {
 // page shows the guide from it and keeps each run's own consent and questions from `survey2`.
 describe("/survey and the short guide's switch", () => {
   it("tells the page when every run gets the short guide", async () => {
-    mockSurvey2.mockResolvedValue("off");
+    mockSurvey2.mockResolvedValue(false);
     mockGuideForAll.mockResolvedValue(true);
     const element = (await Page({
       searchParams: Promise.resolve({ guide: "all" }),
     })) as PageElement;
     expect(mockGuideForAll).toHaveBeenCalledWith("all");
     expect(element.props.guideForAll).toBe(true);
-    expect(element.props.survey2).toBe("off");
+    expect(element.props.survey2).toBe(false);
   });
 
   it("leaves the guide to Survey 2.0's runs when it doesn't", async () => {
-    mockSurvey2.mockResolvedValue("test");
+    mockSurvey2.mockResolvedValue(true);
     const element = (await Page()) as PageElement;
     expect(mockGuideForAll).toHaveBeenCalledWith(undefined);
     expect(element.props.guideForAll).toBe(false);
-    expect(element.props.survey2).toBe("test");
+    expect(element.props.survey2).toBe(true);
   });
 });

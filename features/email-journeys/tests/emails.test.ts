@@ -35,6 +35,7 @@ import {
   surveyWaitingEmail,
 } from "../emails/pay-to-start";
 import { surveyPausedEmail, surveyStillSavedEmail } from "../emails/survey-reminders";
+import { SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import { choosePriceEmail, priceReminderEmail } from "../emails/choose-price";
 import {
   chapterTeaserEmail,
@@ -126,7 +127,10 @@ const ALL = {
     email: choosePriceEmail({ ...reader, answeredYesterday: true, surveyMinutes: 14 }),
     link: REPORT,
   },
-  "I4 Price reminder": { email: priceReminderEmail(reader), link: REPORT },
+  "I4 Price reminder": {
+    email: priceReminderEmail({ ...reader, wroteYesterday: true }),
+    link: REPORT,
+  },
   U2: { email: restOfReportEmail(reader), link: REPORT },
   U3: {
     email: chapterTeaserEmail({ ...reader, teaser: TEASER }),
@@ -321,6 +325,24 @@ describe("the reworked emails", () => {
     expect(ALL["R2"].email.text).toContain(
       "Pick up at question 38".replace("Pick up at question 38", "")
     ); // preview only
+  });
+
+  it("a Survey 2.0 draft is counted out of its own 61 questions, at its own 9 minutes", () => {
+    const draft = { firstName: "a", answered: 30, survey2: true, resumeUrl: RESUME, siteUrl: SITE };
+    const r1 = surveyPausedEmail(draft);
+    const minutes = Math.ceil((31 / 61) * SURVEY_2_MINUTES);
+    expect(r1.subject).toContain(`${Math.round((30 / 61) * 100)}% through`);
+    expect(r1.html).toContain("stopped at question 30 of 61");
+    expect(r1.text).toContain(`30 of 61 questions · About ${minutes} minutes left`);
+    expect(surveyStillSavedEmail(draft).text).toContain(
+      `30 of 61 questions · About ${minutes} minutes left`
+    );
+    // The survey screen's own rule, from Survey 2.0's minutes.
+    for (let answered = 0; answered < 61; answered++) {
+      expect(minutesLeft(answered, 61, SURVEY_2_MINUTES)).toBe(
+        Math.max(1, surveyScreenMinutes(answered, 61, SURVEY_2_MINUTES))
+      );
+    }
   });
 
   it("pay to start says what opens at the end: the Core Archetype, or the full report", () => {
@@ -612,6 +634,22 @@ describe("the calls on Mark's open questions (17 Nov)", () => {
   );
 });
 
+describe("the step list's circles (Mark, 7 Dec 2026)", () => {
+  it("draws each disc in a table of its own, so a step's text can't stretch it into an oval", () => {
+    const html = steps([
+      { state: "done", title: "Take the test", detail: "Done." },
+      { state: "next", title: "Open your report", detail: "Two lines of text on a phone." },
+      { state: "todo", title: "Unlock the full report", detail: "All chapters." },
+    ]);
+    const discs = [
+      ...html.matchAll(
+        /<td width="36" style="width:36px; vertical-align:middle;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="[^"]*">([^<]*)<\/td><\/tr><\/table><\/td>/g
+      ),
+    ].map((m) => m[1]);
+    expect(discs).toEqual(["&#10003;", "2", "3"]);
+  });
+});
+
 // Choose your price for everyone (#967): while report_gate_choose_price is on, the gate sells no
 // EUR 1.99, so the emails before a purchase name none, in the wording decided on 9 Dec 2026. Off,
 // each is today's, word for word.
@@ -866,6 +904,15 @@ describe("Mark's Choose to Pay journey: his plain-text versions, on the report's
     for (const part of [subject, html, text]) expect(part).not.toContain("1.99");
   });
 
+  // It can go up to 48 hours after You choose the price (Eman, 17 Dec 2026).
+  it("I4 Price reminder says Yesterday only when You choose the price went yesterday", () => {
+    const { html, text } = priceReminderEmail(reader);
+    const wrote = "We wrote that you decide what your Core Archetype is worth to you.";
+    expect(text).toContain(`Hi Alex,\n\n${wrote} It’s still waiting:`);
+    expect(html).toContain(`Hi Alex,<br>${wrote}<br>It’s still waiting:`);
+    for (const part of [html, text]) expect(part).not.toContain("esterday");
+  });
+
   it("U2 The rest of your report: the questions it answers, €19.99 with the credit", () => {
     const { subject, html, text } = ALL.U2.email;
     expect(subject).toBe("Your Core Archetype is only the start");
@@ -912,8 +959,8 @@ describe("Mark's Choose to Pay journey: his plain-text versions, on the report's
     expect(html).toContain("~3 min.");
     expect(html).toContain(`href="${escAttr(link)}"`);
     expect(html).toContain(">Show all</a>");
-    expect(html).toContain("WHAT BRAKES YOU");
-    expect(html).toContain("WHAT ACCELERATES YOU");
+    expect(html).toContain("What brakes you");
+    expect(html).toContain("What accelerates you");
     expect(html).toContain("2 more brakes in your full report");
     expect(html).toContain("2 more accelerators in your full report");
     expect(html).toContain("Read the full chapter&nbsp;&rarr;");

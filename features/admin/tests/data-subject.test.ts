@@ -189,6 +189,33 @@ describe("DSAR report_section_feedback handling (F-01)", () => {
     expect(deletedFeedback).toBe(true);
     expect(result.rowsAffected.report_section_feedback).toBe(1);
   });
+
+  it("exports and erases the survey's sheet events by the run's session (Art. 15 / Art. 17)", async () => {
+    const SID = "550e8400-e29b-41d4-a716-446655440000";
+    const ROW = { id: 1, sheet: "upsell", event: "shown", session_id: SID };
+    mockSupabaseFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      const base = routeFetch(path, init);
+      if (path.includes("/survey_submission?user_id=")) {
+        return { ...base, json: async () => [{ id: 10, session_id: SID }] };
+      }
+      if (path.startsWith("/rest/v1/survey_sheet_event?")) {
+        return init?.method === "DELETE"
+          ? { ...base, headers: new Headers({ "content-range": "*/2" }) }
+          : { ...base, json: async () => [ROW] };
+      }
+      return base;
+    });
+    const exported = await exportDataSubject("a@x.com");
+    expect(exported.exportData?.survey_sheet_event).toEqual([ROW]);
+    const erased = await deleteDataSubject("a@x.com");
+    const deleted = mockSupabaseFetch.mock.calls.some(
+      ([p, init]) =>
+        p === `/rest/v1/survey_sheet_event?session_id=in.(${SID})` &&
+        (init as { method?: string })?.method === "DELETE"
+    );
+    expect(deleted).toBe(true);
+    expect(erased.rowsAffected.survey_sheet_event).toBe(2);
+  });
 });
 
 describe("DSAR and pay-to-start entitlements (Art. 15 / Art. 17)", () => {

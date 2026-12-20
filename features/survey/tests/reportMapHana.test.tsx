@@ -121,10 +121,12 @@ describe("Hana's report map", () => {
     // the card asks first for the same variable files declared over their whole weight range.
     expect(card.style.fontFamily).toMatch(/^"Plus Jakarta Sans Variable", var\(--font-jakarta\)/);
     // 214px at the board's 0.7872 fills its 169px slot. Under 375px the legend needs today's
-    // width, so the map keeps 156px there (0.729).
+    // width, so the map keeps 156px there (0.729). Scaled with a transform, as her board is: iOS
+    // Safari does not shrink text under CSS zoom.
     expect(classesOf(zoomed)).toEqual(
-      expect.arrayContaining(["[zoom:0.7872]", "[@media(max-width:374px)]:[zoom:0.729]"])
+      expect.arrayContaining(["[--map-s:0.7872]", "[@media(max-width:374px)]:[--map-s:0.729]"])
     );
+    expect(classesOf(card)).toContain("[transform:scale(var(--map-s))]");
     expect(classesOf(zoomed.parentElement!)).toEqual(
       expect.arrayContaining(["w-[169px]", "[@media(max-width:374px)]:w-[156px]"])
     );

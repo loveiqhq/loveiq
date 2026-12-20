@@ -22,10 +22,24 @@ const view = vi.hoisted(() => ({ payload: null as unknown }));
 vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
   useAdminFetch: () => ({ data: view.payload, loading: false, error: null, refetch: () => {} }),
 }));
-vi.mock("@features/admin/ui/ap/useApFilters", () => ({ useApFilters: () => ({ params: {} }) }));
+// The info card reads the filters (its query box).
+vi.mock("@features/admin/ui/ap/useApFilters", async () => {
+  const { parseFilters } = await import("@features/admin/server/ap/filters");
+  return {
+    useApFilters: () => ({
+      params: {},
+      filters: parseFilters(
+        { period: "custom", from: "2026-10-01", to: "2026-10-07" },
+        "2026-10-13"
+      ),
+      today: "2026-10-13",
+    }),
+  };
+});
 vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({ default: () => null }));
 
 import ApFocus from "@features/admin/ui/ap/ApFocus";
+import { FieldInfoProvider } from "@features/admin/ui/ap/field-info";
 
 const TODAY = "2026-10-13";
 const now = new Date("2026-10-13T10:00:00Z");
@@ -203,12 +217,12 @@ describe("the charts' windows (Marcus, 15 Oct 2026)", () => {
 });
 
 describe("the funnel comparison", () => {
-  it("shows the Pay to start page's own figures, each funnel read against the free survey", () => {
+  it("shows the Funnel and paywall page's own figures, each funnel read against the free survey", () => {
     const [free, full, pre, gate] = focus({ pts }).funnels.rows;
     expect(free).toMatchObject({
       key: "after",
       label: "Pay after the report",
-      sub: "Free survey · pay after the report",
+      sub: "Free survey · pay after the report, until 27 Oct 2026",
       live: true,
       visitors: 220,
       spend: 100,
@@ -220,12 +234,19 @@ describe("the funnel comparison", () => {
     expect(free!.v2p).toBeCloseTo(1 / 220);
     expect(free!.rpv).toBeCloseTo(6.99 / 220);
     expect(free!.roas).toBeCloseTo(0.0699);
-    // 8 of 400 against 1 of 220: too few paying customers on either side to call it.
-    expect(full).toMatchObject({ key: "full", visitors: 400, paying: 8, cpp: 6.25 });
-    expect(full!.valid).toBe("Not yet");
+    // 8 of 400 against 1 of 220: too few paying customers on either side to call it, and pay to
+    // start was retired on 27 Nov 2026, so never "yet".
+    expect(full).toMatchObject({
+      key: "full",
+      sub: "Pay before the survey · retired 27 Nov 2026",
+      visitors: 400,
+      paying: 8,
+      cpp: 6.25,
+    });
+    expect(full!.valid).toBe("No");
     expect(full!.roas).toBeCloseTo(239.92 / 50);
-    // No visitor yet: nothing to read; no spend, so no cost per customer or return on it.
-    expect(pre).toMatchObject({ valid: "No visitors yet", cpp: null, roas: null });
+    // No visitor: nothing to read; no spend, so no cost per customer or return on it.
+    expect(pre).toMatchObject({ valid: "No visitors", cpp: null, roas: null });
     expect(gate).toMatchObject({ live: false, valid: "Off" });
     expect(focus({ pts }).funnels.notes).toEqual(["Google Ads by landing page: read live."]);
   });
@@ -242,13 +263,66 @@ describe("the funnel comparison", () => {
         },
       }).funnels.rows[1]!.valid;
     expect(read(30)).toBe("Yes, 95%+");
-    expect(read(12)).toMatch(/^Not yet, \d+%$/);
+    // Pay to start is retired: its figures can't grow, so a gap short of 95% is a no.
+    expect(read(12)).toMatch(/^No, \d+%$/);
+    // A funnel that runs on can still get there.
+    const running = focus({
+      pts: {
+        ...pts,
+        funnels: [
+          ptsFunnel("after", "Pay after the report", true, 100, 1000, 10, 69.9),
+          ptsFunnel("gate", "Pre-unlock page after the survey", true, 50, 1000, 12, 23.88),
+        ],
+      },
+    }).funnels.rows[1]!.valid;
+    expect(running).toMatch(/^Not yet, \d+%$/);
+  });
+
+  // AP's audit (Eman, 12 Dec 2026): pay after the report has had no finisher since the pre-unlock
+  // page went on (27 Oct 2026) and pay to start was retired on 27 Nov 2026. A funnel that didn't
+  // run is off, never a reference or a running funnel.
+  it("reads against the pre-unlock page's row when pay after the report didn't run", () => {
+    const rows = focus({
+      pts: {
+        ...pts,
+        funnels: [
+          ptsFunnel("after", "Pay after the report", false, 0, 0, 0, 0),
+          ptsFunnel("full", "Pay to start · €29.99", true, 123, 108, 0, 0),
+          ptsFunnel("pre", "Pay to start · €1.99", true, 1, 8, 0, 0),
+          ptsFunnel("gate", "Pre-unlock page after the survey", true, 1194, 12702, 31, 102.93),
+        ],
+      },
+    }).funnels.rows;
+    expect(rows.map((r) => [r.key, r.valid])).toEqual([
+      ["after", "Off"],
+      ["full", "No"],
+      ["pre", "No"],
+      ["gate", "Reference"],
+    ]);
+  });
+
+  it("says when only one funnel ran, and compares nothing", () => {
+    const f = focus({
+      pts: {
+        ...pts,
+        funnels: [
+          ptsFunnel("after", "Pay after the report", false, 0, 0, 0, 0),
+          ptsFunnel("full", "Pay to start · €29.99", false, 0, 0, 0, 0),
+          ptsFunnel("pre", "Pay to start · €1.99", false, 0, 0, 0, 0),
+          ptsFunnel("gate", "Pre-unlock page after the survey", true, 280, 4121, 5, 51.19),
+        ],
+      },
+    }).funnels;
+    expect(f.rows.map((r) => r.valid)).toEqual(["Off", "Off", "Off", "Nothing to compare"]);
+    expect(f.notes).toContain(
+      "Only one funnel ran in this range (Pre-unlock page after the survey), so there is nothing to compare it with: pay after the report ended when the pre-unlock page went on (27 Oct 2026), and pay to start was retired on 27 Nov 2026."
+    );
   });
 
   it("says so when Pay to start's figures couldn't be read, and that the funnels read all traffic", () => {
     expect(focus({ pts: null }).funnels).toEqual({
       rows: [],
-      notes: ["Pay to start's figures could not be read just now. Try again in a minute."],
+      notes: ["The funnels' figures could not be read just now. Try again in a minute."],
     });
     expect(focus({ pts, filters: range({ device: "phone" }) }).funnels.notes).toContain(
       "All traffic: the funnels are compared over every visitor, whatever the filters."
@@ -330,7 +404,7 @@ describe("the page", () => {
     const card = document.getElementById("funnels")!;
     expect(card).toHaveAttribute("aria-labelledby", "h-funnels");
     expect(card).toHaveTextContent(
-      "Free survey vs pay to start, compared per visitor and per euro of ad spend. Step rates are not comparable because payment happens at a different point."
+      "Each way into the report that ran in the range, compared per visitor and per euro of ad spend: the free survey with pay after the report (until 27 Oct 2026), pay to start (retired 27 Nov 2026) and the free survey with its pre-unlock page (since 27 Oct 2026). Step rates are not comparable because payment happens at a different point."
     );
     // `relative`: the cells' sr-only words stay in the box, or they widen the page on a phone.
     expect(within(card).getByRole("region", { name: /scrolls sideways/ })).toHaveClass(
@@ -376,7 +450,7 @@ describe("the page", () => {
       "Reference",
     ]);
     expect(within(free!).getByRole("rowheader")).toHaveTextContent(
-      "Pay after the reportFree survey · pay after the report"
+      "Pay after the reportFree survey · pay after the report, until 27 Oct 2026"
     );
     expect(seen(full!)).toEqual([
       "1,000",
@@ -439,12 +513,41 @@ describe("the page", () => {
     expect(tone(gate!).every((t) => t === "plain")).toBe(true);
     expect(within(full!).getAllByRole("cell")[3]).toHaveAttribute(
       "title",
-      "best of the running funnels"
+      "best of the funnels compared"
     );
     expect(card).toHaveTextContent(
-      "The Pay to start page's figures for this range, all traffic: step by step and week by week there. Green is the best of the running funnels in a column, red the worst. Valid yet: enough paying customers for a 95% read against the free survey."
+      "The Funnel and paywall page's figures for this range, all traffic: the free survey step by step and week by week there. Green is the best of the funnels that ran in the range in a column, red the worst. Valid yet: enough paying customers for a 95% read against the free survey's row that ran."
     );
     expect(card).toHaveTextContent("Google Ads by landing page: read live.");
+  });
+
+  // The column cards work out the reference: with no finisher of pay after the report in the
+  // range (since 27 Oct 2026), the pre-unlock page's row, never pay after the report's zeros.
+  it("works the column cards out from the row that ran", () => {
+    view.payload = focus({
+      pts: {
+        ...pts,
+        funnels: [
+          ptsFunnel("after", "Pay after the report", false, 0, 0, 0, 0),
+          ptsFunnel("gate", "Pre-unlock page after the survey", true, 1194, 12702, 31, 102.93),
+        ],
+      },
+    });
+    render(
+      <FieldInfoProvider>
+        <ApFocus />
+      </FieldInfoProvider>
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "About Visitor → paid" })[0]!);
+    expect(within(document.querySelector("dialog")!).getByText("31 ÷ 12,702 = 0.2%")).toBeTruthy();
+  });
+
+  // At 1440px beside the menu the assessments' last column was cut: the table's least width is
+  // its columns' (1,022px), as the funnel comparison's beside it.
+  it("fits the assessments table on a 1440px screen, as the funnel comparison", () => {
+    show(focus({ pts }));
+    expect(screen.getByRole("table", { name: "Assessments" })).toHaveClass("min-w-[1030px]");
+    expect(screen.getByRole("table", { name: "Funnel comparison" })).toHaveClass("min-w-[1030px]");
   });
 
   it("ranks only the running funnels: an off one's empty figures never take the red", () => {
@@ -465,6 +568,14 @@ describe("the page", () => {
     // Paying customers: 10 against 30, the off gate's 0 left out.
     expect(within(free!).getAllByRole("cell")[2]!.className).toContain("bg-ap-bad");
     expect(within(full!).getAllByRole("cell")[2]!.className).toContain("bg-ap-good");
+    // The off gate has no figures, so every one reads a dash, never 0 or €0.
+    const gate = within(table).getAllByRole("row")[3]!;
+    expect(
+      within(gate)
+        .getAllByRole("cell")
+        .slice(0, -1)
+        .map((c) => c.textContent)
+    ).toEqual(Array(8).fill("—"));
   });
 
   it("money tiles in whole euros, and an info icon on every figure", () => {

@@ -1,13 +1,14 @@
-import { Duration, Stack, StackProps, Tags } from "aws-cdk-lib";
+import { Duration, RemovalPolicy, Stack, StackProps, Tags } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as s3 from "aws-cdk-lib/aws-s3";
 import * as sns from "aws-cdk-lib/aws-sns";
 import { Construct } from "constructs";
 
-import type { StageConfig } from "./config";
+import { type StageConfig, wafLogBucket } from "./config";
 
 /**
  * The stage's alarm topic in eu-central-1 (CloudFront's alarm has its own in us-east-1, since
@@ -30,6 +31,42 @@ export class AlertsStack extends Stack {
         conditions: { StringEquals: { "aws:SourceAccount": this.account } },
       })
     );
+
+    // The firewall's log of the requests it blocks (edge-stack.ts): visitors' addresses, so it
+    // stays here in Frankfurt and goes after 30 days. AWS delivers it from us-east-1, where
+    // CloudFront's firewall lives; only this account's log delivery may write.
+    if (cfg.waf !== "off") {
+      const wafLogs = new s3.Bucket(this, "WafLogs", {
+        bucketName: wafLogBucket(cfg),
+        blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+        encryption: s3.BucketEncryption.S3_MANAGED,
+        enforceSSL: true,
+        objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+        lifecycleRules: [{ expiration: Duration.days(30) }],
+        removalPolicy: RemovalPolicy.RETAIN,
+      });
+      const fromOurLogDelivery = {
+        StringEquals: { "aws:SourceAccount": this.account },
+        ArnLike: { "aws:SourceArn": `arn:aws:logs:*:${this.account}:*` },
+      };
+      const logDelivery = new iam.ServicePrincipal("delivery.logs.amazonaws.com");
+      wafLogs.addToResourcePolicy(
+        new iam.PolicyStatement({
+          principals: [logDelivery],
+          actions: ["s3:PutObject"],
+          resources: [wafLogs.arnForObjects(`AWSLogs/${this.account}/*`)],
+          conditions: fromOurLogDelivery,
+        })
+      );
+      wafLogs.addToResourcePolicy(
+        new iam.PolicyStatement({
+          principals: [logDelivery],
+          actions: ["s3:GetBucketAcl"],
+          resources: [wafLogs.bucketArn],
+          conditions: fromOurLogDelivery,
+        })
+      );
+    }
 
     // Account-wide signals: prod's stack owns them while both stages share one account.
     if (cfg.stage === "prod") {

@@ -139,54 +139,6 @@ const ChallengeVisionSection: FC = () => {
 
             {/* Animated Vision Visual */}
             <div className="group relative flex h-64 min-h-[250px] w-full items-center justify-center overflow-hidden rounded-2xl border border-black/[0.08] bg-[#f5f6f8] md:h-full lg:w-[543px]">
-              {/* Animation Keyframes */}
-              <style jsx>{`
-                @keyframes mist-cycle {
-                  0% {
-                    opacity: 0;
-                    transform: scale(0.9) translateY(4px);
-                    filter: blur(8px);
-                  }
-                  15% {
-                    opacity: 1;
-                    transform: scale(1) translateY(0);
-                    filter: blur(0px);
-                  }
-                  35% {
-                    opacity: 1;
-                    transform: scale(1) translateY(0);
-                    filter: blur(0px);
-                  }
-                  50% {
-                    opacity: 0;
-                    transform: scale(1.05) translateY(-4px);
-                    filter: blur(6px);
-                  }
-                  100% {
-                    opacity: 0;
-                  }
-                }
-                @keyframes pulse-core {
-                  0%,
-                  100% {
-                    transform: scale(1);
-                    opacity: 0.3;
-                  }
-                  50% {
-                    transform: scale(1.2);
-                    opacity: 0.5;
-                  }
-                }
-                @keyframes rotate-slow {
-                  0% {
-                    transform: rotate(0deg);
-                  }
-                  100% {
-                    transform: rotate(360deg);
-                  }
-                }
-              `}</style>
-
               {/* Ambient Background */}
               <div className="absolute inset-0 bg-gradient-to-b from-[#9c7dff]/10 via-white to-white" />
               <div className="absolute h-48 w-48 animate-[pulse-core_6s_ease-in-out_infinite] rounded-full bg-[#FE6839] opacity-10 blur-[90px]" />

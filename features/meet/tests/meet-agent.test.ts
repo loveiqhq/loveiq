@@ -1,0 +1,1117 @@
+import { followUpPrompt } from "@features/meet/server/prompts";
+import { describe, expect, it, vi } from "vitest";
+import { BOARD, createAgent } from "@features/meet/server/agent";
+import type { Mode } from "@features/meet/server/addressing";
+import type { BrainSource } from "@features/meet/server/brain";
+
+const PRICING: BrainSource = {
+  n: 1,
+  kind: "decision",
+  title: "Pricing 3.0",
+  id: "decision/d1",
+  date: "2026-10-06",
+  body: "Pricing 3.0: arms A3/B3 from 2026-10-06 18:18 UTC, 50/50 by a hash of the report id.",
+};
+
+function harness(
+  o: {
+    mode?: Mode;
+    answer?: string;
+    check?: string;
+    deep?: string;
+    hand?: boolean;
+    muted?: boolean;
+    endsAt?: number;
+    preferences?: Record<string, string>;
+    writeback?: boolean;
+    work?: (r: { request: string; speaker: string }) => Promise<void>;
+    eot?: (text: string, context: ["a" | "u", string][]) => Promise<number>;
+    screen?: string;
+    mutedKinds?: string[];
+    answerError?: string;
+    onFeedback?: (kind: string, score: number) => void;
+  } = {}
+) {
+  let t = 0;
+  let queued = 0;
+  const said: string[] = [];
+  const chats: string[] = [];
+  const events: string[] = [];
+  const logs: Record<string, unknown>[] = [];
+  const io = {
+    chat: vi.fn(async (text: string) => {
+      chats.push(text);
+    }),
+    say: vi.fn(async (s: string) => {
+      said.push(s);
+      queued = 3;
+    }),
+    stopSpeaking: vi.fn(async () => {
+      queued = 0;
+      events.push("stop");
+    }),
+    speakingFor: vi.fn(async () => queued),
+    leave: vi.fn(async () => {
+      events.push("leave");
+    }),
+    ...(o.hand
+      ? {
+          raiseHand: vi.fn(async (up: boolean) => {
+            events.push(up ? "hand up" : "hand down");
+          }),
+        }
+      : {}),
+    react: vi.fn(async (e: string) => {
+      events.push("react " + e);
+    }),
+    isMuted: vi.fn(async () => o.muted ?? false),
+    screen: vi.fn(async () => o.screen ?? null),
+  };
+  const brain = {
+    call: vi.fn(async () => "Sales by month: 2026-11: 29 sales, €57.71"),
+    search: vi.fn(async () => [PRICING]),
+  };
+  const answerer = {
+    ask: vi.fn(async (_prompt: string, onText?: (t: string) => void) => {
+      if (o.answerError) return { text: o.answerError, isError: true, ms: 10, firstTextMs: 0 };
+      const a = o.answer ?? "We sold 29 reports in November. Most were the €1.99 start.";
+      onText?.(a);
+      return { text: a, isError: false, ms: 10, firstTextMs: 5 };
+    }),
+  };
+  const checker = {
+    ask: vi.fn(async () => ({ text: o.check ?? "{}", isError: false, ms: 10, firstTextMs: 5 })),
+  };
+  const deep = {
+    ask: vi.fn(async () => ({ text: o.deep ?? "{}", isError: false, ms: 10, firstTextMs: 5 })),
+  };
+  const agent = createAgent({
+    io,
+    brain,
+    answerer,
+    checker,
+    deep: o.deep === undefined ? undefined : deep,
+    today: () => "2026-12-15",
+    mode: o.mode ?? "answer",
+    names: ["jarvis"],
+    selfLabels: ["You", "Jarvis (AI)"],
+    now: () => t,
+    endsAt: o.endsAt,
+    preferences: o.preferences,
+    writeback: o.writeback,
+    work: o.work,
+    eot: o.eot,
+    log: (e: Record<string, unknown>) => {
+      logs.push(e);
+    },
+    mutedKinds: o.mutedKinds,
+    onFeedback: o.onFeedback,
+  });
+  return {
+    io,
+    brain,
+    answerer,
+    checker,
+    deep,
+    said,
+    chats,
+    events,
+    logs,
+    caption: (id: string, speaker: string, text: string) =>
+      agent.onCaptions([{ id, speaker, text }], t),
+    advance: async (ms: number) => {
+      const end = t + ms;
+      while (t < end) {
+        t += 250;
+        await agent.tick();
+        await agent.idle();
+      }
+    },
+    stopTalking: () => {
+      queued = 0;
+    },
+    chatIn: (sender: string, text: string) => agent.onChat(sender, text),
+    prime: (brief: string, commitments?: Parameters<typeof agent.prime>[1]) =>
+      agent.prime(brief, commitments),
+    agenda: (topic: string, brief: string) => agent.agenda(topic, brief),
+  };
+}
+
+const CONTRADICTION = JSON.stringify({
+  contradiction: true,
+  correction: "Small correction: Pricing 3.0 started on 6 October.",
+  quote: "arms A3/B3 from 2026-10-06",
+  source: "decision/d1",
+  keys: ["6 October", "October 6"],
+  confidence: 0.9,
+});
+
+describe("meet agent: answers when its name is said", () => {
+  it("answers aloud with the brain's facts and posts the sources in the chat", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.brain.search).toHaveBeenCalledWith("how many reports did we sell in November?");
+    const prompt = h.answerer.ask.mock.calls[0]![0];
+    expect(prompt).toContain("Mark asks you: how many reports did we sell in November?");
+    expect(prompt).toContain("Pricing 3.0: arms A3/B3");
+    expect(h.said).toEqual(["We sold 29 reports in November.", "Most were the €1.99 start."]);
+    expect(h.chats.at(-1)).toContain("Sources: decision/d1");
+  });
+
+  it("stays silent when nobody says its name", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "We sold 29 reports in November");
+    await h.advance(2000);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    expect(h.said).toEqual([]);
+  });
+
+  it("answers only in the chat in quiet mode", async () => {
+    const h = harness({ mode: "quiet" });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell?");
+    await h.advance(2000);
+    expect(h.said).toEqual([]);
+    expect(h.chats.at(-1)).toContain("We sold 29 reports in November.");
+  });
+
+  it("asks back when it only hears its name, then answers the next sentence", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis?");
+    await h.advance(1500);
+    expect(h.said).toEqual(["Yes?"]);
+    h.stopTalking();
+    h.caption("b2", "Mark", "how many reports did we sell?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops talking when someone talks over it", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.caption("b2", "Eman", "wait, that is not right");
+    await h.advance(750);
+    expect(h.events).toContain("stop");
+  });
+
+  it("pauses and resumes on command", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, stop.");
+    await h.advance(1500);
+    expect(h.chats.at(-1)).toMatch(/Paused/);
+    h.caption("b2", "Mark", "Jarvis, how many reports did we sell?");
+    await h.advance(1500);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    h.caption("b3", "Mark", "Jarvis resume");
+    await h.advance(1500);
+    // asked again, so it reaches the captions as speech does, a few words at a time (a block that
+    // arrives whole with words already heard is Meet re-showing old text)
+    h.caption("b4", "Mark", "Jarvis, how many");
+    await h.advance(300);
+    h.caption("b4", "Mark", "Jarvis, how many reports did we sell?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not answer again when Meet redraws its captions under new ids (15 Dec)", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    // someone starts presenting: the caption box comes back, the same words under a new id
+    h.caption("b2", "Mark", "Jarvis, how many reports did we sell?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("hears one question redrawn mid-sentence once, whole", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports");
+    await h.advance(200);
+    h.caption("b2", "Mark", "Jarvis, how many reports did we sell last month?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(h.answerer.ask.mock.calls[0])).toContain("did we sell last month");
+    expect(JSON.stringify(h.answerer.ask.mock.calls[0])).not.toMatch(/reports,? jarvis/i);
+  });
+
+  it("leaves the call when asked", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, please leave the call");
+    await h.advance(1500);
+    expect(h.events).toContain("leave");
+  });
+});
+
+describe("meet agent: corrects a wrong fact, carefully", () => {
+  it("says the correction after the group had two turns and a pause", async () => {
+    const h = harness({ mode: "correct", check: CONTRADICTION });
+    h.caption("b1", "Mark", "Pricing 3.0 started on 16 October I think");
+    await h.advance(1500);
+    expect(h.checker.ask).toHaveBeenCalled();
+    h.caption("b2", "Eman", "okay");
+    await h.advance(1200);
+    h.caption("b3", "Mark", "next topic please");
+    await h.advance(1200);
+    expect(h.said).toEqual([]);
+    await h.advance(2500);
+    expect(h.said).toEqual(["Small correction: Pricing 3.0 started on 6 October."]);
+    expect(h.chats.at(-1)).toContain('"arms A3/B3 from 2026-10-06" (decision/d1)');
+  });
+
+  it("stays silent when the group fixes it first", async () => {
+    const h = harness({ mode: "correct", check: CONTRADICTION });
+    h.caption("b1", "Mark", "Pricing 3.0 started on 16 October I think");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "no, it was 6 October");
+    await h.advance(1200);
+    h.caption("b3", "Mark", "right, sorry");
+    await h.advance(4000);
+    expect(h.said).toEqual([]);
+  });
+
+  it("drops a correction whose quote is not in the brain's text", async () => {
+    const h = harness({
+      mode: "correct",
+      check: CONTRADICTION.replace("arms A3/B3 from 2026-10-06", "launched on 6 October 2026"),
+    });
+    h.caption("b1", "Mark", "Pricing 3.0 started on 16 October I think");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "okay");
+    await h.advance(1200);
+    h.caption("b3", "Mark", "next topic please");
+    await h.advance(4000);
+    expect(h.said).toEqual([]);
+  });
+
+  it("only checks in correct and suggest mode", async () => {
+    const h = harness({ mode: "answer", check: CONTRADICTION });
+    h.caption("b1", "Mark", "Pricing 3.0 started on 16 October I think");
+    await h.advance(1500);
+    expect(h.checker.ask).not.toHaveBeenCalled();
+  });
+});
+
+const CHALLENGE = JSON.stringify({
+  challenge: true,
+  point:
+    "One thought: the A3 and B3 lists ran 50/50 from 6 October, so test the copy before cutting the price again.",
+  quote: "arms A3/B3 from 2026-10-06",
+  source: "decision/d1",
+  confidence: 0.9,
+});
+
+describe("meet agent: challenges a proposal like a CEO would", () => {
+  it("says a better option out loud, with the evidence in the chat, after one more turn and a pause", async () => {
+    const h = harness({
+      mode: "correct",
+      check: JSON.stringify({ kind: "proposal", query: "pricing test results", keys: [] }),
+      deep: CHALLENGE,
+    });
+    h.caption("b1", "Mark", "I think we should just cut the price to 2.99 for everyone");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "hmm maybe");
+    await h.advance(1200);
+    await h.advance(2500);
+    expect(h.said).toEqual([
+      "One thought: the A3 and B3 lists ran 50/50 from 6 October, so test the copy before cutting the price again.",
+    ]);
+    expect(h.chats.at(-1)).toContain("Suggestion:");
+    expect(h.chats.at(-1)).toContain('"arms A3/B3 from 2026-10-06" (decision/d1)');
+  });
+
+  it("stays quiet when the records give no evidence", async () => {
+    const h = harness({
+      mode: "correct",
+      check: JSON.stringify({ kind: "proposal", query: "q", keys: [] }),
+      deep: JSON.stringify({ challenge: false, confidence: 0.2 }),
+    });
+    h.caption("b1", "Mark", "I think we should just cut the price to 2.99 for everyone");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "hmm maybe");
+    await h.advance(4000);
+    expect(h.said).toEqual([]);
+  });
+
+  it("keeps a correction only when the stronger model agrees", async () => {
+    const h = harness({
+      mode: "correct",
+      check: CONTRADICTION,
+      deep: JSON.stringify({ contradiction: false, confidence: 0.2 }),
+    });
+    h.caption("b1", "Mark", "Pricing 3.0 started on 16 October I think");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "okay");
+    await h.advance(1200);
+    h.caption("b3", "Mark", "next topic please");
+    await h.advance(4000);
+    expect(h.said).toEqual([]);
+  });
+});
+
+describe("meet agent: exact numbers", () => {
+  it("asks the dashboard numbers for the period in the question", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.brain.call).toHaveBeenCalledWith("get_business_numbers", {
+      since: "2026-11-01",
+      until: "2026-11-30",
+    });
+    expect(h.answerer.ask.mock.calls[0]![0]).toContain("29 sales, €57.71");
+  });
+});
+
+describe("meet agent: holds a conversation like a colleague", () => {
+  it("answers a follow-up from the same person without the name", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.stopTalking();
+    h.caption("b2", "Mark", "And why was that so low?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(2);
+    expect(h.answerer.ask.mock.calls[1]![0]).toContain("Mark asks you: And why was that so low?");
+  });
+
+  it("leaves a question to a colleague alone, and stops at thanks", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.stopTalking();
+    h.caption("b2", "Mark", "Eman, what do you think about that?");
+    await h.advance(1500);
+    h.caption("b3", "Mark", "ok thanks");
+    await h.advance(1500);
+    h.caption("b4", "Mark", "what about the newsletter?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not treat a new statement as a question", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.stopTalking();
+    h.caption("b2", "Mark", "okay so next we need to discuss the newsletter");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("meet agent: writes in the chat when asked", () => {
+  it("says it will post, then writes the fuller answer in the chat", async () => {
+    const h = harness({ answer: "- November: 29 sales, €57.71\n- December so far: 17 sales" });
+    h.caption("b1", "Mark", "Jarvis, can you send the November numbers in the chat?");
+    await h.advance(2000);
+    expect(h.said).toEqual(["Sure, I'll put it in the chat."]);
+    expect(h.answerer.ask.mock.calls[0]![0]).toContain("written in the meeting chat");
+    expect(h.chats.join("\n")).toContain("- November: 29 sales, €57.71");
+  });
+
+  it("splits a long written answer into messages the chat accepts", async () => {
+    const long = Array.from({ length: 30 }, (_, i) => "- point " + i + ": " + "x".repeat(40)).join(
+      "\n"
+    );
+    const h = harness({ answer: long });
+    h.caption("b1", "Mark", "Jarvis, post the details in the chat please");
+    await h.advance(2000);
+    expect(h.chats.length).toBeGreaterThan(2);
+    expect(h.chats.every((c) => c.length <= 500)).toBe(true);
+    expect(h.chats.join("\n")).toContain("- point 29:");
+  });
+});
+
+describe("meet agent: manners", () => {
+  const plant = async (h: ReturnType<typeof harness>) => {
+    h.caption("b1", "Mark", "Pricing 3.0 started on 16 October I think");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "okay");
+    await h.advance(1200);
+    h.caption("b3", "Mark", "next topic please");
+    await h.advance(2500);
+  };
+
+  it("raises its hand before a spoken correction and speaks when given the floor", async () => {
+    const h = harness({ mode: "correct", check: CONTRADICTION, hand: true });
+    await plant(h);
+    expect(h.events).toContain("hand up");
+    expect(h.said).toEqual([]);
+    h.caption("b4", "Mark", "Jarvis, go ahead");
+    await h.advance(1500);
+    expect(h.said).toEqual(["Small correction: Pricing 3.0 started on 6 October."]);
+    expect(h.events).toContain("hand down");
+  });
+
+  it("speaks after a pause when nobody gives the floor", async () => {
+    const h = harness({ mode: "correct", check: CONTRADICTION, hand: true });
+    await plant(h);
+    await h.advance(4000);
+    expect(h.said).toEqual(["Small correction: Pricing 3.0 started on 6 October."]);
+  });
+
+  it("answers in the chat when it is muted", async () => {
+    const h = harness({ muted: true });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.said).toEqual([]);
+    expect(h.chats.join("\n")).toContain("We sold 29 reports in November.");
+  });
+
+  it("repeats its last answer on request and reacts to thanks", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.stopTalking();
+    h.caption("b2", "Mark", "Jarvis, repeat that");
+    await h.advance(1500);
+    expect(h.said.filter((s) => s === "We sold 29 reports in November.")).toHaveLength(2);
+    h.stopTalking();
+    h.caption("b3", "Mark", "thanks");
+    await h.advance(1500);
+    expect(h.events).toContain("react 👍");
+  });
+});
+
+describe("meet agent: company records stay in the company", () => {
+  it("shares nothing when someone from outside is on the call", async () => {
+    const h = harness();
+    (h.io as unknown as { hasOutsiders: () => Promise<boolean> }).hasOutsiders = async () => true;
+    h.caption("b1", "Guest", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    expect(h.chats.at(-1)).toContain("outside LoveIQ");
+  });
+});
+
+describe("meet agent: timekeeping", () => {
+  it("says in the chat, once, when about 5 minutes are left", async () => {
+    const h = harness({ endsAt: 6 * 60_000 });
+    await h.advance(50_000);
+    expect(h.chats).toEqual([]);
+    await h.advance(20_000);
+    expect(h.chats).toEqual(["About 5 minutes left in this meeting."]);
+    await h.advance(30_000);
+    expect(h.chats).toHaveLength(1);
+  });
+});
+
+describe("meet agent: recap, follow-ups, preferences, context", () => {
+  it("posts a recap in the chat when asked, and says where it is", async () => {
+    const h = harness({
+      answer: "Decided: test the €3.99 price. Eman drafts the email by Friday.",
+    });
+    h.caption("b1", "Mark", "Let's test the 3.99 price next week");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "Okay, and I will draft the email by Friday");
+    await h.advance(1500);
+    h.caption("b3", "Mark", "Jarvis, recap");
+    await h.advance(2000);
+    expect(String(h.answerer.ask.mock.calls.at(-1)?.[0])).toContain(
+      "Mark: Let's test the 3.99 price next week"
+    );
+    expect(h.chats.join("\n")).toContain("Decided: test the €3.99 price.");
+    expect(h.said).toContain("I've put a recap in the chat.");
+  });
+
+  it("posts a recap a minute before the meeting ends", async () => {
+    const h = harness({ endsAt: 3 * 60_000, answer: "Recap: nothing decided yet." });
+    for (let i = 0; i < 10; i++) {
+      h.caption("r" + i, i % 2 ? "Mark" : "Eman", "point number " + i + " about the pricing plan");
+      await h.advance(1200);
+    }
+    await h.advance(3 * 60_000 - 12_000 - 2_000);
+    expect(h.chats).toContain("Recap: nothing decided yet.");
+  });
+
+  it("answers a follow-up from someone else while the conversation is going", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.stopTalking();
+    h.caption("b2", "Eman", "And what about October?");
+    await h.advance(2000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers the way each person likes", async () => {
+    const h = harness({ preferences: { Mark: "One sentence, numbers first." } });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(String(h.answerer.ask.mock.calls[0]?.[0])).toContain("One sentence, numbers first.");
+  });
+
+  it("searches with what was just said when the question points back to it", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "We launched Pricing 3.0 in October");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "Jarvis, how much did it make?");
+    await h.advance(2000);
+    expect(String(h.brain.search.mock.calls.at(-1)?.[0])).toContain("Pricing 3.0");
+  });
+});
+
+describe("meet agent: checks its own numbers", () => {
+  const REPORT_16 =
+    'Checked 3 figures and 0 quotes against 1 source.\n\nNOT IN THE CITED SOURCES. Correct these:\n- "Pricing 3.0 started on 16 October, and we sold 29 reports in November.": 16; 29 are not in decision/d1';
+  it("flags a figure it can't find in the records it used", async () => {
+    const h = harness({
+      answer: "Pricing 3.0 started on 16 October, and we sold 29 reports in November.",
+    });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "check_answer" ? REPORT_16 : "Sales by month: 2026-11: 29 sales, €57.71") as never);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    const call = h.brain.call.mock.calls.find((c: unknown[]) => c[0] === "check_answer") as
+      unknown[] | undefined;
+    expect(call?.[1]).toMatchObject({ sources: ["decision/d1"] });
+    expect(h.chats.at(-1)).toBe(
+      "Checking my numbers: I couldn't find 16 in the records I used, so treat it as unconfirmed."
+    );
+  });
+
+  it("stays quiet when every figure checks out", async () => {
+    const h = harness();
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "check_answer"
+        ? "Checked 2 figures and 0 quotes against 1 source."
+        : "Sales by month: 2026-11: 29 sales, €57.71") as never);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.chats.join("\n")).not.toContain("Checking my numbers");
+  });
+});
+
+describe("meet agent: decisions, tasks and research, only when write-back is on", () => {
+  const writes = (h: ReturnType<typeof harness>) =>
+    h.brain.call.mock.calls.filter((c: unknown[]) =>
+      ["record_decision", "write_to_notion", "queue_research"].includes(c[0] as string)
+    ) as unknown[][];
+
+  it("saves nothing while write-back is off, and says so", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, note that as a decision: we test 3.99 next week");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([]);
+    expect(h.chats.at(-1)).toBe("Saving decisions and tasks is switched off for now.");
+  });
+
+  it("records a decision in the brain and confirms it in the chat", async () => {
+    const h = harness({ writeback: true });
+    h.caption("b1", "Mark", "Jarvis, note that as a decision: we test 3.99 next week");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([
+      ["record_decision", { decision: "we test 3.99 next week", actor: "Mark" }],
+    ]);
+    expect(h.chats.at(-1)).toBe("Recorded as a decision: we test 3.99 next week");
+  });
+
+  it("adds a task to the team's Board backlog for the person named", async () => {
+    const h = harness({ writeback: true });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "write_to_notion"
+        ? "Created in Board: draft the price email\nhttps://app.notion.com/p/t1\nid: t1"
+        : "") as never);
+    h.caption("b1", "Mark", "Jarvis, add a task for Eman: draft the price email");
+    await h.advance(2000);
+    const [call] = writes(h);
+    expect(call?.[0]).toBe("write_to_notion");
+    // two databases are called "Board", so a name alone was refused (19 Dec)
+    expect(call?.[1]).toMatchObject({
+      parent: BOARD,
+      title: "draft the price email",
+      properties: { Status: "Backlog" },
+    });
+    expect(h.chats.at(-1)).toBe(
+      "Added to the Board: draft the price email (for Eman). https://app.notion.com/p/t1"
+    );
+  });
+
+  it("says so when Notion refuses a task, instead of saying it was added", async () => {
+    const h = harness({ writeback: true });
+    h.brain.call.mockImplementation((async (name: string) => {
+      if (name === "write_to_notion") throw new Error('More than one database is called "Board".');
+      return "";
+    }) as never);
+    h.caption("b1", "Mark", "Jarvis, add a task for Eman: draft the price email");
+    await h.advance(2000);
+    expect(h.chats.at(-1)).toBe(
+      "I couldn't add that to the Board, so it's only here: draft the price email (for Eman)."
+    );
+  });
+
+  it("hands a question the brain can't answer to the Night Shift", async () => {
+    const h = harness({ writeback: true, answer: "I couldn't find that in our records." });
+    h.brain.search.mockResolvedValue([] as never);
+    h.caption("b1", "Mark", "Jarvis, what did the Lisbon partner say about the launch?");
+    await h.advance(2000);
+    expect(writes(h)[0]?.[0]).toBe("queue_research");
+    expect(writes(h)[0]?.[1]).toMatchObject({
+      question: "what did the Lisbon partner say about the launch?",
+      asked_by: "Mark",
+    });
+    expect(h.chats.at(-1)).toContain("Night Shift");
+  });
+});
+
+describe("meet agent: typed chat questions", () => {
+  it("answers a chat message that names it, in the chat, without speaking", async () => {
+    const h = harness();
+    h.chatIn("Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.said).toEqual([]);
+    expect(h.chats.join("\n")).toContain("We sold 29 reports in November.");
+    expect(String(h.answerer.ask.mock.calls[0]?.[0])).toContain("written in the meeting chat");
+  });
+
+  it("ignores chat that does not name it, and its own messages", async () => {
+    const h = harness();
+    h.chatIn("Mark", "running 2 minutes late");
+    h.chatIn("You", "Jarvis, hello there");
+    await h.advance(2000);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: promises at the right moment", () => {
+  it("reminds the group of an open promise when its topic comes up", async () => {
+    const h = harness({ mode: "correct" });
+    await h.prime("", [
+      {
+        key: "k1",
+        owner: "Alex Example",
+        day: "2026-12-14",
+        meeting: "Weekly sync",
+        text: "Review the pre-survey wizard test in the test repository",
+      },
+    ]);
+    h.caption("b1", "Sam", "Alex, where are we with the wizard test results?");
+    await h.advance(1500);
+    h.caption("b2", "Alex", "Still looking at it");
+    await h.advance(4000);
+    expect(h.chats.join("\n")).toContain(
+      "Reminder: Alex said on 2026-12-14 they'd review the pre-survey wizard test in the test repository."
+    );
+  });
+});
+
+describe("meet agent: reads the shared screen when asked about it", () => {
+  it("sends a picture of the shared screen with a question about it", async () => {
+    const h = harness({ screen: "SCREENSHOT" });
+    h.caption("b1", "Mark", "Jarvis, is the number on this slide right?");
+    await h.advance(2000);
+    const [prompt, , images] = h.answerer.ask.mock.calls[0] as unknown as [
+      string,
+      unknown,
+      string[],
+    ];
+    expect(images).toEqual(["SCREENSHOT"]);
+    expect(prompt).toContain("THE SHARED SCREEN");
+  });
+
+  it("does not look at the screen for other questions", async () => {
+    const h = harness({ screen: "SCREENSHOT" });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.io.screen).not.toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: digs deeper after a thin answer", () => {
+  it("posts a better answer in the chat when the first one had little to go on", async () => {
+    const h = harness({
+      deep: "Since October, 41 reports were sold, most at €1.99 (dashboard, 1 Oct to 30 Nov).",
+    });
+    h.brain.search.mockResolvedValueOnce([] as never);
+    h.caption("b1", "Mark", "Jarvis, why did sales jump after the October price change?");
+    await h.advance(3000);
+    expect(String(h.deep.ask.mock.calls.at(-1)?.[0])).toContain("why did sales jump");
+    expect(h.chats.at(-1)).toContain(
+      "More on Mark's question: Since October, 41 reports were sold"
+    );
+  });
+
+  it("stays quiet when the deeper look finds nothing new", async () => {
+    const h = harness({ deep: "NOTHING_NEW" });
+    h.brain.search.mockResolvedValueOnce([] as never);
+    h.caption("b1", "Mark", "Jarvis, why did sales jump after the October price change?");
+    await h.advance(3000);
+    expect(h.chats.join("\n")).not.toContain("More on");
+  });
+});
+
+describe("meet agent: searches the whole question", () => {
+  it("searches again when the question grew after the early search", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell");
+    await h.advance(250);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell last month?");
+    await h.advance(2000);
+    const queries = h.brain.search.mock.calls.map((c: unknown[]) => String(c[0]));
+    expect(queries.at(-1)).toContain("last month");
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("meet agent: client-safe with guests on the call", () => {
+  const withGuests = () => {
+    const h = harness();
+    (h.io as unknown as { hasOutsiders: () => Promise<boolean> }).hasOutsiders = async () => true;
+    return h;
+  };
+  it("answers a general question from general knowledge, with no company records", async () => {
+    const h = withGuests();
+    h.caption("b1", "Guest", "Jarvis, what is a good sample size for an A/B test?");
+    await h.advance(2000);
+    // an early search may run while they speak, but no record reaches the answer
+    const prompt = String(h.answerer.ask.mock.calls[0]?.[0]);
+    expect(prompt).toContain("(nothing found)");
+    expect(prompt).toContain("Guests from outside the company");
+  });
+  it("still keeps company questions to itself", async () => {
+    const h = withGuests();
+    h.caption("b1", "Guest", "Jarvis, how many reports did LoveIQ sell?");
+    await h.advance(2000);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    expect(h.chats.at(-1)).toContain("outside LoveIQ");
+  });
+});
+
+describe("meet agent: waits for a gap before speaking", () => {
+  it("keeps to the chat when someone else is still talking", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(250);
+    h.caption("b2", "Eman", "yeah I remember that one from the call");
+    await h.advance(2000);
+    expect(h.said).toEqual([]);
+    expect(h.chats.join("\n")).toContain("We sold 29 reports in November.");
+  }, 10_000);
+});
+
+describe("meet agent: learns when to speak up", () => {
+  const plant = async (h: ReturnType<typeof harness>) => {
+    h.caption("b1", "Mark", "Pricing 3.0 started on 16 October I think");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "okay");
+    await h.advance(1200);
+    h.caption("b3", "Mark", "next topic please");
+    await h.advance(2500);
+  };
+  it("notes how people take a correction", async () => {
+    const onFeedback = vi.fn();
+    const h = harness({ mode: "correct", check: CONTRADICTION, onFeedback });
+    await plant(h);
+    expect(h.said).toEqual(["Small correction: Pricing 3.0 started on 6 October."]);
+    h.caption("b4", "Mark", "good catch, thanks");
+    await h.advance(1500);
+    expect(onFeedback).toHaveBeenCalledWith("correction", 1);
+  });
+  it("stays quiet on a kind of remark the team keeps waving off", async () => {
+    const h = harness({ mode: "correct", check: CONTRADICTION, mutedKinds: ["correction"] });
+    await plant(h);
+    expect(h.said).toEqual([]);
+    expect(h.chats.join("\n")).not.toContain("Correction");
+  });
+});
+
+describe("meet agent: what-if questions", () => {
+  it("answers from past experiments as an estimate, then posts a fuller look", async () => {
+    const h = harness({
+      deep: "Likely fewer buyers but more revenue: Pricing 3.0 (Oct) showed +12% revenue at a higher price.",
+    });
+    h.caption("b1", "Mark", "Jarvis, what if we raised the price to 4.99?");
+    await h.advance(3000);
+    expect(String(h.answerer.ask.mock.calls[0]?.[0])).toContain("WHAT-IF");
+    expect(h.brain.search).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ sources: expect.arrayContaining(["decision"]) })
+    );
+    expect(h.chats.at(-1)).toContain("What-if for Mark, in more detail:");
+  });
+});
+
+describe("meet follow-ups: drafts after the call", () => {
+  it("asks for each person's tasks and a draft, from what was said only", () => {
+    const p = followUpPrompt("Mark: I'll send the price email by Friday");
+    expect(p).toContain("Mark: I'll send the price email by Friday");
+    expect(p).toContain("Draft:");
+    expect(p).toContain("NONE");
+  });
+});
+
+describe("meet agent: out of Claude usage", () => {
+  it("says once when it is back, then stays quiet instead of failing every question", async () => {
+    const h = harness({
+      answerError: "You've hit your 5-hour limit · resets 3:20pm (Europe/Sarajevo)",
+    });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.chats.at(-1)).toBe(
+      "I've reached my usage limit for now (back at 3:20pm), so I'll stay quiet until then."
+    );
+    h.caption("b2", "Eman", "Jarvis, and in October?");
+    await h.advance(2000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("meet agent: the call's to-dos and decisions, after a yes", () => {
+  const TODOS = JSON.stringify({
+    todos: [{ owner: "Eman", task: "Draft the 3.99 price email" }],
+    decisions: [{ decision: "We test the 3.99 price next week.", by: "Mark" }],
+  });
+  const writes = (h: ReturnType<typeof harness>) =>
+    h.brain.call.mock.calls.filter((c: unknown[]) =>
+      ["record_decision", "write_to_notion", "queue_research"].includes(c[0] as string)
+    ) as unknown[][];
+  const endOfCall = async (h: ReturnType<typeof harness>) => {
+    h.answerer.ask.mockImplementation((async (p: string, onText?: (t: string) => void) => {
+      const text = p.includes("Reply with JSON only") ? TODOS : "Recap: test 3.99 next week.";
+      onText?.(text);
+      return { text, isError: false, ms: 10, firstTextMs: 5 };
+    }) as never);
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "write_to_notion"
+        ? "Created in Board: Draft the 3.99 price email\nhttps://app.notion.com/p/t1\nid: t1"
+        : "Recorded.") as never);
+    for (let i = 0; i < 10; i++) {
+      h.caption(
+        "r" + i,
+        i % 2 ? "Mark" : "Eman",
+        "point number " + i + " about the 3.99 price test"
+      );
+      await h.advance(1200);
+    }
+    await h.advance(3 * 60_000 - 12_000 - 2_000);
+  };
+
+  it("lists them in the chat after the end recap, and adds nothing yet", async () => {
+    const h = harness({ writeback: true, endsAt: 3 * 60_000 });
+    await endOfCall(h);
+    const chat = h.chats.join("\n");
+    expect(chat).toContain("1. Eman: Draft the 3.99 price email");
+    expect(chat).toContain("- We test the 3.99 price next week.");
+    expect(writes(h)).toEqual([]);
+  });
+
+  it("adds the to-dos to the Board and records the decisions on a yes", async () => {
+    const h = harness({ writeback: true, endsAt: 3 * 60_000 });
+    await endOfCall(h);
+    h.caption("y1", "Mark", "Yes, go ahead");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([
+      [
+        "write_to_notion",
+        {
+          parent: BOARD,
+          title: "Draft the 3.99 price email",
+          content: "For Eman. Agreed in a call on 2026-12-15.",
+          properties: { Status: "Backlog" },
+        },
+      ],
+      ["record_decision", { decision: "We test the 3.99 price next week.", actor: "Mark" }],
+    ]);
+    expect(h.chats.at(-1)).toContain("https://app.notion.com/p/t1");
+  });
+
+  it("adds nothing on a no", async () => {
+    const h = harness({ writeback: true, endsAt: 3 * 60_000 });
+    await endOfCall(h);
+    h.caption("n1", "Mark", "No thanks");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([]);
+    expect(h.chats.at(-1)).toBe("Okay, I'll leave them.");
+  });
+});
+
+describe("meet agent: open promises from earlier meetings", () => {
+  const promise = (owner: string, text: string, status = "not on the board") => ({
+    key: owner + text,
+    owner,
+    day: "2026-12-16",
+    meeting: "LoveIQ Sync",
+    text,
+    status,
+  });
+
+  it("lists the open promises of the people here in the chat, once, 90 s in", async () => {
+    const h = harness();
+    await h.prime("", [
+      promise("Mark Oldenburg", "Brief the Novu talent boards: by the end of today."),
+      promise(
+        "Mark Oldenburg",
+        "Review the landing page: in the master file.",
+        'board: "Landing Page 3.0" (Hana-WIP) https://app.notion.com/p/abc'
+      ),
+      promise("Zoe Example", "Send the deck: today."),
+    ]);
+    h.caption("b1", "Mark Oldenburg", "Morning everyone, let's start with the landing page.");
+    await h.advance(60_000);
+    expect(h.chats.join("\n")).not.toContain("Open from earlier meetings");
+    await h.advance(35_000);
+    const chat = h.chats.join("\n");
+    expect(chat).toContain(
+      "- Mark, 16 Dec (LoveIQ Sync): Brief the Novu talent boards. Not on the Board."
+    );
+    expect(chat).toContain(
+      '- Mark, 16 Dec (LoveIQ Sync): Review the landing page. On the Board: "Landing Page 3.0" (Hana-WIP).'
+    );
+    expect(chat).not.toContain("Zoe");
+    await h.advance(120_000);
+    expect(h.chats.filter((c) => c.startsWith("Open from earlier meetings")).length).toBe(1);
+  });
+});
+
+describe("meet agent: a suggested agenda as a scheduled meeting starts", () => {
+  it("posts the items it finds, from the Board's To discuss items and the brief", async () => {
+    const h = harness({
+      answer:
+        "- Personal update (Mark)\n- Recruiting update (Eman)\n- Landing page 3.0 review (Hana)",
+    });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "search_company_context"
+        ? "Notion task: Recruiting Update\nStatus: To discuss"
+        : "") as never);
+    await h.agenda("LoveIQ Sync", "OPEN NEXT STEPS FROM MEETINGS: ...");
+    expect(h.brain.call).toHaveBeenCalledWith(
+      "search_company_context",
+      expect.objectContaining({ query: "LoveIQ Sync", meta: { status: "To discuss" } })
+    );
+    expect(h.chats.at(-1)).toBe(
+      "Suggested agenda for LoveIQ Sync:\n1. Personal update (Mark)\n2. Recruiting update (Eman)\n3. Landing page 3.0 review (Hana)"
+    );
+  });
+
+  it("posts nothing when the records have nothing for the meeting", async () => {
+    const h = harness({ answer: "NONE" });
+    await h.agenda("LoveIQ Sync", "");
+    expect(h.chats).toEqual([]);
+  });
+});
+
+describe("meet agent: what's said becomes a pull request, after a yes", () => {
+  it("offers a pull request for a small fix it is asked for, and starts it on a yes", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, fix the typo in the pricing section on the landing page");
+    await h.advance(2000);
+    expect([...h.said, ...h.chats].join(" ")).toContain("Shall I open a pull request");
+    expect(work).not.toHaveBeenCalled();
+    h.caption("b2", "Mark", "Yes please");
+    await h.advance(2000);
+    expect(work).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: "fix the typo in the pricing section on the landing page",
+        speaker: "Mark",
+      })
+    );
+  });
+
+  it("does nothing on a no", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, open a pull request to rename the footer link");
+    await h.advance(2000);
+    h.caption("b2", "Mark", "No, not now");
+    await h.advance(2000);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it("answers as usual when pull requests are off", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, fix the typo in the pricing section on the landing page");
+    await h.advance(2000);
+    expect([...h.said, ...h.chats].join(" ")).not.toContain("pull request");
+    expect(h.answerer.ask).toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: the end-of-turn model, in shadow", () => {
+  it("scores each finished turn with the turns before it, logs the score, and changes nothing", async () => {
+    const eot = vi.fn(async () => 0.93);
+    const h = harness({ eot });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(eot).toHaveBeenCalledWith(
+      "Jarvis, how many reports did we sell in November?",
+      expect.any(Array)
+    );
+    expect(h.logs).toContainEqual(expect.objectContaining({ type: "eot", score: 0.93 }));
+    expect(h.answerer.ask).toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: a yes is a yes (review, 19 Dec)", () => {
+  const TODOS = JSON.stringify({
+    todos: [{ owner: "Eman", task: "Draft the 3.99 price email" }],
+    decisions: [{ decision: "We test the 3.99 price next week.", by: "Mark" }],
+  });
+  const writes = (h: ReturnType<typeof harness>) =>
+    h.brain.call.mock.calls.filter((c: unknown[]) =>
+      ["record_decision", "write_to_notion"].includes(c[0] as string)
+    ) as unknown[][];
+  const offer = async (h: ReturnType<typeof harness>) => {
+    h.answerer.ask.mockImplementation((async (p: string, onText?: (t: string) => void) => {
+      const text = p.includes("Reply with JSON only") ? TODOS : "Recap: test 3.99 next week.";
+      onText?.(text);
+      return { text, isError: false, ms: 10, firstTextMs: 5 };
+    }) as never);
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "write_to_notion"
+        ? "Created in Board: x\nhttps://app.notion.com/p/t1\nid: t1"
+        : "Recorded.") as never);
+    for (let i = 0; i < 4; i++) {
+      h.caption(
+        "r" + i,
+        i % 2 ? "Mark" : "Eman",
+        "point number " + i + " about the 3.99 price test"
+      );
+      await h.advance(1200);
+    }
+    h.caption("rq", "Mark", "Jarvis, recap");
+    await h.advance(3000);
+  };
+
+  it("does not take a remark that starts with okay for a yes", async () => {
+    const h = harness({ writeback: true });
+    await offer(h);
+    h.caption("y1", "Mark", "Okay, thanks everyone, see you Monday");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([]);
+  });
+
+  it("takes a yes said with the name, and 'Jarvis, add them'", async () => {
+    for (const yes of ["Yes, Jarvis.", "Jarvis, add them"]) {
+      const h = harness({ writeback: true });
+      await offer(h);
+      h.caption("y1", "Mark", yes);
+      await h.advance(2000);
+      expect(writes(h).length).toBe(2);
+    }
+  });
+
+  it("offers no pull request for a question about a fix", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, when did we fix the bug in the survey?");
+    await h.advance(2000);
+    expect([...h.said, ...h.chats].join(" ")).not.toContain("pull request");
+  });
+
+  it("starts no pull request on a yes said before the question is asked", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, fix the typo in the pricing section on the landing page");
+    h.caption("b2", "Mark", "Yeah, the one in the hero");
+    await h.advance(3000);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it("posts no agenda when the model says NONE.", async () => {
+    const h = harness({ answer: "NONE." });
+    await h.agenda("LoveIQ Sync", "");
+    expect(h.chats).toEqual([]);
+  });
+});

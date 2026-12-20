@@ -229,11 +229,19 @@ export function badge(style: string, content: string): string {
 
 function stepDisc(state: StepState, n: number): string {
   const base = `width:36px; height:36px; border-radius:9999px; text-align:center; vertical-align:middle; font-family:${SERIF}; font-size:16px; font-weight:600; line-height:36px;`;
-  if (state === "done")
-    return `<td width="36" style="${base} background-color:${C.doneDisc}; color:#ffffff;">&#10003;</td>`;
-  if (state === "next")
-    return `<td width="36" style="${base} width:32px; height:32px; line-height:32px; border:2px solid ${C.pink}; background-color:#fcf9ff; color:#3a2a55;">${n}</td>`;
-  return `<td width="36" style="${base} width:33px; height:33px; line-height:33px; border:1.5px solid ${C.doneDisc}; background-color:#ffffff; color:${C.muted};">${n}</td>`;
+  const disc =
+    state === "done"
+      ? badge(`${base} background-color:${C.doneDisc}; color:#ffffff;`, "&#10003;")
+      : state === "next"
+        ? badge(
+            `${base} width:32px; height:32px; line-height:32px; border:2px solid ${C.pink}; background-color:#fcf9ff; color:#3a2a55;`,
+            String(n)
+          )
+        : badge(
+            `${base} width:33px; height:33px; line-height:33px; border:1.5px solid ${C.doneDisc}; background-color:#ffffff; color:${C.muted};`,
+            String(n)
+          );
+  return `<td width="36" style="width:36px; vertical-align:middle;">${disc}</td>`;
 }
 
 function chipHtml(text: string, bg: string, ink: string): string {
@@ -313,8 +321,12 @@ export function minutesText(minutes: number): string {
   return minutes <= 1 ? "About a minute left" : `About ${minutes} minutes left`;
 }
 
-function gradientKicker(text: string): string {
-  return `<div style="font-family:${SANS}; font-size:12px; font-weight:800; letter-spacing:1px; text-transform:uppercase; line-height:16px; color:${C.pink}; background:${TEXT_GRADIENT}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">${e(text)}</div>`;
+/**
+ * `caps` keeps the archetype card's capitals as built; a new kicker is in sentence case, as
+ * eyebrows are on every new email (Mark, 14 Dec 2026).
+ */
+function gradientKicker(text: string, caps = true): string {
+  return `<div style="font-family:${SANS}; font-size:12px; font-weight:800; ${caps ? "letter-spacing:1px; text-transform:uppercase; " : ""}line-height:16px; color:${C.pink}; background:${TEXT_GRADIENT}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">${e(text)}</div>`;
 }
 
 /**
@@ -520,7 +532,7 @@ export function pricePanel({ kicker, line, was, now, chip }: PricePanel): string
   <tr><td class="panel-pad" style="padding:24px 28px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
       <td class="stack" valign="middle" style="vertical-align:middle; padding-right:20px;">
-        ${gradientKicker(kicker)}
+        ${gradientKicker(kicker, false)}
         <div style="height:6px; line-height:6px; font-size:0;">&nbsp;</div>
         <div style="font-family:${SANS}; font-size:15px; line-height:22px; color:${C.body};">${e(line)}</div>
       </td>

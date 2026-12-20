@@ -1,0 +1,119 @@
+# features/meet
+
+Jarvis in Google Meet calls. A bot joins the call, listens through Meet's own captions,
+answers out loud when someone says "Jarvis", and in correct mode points out a misstated
+fact with a quote from the brain. Claude runs on the Team plan (the teamwork@ seat), not
+the API.
+
+## Run it
+
+```bash
+npx tsx scripts/jarvis-meet.ts https://meet.google.com/abc-defg-hij --mode answer
+```
+
+- `--mode`: `answer` (speaks when named), `correct` (also says corrections), `suggest`
+  (corrections in the chat), `quiet` (chat only). Change it in the call: "Jarvis, correct mode".
+- `--name` (default "Jarvis (AI)"), `--voice` (ElevenLabs voice id, default Sarah, an American female voice),
+  `--no-voice`, `--headless`, `--model` (default `haiku`).
+- Test speaker: `--name "Test Speaker" --say "Jarvis, how many reports did we sell?|Thanks"`
+  joins as a second bot and says the lines, to test without people.
+- In the call: "Jarvis, stop", "Jarvis, resume", "Jarvis, leave".
+
+Secrets stay out of the repo, in 0600 files under `~/.config/jarvis-meet/`:
+`claude-token` (from `claude setup-token` with the browser on teamwork@) and `brain-token`
+(the brain's shared `LOVEIQ_MCP_TOKEN`). The ElevenLabs key comes from
+`ELEVENLABS_API_KEY` or the macOS keychain item `elevenlabs-mcp`. Each call writes a
+JSON-lines log to `~/.local/share/jarvis-meet/`.
+
+## What belongs here
+
+- `server/meet-page.ts`, `server/page-script.ts`: Chrome through Playwright with fake media
+  devices and its own profile. Captions come in through the page script; speech goes out
+  through a WebAudio microphone. Google has no API for a participant that speaks (the Meet
+  Media API was receive-only and shuts on 15 Jan 2027).
+- `server/transcript.ts`: caption snapshots become finished turns (Meet rewrites and scrolls). Meet
+  fixes a sentence's last words only when its speaker talks again, often 20 s later: a rewritten last
+  word, or a lowercase ending of a sentence already said, is not new speech (19 Dec). A turn waits
+  while the call's audio says someone is still talking (`__jm.voice()`, WebRTC levels, when Meet
+  sends them), and 1.6 s when it stops on a word nobody ends on ("the", "to", "How's").
+- `server/eot.ts`: the end-of-turn model, anyreach-ai/semantic-turn-taking at `e3a3738` (Apache-2.0,
+  int8 ONNX), in shadow: each finished turn's score goes to the call's log as `eot`, so its thresholds
+  can be set on our own calls before it decides anything. It runs only on the Studio, which needs
+  `npm install onnxruntime-node @huggingface/transformers` in `~/jarvis-meet` and the model's files in
+  `~/.cache/jarvis-meet/eot/anyreach`. About 2 s to load, 0.1 to 0.3 s a turn.
+- `server/addressing.ts`: is the bot being spoken to, and is it a command.
+- `server/policy.ts`: when a correction may be said: two turns for the group to fix it,
+  2 s of silence, 3 minutes between interruptions, at most 5 a call; stop after 0.5 s of
+  talk-over (rules from the Jarvis paper, arXiv 2610.07506).
+- `server/brain.ts`: the brain client, searching the same sources as the team's Jarvis.
+- `server/claude.ts`: one live `claude -p` stream-json session per call.
+- `server/tts.ts`: ElevenLabs Flash, PCM stream; each clip is deleted from the history.
+- `server/agent.ts`: wires it together. `server/prompts.ts`: everything it says or asks.
+- `server/speakable.ts`: prices, percents, dates and our own words the way the voice says them.
+- `server/calendar.ts`: reads the bot's Google Calendar feed, repeating meetings included.
+- `server/runner.ts`: which of those meetings to join now; `scripts/jarvis-meet-runner.ts`
+  runs it every minute.
+- `server/occasions.ts`: a birthday or work-anniversary wish in someone's hello, from a private
+  file on the Studio (`~/.config/jarvis-meet/people.json`: name, birthday as MM-DD, first working
+  day), never this public repository. Never an age; never with guests.
+- `scripts/jarvis-meet-selftest.ts`: the daily test call (07:00 on the Studio) and the nightly full one
+  (03:30): small talk, a shared page, a draft on screen, the weather, a question typed in the chat,
+  and talking over Jarvis, which must stop. Its speaker is the bot's own account on a second device,
+  called Sam (`--own-account-as`), with faint room noise: with a digitally silent mic, Meet left out a
+  sentence's last word until more sound came. Each result goes to `selftest-history.jsonl`; the
+  runner shows a failure in AP, and a failed daily test as "stuck" for two hours (one #ops alert).
+- Write-back (`--write-back`, on for calls without guests): "Jarvis, add a task for …" goes to the
+  team's Board backlog, by id (two Notion databases are called "Board"), and the chat says so only
+  when Notion took it. After a recap, Jarvis lists the call's to-dos and decisions in the chat and
+  adds them after a yes from anyone.
+- `scripts/jarvis-work.ts` (`--work`, on when `runner.json` has `"work": true`, never with guests): "Jarvis,
+  fix the typo on the landing page" gets "Shall I open a pull request?", and after a yes Claude Code
+  makes the change in its own clone (`~/jarvis-work/loveiq`) with file tools only, no shell and no
+  network. The branch is pushed and a draft pull request opened only with `"workPush": true` and a
+  working `gh` login for Jarvis's own GitHub account; until then it stays on the Studio.
+
+## Measured
+
+15 Dec 2026, a replay with the real brain, Claude (Haiku 5.5, teamwork@) and ElevenLabs:
+the first sound came 2.7 to 4.3 s after the question's last word. Claude's first words came
+after about 0.5 s and the voice after 0.2 to 0.3 s. The brain search (1.5 to 3 s) starts
+while the question is still being said.
+
+19 Dec 2026, live self-test on the Studio (`turnGapMs` in each answer's log): from the end of
+the captions to the first sound, 0.92 s for a data question (a filler first), 1.31 s for small talk
+and 1.40 s for a follow-up. Meet's captions trail the voice by more, not measured.
+
+## Where it runs
+
+On the Mac Studio (same quality as a cloud server, no extra cost), as the background service
+`org.loveiq.jarvis-meet`. Every minute it reads the bot's calendar and joins the meetings the
+bot is invited to, from a minute before the start, but only meetings set up by the people in
+`~/.config/jarvis-meet/runner.json`. A line `jarvis: off` or `jarvis: quiet` in the invite
+changes that. `npx tsx scripts/jarvis-meet.ts --check` tests the voice, the brain, Claude and
+the Google sign-in without a call. Off switch: create `~/.config/jarvis-meet/paused`.
+
+## In AP
+
+AP-Analytics › Meet bot (`/admin/ap/meet-bot`) shows the calls it joined, how many questions it
+answered, how fast it started answering, its remarks and how they were taken. At the end of each
+call the bot sends those counts through the brain's `record_meet_call` tool (table
+`meet_bot_call`, counts and timings only). The page's switch is the system flag `meet_bot`: the
+runner asks `meet_bot_switch` before each call and joins nothing while it is off.
+What it is doing right now goes to `report_meet_status` (table `meet_bot_status`, one row): the runner
+says idle or paused every 5 minutes, a call says joining, then in a call every 2 minutes, or stuck
+(not let in, no captions, three crashes), which alerts #prod-alerts once. AP's "Right now" tile
+reads it, and shows "No signal" when the reports stop.
+
+## Not done yet
+
+- A live test in a real call.
+- Reading typed questions from the chat is built but unconfirmed: it depends on how Meet
+  marks chat messages, which only a live call shows.
+- An eval set from real meeting notes (the nightly bench uses typical questions).
+
+## Rules
+
+- Internal calls only until the legal basics are in place: a notice in the invite, the
+  spoken intro, Google's consent setting, a DPIA.
+- The Claude child process gets only the basic shell variables (path, home, user, language)
+  and the token. Never pass it other secrets.

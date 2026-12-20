@@ -8,6 +8,10 @@ vi.mock("@features/admin/server/supabase", () => ({
 
 import { buildSubmissionJourney, journeyFromPurchase } from "@features/attribution/server/journey";
 import { buildJourneyMessage } from "@features/attribution/server/slack-journey";
+import {
+  CONSENT_TERMS_VERSION,
+  CONSENT_TERMS_VERSION_SURVEY_2,
+} from "@features/survey/server/server";
 import { __resetStaffEmailRegexForTests } from "@shared/env/staff-email";
 // The grant's own constant: journey.ts keeps a copy (an import would be circular), and a
 // renamed source would otherwise read every feedback grant as a "€0 code".
@@ -115,6 +119,17 @@ describe("buildSubmissionJourney", () => {
   it("carries no tick when the row has none", async () => {
     route({ sub: [{ ...SUBMISSION, state_of_desire_opt_in_at: null }] });
     expect(await buildSubmissionJourney(1296)).not.toHaveProperty("stateOfDesireTicked");
+  });
+
+  // Survey 2.0's count, off the terms its run agreed to, so a message rebuilt on a later step
+  // still counts its 61 questions.
+  it("knows a Survey 2.0 run by the terms it agreed to, for every rebuild", async () => {
+    route({ sub: [{ ...SUBMISSION, terms_version: CONSENT_TERMS_VERSION_SURVEY_2 }] });
+    const journey = await buildSubmissionJourney(1296);
+    expect(queryFor("/survey_submission?")).toContain("terms_version");
+    expect(journey?.survey2).toBe(true);
+    route({ sub: [{ ...SUBMISSION, terms_version: CONSENT_TERMS_VERSION }] });
+    expect(await buildSubmissionJourney(1296)).not.toHaveProperty("survey2");
   });
 
   it("fetches its eight sources concurrently, not sequentially", async () => {
@@ -1371,7 +1386,12 @@ describe("Marcus's rail, 9 Dec 2026", () => {
 
     it("carries no checkout amount when neither a click nor a quote has one", async () => {
       route({
-        gateClicks: [{ metadata: { amount_cents: 0 } }, { metadata: { amount_cents: "399" } }],
+        gateClicks: [
+          { metadata: { amount_cents: 0 } },
+          { metadata: { amount_cents: "399" } },
+          // More than Choose your price can charge: a browser's number, never an amount.
+          { metadata: { amount_cents: 99_999_999 } },
+        ],
       });
       expect((await buildSubmissionJourney(1296))?.checkoutAmount).toBeUndefined();
     });
@@ -1405,7 +1425,6 @@ describe("journeyFromPurchase: the price page's payment", () => {
   it("names nothing when the amount is unknown", () => {
     expect(journeyFromPurchase({ ...purchase, amount: null }).paywallPayment).toBeUndefined();
   });
-
   it("knows no tutorial: it reads no event", () => {
     expect(journeyFromPurchase(purchase).milestones.tutorialAt).toBeNull();
   });

@@ -113,6 +113,7 @@ describe("the catalog's tables, as decided", () => {
     expect(outside("campaign_daily").feed).toBe("every 15 minutes");
     expect(outside("site_daily").feed).toBe("read live");
     expect(outside("search_console_daily").feed).toBe("read live, 2–3 days behind");
+    expect(outside("search_console_query_daily").feed).toBe("read live, 2–3 days behind");
   });
 
   it("tags the feedback comment Partly PII without changing what the explorer allows", () => {

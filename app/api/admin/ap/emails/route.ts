@@ -9,6 +9,7 @@ import {
   fetchTemplates,
   readWindow,
 } from "@features/admin/server/ap/emails";
+import { fetchHoldout } from "@features/admin/server/ap/email-holdout";
 import { reportingDay } from "@shared/time/reporting-day";
 import logger from "@shared/observability/logger";
 
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
   const read = readWindow(filters);
 
   try {
-    const [data, previous, newsletter, templates] = await Promise.all([
+    const [data, previous, newsletter, templates, holdout] = await Promise.all([
       fetchEmails(read.from, read.to),
       // The period before, for the tiles' change only: without it they are shown uncompared
       // rather than the page failing.
@@ -54,9 +55,25 @@ export async function GET(request: Request) {
             return null;
           })
         : Promise.resolve(null),
+      // The Choose to Pay emails' readers, sent and kept back: without them that table shows as
+      // unavailable.
+      fetchHoldout(filters.from, filters.to, now).catch((err: unknown) => {
+        logger.warn({ err }, "AP emails: the readers kept back are unavailable");
+        return null;
+      }),
     ]);
     return NextResponse.json(
-      buildEmailsPage({ data, previous, newsletter, templates, filters, scope, today, now }),
+      buildEmailsPage({
+        data,
+        previous,
+        newsletter,
+        templates,
+        holdout,
+        filters,
+        scope,
+        today,
+        now,
+      }),
       { headers: NO_STORE }
     );
   } catch (err) {

@@ -438,7 +438,7 @@ describe("the sheets between questions", () => {
     // Bigger from 640px (Mark's review, 12 Nov), fitted to the window there so the screen does
     // not scroll (Mark, 9 Dec): 0.7872 on a phone, --map-zoom (at most 1.2) on a desktop.
     const zoomed = map!.querySelector("[data-report-map]")!;
-    expect(zoomed.className).toMatch(/sm:\[zoom:var\(--map-zoom,1\.2\)\]/);
+    expect(zoomed.className).toMatch(/sm:\[--map-s:var\(--map-zoom,1\.2\)\]/);
     // On a phone it sits in the 169px slot of Hana's board (11 Dec 2026), as her board's legend
     // beside it does at 390px.
     expect(zoomed.parentElement!.className).toMatch(/(^| )w-\[169px\]( |$)/);

@@ -9,8 +9,7 @@ import { gatePriceTestForVisit, surveySheetsForVisit } from "@features/survey/se
 import { survey2ForVisit } from "@features/survey/server/survey2Switch";
 import { guideForAllVisit } from "@features/survey/server/guideSwitch";
 import { PRIVATE_PAGE_METADATA } from "@shared/seo/private-page";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+import { siteUrl } from "@shared/seo/site-url";
 
 export const metadata: Metadata = {
   title: "Survey Intro | LoveIQ",

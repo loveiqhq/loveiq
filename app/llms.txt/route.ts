@@ -1,7 +1,6 @@
 import { SURVEY_FREE_LINE } from "@features/landing/logic/freeClaims";
 import { COMPANY_SITE_URL } from "@shared/seo/structured-data";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+import { siteUrl } from "@shared/seo/site-url";
 
 /**
  * `/llms.txt` — a map of this site for AI agents and LLM crawlers.
@@ -37,7 +36,7 @@ LoveIQ is made by Applied Psychometrics UG (haftungsbeschränkt) in Berlin:
 
 ## Core pages
 
-- [Home](${siteUrl}/): what LoveIQ is, the archetypes, and how the assessment works.
+- [Home](${siteUrl}): what LoveIQ is, the archetypes, and how the assessment works.
 - [About](${siteUrl}/about): the team and the research behind the method.
 - [Glossary](${siteUrl}/glossary): plain-language definitions of the relationship and
   intimacy terms used throughout the reports. The most useful section to read or cite.

@@ -47,6 +47,15 @@ export const GATE_REVEAL_ARM_KEY = "gate_reveal_arm";
  */
 export const GATE_REVEAL_START_AT = "2026-11-17T09:01:50Z";
 
+/**
+ * When the test ended on production, without a call (registry #11): `report_gate_archetype_reveal`
+ * went off and `report_gate_choose_price` on in one transaction at 19:23:31 UTC on 26 Nov 2026
+ * (20:23 Berlin), and Choose your price took over the same split. From then on a survey is
+ * stamped `fixed` or `choose`, so the readouts count the surveys finished before it, and what
+ * they paid before it.
+ */
+export const GATE_REVEAL_END_AT = "2026-11-26T19:23:31Z";
+
 export function isGateRevealArm(value: unknown): value is GateRevealArm {
   return value === "control" || value === "reveal";
 }

@@ -10,9 +10,32 @@ import { supabaseRestUrl } from "@shared/env/supabase-urls";
 /**
  * Where a visit came from and its campaign's other tags, as proxy.ts reads them off the request
  * (the x-liq-new-visit-ref, -medium and -campaign headers): the referring site's host, and the
- * link's utm_medium and utm_campaign.
+ * link's utm_medium and utm_campaign. And the visitor's network (AS number) and country, as
+ * CloudFront tells the app (CloudFront-Viewer-ASN and -Country).
  */
-export type VisitTags = { ref?: string; medium?: string; campaign?: string };
+export type VisitTags = {
+  ref?: string;
+  medium?: string;
+  campaign?: string;
+  asn?: string;
+  country?: string;
+};
+
+/** An AS number is unsigned 32-bit; 0 is reserved. */
+const MAX_ASN = 4_294_967_295;
+
+/**
+ * The visitor's network and country as the visit row keeps them (20261214230000), or nothing.
+ * Cleaned like the other tags: they arrive on request headers. Never the address they come from.
+ */
+function visitNetwork(tags?: VisitTags): { asn?: number; country?: string } {
+  const asn = Number(tags?.asn);
+  const country = tags?.country ?? "";
+  return {
+    ...(/^[1-9]\d{0,9}$/.test(tags?.asn ?? "") && asn <= MAX_ASN ? { asn } : {}),
+    ...(/^[A-Z]{2}$/.test(country) ? { country } : {}),
+  };
+}
 
 /**
  * Record ONE aggregate, non-identifying daily unique-visit in `funnel_event`.
@@ -87,12 +110,13 @@ async function writeFunnelEvent(
   const ref = sanitizeReferrerHost(tags?.ref);
   const medium = sanitizeUtmSource(tags?.medium);
   const campaign = sanitizeUtmSource(tags?.campaign);
-  const tagged = {
+  const referred = {
     ...row,
     ...(ref ? { referrer_host: ref } : {}),
     ...(medium ? { utm_medium: medium } : {}),
     ...(campaign ? { utm_campaign: campaign } : {}),
   };
+  const tagged = { ...referred, ...visitNetwork(tags) };
 
   const insert = (body: Record<string, unknown>) =>
     fetchWithTimeout(`${supabaseUrl}/rest/v1/funnel_event`, {
@@ -112,18 +136,23 @@ async function writeFunnelEvent(
       .text()
       .catch(() => "");
 
+  // This code can reach production before its migrations do: the insert then names columns the
+  // table doesn't have yet (PostgREST's PGRST204), and the visit would be lost with them. It is
+  // written again without the newest ones first (the network, 20261214230000), then without the
+  // referrer and campaign tags (20261130120000): the visit count is the landing test's denominator.
+  const bodies = [tagged, referred, row].filter(
+    (b, i, all) => i === 0 || Object.keys(b).length < Object.keys(all[i - 1]!).length
+  );
   try {
     let res = await insert(tagged);
     let body = res.ok ? "" : await refusal(res);
-    // This code can reach production before its migration does: the insert then names columns
-    // the table doesn't have yet (PostgREST's PGRST204), and the visit would be lost with them.
-    // It is written again without them: the visit count is the landing test's denominator.
-    if (!res.ok && (ref || medium || campaign) && body.includes("PGRST204")) {
+    for (const next of bodies.slice(1)) {
+      if (res.ok || !body.includes("PGRST204")) break;
       logger.warn(
         { body: body.slice(0, 200) },
-        `recordFunnelEvent(${eventType}): written without its tags, the table lacks their columns`
+        `recordFunnelEvent(${eventType}): written again without its newest tags, the table lacks their columns`
       );
-      res = await insert(row);
+      res = await insert(next);
       body = res.ok ? "" : await refusal(res);
     }
     if (!res.ok) {
@@ -139,7 +168,8 @@ async function writeFunnelEvent(
 
 /**
  * The new daily visit proxy.ts flagged on this request, as recordUniqueVisit's arguments (arm,
- * source, pay-to-start offer, and where it came from); null when none. Read in the root layout.
+ * source, pay-to-start offer, where it came from and the visitor's network); null when none. Read
+ * in the root layout.
  */
 export function flaggedVisit(
   headers: Pick<Headers, "get">
@@ -149,11 +179,17 @@ export function flaggedVisit(
   const ref = headers.get("x-liq-new-visit-ref") ?? undefined;
   const medium = headers.get("x-liq-new-visit-medium") ?? undefined;
   const campaign = headers.get("x-liq-new-visit-campaign") ?? undefined;
+  // CloudFront's own: it overwrites a copy the visitor sends, and Caddy refuses a request that
+  // didn't come through it (infra/host/caddy/Caddyfile).
+  const asn = headers.get("cloudfront-viewer-asn") ?? undefined;
+  const country = headers.get("cloudfront-viewer-country") ?? undefined;
   return [
     variant,
     headers.get("x-liq-new-visit-utm") ?? undefined,
     headers.get("x-liq-new-visit-offer") ?? undefined,
-    ref || medium || campaign ? { ref, medium, campaign } : undefined,
+    ref || medium || campaign || asn || country
+      ? { ref, medium, campaign, asn, country }
+      : undefined,
   ];
 }
 

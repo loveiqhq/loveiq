@@ -40,6 +40,7 @@ import {
   isIdColumn,
   msDuration,
 } from "@features/admin/server/ap/explorer-spec";
+import { DRAFTS } from "@features/admin/server/ap/field-drafts";
 import { columnPrivacy, masker, MASKED } from "@features/admin/server/team-export";
 
 const DEFS = {
@@ -178,6 +179,190 @@ describe("data catalog", () => {
       ])
     ).toEqual(["created_at", "saved_at"]);
     expect(table("funnel_event").dateFields).toEqual(["day"]);
+  });
+
+  it("groups the tables added since October with the product's, so they keep their joins", () => {
+    expect(groupOf("guide_purchase")).toBe("Revenue");
+    expect(groupOf("reader_return")).toBe("Report");
+    expect(groupOf("cookie_consent_log")).toBe("Traffic");
+    expect(groupOf("short_link")).toBe("Traffic");
+    expect(groupOf("short_link_click")).toBe("Traffic");
+    expect(groupOf("newsletter_subscriber")).toBe("People & email");
+    expect(groupOf("newsletter_preference_event")).toBe("People & email");
+    // The Funding Radar is the company's own tool, not the product.
+    expect(groupOf("funding_run")).toBe("Admin & tools");
+    const fk = (to: string) => ({
+      format: "bigint",
+      description: `<fk table='${to}' column='id'/>`,
+    });
+    const joined = buildCatalog(
+      schemaOf({
+        app_user: { properties: { id: { format: "bigint" } } },
+        survey_submission: { properties: { id: { format: "bigint" }, user_id: fk("app_user") } },
+        reader_return: { properties: { survey_submission_id: fk("survey_submission") } },
+        newsletter_subscriber: {
+          properties: { id: { format: "bigint" }, user_id: fk("app_user") },
+        },
+        admin_note: {
+          properties: { id: { format: "bigint" }, submission_id: fk("survey_submission") },
+        },
+      }),
+      []
+    );
+    const joins = (name: string) => joined.find((t) => t.name === name)?.joins;
+    // As the Joins card's query lists them: the admin tools left out, nothing else.
+    expect(joins("survey_submission")).toEqual(["app_user", "reader_return"]);
+    expect(joins("app_user")).toEqual(["newsletter_subscriber", "survey_submission"]);
+  });
+
+  it("says how each table is fed today, and which nothing writes any more", () => {
+    const feeds = buildCatalog(
+      schemaOf(
+        Object.fromEntries(
+          [
+            "unlock_feedback",
+            "report_price_quote_arm_history",
+            "waitlist_mapping",
+            "newsletter_subscriber",
+            "newsletter_preference_event",
+            "funding_opportunity",
+            "email_message_event",
+            "survey_submission",
+          ].map((name) => [name, { properties: { id: { format: "bigint" } } }])
+        )
+      ),
+      []
+    );
+    const feed = (name: string) => feeds.find((t) => t.name === name)?.feed;
+    // The "Why didn't you unlock?" email is off (last sends 3 Nov 2026), no quote's price list
+    // has changed since 8 Oct 2026, the waitlist is retired, the newsletter switched off.
+    for (const name of [
+      "unlock_feedback",
+      "report_price_quote_arm_history",
+      "waitlist_mapping",
+      "newsletter_subscriber",
+      "newsletter_preference_event",
+    ])
+      expect(feed(name)).toBe("not in use");
+    expect(feed("funding_opportunity")).toBe("scheduled jobs");
+    expect(feed("email_message_event")).toBe("live · Email webhooks");
+    expect(feed("survey_submission")).toBe("live");
+  });
+
+  it("tells purchases in GA4 and PostHog as they are counted now", () => {
+    const outside = (source: string, name: string) =>
+      catalog.find((t) => t.source === source && t.name === name)!;
+    const ga4 = outside("ga4", "site_daily").description;
+    // Measured 12 Dec 2026: 35 of 41 sales from 9 Sep to 4 Dec, 5 of 5 since; no test since 9 Sep.
+    expect(ga4).toContain("from 9 Sep they are paid sales only");
+    expect(ga4).toContain("every one since 5 Dec 2026");
+    expect(ga4).not.toContain("half of the real sales");
+    const posthog = outside("posthog", "events").description;
+    expect(posthog).toContain("one for each paid sale");
+    expect(posthog).not.toContain("mostly €0");
+  });
+
+  it("names Amazon SES as the email service since 5 Dec 2026, over the database's Resend notes", () => {
+    // The database's own comments, as production has them (12 Dec 2026).
+    const email = buildCatalog(
+      schemaOf({
+        email_message_event: {
+          description: "Each email's sending … from the Resend webhook, by the stage …",
+          properties: {
+            resend_id: { format: "text", description: "Resend's id for the email." },
+            stage: { format: "text", description: "Which email, as its campaign." },
+          },
+        },
+        email_experiment_event: {
+          description: "Written by /api/resend/webhook from the tags Resend echoes back.",
+          properties: { n: { format: "integer" } },
+        },
+        resend_webhook_event: { properties: { svix_id: { format: "text" } } },
+        reader_return: {
+          description: "A reader back after their first visit, once per Berlin day.",
+          properties: {
+            via: { format: "text", description: "its link's utm_campaign or its Resend stage tag" },
+          },
+        },
+      }),
+      []
+    );
+    const t = (name: string) => email.find((x) => x.name === name)!;
+    const f = (name: string, field: string) => t(name).fields.find((x) => x.name === field)!;
+    for (const name of ["email_message_event", "email_experiment_event", "resend_webhook_event"]) {
+      expect(t(name)).toMatchObject({ origin: "draft" });
+      expect(t(name).description).toContain("Amazon SES's since");
+      expect(t(name).description).toContain("5 Dec 2026");
+    }
+    expect(f("email_message_event", "resend_id").description).toContain("Amazon SES's since");
+    // A table whose own note is right keeps it; only its wrong field is drafted over.
+    expect(t("reader_return")).toMatchObject({ origin: "database" });
+    expect(f("reader_return", "via")).toMatchObject({ origin: "draft" });
+    expect(f("reader_return", "via").description).not.toContain("Resend");
+    expect(f("email_message_event", "stage")).toMatchObject({ origin: "database" });
+    // Resend is named only as what came before SES.
+    const texts = Object.values(DRAFTS).flatMap((d) => [d.table ?? "", ...Object.values(d.fields)]);
+    for (const text of texts.filter((x) => x.includes("Resend"))) expect(text).toContain("SES");
+  });
+
+  it("writes ended tests and retired features in the past, and a €0 payment as no sale", () => {
+    expect(DRAFTS.prepaid_report_access?.table).toMatch(/^Pay to start \(retired 27 Nov 2026\)/);
+    expect(DRAFTS.funnel_event?.fields.offer).toContain(
+      "until pay to start was retired on 27 Nov 2026"
+    );
+    expect(DRAFTS.funnel_event?.fields.landing_variant).toContain("retired on 27 Nov 2026");
+    expect(DRAFTS.funnel_event?.fields.event_type).toContain("until it was retired on 27 Nov 2026");
+    expect(DRAFTS.unlock_feedback?.table).toContain("off since 22 Oct 2026");
+    expect(DRAFTS.unlock_feedback?.fields.subject_arm).toContain("ended with no winner");
+    expect(DRAFTS.report_price_quote?.fields.experiment_group).not.toContain("now: A3 or B3");
+    expect(DRAFTS.survey_submission?.fields.utm_tracker).toContain("after their tests ended");
+    expect(DRAFTS.booking_event?.table).toMatch(/^Retired/);
+    // Measured 12 Dec 2026: €0 rows are gifts, €0 choices, 100% codes and the feedback email's.
+    expect(DRAFTS.payment?.table).toContain("A €0 row is not a sale");
+    expect(DRAFTS.payment?.table).not.toContain("a €0 payment is a gifted unlock");
+    expect(DRAFTS.payment?.fields.payment_method_type).toContain("amazon_pay or klarna");
+    expect(DRAFTS.admin_submission_facts?.fields.has_payment).toContain("a €0 choice");
+    // Its own definition reads a succeeded payment, €0 ones included: no "paid unlock".
+    expect(DRAFTS.admin_submission_facts?.table).toContain(
+      "a succeeded payment (€0 unlocks included)"
+    );
+    expect(DRAFTS.admin_submission_facts?.table).not.toContain("paid unlock");
+    // Its column's comment in the database still says Resend: every send there was, and SES
+    // takes any since 5 Dec 2026.
+    expect(DRAFTS.unlock_feedback?.fields.sent_at).toContain("went through Resend");
+    expect(DRAFTS.unlock_feedback?.fields.sent_at).toContain(
+      "since 5 Dec 2026 goes through Amazon SES"
+    );
+  });
+
+  it("describes every table still written to that had no description", () => {
+    // The 21 live tables production's catalog left blank on 12 Dec 2026, and the retired
+    // booking_event that survey_submission's joins still list.
+    for (const name of [
+      "answer_option",
+      "scoring_result",
+      "survey",
+      "survey_question",
+      "survey_question_mapping",
+      "survey_submission_answer_options",
+      "report_access_token",
+      "report_share",
+      "payment_item",
+      "payment_webhook_event",
+      "ap_team_user",
+      "email_suppression",
+      "invite_event",
+      "resend_webhook_event",
+      "waitlist_mapping",
+      "admin_ap_saved_filter",
+      "admin_audit_log",
+      "admin_experiment",
+      "admin_experiment_metric",
+      "admin_field_note",
+      "admin_users",
+      "booking_event",
+    ])
+      expect(DRAFTS[name]?.table, name).toBeTruthy();
   });
 
   it("describes a field by the team's note, else the draft, else the database's comment", () => {

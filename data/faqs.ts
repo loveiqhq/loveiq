@@ -22,8 +22,14 @@ export const faqs: Faq[] = [
   },
   {
     question: "How is my data used and protected?",
+    // Not "in aggregated and anonymized form": PostHog keeps answers per person under their
+    // email (useSubmitSurvey's identify; ROPA's PostHog row), and single recordings are
+    // reviewed to fix the survey (app/api/cron/ux-review).
+    // Not "You can delete or export": that is a request to us (privacy policy §10, the admin's
+    // data-subject route), there is no button for it. "We never use" as the privacy policy's
+    // §6 words it. 16 Dec 2026.
     answer:
-      "Your data is encrypted, private, and never sold. Responses are used to generate your results and, in aggregated and anonymized form, to improve the quality of our service — never to train public or third-party AI models. You can delete or export your data at any time.",
+      "Your data is encrypted, private, and never sold. Responses are used to generate your results and to improve the quality of our service. We never use them to train public or third-party AI models. You can ask us to delete or export your data at any time.",
   },
   {
     question: "What kind of results will I receive?",
@@ -45,13 +51,21 @@ export const faqs: Faq[] = [
   },
   {
     question: "How accurate are the insights?",
+    // No "many users report …": a claim about what readers say names its source (FAQ check,
+    // 15 Dec 2026), so the answer ends on how to read a result instead. Plain words for the
+    // house reading level (grade 7; it read at grade 10), 16 Dec 2026.
     answer:
-      "Accuracy depends on the clarity and honesty of your inputs. The model identifies consistent patterns across multiple dimensions, going beyond a casual personality quiz. While no system can capture every nuance of a person, many users report that the insights feel precise and personally meaningful.",
+      "It depends on how clearly and honestly you answer. Your answers are scored across many dimensions, which goes further than a casual personality quiz. Your results can't show all of who you are, so treat them as a starting point, not the final word.",
   },
   {
     question: "Is it anonymous?",
+    // Not "only an email address": the survey also asks for a name, though any name will do
+    // (data/survey-data.ts 00001; Survey 2.0's details screen says the same). 15 Dec 2026.
+    // "Partly", not "It can be": a nickname and an anonymous email still leave the IP address,
+    // which survey drafts, survey steps and report views keep (survey_partial_save.client_ip,
+    // survey_behavior_event.client_ip, report_session.ip_address). 16 Dec 2026.
     answer:
-      "Yes. You can use LoveIQ with only an email address, to which your results will be delivered.",
+      "Partly. We ask for a name to use in your report and an email address to send it to. A nickname and an anonymous email are fine. We also keep the IP address you visit from.",
   },
   // "Can I talk to a professional or coach through the app?" is gone (14 Nov): it promised
   // paid sessions that do not exist. Bring it back with the offer, not before.
@@ -66,7 +80,10 @@ export const faqs: Faq[] = [
   },
   {
     question: "Can I save progress, revisit results, or share with a partner?",
+    // No "magic link" for progress: the survey keeps it in the browser (localStorage), and the
+    // reminder email's link is the bare /survey (app/api/cron/survey-paused). The emailed link
+    // is the report's. Sharing is the report's Share button (two people). 16 Dec 2026.
     answer:
-      "Yes. Progress is saved using a secure magic link sent to your email. You can resume, revisit results, or share them with a partner—no account required.",
+      "Yes. Your progress is saved in your browser, so you can pick up where you left off. We email you a link to your results, so you can come back to them or share them with a partner. You don't need an account.",
   },
 ];

@@ -5,6 +5,7 @@ import { isHidden } from "../features/survey/questionFlags";
 import { EMAIL_QID, orderAskedQuestions } from "../features/survey/ui/questionOrder";
 import type { QuestionOrderArm } from "../shared/experiments/questionOrderArm";
 import { pinSurveySession } from "./surveyArm";
+import { pageOverflow } from "./fixtures/page-width";
 
 /**
  * The email question (shared/experiments/emailQuestionArm.ts): Marcus's anonymous redesign,
@@ -108,10 +109,7 @@ test.describe("Survey — the email question", () => {
     const row = (await why.boundingBox())!;
     expect(row.y - (box.y + box.height), "the gap above the Why row").toBeCloseTo(20, 1);
 
-    const overflows = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth
-    );
-    expect(overflows, "the page scrolls sideways").toBe(false);
+    expect(await pageOverflow(page), "the page is wider than the screen").toBeLessThanOrEqual(0);
   });
 
   test("just past 640px, the field keeps inside its column", async ({ page }) => {

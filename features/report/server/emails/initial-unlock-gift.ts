@@ -11,7 +11,7 @@ import { PARTLY_OPEN } from "./initial-unlock";
 /**
  * E07, "Core Archetype gifted" (Figma Report-3.0 1669:2835, the Pre-Paywall board): sent
  * on day 1 to a reader the EUR 1.99 gate stopped who has not paid, with the unlock it gives
- * (app/api/cron/initial-unlock-gift; 20% are held out and get neither). Copy as the frame
+ * (app/api/cron/initial-unlock-gift; until 7 Dec 2026, 20% were held out and got neither). Copy as the frame
  * has it, the subject and preview line included, but for its first three words: the frame was
  * drawn for later ("A few days ago"; named "day 2–3", its spec says day 4), and day 1 is
  * Marcus's call (LoveIQ Sync, 27 Oct 2026). So it says "Yesterday" when the survey was that

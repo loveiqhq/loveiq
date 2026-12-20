@@ -378,6 +378,39 @@ describe("the team data export", () => {
     expect(unclassifiedColumns([{ name: "unlock_feedback", columns, key: ["id"] }])).toEqual([]);
   });
 
+  it("runs with the tables production gained by 12 Dec 2026, masking a guide buyer's token", async () => {
+    // Each of these columns, and the scout's write-up key, stopped the copy until classified
+    // (production's schema and data, read on 2026-12-12).
+    const GUIDE_TOKEN = `gde_${"a".repeat(32)}`;
+    const data = merge(QUESTIONS, person(1), {
+      guide_purchase: [{ id: 1, token: GUIDE_TOKEN, guide: "body_confidence" }],
+      email_journey_send: [{ id: 1, email_key: "what_199_opens", target: "10" }],
+      resend_webhook_event: [{ id: 1, message_id: "010701a2622bb388-c779b0c7-4922" }],
+      funding_cell: [{ id: 1, geo: "western_balkans" }],
+      funding_manual: [{ id: 1, url: "https://www.berlin.de/deeptech/" }],
+      funding_opportunity: [
+        { id: 1, name: "AI NATION Accelerator", apply_url: "https://www.ai-nation.de/accelerator" },
+      ],
+      funding_source: [{ id: 1, url: "https://eic.ec.europa.eu/eic-newsletters_en", geo: "eu" }],
+      funding_watch: [{ id: 1, url: "https://www.ffg.at/basisprogramm" }],
+      funding_run: [
+        { id: 1, counts: { writeup: { lines: [{ key: "mira", name: "Mira AI coach" }] } } },
+      ],
+    });
+    const files = await buildExport(specsFor(data), reader(data));
+    expect(csvOf(files, "guide_purchase")).not.toContain(GUIDE_TOKEN);
+    expect(csvOf(files, "guide_purchase")).toContain(MASKED);
+    expect(csvOf(files, "funding_opportunity")).toContain("AI NATION Accelerator");
+    expect(csvOf(files, "email_journey_send")).toContain("what_199_opens");
+    expect(csvOf(files, "funding_run")).toContain("Mira AI coach");
+    // Safe in those tables only: the same names anywhere else still stop the copy.
+    expect(
+      unclassifiedColumns([
+        { name: "lead", columns: ["url", "geo", "email_key", "message_id"], key: ["id"] },
+      ])
+    ).toEqual(["lead.url", "lead.geo", "lead.email_key", "lead.message_id"]);
+  });
+
   it("stops when a column that may hold personal data has not been classified", async () => {
     const data = merge(QUESTIONS, person(1), { lead: [{ id: 1, phone_number: "+49 30 1234" }] });
     const read = reader(data);
