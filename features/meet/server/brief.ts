@@ -43,6 +43,56 @@ export type Commitment = {
   status: string;
 };
 
+/** A to-do from a team call's follow-ups, in Jarvis's own ledger on the Studio (ledger.jsonl, 20 Dec). */
+export type LedgerEntry = { day: string; meeting: string; owner: string; task: string };
+
+/** The to-dos in follow-up drafts ("## Name", "- task" lines, then "Draft: …"), as ledger entries. */
+export function ledgerFromFollowUps(
+  followUps: string,
+  day: string,
+  meeting: string
+): LedgerEntry[] {
+  const out: LedgerEntry[] = [];
+  let owner = "";
+  for (const line of followUps.split("\n")) {
+    const head = /^#{1,3}\s+(.+?)\s*$/.exec(line);
+    if (head) {
+      owner = head[1]!;
+      continue;
+    }
+    const item = /^\s*[-*•]\s+(.+?)\s*$/.exec(line);
+    if (owner && item && !/^draft:/i.test(item[1]!))
+      out.push({ day, meeting, owner, task: item[1]!.slice(0, 200) });
+  }
+  return out;
+}
+
+/** The ledger's to-dos of the last two weeks, as open promises for a call's check-in. */
+export function openFromLedger(lines: string[], today: string, days = 14): Commitment[] {
+  const from = new Date(Date.parse(today + "T12:00:00Z") - days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const out: Commitment[] = [];
+  for (const l of lines) {
+    let e: Partial<LedgerEntry>;
+    try {
+      e = JSON.parse(l) as Partial<LedgerEntry>;
+    } catch {
+      continue;
+    }
+    if (!e.day || e.day < from || !e.owner || !e.task) continue;
+    out.push({
+      key: `${e.owner}|${e.day}|${e.task}`,
+      owner: e.owner,
+      day: e.day,
+      meeting: e.meeting || "a call",
+      text: e.task,
+      status: "",
+    });
+  }
+  return out;
+}
+
 /** meeting_promises' list: "Name (n):" then "- day meeting: text (link) → status"; done ones are skipped. */
 export function parseCommitments(text: string): Commitment[] {
   const out: Commitment[] = [];

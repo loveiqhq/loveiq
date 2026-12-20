@@ -39,7 +39,12 @@ import type { Mode } from "@features/meet/server/addressing";
 import { BOT_NAMES } from "@features/meet/server/addressing";
 import { NOTES_PAGE, createAgent } from "@features/meet/server/agent";
 import { createBrainClient } from "@features/meet/server/brain";
-import { buildBrief, parseCommitments } from "@features/meet/server/brief";
+import {
+  buildBrief,
+  ledgerFromFollowUps,
+  openFromLedger,
+  parseCommitments,
+} from "@features/meet/server/brief";
 import { weatherLine } from "@features/meet/server/weather";
 import { occasionFor, type Occasion } from "@features/meet/server/occasions";
 import { callSummary } from "@features/meet/server/calls";
@@ -80,6 +85,8 @@ const occasions = ((): Occasion[] => {
   }
 })();
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
+/** The to-dos of its team calls, for the next calls' check-ins (20 Dec). */
+const LEDGER = join(LOG_DIR, "ledger.jsonl");
 const BRAIN_URL = "https://www.loveiq.org/api/mcp";
 /** ElevenLabs "Sarah": American, reassuring and confident; a female voice (Eman, 15 Dec). */
 const VOICE = "EXAVITQu4vr4xnSDxMaL";
@@ -816,7 +823,15 @@ async function main() {
   const open = brain
     .call("meeting_promises", {})
     .then(parseCommitments)
-    .catch(() => []);
+    .catch(() => [])
+    // and the to-dos Jarvis noted in its own team calls: its ledger on this Mac (20 Dec)
+    .then((c) => [
+      ...c,
+      ...openFromLedger(
+        existsSync(LEDGER) ? readFileSync(LEDGER, "utf8").split("\n").filter(Boolean) : [],
+        new Date().toISOString().slice(0, 10)
+      ),
+    ]);
   void Promise.all([brief, open])
     .then(([b, c]) => agent.prime(b, c))
     .catch(() => {});
@@ -872,6 +887,13 @@ async function main() {
         timeZone: "Europe/Berlin",
       });
       const title = `${values.topic ?? "Team call"}, ${day}`;
+      if (followUps)
+        appendFileSync(
+          LEDGER,
+          ledgerFromFollowUps(followUps, startedAt.slice(0, 10), values.topic ?? "Team call")
+            .map((e) => JSON.stringify(e) + "\n")
+            .join("")
+        );
       const content = followUps
         ? `${notes}\n\nFollow-up drafts (not sent):\n${followUps.replace(/^#+\s*/gm, "").replace(/^[-*]\s+/gm, "• ")}`
         : notes;
