@@ -440,4 +440,16 @@ describe("glossary punctuation", () => {
       .map(({ slug }) => slug);
     expect(dashed).toEqual([]);
   });
+
+  // The page's own words, such as its closing line, appear on every term page. Comments don't.
+  it("writes no long dashes in the term page's own words", () => {
+    const source = readFileSync(
+      path.join(process.cwd(), "features/glossary/ui/GlossaryTermPage.tsx"),
+      "utf8"
+    )
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    expect(source.match(/^.*[—–].*$/gm) ?? []).toEqual([]);
+  });
 });
