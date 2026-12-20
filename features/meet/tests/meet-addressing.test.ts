@@ -153,6 +153,8 @@ describe("addressing: the standup's commands (20 Dec)", () => {
     ["Džarvis, dalje.", "next"],
     ["Jarvis, end the standup.", "standup-end"],
     ["Jarvis, translate.", "translate"],
+    ["Jarvis, weekly review.", "review"],
+    ["Jarvis, how was last week?", "review"],
     ["Jarvis, übersetze bitte.", "translate"],
     ["Jarvis, stop translating.", "translate-off"],
   ])("%s", (text, kind) => {

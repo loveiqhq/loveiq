@@ -26,7 +26,8 @@ export type Command =
   | { kind: "next" }
   | { kind: "standup-end" }
   | { kind: "translate" }
-  | { kind: "translate-off" };
+  | { kind: "translate-off" }
+  | { kind: "review" };
 export type Address =
   { addressed: false } | { addressed: true; request: string; command?: Command };
 
@@ -158,6 +159,10 @@ const COMMANDS: [RegExp, Command][] = [
   [
     /^(end the stand ?up|stop the stand ?up|finish the stand ?up|that s the stand ?up|stand ?up beenden|zavrsi stand ?up|kraj stand ?upa)$/,
     { kind: "standup-end" },
+  ],
+  [
+    /^(weekly review|the weekly review|run the weekly review|do the weekly review|business review|weekly business review|how was last week|wochenruckblick|wochenbericht|sedmicni pregled|pregled sedmice)$/,
+    { kind: "review" },
   ],
   [
     /^(translate|translate (it|this|that )?(in)?to english|start translating|translate for us|ubersetze|ubersetzen|ubersetze ins englische|prevodi|prevedi|prevodi na engleski)$/,

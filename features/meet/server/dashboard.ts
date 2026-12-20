@@ -25,15 +25,20 @@ const show = (m: Metric, v: number) =>
     ? "€" + v.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : v.toLocaleString("en-GB");
 
-/** "What moved": the last 7 days against the 7 before, one line for the chat; null without figures. */
-export function whatMoved(week: string, before: string): string | null {
-  const parts = (["sales", "revenue", "visitors", "submissions"] as const).flatMap((m) => {
+/** Each figure of one period against another: "sales 9 (was 4)"; none it can't read. */
+export function moved(week: string, before: string): string[] {
+  return (["sales", "revenue", "visitors", "submissions"] as const).flatMap((m) => {
     const a = figure(week, m);
     const b = figure(before, m);
     return a === null || b === null
       ? []
       : [`${m === "submissions" ? "surveys" : m} ${show(m, a)} (was ${show(m, b)})`];
   });
+}
+
+/** "What moved": the last 7 days against the 7 before, one line for the chat; null without figures. */
+export function whatMoved(week: string, before: string): string | null {
+  const parts = moved(week, before);
   return parts.length
     ? `What moved, the last 7 days against the 7 before: ${parts.join(", ")}. From the AP dashboard.`
     : null;

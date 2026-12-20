@@ -2411,3 +2411,37 @@ describe("meet agent: translation into English in the chat (20 Dec)", () => {
     expect(h.chats).not.toContain("Mark: We ship the banner on Friday.");
   });
 });
+
+describe("meet agent: the weekly review and customer voice (20 Dec)", () => {
+  it("reviews last week against the week before, from the dashboard", async () => {
+    const h = harness();
+    const asked: string[] = [];
+    h.brain.call.mockImplementation(async (...args: unknown[]) => {
+      if (args[0] !== "get_business_numbers") return "";
+      asked.push(String((args[1] as { since?: string }).since));
+      return asked.length === 1
+        ? "Revenue: €15.92 · Avg. payment: €1.99 · 8 sales · Visitors: 2,310 · 120 submissions"
+        : "Revenue: €9.95 · Avg. payment: €1.99 · 5 sales · Visitors: 2,400 · 109 submissions";
+    });
+    h.caption("r", "Mark", "Jarvis, weekly review.");
+    await h.advance(3000);
+    expect(new Date(asked[0]! + "T12:00:00Z").getUTCDay()).toBe(1);
+    expect(h.chats.at(-1)).toMatch(/against the week before: sales 8 \(was 5\), revenue €15\.92/);
+    expect(h.said.join(" ")).toContain("sales 8, was 5");
+    expect(h.events).toContain("card Last week");
+  });
+
+  it("puts what customers said on its tile", async () => {
+    const h = harness({
+      answer:
+        'Readers like the archetype chapter. One wrote "this finally explained my relationship", another "too long to read on my phone".',
+    });
+    h.caption("q", "Mark", "Jarvis, what do customers say about the report?");
+    await h.advance(3000);
+    expect(h.brain.search).toHaveBeenCalledWith(
+      "what do customers say about the report?",
+      expect.objectContaining({ sources: ["slack", "gmail"] })
+    );
+    expect(h.events).toContain("card What customers said");
+  });
+});

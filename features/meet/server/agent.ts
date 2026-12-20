@@ -3,7 +3,7 @@ import { isName, nameOnly, parseAddress, type Command, type Mode } from "./addre
 import { snippetsForPrompt, type BrainClient, type BrainSource } from "./brain";
 import type { Answer } from "./claude";
 import type { CaptionBlock } from "./meet-page";
-import { whatMoved } from "./dashboard";
+import { moved, whatMoved } from "./dashboard";
 import { parsePeriod, periodBefore } from "./period";
 import { createPolicy, type Delivery } from "./policy";
 import {
@@ -191,6 +191,9 @@ const PROPOSAL =
 /** A question about what was sold: its answer also gets the sales by plan (20 Dec). */
 const SALES_WORDS =
   /\b(?:sales|sold|sell|selling|reports?|purchases?|bought|buy|buyers?|customers?|paying|verkauf\w*|berichte?|kunden|prodali|prodaj\w*|izvje\w*|kupc\w*)\b/i;
+/** "What do customers say about…": what readers wrote (Slack's feedback posts, contact mail). */
+const CUSTOMER_VOICE =
+  /\b(?:(?:customers?|readers?|users?|buyers?) (?:say|said|think|feel|complain\w*|want|ask\w*|wrote|write)|feedback|kunden\w* (?:sagen|meinen|schreiben)|kupci (?:kažu|kazu|pišu|pisu)|korisnici (?:kažu|kazu))\b/iu;
 /** A question about people, the Board, Slack…: that source searched too (20 Dec accuracy run). */
 const ROUTES: [RegExp, string[]][] = [
   [
@@ -199,6 +202,7 @@ const ROUTES: [RegExp, string[]][] = [
   ],
   [/\b(?:board|tasks?|to-?dos?|backlog|in progress|wip|aufgaben|zadac\w*|zadat\w*)\b/i, ["notion"]],
   [/\bslack\b/i, ["slack"]],
+  [CUSTOMER_VOICE, ["slack", "gmail"]],
   [/\bwhats ?app\b/i, ["whatsapp"]],
   [/\b(?:e-?mails?|inbox)\b/i, ["gmail"]],
   [/\b(?:calendar|kalender)\b/i, ["calendar"]],
@@ -1112,6 +1116,39 @@ export function createAgent(o: AgentOptions) {
     log({ type: "check_in", items: picked.length });
   }
 
+  /** "Jarvis, weekly review": last full week against the one before, from the dashboard (20 Dec). */
+  async function weeklyReview() {
+    if (await o.io.hasOutsiders?.().catch(() => true))
+      return void (await o.io.chat("Not with a guest on the call: those are the team's numbers."));
+    const d = new Date(today() + "T12:00:00Z");
+    const sinceMonday = (d.getUTCDay() + 6) % 7;
+    const day = (n: number) => new Date(d.getTime() - n * 86_400_000).toISOString().slice(0, 10);
+    const [week, before] = await Promise.all([
+      o.brain.call("get_business_numbers", {
+        since: day(sinceMonday + 7),
+        until: day(sinceMonday + 1),
+      }),
+      o.brain.call("get_business_numbers", {
+        since: day(sinceMonday + 14),
+        until: day(sinceMonday + 8),
+      }),
+    ]).catch(() => ["", ""]);
+    const parts = moved(week, before);
+    if (!parts.length)
+      return void (await o.io.chat("I couldn't read last week's numbers from the dashboard."));
+    const lines = parts.map((p) => p[0]!.toUpperCase() + p.slice(1));
+    await o.io.chat(
+      `Last week (${day(sinceMonday + 7)} to ${day(sinceMonday + 1)}) against the week before: ${parts.join(", ")}. From the AP dashboard.`
+    );
+    log({ type: "weekly_review", figures: parts.length });
+    await sayAll(
+      "Last week against the week before: " +
+        parts.map((p) => p.replace(/ \(was /, ", was ").replace(/\)$/, "")).join("; ") +
+        ".",
+      { title: "Last week", lines }
+    );
+  }
+
   async function translate(lines: { speaker: string; text: string }[]) {
     const a = await (o.checker ?? o.answerer).ask(translatePrompt(lines)).catch(() => null);
     const text = a && !a.isError ? a.text.trim() : "";
@@ -1499,6 +1536,12 @@ export function createAgent(o: AgentOptions) {
       if (dash && !guests)
         void o.io.tag?.(`AP dashboard · ${periodLabel(dash.title)}`, 15)?.catch(() => {});
       if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
+      // what customers said, word for word, on its tile (20 Dec)
+      const quotes = CUSTOMER_VOICE.test(request)
+        ? [...a.text.matchAll(/[“"]([^”"]{12,140})[”"]/g)].map((m) => `“${m[1]}”`).slice(0, 3)
+        : [];
+      if (quotes.length && !guests)
+        show(tileState, { title: "What customers said", lines: quotes });
       if (!guests && !smallTalk) {
         // the thinker's figures come from its own lookups, which this check can't see (20 Dec)
         if (!deepThink) background(verify(a.text, sources));
@@ -1754,6 +1797,8 @@ export function createAgent(o: AgentOptions) {
       else await o.io.chat(a.text);
     } else if (c.kind === "recap") {
       await recap("asked");
+    } else if (c.kind === "review") {
+      await weeklyReview();
     } else if (c.kind === "translate") {
       if (lang === "en")
         return void (await o.io.chat(
@@ -2360,8 +2405,10 @@ export function createAgent(o: AgentOptions) {
     }
     const addr = parseAddress(u.text, o.names);
     const t = now();
-    if (translating && lang !== "en" && !(addr.addressed && addr.command) && !pausedAt(u))
-      queuedAt = toTranslate.push({ speaker: u.speaker, text: u.text }) && t;
+    if (translating && lang !== "en" && !(addr.addressed && addr.command) && !pausedAt(u)) {
+      toTranslate.push({ speaker: u.speaker, text: u.text });
+      queuedAt = t;
+    }
     // a standup: the person whose turn it is gives their update; nobody is corrected meanwhile
     if (standup && !addr.addressed) {
       const who = standup.order[standup.i];
