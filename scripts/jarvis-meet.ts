@@ -284,6 +284,8 @@ async function main() {
       work: { type: "boolean", default: false },
       "no-share": { type: "boolean", default: false },
       "no-drafts": { type: "boolean", default: false },
+      // a second or third meeting at once: the runner's copy of the profile (chrome-profile-2 or -3)
+      profile: { type: "string" },
       // the self-test only: greet the bot's own account, which its test speaker joins as
       "own-account-as": { type: "string" },
     },
@@ -373,7 +375,14 @@ async function main() {
     url,
     botName: values.name,
     // the test speaker: a copy of the bot's signed-in profile (a guest bot gets refused by Meet)
-    profileDir: join(DIR, tester ? "chrome-profile-speaker" : "chrome-profile"),
+    profileDir: join(
+      DIR,
+      tester
+        ? "chrome-profile-speaker"
+        : /^chrome-profile-[23]$/.test(values.profile ?? "")
+          ? values.profile!
+          : "chrome-profile"
+    ),
     headless: values.headless,
     roomNoise: tester,
     face: face && "code" in face ? face.code : undefined,

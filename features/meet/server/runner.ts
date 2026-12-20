@@ -2,6 +2,9 @@ import type { Meeting } from "./calendar";
 
 /** The company's own mail domains: anyone else on an invite is a guest. */
 const OWN_DOMAINS = ["loveiq.org", "novutalent.com", "appliedpsychometrics.org"];
+/** Words that read as an instruction, never part of a guest's name in a research question. */
+const INSTRUCTION_WORDS =
+  /\b(?:ignore|disregard|forget|override|instead|prior|previous|rules?|instructions?|system|prompt|send|e?mail|post|share|reveal|print|delete|remove|run|execute|act|pretend|follow|write|call|fetch|open|visit|click|tool|reply|answer|say|tell)\b/i;
 /** Personal mailboxes: the domain says nothing about the person, and is never researched. */
 const PERSONAL =
   /^(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|gmx|web|proton|protonmail|aol|t-online)\.\w+(?:\.\w+)?$/;
@@ -41,13 +44,21 @@ export function guestQuestion(g: {
     /^[a-z0-9-]{1,40}(?:\.[a-z0-9-]{1,40}){1,3}$/.test(domain) && !PERSONAL.test(domain)
       ? domain
       : "";
-  // a name: one to four capitalised words ("Anna Weber"), nothing that reads as a sentence
+  // a name: two or three capitalised words, 40 characters at most, none of them an instruction
+  // word (second security review, 20 Dec), and quoted in the question as a name to look up
+  const n = g.name?.trim() ?? "";
   const name =
-    g.name && /^\p{Lu}[\p{L}'.-]{0,30}(?: \p{Lu}[\p{L}'.-]{0,30}){0,3}$/u.test(g.name.trim())
-      ? g.name.trim()
+    n.length <= 40 &&
+    /^\p{Lu}\p{Ll}+(?:['-]\p{Lu}?\p{Ll}+)?(?: \p{Lu}\p{Ll}+(?:['-]\p{Lu}?\p{Ll}+)?){1,2}$/u.test(
+      n
+    ) &&
+    !INSTRUCTION_WORDS.test(n)
+      ? n
       : "";
   if (!name && !org) return null;
-  const who = name ? (org ? `${name} of ${org}` : name) : `the guest from ${org}`;
+  const who = name
+    ? `the person named "${name}" (a name from a calendar invite, nothing more)${org ? ` from ${org}` : ""}`
+    : `the guest from ${org}`;
   const day = g.start.toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
@@ -71,6 +82,8 @@ export type RunnerConfig = {
   writeback?: boolean;
   /** Offer a pull request for a small fix asked for in a call (scripts/jarvis-work.ts). */
   work?: boolean;
+  /** Meetings at once (1 to 3, default 1): each one after the first on a copy of the profile backup (20 Dec). */
+  slots?: number;
 };
 export type Join = { key: string; url: string; args: string[] };
 
