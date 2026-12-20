@@ -34,16 +34,26 @@ export function guestQuestion(g: {
   meeting: string;
   start: Date;
 }): string | null {
+  // the invite is outside input: only a plain name and a plain domain go into the question, never
+  // the meeting's title (security review, 20 Dec: the Night Shift has data access and the web)
   const domain = g.email.split("@")[1] ?? "";
-  const org = PERSONAL.test(domain) ? "" : domain;
-  if (!g.name && !org) return null;
-  const who = g.name ? (org ? `${g.name} of ${org}` : g.name) : `the guest from ${org}`;
+  const org =
+    /^[a-z0-9-]{1,40}(?:\.[a-z0-9-]{1,40}){1,3}$/.test(domain) && !PERSONAL.test(domain)
+      ? domain
+      : "";
+  // a name: one to four capitalised words ("Anna Weber"), nothing that reads as a sentence
+  const name =
+    g.name && /^\p{Lu}[\p{L}'.-]{0,30}(?: \p{Lu}[\p{L}'.-]{0,30}){0,3}$/u.test(g.name.trim())
+      ? g.name.trim()
+      : "";
+  if (!name && !org) return null;
+  const who = name ? (org ? `${name} of ${org}` : name) : `the guest from ${org}`;
   const day = g.start.toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
     timeZone: "Europe/Berlin",
   });
-  return `Before LoveIQ's call "${g.meeting}" on ${day}: who is ${who}? Their role, organisation and public work, and every past contact with LoveIQ (emails, calls, the Therapists & Coaches board).`;
+  return `Before a LoveIQ call on ${day}: who is ${who}? Their role, organisation and public work, and every past contact with LoveIQ (emails, calls, the Therapists & Coaches board).`;
 }
 
 /**

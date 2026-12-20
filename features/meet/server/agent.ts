@@ -235,6 +235,26 @@ const CATCH_UP_MS = 10 * 60_000;
 const NUMBERS_FRESH_MS = 60_000;
 const CATCH_UP =
   /\b(?:what did i miss|what have i missed|catch me up|fill me in|was hab(?:e)? ich verpasst|[sš]ta sam propustio|sto sam propustio)\b/i;
+/** "Three versions of the pricing page": one page with three side by side, then a vote (20 Dec). */
+const VARIANTS =
+  /\b(?:three|3|several|a few) (?:versions|variants|options|drafts|designs|layouts|takes)\b/i;
+const VARIANTS_ASK =
+  " Make three clearly different versions side by side on the one page, labelled Version 1, Version 2 and Version 3, each with a one-line note on its idea.";
+/** A vote: "version two", "I'd go with three", or just "Two." */
+const VOTE =
+  /\b(?:version|option|variant|number|vote(?: for)?|pick|choose|go with|prefer)\s+(one|two|three|[123])\b|^\s*(?:the\s+)?(one|two|three|first|second|third|[123])(?:\s+one)?\s*[.!]?\s*$/i;
+const VOTE_WORD: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  first: 1,
+  second: 2,
+  third: 3,
+  "1": 1,
+  "2": 2,
+  "3": 3,
+};
+const VOTE_MS = 45_000;
 /** A standup turn is over this long after the person's last words (20 Dec). */
 const STANDUP_DONE_MS = 5_000;
 /** Nothing from them this long: asked once, then the next person after as long again. */
@@ -702,6 +722,9 @@ export function createAgent(o: AgentOptions) {
     said: Map<string, string[]>;
   } | null = null;
   const firstName = (n: string) => n.split(" ")[0]!;
+  /** The draft with three versions, until it is shown; then the vote on them. */
+  let variantDraft: Draft | null = null;
+  let vote: { until: number; votes: Map<string, number> } | null = null;
   /** "Jarvis, translate": German or Bosnian lines, in English in the chat every 15 s (20 Dec). */
   let translating = false;
   const toTranslate: { speaker: string; text: string }[] = [];
@@ -1157,6 +1180,21 @@ export function createAgent(o: AgentOptions) {
     log({ type: "translated", lines: lines.length });
   }
 
+  /** The vote's result: said, and the count in the chat. */
+  async function closeVote(v: { votes: Map<string, number> }) {
+    const tally = [1, 2, 3].map((n) => [...v.votes.values()].filter((x) => x === n).length);
+    const best = Math.max(...tally);
+    log({ type: "vote", tally });
+    if (!best) return void (await o.io.chat("No votes, so all three stay up."));
+    const winners = [1, 2, 3].filter((_, i) => tally[i] === best);
+    await o.io.chat("Votes: " + tally.map((c, i) => `version ${i + 1}: ${c}`).join(", ") + ".");
+    await sayOrChat(
+      winners.length === 1
+        ? `Version ${winners[0]} has it, with ${best} of ${v.votes.size} votes.`
+        : `It's a tie between versions ${winners.join(" and ")}.`
+    );
+  }
+
   async function startStandup() {
     if (standup) return;
     const order = [...people.values()].filter((n) => !isSelf(n));
@@ -1610,7 +1648,15 @@ export function createAgent(o: AgentOptions) {
     background(
       (async () => {
         try {
-          const r = await drafter.ask(draftPrompt({ recent: recent(), speaker, request, current }));
+          const variants = !proactive && !changing && VARIANTS.test(request);
+          const r = await drafter.ask(
+            draftPrompt({
+              recent: recent(),
+              speaker,
+              request: variants ? request + VARIANTS_ASK : request,
+              current,
+            })
+          );
           const d = r.isError ? null : parseDraft(r.text);
           if (!d) {
             log({ type: "draft_failed", detail: r.text.slice(0, 200) });
@@ -1622,6 +1668,7 @@ export function createAgent(o: AgentOptions) {
             return;
           }
           await o.io.board!(d.html);
+          if (variants) variantDraft = d;
           if (changing && sharing) {
             sharing.draft = d;
             sharing.lastAt = now();
@@ -1750,6 +1797,14 @@ export function createAgent(o: AgentOptions) {
     if (d.why.length)
       await o.io.chat("Why it looks this way:\n- " + d.why.slice(0, 8).join("\n- "));
     engaged = { speaker: "*", until: now() + CONVERSATION_MS };
+    if (d === variantDraft) {
+      variantDraft = null;
+      vote = { until: now() + VOTE_MS, votes: new Map() };
+      await sayOrChat(
+        'Which one do you like: version one, two or three? Say "version two", for example.'
+      );
+      log({ type: "vote_open" });
+    }
   }
 
   async function stopSharing(why: "asked" | "idle" | "guests") {
@@ -2409,6 +2464,11 @@ export function createAgent(o: AgentOptions) {
       toTranslate.push({ speaker: u.speaker, text: u.text });
       queuedAt = t;
     }
+    if (vote) {
+      const m = VOTE.exec(u.text);
+      const n = VOTE_WORD[(m?.[1] ?? m?.[2] ?? "").toLowerCase()];
+      if (n) vote.votes.set(u.speaker, n);
+    }
     // a standup: the person whose turn it is gives their update; nobody is corrected meanwhile
     if (standup && !addr.addressed) {
       const who = standup.order[standup.i];
@@ -2904,6 +2964,11 @@ export function createAgent(o: AgentOptions) {
         }
         for (const u of transcript.tick(t, voice?.quietMs)) handle(u, voice);
         if (standup && !paused) await standupTick(t);
+        if (vote && (t >= vote.until || (vote.votes.size > 0 && vote.votes.size >= people.size))) {
+          const v = vote;
+          vote = null;
+          later(() => closeVote(v));
+        }
         // every 15 s, once they pause, so a sentence Meet split goes out whole (live, 20 Dec)
         if (
           toTranslate.length &&

@@ -219,7 +219,13 @@ async function prepareGuests() {
     new Date(now.getTime() + 6 * HOUR),
     new Date(now.getTime() + 30 * HOUR)
   );
-  for (const g of externalGuests(meetings)) {
+  // only meetings the team set up (the gate the runner joins by): anyone can invite teamwork@
+  const ours = meetings.filter((m) =>
+    config().companyDomains.includes((m.organizer ?? "").split("@")[1]?.toLowerCase() ?? "")
+  );
+  let queued = 0;
+  for (const g of externalGuests(ours)) {
+    if (queued >= 5) break;
     const last = done[g.email];
     if (last && Date.parse(today) - Date.parse(last) < 30 * 24 * HOUR) continue;
     const question = guestQuestion(g);
@@ -231,6 +237,7 @@ async function prepareGuests() {
         why: `Prepares the call "${g.meeting}"`,
       })
       .then(() => {
+        queued++;
         done[g.email] = today;
         log(`guest research queued for "${g.meeting}"`);
       })

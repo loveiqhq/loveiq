@@ -571,3 +571,29 @@ describe("meet agent: a chart on its screen", () => {
     }
   });
 });
+
+describe("three versions and a vote (20 Dec)", () => {
+  it("asks for three versions side by side, then counts the votes", async () => {
+    const h = harness();
+    h.joins("Marcus");
+    h.joins("Mark");
+    await h.say("Eman", "Jarvis, sketch three versions of the pricing page and show us");
+    expect(h.drafter.ask.mock.calls.at(-1)![0]).toContain(
+      "labelled Version 1, Version 2 and Version 3"
+    );
+    expect(h.events).toContain("present");
+    expect(h.said.join(" ")).toContain("version one, two or three");
+    await h.say("Marcus", "Version two.");
+    await h.say("Eman", "I'd go with two");
+    await h.say("Mark", "Option three.");
+    await h.wait(46_000);
+    expect(h.chats.join("\n")).toContain("Votes: version 1: 0, version 2: 2, version 3: 1.");
+    expect(h.said.join(" ")).toContain("Version 2 has it, with 2 of 3 votes.");
+  });
+
+  it("asks no vote for a single draft", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, sketch a pricing page and show us");
+    expect(h.said.join(" ")).not.toContain("version one, two or three");
+  });
+});
