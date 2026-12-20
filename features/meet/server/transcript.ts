@@ -138,6 +138,9 @@ const NOISY_ROOM_MS = 2_500;
  */
 const OPEN_END =
   /(?:,|\b(?:the|a|an|to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if|every|each)|\w['’](?:s|re|ve|ll|d|m))\s*$|\b(?:my|your|our|their|many|last)\W*\s*$/i;
+/** The same in German and Bosnian: an article, a joining word or a preposition left at the end (20 Dec). */
+const OPEN_END_DE_BS =
+  /(?:^|[\s,])(?:der|die|das|den|dem|des|ein|eine|einen|einem|einer|und|oder|aber|weil|dass|wenn|ob|zu|von|mit|für|auf|bei|über|nach|vom|zum|zur|unser|unsere|i|ili|ali|jer|da|u|na|za|sa|od|o|po|kod|prema|koji|koja|koje|kao|što|šta|naš|naša)\s*$/iu;
 const OPEN_SETTLE_MS = 1_600;
 const ENDS_SENTENCE = /[.?!…]["')\]]*\s*$/;
 
@@ -234,11 +237,12 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
           if (now - b.changedAt > FORGET_AFTER_MS) blocks.delete(id);
           continue;
         }
-        const settle = OPEN_END.test(b.text)
-          ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
-          : opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
-            ? opts.questionSettleMs
-            : opts.settleMs;
+        const settle =
+          OPEN_END.test(b.text) || OPEN_END_DE_BS.test(b.text)
+            ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
+            : opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
+              ? opts.questionSettleMs
+              : opts.settleMs;
         if (now - b.changedAt < settle) continue;
         // still making a sound: not finished, however still the words on screen (Meet's captions
         // stalled on "How many?" mid-question, 19 Dec self-test); in a noisy room, words that have

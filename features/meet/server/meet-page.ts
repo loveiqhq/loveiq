@@ -352,6 +352,72 @@ export async function openMeet(o: MeetPageOptions) {
       return "timeout";
     },
 
+    /**
+     * Meet's live-caption language, for the bot's own view (20 Dec): the drop-down Meet shows with
+     * the captions, else More options > Settings > Captions. True once an option named like `name`
+     * was picked; the controls it saw go to the log when it can't.
+     */
+    async captionLanguage(name: RegExp): Promise<boolean> {
+      const pick = async (): Promise<boolean> => {
+        const options = page.locator('[role="option"]:visible, [role="menuitemradio"]:visible');
+        const texts = (await options.allInnerTexts().catch(() => [] as string[])).map((t) =>
+          t.trim().split("\n")[0]!.trim()
+        );
+        const i = texts.findIndex((t) => name.test(t));
+        if (i < 0) {
+          o.log(
+            "caption languages seen: " + (texts.filter(Boolean).slice(0, 80).join(" | ") || "none")
+          );
+          await page.keyboard.press("Escape").catch(() => {});
+          return false;
+        }
+        await options.nth(i).click({ timeout: 3_000 });
+        await page.waitForTimeout(800);
+        return true;
+      };
+      // 1. the drop-down beside the captions: it shows the language in use
+      const tray = page
+        .locator(
+          ':is([role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="menu"]):visible'
+        )
+        .filter({ hasText: /English|German|Deutsch|Serbian|Croatian|Bosnian|language/i });
+      if (await tray.count().catch(() => 0)) {
+        await tray
+          .first()
+          .click({ timeout: 3_000 })
+          .catch(() => {});
+        await page.waitForTimeout(800);
+        if (await pick()) return true;
+      }
+      // 2. More options > Settings > Captions
+      const opened =
+        (await clickIfVisible('button[aria-label="More options"]')) &&
+        (await page.waitForTimeout(800),
+        await clickIfVisible('[role="menuitem"]:has-text("Settings")'));
+      if (!opened) {
+        o.log("caption language: no Settings menu");
+        return false;
+      }
+      await page.waitForTimeout(1_200);
+      await clickIfVisible(
+        '[role="tab"]:has-text("Captions"), [role="dialog"] button:has-text("Captions")'
+      );
+      await page.waitForTimeout(800);
+      const select = page
+        .locator('[role="dialog"] :is([role="combobox"], [aria-haspopup="listbox"]):visible')
+        .first();
+      let ok = false;
+      if (await select.count().catch(() => 0)) {
+        await select.click({ timeout: 3_000 }).catch(() => {});
+        await page.waitForTimeout(800);
+        ok = await pick();
+      } else o.log("caption language: no drop-down under Settings > Captions");
+      // close the settings again, whatever happened
+      await page.keyboard.press("Escape").catch(() => {});
+      await clickIfVisible('[role="dialog"] button[aria-label="Close"]');
+      return ok;
+    },
+
     /** Turn on Meet's captions, which the page script reads. */
     async captionsOn(): Promise<boolean> {
       // On when the captions area is on the page. Meet renames the button now and then

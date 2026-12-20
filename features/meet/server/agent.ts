@@ -1,5 +1,5 @@
 import type { Commitment } from "./brief";
-import { parseAddress, type Command, type Mode } from "./addressing";
+import { isName, parseAddress, type Command, type Mode } from "./addressing";
 import { snippetsForPrompt, type BrainClient, type BrainSource } from "./brain";
 import type { Answer } from "./claude";
 import type { CaptionBlock } from "./meet-page";
@@ -33,6 +33,14 @@ import {
 } from "./prompts";
 import { createSentenceSplitter } from "./speech";
 import { createTranscript, type Utterance } from "./transcript";
+import {
+  FILLERS_BY_LANG,
+  LANGUAGE_NAME,
+  SWITCHED,
+  THINK_FILLERS_BY_LANG,
+  toLatin,
+  type Lang,
+} from "./language";
 
 /**
  * Jarvis in a meeting: hears the captions, answers when its name is said, and in correct
@@ -90,6 +98,8 @@ export interface MeetIO {
   feel?(name: string, holdSeconds?: number): Promise<void>;
   /** One gesture on its face (soft-nod, tilt…); none named: the face picks one while it speaks. */
   accent?(name?: string): Promise<void>;
+  /** Switch Meet's live captions (its own view) to this language; false when Meet wouldn't. */
+  captionLanguage?(lang: Lang): Promise<boolean>;
 }
 
 export interface Asker {
@@ -98,6 +108,8 @@ export interface Asker {
 
 export interface AgentOptions {
   io: MeetIO;
+  /** The call's language at the start, when Meet's captions were set to it (20 Dec). */
+  language?: Lang;
   brain: BrainClient;
   /** Fast model for spoken answers. */
   answerer: Asker;
@@ -155,7 +167,7 @@ const CHECKABLE =
 const PROPOSAL =
   /\b(we should|we shouldn'?t|let'?s|i think we|i'?d suggest|i suggest|my idea|what if we|the plan is|we could|we need to|i propose|why don'?t we|how about we|i want us to|we'?re going to|my proposal|i'?d rather)\b/i;
 const NUMBER_QUESTION =
-  /\b(how many|how much|revenue|sales|sold|visitors|visits|conversion|sign-?ups|users|spend|spent|costs?|percent|numbers)\b/i;
+  /\b(how many|how much|revenue|sales|sold|visitors|visits|conversion|sign-?ups|users|spend|spent|costs?|percent|numbers|wie viele?|wieviel|umsatz|verkauft|besucher|koliko|prodali|prodaja|prihod|posjet\w*)\b/i;
 const REVIEW_EVERY_MS = 6_000;
 const PREFETCH_FRESH_MS = 20_000;
 const AWAIT_FOLLOW_UP_MS = 8_000;
@@ -224,7 +236,7 @@ const SCREEN =
   /\b(screen|slide|deck|chart|graph|on this page|what (?:we|you) see|shared|sharing|look at (?:this|that))\b/i;
 /** Small talk or a question about Jarvis itself: answered without the brain. */
 const SMALL_TALK =
-  /^(?:hey|hi|hello|good (?:morning|afternoon|evening)|how are you|how'?s it going|how are things|how do you feel|who are you|what are you|what(?:'s| is) your name|what can you do|what do you do|are you (?:real|human|a (?:real )?(?:person|human|robot|bot)|an? ai|alive|listening|there|awake)|tell (?:me|us) (?:a|another|some) jokes?|(?:make|crack|tell) (?:us |me )?(?:a |another )?joke|say something funny|make (?:us|me) laugh|nice to (?:meet|have) you|thank(?:s| you)|welcome|introduce yourself|can you hear (?:me|us))\b/i;
+  /^(?:hey|hi|hello|hallo|guten (?:morgen|tag|abend)|wie geht'?s|wie geht es (?:dir|ihnen|euch)|wer bist du|danke|zdravo|ćao|cao|dobro jutro|dobar dan|kako si|kako ste|ko si ti|hvala|good (?:morning|afternoon|evening)|how are you|how'?s it going|how are things|how do you feel|who are you|what are you|what(?:'s| is) your name|what can you do|what do you do|are you (?:real|human|a (?:real )?(?:person|human|robot|bot)|an? ai|alive|listening|there|awake)|tell (?:me|us) (?:a|another|some) jokes?|(?:make|crack|tell) (?:us |me )?(?:a |another )?joke|say something funny|make (?:us|me) laugh|nice to (?:meet|have) you|thank(?:s| you)|welcome|introduce yourself|can you hear (?:me|us))\b/i;
 const isSmallTalk = (request: string) =>
   SMALL_TALK.test(request.trim()) &&
   request.trim().split(/\s+/).length <= 12 &&
@@ -257,9 +269,9 @@ const WORK_ASK =
 /** A yes and nothing else ("Yes, Jarvis.", "Jarvis, add them"), and a no: a remark that only starts
  *  with "okay" is neither (review, 19 Dec). Matched on the words without the name or punctuation. */
 const YES_ONLY =
-  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|of course|absolutely)(?: (?:please|go ahead|do it|thanks|thank you))?$/i;
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|of course|absolutely|ja|jawohl|genau|gerne|klar|mach das|da|može|moze|naravno|važi|vazi|dodaj ih)(?: (?:please|go ahead|do it|thanks|thank you|bitte|danke|molim|hvala))?$/i;
 const NO_ONLY =
-  /^(?:(?:no|nope)(?: (?:not now|not yet|thanks|thank you|leave (?:them|it)))?|not now|not yet|later|skip it|no thanks|leave (?:them|it))$/i;
+  /^(?:(?:no|nope)(?: (?:not now|not yet|thanks|thank you|leave (?:them|it)))?|not now|not yet|later|skip it|no thanks|leave (?:them|it)|nein(?: danke)?|nee|nicht jetzt|später|ne(?: hvala)?|nemoj|ne sada|kasnije)$/i;
 
 /** "Show us visitors this month", "chart revenue against ad spend": the brain's chart, on screen (19 Dec). */
 const CHART_ASK =
@@ -319,6 +331,9 @@ const HEDGE = /\b(not sure|couldn'?t find|no record|don'?t know|I think)\b/i;
 /** A sentence of an answer that says it does not know: its face looks unsure while it says so. */
 const UNSURE =
   /\b(?:not sure|couldn'?t find|no record|don'?t know|nicht sicher|weiß (?:ich )?nicht|keine daten|ne znam|nisam sigur|nema podataka)/i;
+/** Every filler line, in every language: a filler is not the answer's first sentence. */
+const ALL_FILLERS = new Set<string>([...FILLERS, ...Object.values(FILLERS_BY_LANG).flat()]);
+const isFiller = (s: string) => ALL_FILLERS.has(s);
 /** Its face nods along to someone's longer point at most this often (visi, 20 Dec). */
 const NOD_GAP_MS = 12_000;
 /** The same words, ignoring case and punctuation. */
@@ -360,7 +375,7 @@ const CONVERSATION_MS = 25_000;
 const FOLLOW_UP =
   /\?\s*$|^(and|but|so why|what|why|how|when|where|who|which|can|could|would|should|is|are|was|were|do|does|did|tell|explain|elaborate|go on|say more|more on)\b/i;
 const CLOSING =
-  /^(ok(ay)?|thanks|thank you|great|perfect|got it|cool|nice|that'?s (all|it|enough))\b/i;
+  /^(ok(ay)?|thanks|thank you|great|perfect|got it|cool|nice|that'?s (all|it|enough)|danke|super|perfekt|alles klar|hvala|fala|odlično|odlicno)\b/i;
 /** "How about you?", "how's yours": a question back, to whoever Jarvis is talking with (17 Dec). */
 const RETURN_QUESTION =
   /\b(how about you|and you|what about you|how'?s yours|how is yours|how was yours|how'?s your (?:day|morning|week|evening)|how are you(?: doing)?)\b/i;
@@ -471,6 +486,10 @@ export function createAgent(o: AgentOptions) {
   // the last fillers said, so the next one is a different line
   let lastFiller: string | null = null;
   let lastThink: string | null = null;
+  /** The language Meet's captions are in, and answers come in. */
+  let lang: Lang = o.language ?? "en";
+  const fillers = () => (lang === "en" ? FILLERS : FILLERS_BY_LANG[lang]);
+  const thinkFillers = () => (lang === "en" ? THINK_FILLERS : THINK_FILLERS_BY_LANG[lang]);
   let lastAnswer: string | null = null;
   let floor: { d: Delivery; since: number } | null = null;
   let toldMuted = false;
@@ -549,10 +568,10 @@ export function createAgent(o: AgentOptions) {
   /** What was said without the name and punctuation, for a yes or a no. */
   const bare = (text: string) =>
     text
-      .replace(new RegExp(`\\b(?:${o.names.join("|")})\\b`, "gi"), " ")
       .replace(/[^\p{L}\p{N}'\s]/gu, " ")
-      .replace(/\s+/g, " ")
-      .trim();
+      .split(/\s+/)
+      .filter((w) => w && !isName(w, o.names))
+      .join(" ");
   const isSelf = (speaker: string) =>
     o.selfLabels.some((l) => l.toLowerCase() === speaker.trim().toLowerCase());
   const voiced = () => (o.voice ?? true) && policy.mode() !== "quiet";
@@ -817,13 +836,13 @@ export function createAgent(o: AgentOptions) {
     let gap: Promise<boolean> | null = null;
     const speak = (s: string) => {
       if (!voiced() || muted) return;
-      if (!FILLERS.includes(s) && firstSpokenAt === null) firstSpokenAt = now();
+      if (!isFiller(s) && firstSpokenAt === null) firstSpokenAt = now();
       gap ??= waitForGap();
       if (!started_talking) {
         started_talking = true;
         show("speaking");
       }
-      if (!unsure && !FILLERS.includes(s) && UNSURE.test(s)) {
+      if (!unsure && !isFiller(s) && UNSURE.test(s)) {
         unsure = true;
         feel("unsure", 3);
       }
@@ -837,7 +856,7 @@ export function createAgent(o: AgentOptions) {
     const filler =
       voiced() && !muted && !viaChat && !smallTalk
         ? setTimeout(
-            () => !started_talking && speak((lastFiller = freshLine(FILLERS, lastFiller))),
+            () => !started_talking && speak((lastFiller = freshLine(fillers(), lastFiller))),
             o.fillerAfterMs ?? 450
           )
         : null;
@@ -888,7 +907,7 @@ export function createAgent(o: AgentOptions) {
       const asker = deepThink ? o.thinker! : o.answerer;
       if (deepThink && voiced() && !muted)
         filler2 = setTimeout(() => {
-          if (!gotText) speak((lastThink = freshLine(THINK_FILLERS, lastThink)));
+          if (!gotText) speak((lastThink = freshLine(thinkFillers(), lastThink)));
         }, 6_000);
       const splitter = createSentenceSplitter();
       const a = await asker.ask(
@@ -904,6 +923,7 @@ export function createAgent(o: AgentOptions) {
           whatIf,
           smallTalk,
           long,
+          language: lang === "en" ? undefined : LANGUAGE_NAME[lang],
           opinion: deepThink && opinion,
           showing:
             sharing && !guests
@@ -989,6 +1009,9 @@ export function createAgent(o: AgentOptions) {
         via: deepThink ? "thinker" : "answerer",
         ...(smallTalk ? { smallTalk: true } : {}),
         ...(shot ? { screen: true } : {}),
+        ...(lang !== "en" ? { lang } : {}),
+        // its own words, for the self-test's language checks (the call's log stays on the Studio)
+        text: a.text.slice(0, 200),
       });
     } finally {
       if (filler) clearTimeout(filler);
@@ -1168,10 +1191,34 @@ export function createAgent(o: AgentOptions) {
       else await o.io.chat(a.text);
     } else if (c.kind === "recap") {
       await recap("asked");
+    } else if (c.kind === "language") {
+      await setLanguage(c.lang);
     } else {
       policy.setMode(c.mode);
       await o.io.chat(MODE_LINES[c.mode]);
     }
+  }
+
+  /** Listen in another language: Meet's captions follow it, and answers come in it (20 Dec). */
+  async function setLanguage(l: Lang, announce = true) {
+    if (!o.io.captionLanguage) return;
+    if (l === lang) {
+      if (announce) await o.io.chat(`I'm already listening in ${LANGUAGE_NAME[l]}.`);
+      return;
+    }
+    const ok = await o.io.captionLanguage(l).catch(() => false);
+    log({ type: "language", lang: l, ok });
+    if (!ok) {
+      await o.io.chat(
+        `I couldn't switch Meet's captions to ${LANGUAGE_NAME[l]}, so I'm still listening in ${LANGUAGE_NAME[lang]}.`
+      );
+      return;
+    }
+    lang = l;
+    await o.io.chat(
+      `Listening in ${LANGUAGE_NAME[l]}${l === "bs" ? " (through Meet's Serbian captions, the closest it has)" : ""}. Say "Jarvis, English" to switch back.`
+    );
+    if (announce && voiced()) await sayAll(SWITCHED[l]);
   }
 
   /** Figures in an answer, looked up in the records it drew on; any not found is said in the chat. */
@@ -1635,7 +1682,7 @@ export function createAgent(o: AgentOptions) {
       const words = u.text.trim().split(/\s+/).length;
       // "Thanks!" closes; "Thanks! How was your day?" is a reply that wants an answer (16 Dec)
       if (CLOSING.test(u.text.trim()) && words <= 3 && !/\?\s*$/.test(u.text)) {
-        if (/thank/i.test(u.text)) {
+        if (/thank|danke|hvala|fala/i.test(u.text)) {
           void o.io.react?.("👍")?.catch(() => {});
           feel("warm", 2);
         }
@@ -1756,7 +1803,8 @@ export function createAgent(o: AgentOptions) {
   return {
     /** A captions update from the page: every visible speaker turn and its text. */
     onCaptions(blocks: CaptionBlock[], at: number) {
-      for (const b of blocks) {
+      // Meet's Serbian captions (Jarvis's Bosnian) may come in Cyrillic: read them in Latin letters
+      for (const b of blocks.map((x) => ({ ...x, text: toLatin(x.text) }))) {
         if (lastText.get(b.id) === b.text) continue;
         lastText.set(b.id, b.text);
         transcript.push({ blockId: b.id, speaker: b.speaker, text: b.text, at });
@@ -1790,6 +1838,11 @@ export function createAgent(o: AgentOptions) {
       }
     },
 
+    /** The call's language from the start (its title says "[DE]"): Meet's captions follow it. */
+    async listenIn(l: Lang) {
+      await setLanguage(l, false);
+    },
+
     /** Someone joined the call: Meet's own "<name> joined" notice. */
     onJoined(name: string, at: number) {
       const n = name.trim();
@@ -1806,7 +1859,13 @@ export function createAgent(o: AgentOptions) {
       if (chatLines.length > 20) chatLines.shift();
       if (paused) return;
       const addr = parseAddress(text, o.names);
-      const request = addr.addressed && !addr.command ? addr.request : null;
+      // a typed command works as a spoken one ("Jarvis, German")
+      if (addr.addressed && addr.command) {
+        const c = addr.command;
+        later(() => command(c));
+        return;
+      }
+      const request = addr.addressed ? addr.request : null;
       if (!request) return;
       later(() => answer(sender || "Someone", request, true));
     },

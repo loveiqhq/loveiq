@@ -30,6 +30,7 @@ function harness(
     mutedKinds?: string[];
     answerError?: string;
     onFeedback?: (kind: string, score: number) => void;
+    captionLanguage?: boolean;
   } = {}
 ) {
   let t = 0;
@@ -70,6 +71,10 @@ function harness(
     accent: vi.fn(async (name?: string) => {
       events.push("accent " + (name ?? "any"));
     }),
+    captionLanguage: vi.fn(async (lang: string) => {
+      events.push("captions " + lang);
+      return o.captionLanguage ?? true;
+    }),
     isMuted: vi.fn(async () => o.muted ?? false),
     screen: vi.fn(async () => o.screen ?? null),
   };
@@ -99,7 +104,7 @@ function harness(
     deep: o.deep === undefined ? undefined : deep,
     today: () => "2026-12-15",
     mode: o.mode ?? "answer",
-    names: ["jarvis"],
+    names: ["jarvis", "dzarvis"],
     selfLabels: ["You", "Jarvis (AI)"],
     now: () => t,
     endsAt: o.endsAt,
@@ -1087,6 +1092,53 @@ describe("meet agent: its face follows the call (visi, 20 Dec)", () => {
     await h.advance(2500);
     expect(h.said.join(" ")).toContain("I couldn't find");
     expect(h.events).toContain("feel unsure");
+  });
+});
+
+describe("meet agent: listens in German and Bosnian (20 Dec)", () => {
+  it("switches Meet's captions on 'Jarvis, German' and answers in German", async () => {
+    const h = harness();
+    h.caption("b1", "Marcus", "Jarvis, German please.");
+    await h.advance(1500);
+    expect(h.events).toContain("captions de");
+    expect(h.said.join(" ")).toContain("auf Deutsch");
+    h.stopTalking();
+    h.caption("b2", "Marcus", "Jarvis, wie viele Berichte haben wir im November verkauft?");
+    await h.advance(2500);
+    expect(String(h.answerer.ask.mock.calls.at(-1)![0])).toContain("answer in German");
+  });
+
+  it("hears Bosnian through Meet's Serbian captions, in Latin letters", async () => {
+    const h = harness();
+    h.chatIn("Eman", "Jarvis, Bosnian");
+    await h.advance(1500);
+    expect(h.events).toContain("captions bs");
+    h.stopTalking();
+    h.caption("b1", "Eman", "Џарвисе, колико смо извештаја продали у новембру?");
+    await h.advance(2500);
+    const prompt = String(h.answerer.ask.mock.calls.at(-1)![0]);
+    expect(prompt).toContain("koliko smo izveštaja prodali u novembru");
+    expect(prompt).toContain("answer in Bosnian");
+  });
+
+  it("says so in the chat when Meet won't switch, and stays in English", async () => {
+    const h = harness({ captionLanguage: false });
+    h.caption("b1", "Marcus", "Jarvis, German please.");
+    await h.advance(1500);
+    expect(h.chats.join("\n")).toContain("couldn't switch");
+    h.caption("b2", "Marcus", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2500);
+    expect(String(h.answerer.ask.mock.calls.at(-1)![0])).not.toContain("answer in German");
+  });
+
+  it("takes a German yes and a Bosnian thanks", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.stopTalking();
+    h.caption("b2", "Mark", "hvala");
+    await h.advance(1500);
+    expect(h.events).toContain("react 👍");
   });
 });
 

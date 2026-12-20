@@ -59,6 +59,12 @@ import { localVoice } from "@features/meet/server/local-voice";
 import { speakable } from "@features/meet/server/speakable";
 import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
 import { buildFace } from "@features/meet/server/face";
+import {
+  CAPTION_LANGUAGE,
+  TTS_LANGUAGE,
+  meetingLanguage,
+  type Lang,
+} from "@features/meet/server/language";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
 /** Birthdays and work anniversaries: a private file on this Mac, never in the repository. */
@@ -300,11 +306,14 @@ async function main() {
 
   const pron = pronunciations();
   const cache = new Map<string, Uint8Array[]>();
+  // the language its voice speaks: the one Meet's captions were last switched to
+  let speechLang: Lang = "en";
   const synth = async (sentence: string) => {
     const chunks: Uint8Array[] = [];
     for await (const pcm of speechStream(speakable(sentence, pron), {
       apiKey,
       voiceId: values.voice,
+      languageCode: TTS_LANGUAGE[speechLang],
     }))
       chunks.push(pcm);
     return chunks;
@@ -363,6 +372,7 @@ async function main() {
       for await (const pcm of speechStream(speakable(sentence, pron), {
         apiKey,
         voiceId: values.voice,
+        languageCode: TTS_LANGUAGE[speechLang],
       }))
         await play(pcm);
     } catch (err) {
@@ -607,6 +617,11 @@ async function main() {
       show: (s, c) => meet.show(s, c),
       feel: (n, h) => meet.feel(n, h),
       accent: (n) => meet.accent(n),
+      captionLanguage: async (l) => {
+        const ok = await meet.captionLanguage(CAPTION_LANGUAGE[l]);
+        if (ok) speechLang = l;
+        return ok;
+      },
       board: (html) => meet.board(html),
       present: () => meet.present(),
       stopPresenting: () => meet.stopPresenting(),
@@ -626,7 +641,8 @@ async function main() {
     share: !values["no-share"],
     drafts: !values["no-drafts"],
     mode,
-    names: ["jarvis"],
+    // "Džarvis": how Bosnian captions write it (and its "Džarvise" when called)
+    names: ["jarvis", "dzarvis"],
     debug: existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")),
     occasion: (n: string) => occasionFor(n, new Date(), occasions),
     // Meet labels the bot's own captions and chat "You". Its account name is not a self label: someone on
@@ -698,6 +714,9 @@ async function main() {
   const beat = captions ? setInterval(() => void status("in_call"), 120_000) : undefined;
   // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
   await meet.openChat().catch(() => {});
+  // a meeting titled "[DE]", "(BS)", "auf Deutsch" is heard in that language from the start (20 Dec)
+  const startLang = values.topic ? meetingLanguage(values.topic) : null;
+  if (captions && startLang && startLang !== "en") await agent.listenIn(startLang);
   const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
   if (!introducedRecently(code)) {
     // a meeting can turn chat off for participants (16 Dec): the intro chat must never stop the bot

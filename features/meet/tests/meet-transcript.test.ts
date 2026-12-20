@@ -27,6 +27,18 @@ describe("meet transcript: caption snapshots become finished utterances", () => 
     expect(t.tick(1600).map((u) => u.text)).toEqual(["We sold 29 reports."]);
   });
 
+  it("waits for the rest of a German or Bosnian sentence left on a joining word (20 Dec)", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Marcus", "Wir haben die Preise geändert und die", 0));
+    expect(t.tick(1000)).toEqual([]);
+    expect(t.tick(1600).map((u) => u.text)).toEqual(["Wir haben die Preise geändert und die"]);
+    t.push(snap("b2", "Eman", "Mislim da bi trebalo jer", 2000));
+    expect(t.tick(3000)).toEqual([]);
+    expect(t.tick(3600).map((u) => u.text)).toEqual(["Mislim da bi trebalo jer"]);
+    t.push(snap("b3", "Eman", "Koliko smo prodali?", 4000));
+    expect(t.tick(4500).map((u) => u.text)).toEqual(["Koliko smo prodali?"]);
+  });
+
   it("emits only the new words when a turn continues after a pause", () => {
     const t = createTranscript({ settleMs: 1000 });
     t.push(snap("b1", "Mark", "We sold 29 reports.", 0));

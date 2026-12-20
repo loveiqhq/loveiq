@@ -5,8 +5,11 @@
  * counts; a different name ("Travis") does not. The bot is addressed when its name opens
  * the sentence (after a greeting), closes it, or stands between commas ("Can you check,
  * Jarvis, what we decided"). A mention inside a sentence about it ("I asked Jarvis
- * yesterday") is not a call. A short request that matches a command phrase is a command.
+ * yesterday") is not a call. A short request that matches a command phrase is a command, in
+ * English, German or Bosnian ("Jarvis, German please", "Džarvis, stani").
  */
+import { languageWord, type Lang } from "./language";
+
 export type Mode = "quiet" | "answer" | "suggest" | "correct";
 export type Command =
   | { kind: "pause" }
@@ -15,7 +18,8 @@ export type Command =
   | { kind: "mode"; mode: Mode }
   | { kind: "repeat" }
   | { kind: "shorter" }
-  | { kind: "recap" };
+  | { kind: "recap" }
+  | { kind: "language"; lang: Lang };
 export type Address =
   { addressed: false } | { addressed: true; request: string; command?: Command };
 
@@ -34,8 +38,32 @@ const GREETINGS = new Set([
   "right",
   "well",
   "oh",
+  // German and Bosnian openers ("Hallo Jarvis", "Zdravo Džarvis"); compared without diacritics
+  "hallo",
+  "halo",
+  "also",
+  "ja",
+  "na",
+  "zdravo",
+  "cao",
+  "hej",
+  "e",
+  "da",
+  "dobro",
+  "ajde",
 ]);
-const TRAILERS = new Set(["please", "thanks", "now"]);
+const TRAILERS = new Set([
+  "please",
+  "thanks",
+  "now",
+  "bitte",
+  "danke",
+  "jetzt",
+  "molim",
+  "te",
+  "hvala",
+  "sada",
+]);
 const MAX_COMMAND_WORDS = 6;
 
 const norm = (w: string) =>
@@ -74,24 +102,24 @@ const MODE_WORDS: [RegExp, Mode][] = [
 
 const COMMANDS: [RegExp, Command][] = [
   [
-    /^(stop|stop talking|be quiet|quiet|pause|shut up|mute|stop listening|hold on|wait)$/,
+    /^(stop|stop talking|be quiet|quiet|pause|shut up|mute|stop listening|hold on|wait|stopp|halt|ruhe|warte|stani|stoj|cekaj|tisina|pauza|suti)$/,
     { kind: "pause" },
   ],
   [
-    /^(resume|you can talk again|you can speak again|continue|start listening|unpause|come back)$/,
+    /^(resume|you can talk again|you can speak again|continue|start listening|unpause|come back|weiter|mach weiter|nastavi|nastavljaj)$/,
     { kind: "resume" },
   ],
   [
-    /^(leave|leave the call|leave the meeting|goodbye|bye|you can go|you can leave|go away)$/,
+    /^(leave|leave the call|leave the meeting|goodbye|bye|you can go|you can leave|go away|tschuss|auf wiedersehen|dovidenja|doviđenja|dovidjenja|zbogom)$/,
     { kind: "leave" },
   ],
   [
-    /^(repeat|repeat that|say (that|it) again|come again|pardon|what did you say)$/,
+    /^(repeat|repeat that|say (that|it) again|come again|pardon|what did you say|wiederhole|wiederhol das|nochmal|noch einmal|ponovi|ponovi to)$/,
     { kind: "repeat" },
   ],
   [/^(shorter|say it shorter|short version|in one sentence|too long|tldr)$/, { kind: "shorter" }],
   [
-    /^(recap|a recap|give us a recap|sum (it |this |that )?up|summari[sz]e( (this|the) (meeting|call))?|what did we decide)$/,
+    /^(recap|a recap|give us a recap|sum (it |this |that )?up|summari[sz]e( (this|the) (meeting|call))?|what did we decide|zusammenfassung|fass zusammen|fasse zusammen|rezime|sazmi|rezimiraj)$/,
     { kind: "recap" },
   ],
 ];
@@ -99,12 +127,24 @@ const COMMANDS: [RegExp, Command][] = [
 function commandOf(request: string): Command | undefined {
   const r = request
     .toLowerCase()
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
-    .replace(/\b(please|now|just|can you|could you|would you|will you)\b/g, " ")
+    .replace(
+      /\b(please|now|just|can you|could you|would you|will you|bitte|jetzt|molim te|molim|sada)\b/g,
+      " "
+    )
     .replace(/\s+/g, " ")
     .trim();
   if (!r || r.split(" ").length > MAX_COMMAND_WORDS) return undefined;
   for (const [re, command] of COMMANDS) if (re.test(r)) return command;
+  // "German", "switch to Bosnian", "auf Deutsch", "na bosanskom": listen in that language
+  const l =
+    /^(?:(?:switch|change|go)(?: back)? to |(?:speak|talk|listen|answer)(?: in)? |back to |in |auf |na |sprich |pricaj |govori |slusaj )?(\p{L}+)$/u.exec(
+      r
+    );
+  const lang = l ? languageWord(l[1]!) : null;
+  if (lang) return { kind: "language", lang };
   const m =
     /^(?:switch to |go to |use |turn on )?(.+?) (?:mode|only|on)$/.exec(r) ?? /^mode (.+)$/.exec(r);
   if (m) for (const [re, mode] of MODE_WORDS) if (re.test(m[1]!)) return { kind: "mode", mode };

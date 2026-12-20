@@ -89,6 +89,17 @@ const fullScript = (slide: string) =>
     "[sleep:15]",
     "[chat:Jarvis, how many surveys were finished last week?]",
     "[sleep:25]",
+    // German and Bosnian (20 Dec): switched by a typed command, a question in each, then back
+    "[chat:Jarvis, German]",
+    "[sleep:12]",
+    "Jarvis, wie viele Berichte haben wir letzten Monat verkauft?",
+    "[sleep:25]",
+    "[chat:Jarvis, Bosnian]",
+    "[sleep:12]",
+    "Džarvis, koliko smo izvještaja prodali prošlog mjeseca?",
+    "[sleep:25]",
+    "[chat:Jarvis, English]",
+    "[sleep:12]",
     "Jarvis, walk us through how our pricing tests went this year, in detail.",
     // talk over its answer once it is well under way: nine new words is past any filler
     "[wait-new:(\\S+\\s+){9}]",
@@ -231,6 +242,15 @@ async function main() {
             re.test(String(e.request ?? "")) &&
             (smallTalk === undefined || e.smallTalk === smallTalk)
         );
+      // an answer to a question in another language, given in that language
+      const answerIn = (re: RegExp, lang: string, words: RegExp) =>
+        events.some(
+          (e) =>
+            e.type === "answer" &&
+            re.test(String(e.request ?? "")) &&
+            e.lang === lang &&
+            words.test(String(e.text ?? ""))
+        );
       if (FULL) {
         const botLines = seen.filter((l) => BOT_NAMES.test(l));
         const checks: [string, boolean][] = [
@@ -259,6 +279,18 @@ async function main() {
             events.some((e) => e.type === "written_answer"),
           ],
           ["it stopped when talked over", events.some((e) => e.type === "yield")],
+          [
+            "it heard German and answered in German",
+            answerIn(/berichte|verkauft/i, "de", /\b(?:wir|haben|Berichte|im|verkauft)\b/i),
+          ],
+          [
+            "it heard Bosnian and answered in Bosnian",
+            answerIn(/izvje|izve|prodali/i, "bs", /\b(?:smo|je|izvje\w*|prodali|mjesec\w*)\b/i),
+          ],
+          [
+            "it went back to English",
+            events.some((e) => e.type === "language" && e.lang === "en" && e.ok === true),
+          ],
         ];
         log("full suite bot said: " + botLines.join(" ").slice(0, 1500));
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);

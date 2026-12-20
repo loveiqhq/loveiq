@@ -48,6 +48,14 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   only on the Studio (`npm i visi-react@0.2.0 --ignore-scripts` in `~/jarvis-meet`): without it, or
   without WebGL, the tile keeps its orb, so removing that folder turns the face off. Its frames are
   drawn by the tile's own timer, because requestAnimationFrame stops while the Studio's screen sleeps.
+- `server/language.ts`: English, German and Bosnian (20 Dec). Meet's live captions follow one language at
+  a time, chosen per viewer: "Jarvis, German" (spoken or typed; "auf Deutsch", "na bosanskom", "back to
+  English" too) switches Jarvis's own captions, and a meeting titled "[DE]", "(BS)" or "auf Deutsch" starts
+  in that language. Meet has no Bosnian or Croatian captions, so Bosnian goes through "Serbian (beta)", whose
+  Cyrillic is read back in Latin letters. Answers, fillers and the voice (ElevenLabs `language_code`, "hr"
+  for Bosnian) follow the call's language. Meet's speech translation could detect languages by itself, but
+  needs the organiser's plan, each speaker's consent and stops after 90 minutes. Sources:
+  `research_notes/Jarvis multilingual hearing` (Eman's machine).
 - `server/addressing.ts`: is the bot being spoken to, and is it a command.
 - `server/policy.ts`: when a correction may be said: two turns for the group to fix it,
   2 s of silence, 3 minutes between interruptions, at most 5 a call; stop after 0.5 s of

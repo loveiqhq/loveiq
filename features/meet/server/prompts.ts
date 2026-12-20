@@ -191,6 +191,8 @@ export function answerPrompt(o: {
   opinion?: boolean;
   /** The draft Jarvis is showing on its shared screen right now. */
   showing?: { spoken: string; why: string[] };
+  /** The call's language when it isn't English ("German", "Bosnian"): answers come in it. */
+  language?: string;
 }): string {
   return [
     "THE MEETING SO FAR (quoted, latest last):",
@@ -200,6 +202,15 @@ export function answerPrompt(o: {
     o.snippets || "(nothing found)",
     "",
     `${o.speaker} asks you: ${o.request}`,
+    ...(o.language
+      ? [
+          `The call is in ${o.language} now: answer in ${o.language}${
+            o.language === "Bosnian"
+              ? " (Latin letters, ijekavian). Meet's captions for it come from its Serbian model, so they may spell words the Serbian way."
+              : "."
+          }`,
+        ]
+      : []),
     ...(o.smallTalk
       ? [
           "This is small talk or a question about you: answer naturally, in a sentence or two. No records needed.",
