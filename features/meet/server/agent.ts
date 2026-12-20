@@ -568,13 +568,14 @@ export function createAgent(o: AgentOptions) {
   const now = o.now ?? Date.now;
   const today = o.today ?? (() => new Date().toISOString().slice(0, 10));
   const log = o.log ?? (() => {});
-  /** The end-of-turn model's scores, by the words scored; English only, the language it learned on. */
+  /** The end-of-turn model's scores, by the words scored: English, German and Bosnian (a probe on the
+   *  Studio, 20 Dec: no cut-off German or Bosnian question scored as finished; English had one). */
   const eotScores = new Map<string, number>();
   let scoring = false;
   const transcript = createTranscript({
     settleMs: o.settleMs ?? 900,
     questionSettleMs: 450,
-    endOfTurn: (text) => (lang === "en" ? eotScores.get(text) : undefined),
+    endOfTurn: (text) => eotScores.get(text),
     opensTurn: (words) => nameOnly(words, o.names),
   });
   const policy = createPolicy({ mode: o.mode });
@@ -2512,7 +2513,7 @@ export function createAgent(o: AgentOptions) {
           }, guest);
         }
         // the end-of-turn model scores what someone is saying once their words stop for a moment
-        if (o.eot && lang === "en" && !scoring) {
+        if (o.eot && !scoring) {
           const l = transcript
             .live()
             .find(
