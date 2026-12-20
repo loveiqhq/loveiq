@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { figure, whatMoved } from "@features/meet/server/dashboard";
+import { figure, forecast, whatMoved } from "@features/meet/server/dashboard";
 
 const WEEK =
   "Revenue: €1,315.92 · Avg. payment: €1.99 · 8 sales · Visitors: 2,310 · 120 submissions";
@@ -21,5 +21,22 @@ describe("the dashboard's figures", () => {
 
   it("says nothing without figures", () => {
     expect(whatMoved("", BEFORE)).toBeNull();
+  });
+});
+
+describe("the month's forecast", () => {
+  const SO_FAR =
+    "Revenue: €40.00 · Avg. payment: €1.99 · 20 sales · Visitors: 1,900 · 60 submissions";
+  const LAST =
+    "Revenue: €57.71 · Avg. payment: €1.99 · 29 sales · Visitors: 4,000 · 81 submissions";
+
+  it("runs the month so far to its end, against last month", () => {
+    expect(forecast(SO_FAR, LAST, 19, 31)).toBe(
+      "At this month's pace so far (19 of 31 days), it ends at sales about 33 (last month 29), revenue about €65 (last month €57.71), visitors about 3,100 (last month 4,000). A straight-line estimate from the AP dashboard, not a promise."
+    );
+  });
+
+  it("says nothing in a month's first days", () => {
+    expect(forecast(SO_FAR, LAST, 2, 31)).toBeNull();
   });
 });

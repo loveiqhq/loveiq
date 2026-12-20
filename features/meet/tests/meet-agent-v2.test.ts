@@ -597,3 +597,16 @@ describe("three versions and a vote (20 Dec)", () => {
     expect(h.said.join(" ")).not.toContain("version one, two or three");
   });
 });
+
+describe("the month's forecast, when asked (20 Dec)", () => {
+  it("projects the month from the dashboard", async () => {
+    const h = harness();
+    h.brain.call.mockImplementation(async (...args: unknown[]) =>
+      args[0] === "get_business_numbers" && (args[1] as { since: string }).since === "2026-12-01"
+        ? "Revenue: €40.00 · Avg. payment: €1.99 · 20 sales · Visitors: 1,900 · 60 submissions"
+        : "Revenue: €57.71 · Avg. payment: €1.99 · 29 sales · Visitors: 4,000 · 81 submissions"
+    );
+    await h.say("Eman", "Jarvis, how will the month end?");
+    expect(h.chats.join("\n")).toContain("At this month's pace so far (14 of 31 days)");
+  });
+});

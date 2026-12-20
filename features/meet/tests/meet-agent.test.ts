@@ -2445,3 +2445,22 @@ describe("meet agent: the weekly review and customer voice (20 Dec)", () => {
     expect(h.events).toContain("card What customers said");
   });
 });
+
+describe("meet agent: remember, in three languages (20 Dec)", () => {
+  it.each([
+    [
+      "Jarvis, remember that the price test ends on 10 January.",
+      "the price test ends on 10 January",
+    ],
+    [
+      "Jarvis, merk dir, dass der Preistest am 10. Januar endet.",
+      "der Preistest am 10. Januar endet",
+    ],
+    ["Džarvis, zapamti da test cijena završava 10. januara.", "test cijena završava 10. januara"],
+  ])("%s", async (line, kept) => {
+    const h = harness({ writeback: true });
+    h.caption("r", "Mark", line);
+    await h.advance(2000);
+    expect(h.chats.at(-1)).toContain(`Shall I record this decision: "${kept}`);
+  });
+});

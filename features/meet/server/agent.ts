@@ -3,7 +3,7 @@ import { isName, nameOnly, parseAddress, type Command, type Mode } from "./addre
 import { snippetsForPrompt, type BrainClient, type BrainSource } from "./brain";
 import type { Answer } from "./claude";
 import type { CaptionBlock } from "./meet-page";
-import { moved, whatMoved } from "./dashboard";
+import { forecast, moved, whatMoved } from "./dashboard";
 import { parsePeriod, periodBefore } from "./period";
 import { createPolicy, type Delivery } from "./policy";
 import {
@@ -330,7 +330,7 @@ function chatChunks(text: string): string[] {
 /** A question that points back at what was just said: "how much did it make?" */
 const POINTS_BACK = /\b(it|that|this|they|them|those|these|there)\b/i;
 const DECISION =
-  /^(?:(?:note|record|log|save)\s+(?:that|this|it)\s+(?:down\s+)?as\s+a\s+decision|(?:that'?s|this is)\s+a\s+decision|record\s+(?:the|that|this)\s+decision)\b[:,.]?\s*(.*)$/i;
+  /^(?:(?:note|record|log|save)\s+(?:that|this|it)\s+(?:down\s+)?as\s+a\s+decision|(?:that'?s|this is)\s+a\s+decision|record\s+(?:the|that|this)\s+decision|(?:remember|keep in mind|merk (?:dir|euch)|notiere?(?: dir)?|zapamti|zabilje[žz]i)(?:,?\s+(?:that|dass|da))?)\b[:,.]?\s*(.*)$/i;
 const TASK =
   /^(?:(?:add|make|create|note)\s+(?:a\s+)?task|make\s+(?:that|this|it)\s+a\s+task)\s+for\s+(\p{L}+)\b[:,.]?\s*(.*)$/iu;
 type Writeback = { kind: "decision"; text: string } | { kind: "task"; owner: string; text: string };
@@ -1139,6 +1139,34 @@ export function createAgent(o: AgentOptions) {
     log({ type: "check_in", items: picked.length });
   }
 
+  /** "Jarvis, forecast": the month so far at its pace, against last month (20 Dec). */
+  async function monthForecast() {
+    if (await o.io.hasOutsiders?.().catch(() => true))
+      return void (await o.io.chat("Not with a guest on the call: those are the team's numbers."));
+    const d = new Date(today() + "T12:00:00Z");
+    const [y, m, day] = [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()];
+    const iso = (x: number) => new Date(x).toISOString().slice(0, 10);
+    const daysInMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const daysGone = day - 1;
+    if (daysGone < 3) return void (await o.io.chat("It's too early in the month for a pace."));
+    const [soFar, last] = await Promise.all([
+      o.brain.call("get_business_numbers", {
+        since: iso(Date.UTC(y, m, 1)),
+        until: iso(Date.UTC(y, m, day - 1)),
+      }),
+      o.brain.call("get_business_numbers", {
+        since: iso(Date.UTC(y, m - 1, 1)),
+        until: iso(Date.UTC(y, m, 0)),
+      }),
+    ]).catch(() => ["", ""]);
+    const line = forecast(soFar, last, daysGone, daysInMonth);
+    if (!line)
+      return void (await o.io.chat("I couldn't read this month's numbers from the dashboard."));
+    await o.io.chat(line);
+    log({ type: "forecast" });
+    await sayOrChat(line.replace(/ A straight-line estimate.*$/, ""));
+  }
+
   /** "Jarvis, weekly review": last full week against the one before, from the dashboard (20 Dec). */
   async function weeklyReview() {
     if (await o.io.hasOutsiders?.().catch(() => true))
@@ -1852,6 +1880,8 @@ export function createAgent(o: AgentOptions) {
       else await o.io.chat(a.text);
     } else if (c.kind === "recap") {
       await recap("asked");
+    } else if (c.kind === "forecast") {
+      await monthForecast();
     } else if (c.kind === "review") {
       await weeklyReview();
     } else if (c.kind === "translate") {

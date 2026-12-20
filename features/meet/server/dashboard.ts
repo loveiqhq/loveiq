@@ -36,6 +36,27 @@ export function moved(week: string, before: string): string[] {
   });
 }
 
+/** "How will the month end": the month so far at its pace, against last month, as a straight line (20 Dec). */
+export function forecast(
+  soFar: string,
+  lastMonth: string,
+  daysGone: number,
+  daysInMonth: number
+): string | null {
+  if (daysGone < 3) return null;
+  const parts = (["sales", "revenue", "visitors"] as const).flatMap((m) => {
+    const a = figure(soFar, m);
+    const b = figure(lastMonth, m);
+    if (a === null) return [];
+    const p = Math.round((a / daysGone) * daysInMonth);
+    const v = m === "revenue" ? "€" + p.toLocaleString("en-GB") : p.toLocaleString("en-GB");
+    return [`${m} about ${v}${b === null ? "" : ` (last month ${show(m, b)})`}`];
+  });
+  return parts.length
+    ? `At this month's pace so far (${daysGone} of ${daysInMonth} days), it ends at ${parts.join(", ")}. A straight-line estimate from the AP dashboard, not a promise.`
+    : null;
+}
+
 /** "What moved": the last 7 days against the 7 before, one line for the chat; null without figures. */
 export function whatMoved(week: string, before: string): string | null {
   const parts = moved(week, before);
