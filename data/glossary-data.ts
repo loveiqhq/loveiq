@@ -150,7 +150,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A fear of being left, replaced, or emotionally abandoned, which can intensify reassurance needs and sensitivity to distance.",
     extendedNotes:
-      "This insecurity can amplify reactions to slow replies, reduced sex, or ambiguous signals. Healthy support includes explicit agreements, consistent connection rituals, and learning self-regulation strategies—without using guilt or pressure to force closeness.",
+      "This insecurity can amplify reactions to slow replies, reduced sex, or ambiguous signals. Healthy support includes explicit agreements, consistent connection rituals, and learning self-regulation strategies, without using guilt or pressure to force closeness.",
     examples: [
       "Panicking when a partner seems distant",
       "Interpreting “not tonight” as rejection",
@@ -179,6 +179,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 2,
@@ -193,7 +194,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     examples: [
       "“Do you want to have sex tonight?”",
       "“Can I kiss you?”",
-      "“I’d love intimacy—what feels good for you?”",
+      "“I’d love intimacy. What feels good for you?”",
     ],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "General",
@@ -216,6 +217,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 3,
@@ -224,7 +226,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Metric & Measurement",
     category: "sensitive",
     definition:
-      "A signal describing the lived quality of pleasure during real intimacy—physical comfort, enjoyment, emotional connection, and satisfaction in the moment.",
+      "A signal describing the lived quality of pleasure during real intimacy: physical comfort, enjoyment, emotional connection, and satisfaction in the moment.",
     extendedNotes:
       "Actual pleasure can be affected by pain, stress, shame scripts, mismatched pacing, or communication gaps. It’s useful because it points to actionable improvements (slowing down, changing context, better consent check-ins) rather than chasing abstract “scores.” Pain during or after sex is worth getting checked by a doctor, and a sex therapist can help with other problems that keep coming back.",
     examples: [
@@ -260,6 +262,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 4,
@@ -268,7 +271,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Data & Research Method",
     category: "frameworks",
     definition:
-      "A hormone (epinephrine) linked to activation and excitement that can sometimes amplify arousal—but can also increase anxiety depending on context.",
+      "A hormone (epinephrine) linked to activation and excitement that can sometimes amplify arousal, but can also increase anxiety depending on context.",
     extendedNotes:
       "Adrenaline can feel like “spark” in flirting or novelty, but if the nervous system reads a situation as unsafe, the same activation can become anxiety and shut down desire. Excitement tends to feel best when it’s freely chosen and stays within limits that feel safe.",
     examples: [
@@ -298,6 +301,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Biochemical Reward System Dynamics",
     ],
     tags: ["arousal", "desire-arousal", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 5,
@@ -308,7 +312,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Affection Gap refers to a mismatch between how much affection one person expects or prefers and how much is expressed or perceived within a relationship.",
     extendedNotes:
-      "Affection Gap describes a relational mismatch rather than a lack of care or commitment. It is closely related to Emotional Intimacy and Communication Patterns in Relationships, as differences often emerge from how affection is expressed, interpreted, or prioritized. In daily life, it can look like one person wanting more hugs, kind words or attention than they feel they receive.",
+      "Affection Gap describes a relational mismatch rather than a lack of care or commitment. It is closely related to Emotional Intimacy and Communication Patterns, as differences often emerge from how affection is expressed, interpreted, or prioritized. In daily life, it can look like one person wanting more hugs, kind words or attention than they feel they receive.",
     examples: [
       "One partner prefers frequent physical affection while the other expresses care verbally",
       "One partner hopes for a long hug after a hard day and gets a quick pat on the shoulder",
@@ -340,6 +344,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 6,
@@ -382,6 +387,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "need-preference",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 7,
@@ -412,6 +418,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Boundaries", "Emotional Safety", "Consent", "Intimacy"],
     tags: ["connection", "safety", "consent-boundaries", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 8,
@@ -420,7 +427,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Pattern & Dynamic",
     category: "sensitive",
     definition:
-      "A pattern where emotional safety and satisfaction depend strongly on aftercare (reassurance, cuddling, debriefing) following intimacy—especially after intense or vulnerable experiences.",
+      "A pattern where emotional safety and satisfaction depend strongly on aftercare (reassurance, cuddling, debriefing) following intimacy, especially after intense or vulnerable experiences.",
     extendedNotes:
       "Needing aftercare is normal. The word “dependency” describes a pattern, not a flaw. The goal is clarity: what aftercare helps someone feel safe, and how to negotiate it as a shared ritual. This is especially relevant in exploration/power-play contexts and for people with abandonment or trust insecurities.",
     examples: [
@@ -450,6 +457,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 9,
@@ -482,6 +490,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Non-Harm Principles", "Consent Frameworks", "Guided Self-Understanding"],
     tags: ["consent-skills", "relationship-dynamics-intimacy", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 11,
@@ -492,7 +501,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A pattern marked by higher sensitivity to rejection and stronger reassurance needs, which can impact desire, initiation, and conflict cycles.",
     extendedNotes:
-      "This pattern can intensify validation needs and performance anxiety, especially when communication is ambiguous. Support focuses on clear agreements, consistent reassurance, and self-regulation skills—without using pressure or guilt to secure closeness.",
+      "This pattern can intensify validation needs and performance anxiety, especially when communication is ambiguous. Support focuses on clear agreements, consistent reassurance, and self-regulation skills, without using pressure or guilt to secure closeness.",
     examples: [
       "Increased worry after a slow text reply",
       "Seeking reassurance before intimacy feels safe",
@@ -521,6 +530,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 12,
@@ -531,7 +541,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A metaphor for older, evolution-shaped patterns in attention, attraction, and threat detection that still influence modern desire and relationship behavior.",
     extendedNotes:
-      "“Archaic algorithms” refers to fast, automatic mental shortcuts—like novelty-seeking, status sensitivity, or danger scanning—that once helped survival but can misfire in today’s social and digital environments. In sexuality, these shortcuts can amplify comparison, performance pressure, or impulsive cue-reactivity. The goal is awareness and choice, not blaming biology.",
+      "“Archaic algorithms” refers to fast, automatic mental shortcuts (like novelty-seeking, status sensitivity, or danger scanning) that once helped survival but can misfire in today’s social and digital environments. In sexuality, these shortcuts can amplify comparison, performance pressure, or impulsive cue-reactivity. The goal is awareness and choice, not blaming biology.",
     examples: [
       "Feeling pulled toward novelty even while valuing commitment",
       "Interpreting a partner’s neutral tone as rejection and losing arousal",
@@ -559,6 +569,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Desire Cues",
     ],
     tags: ["novelty-seeking", "desire-patterns", "desire-arousal", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 13,
@@ -597,6 +608,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Relationship Form Preference",
     ],
     tags: ["desire", "attraction-patterns", "identity-attraction", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 14,
@@ -627,6 +639,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Desire", "Consent", "Libido", "Responsive Desire", "Spontaneous Desire"],
     tags: ["consent", "sexuality", "desire", "desire-arousal", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 15,
@@ -672,6 +685,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "signal-cue",
     ],
     sources: [KINSEY, SESII_WM_2010],
+    updated: "2026-12-20",
   },
   {
     id: 16,
@@ -717,6 +731,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "signal-cue",
     ],
     sources: [KINSEY, BANCROFT_2000, REVIEW_2009, SESII_WM_2010],
+    updated: "2026-12-20",
   },
   {
     id: 17,
@@ -762,6 +777,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 18,
@@ -770,7 +786,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "sensitive",
     definition:
-      "Arousal Map refers to a structured representation of the emotional, relational, and situational factors that influence how sexual or intimate arousal emerges for a person",
+      "Arousal Map refers to a structured representation of the emotional, relational, and situational factors that influence how sexual or intimate arousal emerges for a person.",
     extendedNotes:
       "Arousal Map describes how different conditions interact to support or inhibit arousal across contexts. It integrates elements such as Arousal Brake, Arousal Accelerator, and Emotional Intimacy to show patterns rather than single triggers. For example, stress might act as a brake for someone, while feeling close and relaxed works as an accelerator.",
     examples: [
@@ -799,6 +815,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 19,
@@ -831,6 +848,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Genital", "Subjective", "Consent Frameworks", "Presence vs Performance"],
     tags: ["consent-clarity", "mind-body-mismatch", "consent-boundaries", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 20,
@@ -870,6 +888,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Turn-Off Cues",
     ],
     tags: ["global-relationships", "sexual-arousal", "desire-arousal", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 21,
@@ -907,6 +926,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 22,
@@ -944,6 +964,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "identity-attraction",
       "identity-orientation",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 23,
@@ -980,6 +1001,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 24,
@@ -1025,6 +1047,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 25,
@@ -1067,6 +1090,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "identity-attraction",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 26,
@@ -1112,6 +1136,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "data-research-method",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 27,
@@ -1154,6 +1179,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "need-preference",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 28,
@@ -1186,6 +1212,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Emotional Safety", "Boundaries", "Relational Loops"],
     tags: ["privacy", "autonomy", "pacing", "emotional-attachment-patterns", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 29,
@@ -1223,6 +1250,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Ethical Containment",
     ],
     tags: ["consent-first", "fantasy-kink-exploration", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 30,
@@ -1261,6 +1289,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Arousal Brake",
     ],
     tags: ["attraction-patterns", "desire-arousal", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 31,
@@ -1291,6 +1320,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Validity", "Reliability", "Privacy", "Scores & Benchmarks"],
     tags: ["research", "data-privacy-measurement", "metric-measurement"],
+    updated: "2026-12-20",
   },
   {
     id: 32,
@@ -1301,7 +1331,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "How reward-related biology (motivation, bonding, and pleasure systems) influences desire, attraction, and sexual satisfaction over time.",
     extendedNotes:
-      "Reward dynamics often involve dopamine-linked motivation, bonding chemistry (often discussed via oxytocin/vasopressin), and comfort/pleasure pathways (endogenous opioids). These systems interact with learning and context, so they do not determine behavior on their own. The concept is useful for explaining why novelty can feel exciting, why safety can increase desire, and why stress can blunt pleasure—across many cultures and life stages.",
+      "Reward dynamics often involve dopamine-linked motivation, bonding chemistry (often discussed via oxytocin/vasopressin), and comfort/pleasure pathways (endogenous opioids). These systems interact with learning and context, so they do not determine behavior on their own. The concept is useful for explaining why novelty can feel exciting, why safety can increase desire, and why stress can blunt pleasure, across many cultures and life stages.",
     examples: [
       "Anticipation increases desire during dating and early romance",
       "After a supportive conversation, arousal rises because safety cues increase reward value",
@@ -1329,6 +1359,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Arousal Accelerator",
     ],
     tags: ["bonding", "dopamine", "sexual-neurochemistry", "desire-arousal", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 33,
@@ -1366,6 +1397,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 34,
@@ -1398,6 +1430,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Arousal Map", "Consent", "Boundaries", "Arousal Window", "Aftercare"],
     tags: ["sexual-wellbeing", "touch-preferences", "pleasure-sexual-wellbeing", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 35,
@@ -1428,6 +1461,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Consent", "Emotional Safety", "Intimacy", "Communication"],
     tags: ["communication", "safety", "consent-boundaries", "need-preference"],
+    updated: "2026-12-20",
   },
   {
     id: 36,
@@ -1438,7 +1472,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Boundary Setting refers to the process of defining and communicating personal limits around emotional, physical, or relational engagement.",
     extendedNotes:
-      "Boundary Setting describes how limits are established to protect comfort, safety, and autonomy within relationships. It is closely connected to Emotional Safety and Communication Patterns in Relationships, as clear boundaries shape trust and mutual understanding. In practice, it can be as simple as saying “not tonight” or “I need an hour to myself” and having that respected. A healthy limit is not the same as shutting someone out.",
+      "Boundary Setting describes how limits are established to protect comfort, safety, and autonomy within relationships. It is closely connected to Emotional Safety and Communication Patterns, as clear boundaries shape trust and mutual understanding. In practice, it can be as simple as saying “not tonight” or “I need an hour to myself” and having that respected. A healthy limit is not the same as shutting someone out.",
     examples: [
       "A partner communicates a need for personal space during stressful periods",
       "Physical boundaries are clearly stated and consistently respected",
@@ -1470,6 +1504,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "consent-boundaries",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 37,
@@ -1507,6 +1542,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Boundaries",
     ],
     tags: ["relationship-clarity", "relationship-dynamics-intimacy", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 38,
@@ -1515,9 +1551,9 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "State & Experience",
     category: "sensitive",
     definition:
-      "A mind–body mismatch where thoughts and intentions differ from physical sensations, arousal, or emotional responses in a sexual or intimate context.",
+      "A mind-body mismatch where thoughts and intentions differ from physical sensations, arousal, or emotional responses in a sexual or intimate context.",
     extendedNotes:
-      "People can feel “yes” mentally while their body feels tense, numb, or unresponsive—or the reverse. Dissonance can be shaped by stress, safety cues, past learning, medication, health, or shame, and it is not a moral failure. Tracking the mismatch helps clarify what conditions support comfort, consent, and pleasure.",
+      "People can feel “yes” mentally while their body feels tense, numb, or unresponsive (or the reverse). Dissonance can be shaped by stress, safety cues, past learning, medication, health, or shame, and it is not a moral failure. Tracking the mismatch helps clarify what conditions support comfort, consent, and pleasure.",
     examples: [
       "Wanting to have sex but feeling physically shut down from stress",
       "Being physically aroused while emotionally uncomfortable and choosing to slow down",
@@ -1546,6 +1582,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 39,
@@ -1584,6 +1621,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Emotional Safety",
     ],
     tags: ["consent-clarity", "self-trust", "emotional-attachment-patterns", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 40,
@@ -1627,6 +1665,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "identity-orientation",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 41,
@@ -1665,6 +1704,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 42,
@@ -1711,6 +1751,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 43,
@@ -1749,6 +1790,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 44,
@@ -1778,6 +1820,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Boundaries", "Arousal", "Intimacy", "Emotional Safety"],
     tags: ["compatibility", "assessment", "patterns", "consent-boundaries", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 45,
@@ -1810,6 +1853,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Consent", "Boundaries", "Aftercare", "Signal Mismatch", "Ethical Constraints"],
     tags: ["communication", "boundary-setting", "consent-boundaries", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 46,
@@ -1820,7 +1864,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A multi-archetype view showing that a person’s sexuality is often best described by a blend of patterns rather than a single label.",
     extendedNotes:
-      "A constellation approach supports nuance: people may be a “Sensual Connector” in long-term relationships but show “Explorer” traits in fantasy, or shift across life stages. It avoids boxing someone into one label. It also leaves room for the same core needs to look different across cultures.",
+      "A constellation approach supports nuance: people may be a “Sensual Connector” in long-term relationships but show “Explorer of Edges” traits in fantasy, or shift across life stages. It avoids boxing someone into one label. It also leaves room for the same core needs to look different across cultures.",
     examples: [
       "Top 3 archetypes shown with probabilities",
       "Someone is bold and flirty at parties but tender and unhurried once alone with a partner",
@@ -1842,6 +1886,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Sexual Intelligence", "Psychometric Approximation"],
     tags: ["product-assessment", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 48,
@@ -1850,7 +1895,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "sensitive",
     definition:
-      "Fantasies that change with mood, stress, relationship safety, culture, or life stage—showing that fantasy content is often context-driven rather than fixed.",
+      "Fantasies that change with mood, stress, relationship safety, culture, or life stage, showing that fantasy content is often context-driven rather than fixed.",
     extendedNotes:
       "Context-sensitive fantasies can intensify during stress, shift with novelty, or soften when safety and closeness increase. This concept helps users avoid over-identifying with any single fantasy and supports healthier disclosure (“this is a mood-fantasy, not a request”).",
     examples: [
@@ -1879,6 +1924,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Emotional Safety",
     ],
     tags: ["global-context", "life-stage", "fantasy-kink-exploration", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 49,
@@ -1916,6 +1962,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 51,
@@ -1926,7 +1973,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Deep worries about adequacy, desirability, or safety that can shape intimacy patterns, communication, and sexual response.",
     extendedNotes:
-      "Core insecurities often show up as avoidance, reassurance-seeking, jealousy, or performance pressure. They are influenced by attachment history, cultural standards, and past relational experiences. Bringing insecurities into the open—gently and without blame—can reduce arousal brakes and improve relational attunement.",
+      "Core insecurities often show up as avoidance, reassurance-seeking, jealousy, or performance pressure. They are influenced by attachment history, cultural standards, and past relational experiences. Bringing insecurities into the open, gently and without blame, can reduce arousal brakes and improve relational attunement.",
     examples: [
       "Someone avoids initiating sex out of fear of rejection",
       "A partner needs frequent reassurance about attractiveness",
@@ -1962,6 +2009,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 52,
@@ -2000,6 +2048,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 53,
@@ -2037,6 +2086,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Event-Based Reward",
     ],
     tags: ["global-relationships", "pleasure-sexual-wellbeing", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 54,
@@ -2047,7 +2097,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A stress hormone that rises during chronic pressure and can reduce sexual desire, arousal, and pleasure by activating the body’s “survival mode.”",
     extendedNotes:
-      "Heavy workloads, poor sleep, conflict and uncertainty can all raise cortisol and wear desire down. Lowering chronic stress, improving recovery, and increasing safety cues often reduces inhibition and supports desire—without forcing outcomes.",
+      "Heavy workloads, poor sleep, conflict and uncertainty can all raise cortisol and wear desire down. Lowering chronic stress, improving recovery, and increasing safety cues often reduces inhibition and supports desire, without forcing outcomes.",
     examples: [
       "Desire drops during burnout",
       "Arousal is easier on vacation than during deadlines",
@@ -2069,6 +2119,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Stress And Desire", "Energy Level", "Arousal Brake", "State Optimization"],
     tags: ["arousal-brakes", "desire-arousal", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 55,
@@ -2114,6 +2165,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 56,
@@ -2160,6 +2212,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 57,
@@ -2202,6 +2255,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 58,
@@ -2212,7 +2266,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A dimension describing openness to learning, novelty, and exploration in sexuality and relationships, including comfort with trying new ideas at a chosen pace.",
     extendedNotes:
-      "Curiosity level isn’t a moral score. High curiosity can drive growth and play; lower curiosity can reflect preference for predictability, cultural values, or safety needs. Best matches come from negotiated pacing, consent clarity, and respect—not persuasion.",
+      "Curiosity level isn’t a moral score. High curiosity can drive growth and play; lower curiosity can reflect preference for predictability, cultural values, or safety needs. Best matches come from negotiated pacing, consent clarity, and respect, not persuasion.",
     examples: [
       "Enjoys experimenting with new touch styles",
       "Prefers familiar routines with small tweaks",
@@ -2245,6 +2299,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 60,
@@ -2274,6 +2329,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Asexuality", "Desire", "Responsive Desire", "Orientation"],
     tags: ["attraction", "orientation", "spectrum", "identity-attraction", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 61,
@@ -2303,6 +2359,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Arousal", "Libido", "Responsive Desire", "Spontaneous Desire"],
     tags: ["sexuality", "motivation", "desire-arousal", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 62,
@@ -2313,7 +2370,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Desire Cues refer to the verbal, nonverbal, or contextual signals through which sexual or intimate interest is expressed or perceived within a relationship.",
     extendedNotes:
-      "Desire Cues describe how interest is communicated rather than how much desire exists. They are closely linked to Desire Initiation and Communication Patterns in Relationships, as cues often rely on timing, tone, and subtle behavior. Cues are often small and repeated, like a lingering touch, a certain look or a playful message. A signal that feels obvious to one person can be easy for a partner to miss or misread.",
+      "Desire Cues describe how interest is communicated rather than how much desire exists. They are closely linked to Desire Initiation and Communication Patterns, as cues often rely on timing, tone, and subtle behavior. Cues are often small and repeated, like a lingering touch, a certain look or a playful message. A signal that feels obvious to one person can be easy for a partner to miss or misread.",
     examples: [
       "Sustained eye contact or affectionate humor signals interest",
       "A partner relies on indirect cues rather than explicit initiation",
@@ -2345,6 +2402,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "signal-cue",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 63,
@@ -2383,6 +2441,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     tags: ["desire", "relationships", "relationship-dynamics-intimacy", "pattern-dynamic"],
     sources: [DESIRE_REVIEW_2018, ESSM_2020],
+    updated: "2026-12-20",
   },
   {
     id: 64,
@@ -2393,7 +2452,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Desire Fluctuation refers to natural changes in levels of sexual or intimate desire over time or across different emotional and situational contexts.",
     extendedNotes:
-      "Desire Fluctuation describes variability in desire rather than a fixed baseline or permanent shift. It is influenced by Emotional Intimacy and Communication Patterns in Relationships, as emotional connection and stress shape how desire is experienced. Desire might dip for a while during illness, grief, a new baby or a demanding job, then rise again.",
+      "Desire Fluctuation describes variability in desire rather than a fixed baseline or permanent shift. It is influenced by Emotional Intimacy and Communication Patterns, as emotional connection and stress shape how desire is experienced. Desire might dip for a while during illness, grief, a new baby or a demanding job, then rise again.",
     examples: [
       "Desire increases during periods of emotional closeness and decreases during stress",
       "When one partner’s desire dips, they see it as stress; the other takes it personally",
@@ -2425,6 +2484,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 65,
@@ -2462,6 +2522,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "signal-cue",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 66,
@@ -2504,6 +2565,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "signal-cue",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 68,
@@ -2549,6 +2611,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "consent-boundaries",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 69,
@@ -2591,6 +2654,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "signal-cue",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 70,
@@ -2628,6 +2692,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 71,
@@ -2660,6 +2725,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Quasi-Identifiers", "Re-Identification Risk", "Ethical Constraints"],
     tags: ["privacy-controls", "data-privacy-measurement", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 72,
@@ -2668,7 +2734,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Trait & Disposition",
     category: "sensitive",
     definition:
-      "A pattern where closeness and safety signals feel inconsistent, leading to mixed approach–avoid behaviors under stress.",
+      "A pattern where closeness and safety signals feel inconsistent, leading to mixed approach-avoid behaviors under stress.",
     extendedNotes:
       "This pattern can be linked to confusing relational learning histories and may show up as sudden shifts in desire, trust, or communication. These shifts are not a personal failing. Slowing down and checking for a clear yes can make closeness feel safer. When distress runs high, it is worth reaching out to a therapist who understands attachment or trauma.",
     examples: [
@@ -2702,6 +2768,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 73,
@@ -2740,6 +2807,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Trust and Safety Insecurity",
     ],
     tags: ["dadt", "relationship-dynamics-intimacy", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 74,
@@ -2784,6 +2852,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "data-research-method",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 75,
@@ -2838,6 +2907,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       SESII_WM_2010,
       REVIEW_2023,
     ],
+    updated: "2026-12-20",
   },
   {
     id: 76,
@@ -2848,7 +2918,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A widespread lack of accessible, accurate sexual education that leaves people without practical knowledge about bodies, consent, pleasure, and healthy relationships.",
     extendedNotes:
-      "This deficit can vary by country, school system, and community norms, but often results in shame, misinformation, and reliance on peers or online content for learning. Addressing it typically involves culturally respectful education that includes consent, anatomy, communication skills, and wellbeing—not only risk prevention.",
+      "This deficit can vary by country, school system, and community norms, but often results in shame, misinformation, and reliance on peers or online content for learning. Addressing it typically involves culturally respectful education that includes consent, anatomy, communication skills, and wellbeing, not only risk prevention.",
     examples: [
       "Adults unsure about anatomy or arousal",
       "Partners lacking shared language for boundaries",
@@ -2875,6 +2945,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Guided Self-Understanding",
     ],
     tags: ["consent-skills", "stigma-reduction", "pleasure-sexual-wellbeing", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 77,
@@ -2918,6 +2989,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 78,
@@ -2928,7 +3000,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A skill of aligning thoughts, values, and communication with real-time body sensations so intimacy decisions feel grounded, consensual, and present.",
     extendedNotes:
-      'Embodied integration builds a bridge between insight and action: noticing tension, breath, and emotional shifts-and adjusting pacing, touch, or boundaries accordingly. It supports pleasure and consent by helping people detect subtle "yes/no/maybe" signals early. It is adaptable across cultures because it emphasizes personal signals rather than any single sexual script.',
+      'Embodied integration builds a bridge between insight and action: noticing tension, breath, and emotional shifts, and adjusting pacing, touch, or boundaries accordingly. It supports pleasure and consent by helping people detect subtle "yes/no/maybe" signals early. It is adaptable across cultures because it emphasizes personal signals rather than any single sexual script.',
     examples: [
       "Pausing to notice body tension and asking to slow down",
       "Using breath and grounding to stay present during touch",
@@ -2962,6 +3034,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 79,
@@ -3007,6 +3080,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 80,
@@ -3017,7 +3091,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An arousal pattern where emotional connection, safety, and relational meaning typically spark desire before (or more than) physical stimulation does.",
     extendedNotes:
-      "Emotion-first arousal is common across cultures and relationship stages, especially when trust, warmth, and “feeling chosen” are key safety cues. It doesn’t mean someone is “not sexual”—it means emotional attunement is the main accelerator and stress, conflict, or disconnection can be strong brakes. Helpful support includes repair, reassurance, and slow pacing with explicit consent.",
+      "Emotion-first arousal is common across cultures and relationship stages, especially when trust, warmth, and “feeling chosen” are key safety cues. It doesn’t mean someone is “not sexual.” It means emotional attunement is the main accelerator and stress, conflict, or disconnection can be strong brakes. Helpful support includes repair, reassurance, and slow pacing with explicit consent.",
     examples: [
       "Desire rises after a vulnerable conversation",
       "Arousal increases following reassurance or repair",
@@ -3045,6 +3119,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Arousal Style",
     ],
     tags: ["global-relationships", "emotional-connection", "desire-arousal", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 81,
@@ -3055,7 +3130,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Emotional Intimacy refers to the degree of mutual openness, trust, and emotional connection experienced between people in a relationship.",
     extendedNotes:
-      "Emotional Intimacy reflects how consistently individuals feel seen, understood, and emotionally connected over time. It is shaped by Communication Patterns in Relationships and Attachment Style, which influence how emotions are expressed and received. It shows in small moments, like sharing a worry, being listened to and making up after a disagreement. It isn’t the same as physical closeness or how much time people spend together. People can share a home and still feel emotionally far apart.",
+      "Emotional Intimacy reflects how consistently individuals feel seen, understood, and emotionally connected over time. It is shaped by Communication Patterns and Attachment Style, which influence how emotions are expressed and received. It shows in small moments, like sharing a worry, being listened to and making up after a disagreement. It isn’t the same as physical closeness or how much time people spend together. People can share a home and still feel emotionally far apart.",
     examples: [
       "Partners share personal concerns and feel emotionally understood",
       "Partners can sit in comfortable silence on a long drive and still feel close",
@@ -3087,6 +3162,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 82,
@@ -3129,6 +3205,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "need-preference",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 83,
@@ -3139,7 +3216,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Emotional Safety refers to the felt sense of being able to express thoughts, emotions, and needs within a relationship without fear of dismissal, punishment, or emotional harm.",
     extendedNotes:
-      "Emotional Safety describes a relational condition where vulnerability is met with consistency, respect, and emotional responsiveness. It is closely linked to Emotional Intimacy and Communication Patterns in Relationships, as repeated interactions shape whether openness feels supported or risky. It shows when someone can bring up a hurt and be heard, without mockery, yelling or the silent treatment. It tends to grow slowly, through many moments when honesty is met with care rather than criticism.",
+      "Emotional Safety describes a relational condition where vulnerability is met with consistency, respect, and emotional responsiveness. It is closely linked to Emotional Intimacy and Communication Patterns, as repeated interactions shape whether openness feels supported or risky. It shows when someone can bring up a hurt and be heard, without mockery, yelling or the silent treatment. It tends to grow slowly, through many moments when honesty is met with care rather than criticism.",
     examples: [
       "Partners discuss difficult topics without escalating into blame",
       "One person shares uncertainty and receives acknowledgment rather than withdrawal",
@@ -3171,6 +3248,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 84,
@@ -3213,6 +3291,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 85,
@@ -3223,7 +3302,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Body-produced opioid-like chemicals linked to pleasure, comfort, stress relief, and pain reduction, often contributing to post-intimacy relaxation.",
     extendedNotes:
-      "Endorphins can support the “soothing” side of sex and intimacy, especially when touch is safe and consensual. They also help explain why some people use sex for stress relief—and why stress can change what feels rewarding.",
+      "Endorphins can support the “soothing” side of sex and intimacy, especially when touch is safe and consensual. They also help explain why some people use sex for stress relief, and why stress can change what feels rewarding.",
     examples: [
       "Increased relaxation after orgasm or cuddling",
       "Feeling calm and comforted after affectionate touch",
@@ -3250,6 +3329,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Stress And Desire",
     ],
     tags: ["comfort", "relaxation", "pleasure-sexual-wellbeing", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 86,
@@ -3260,7 +3340,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A person’s typical level of physical and emotional energy available for dating, intimacy, and sex, which influences pacing and frequency preferences.",
     extendedNotes:
-      "Energy level is affected by sleep, health, workload, parenting, mental health, and stress—not just attraction. Many libido conflicts are actually energy conflicts. Talking about energy level supports practical solutions (timing, planning, reducing stressors) and reduces personalizing a partner’s fatigue as rejection.",
+      "Energy level is affected by sleep, health, workload, parenting, mental health, and stress, not just attraction. Many libido conflicts are actually energy conflicts. Talking about energy level supports practical solutions (timing, planning, reducing stressors) and reduces personalizing a partner’s fatigue as rejection.",
     examples: [
       "A couple schedules intimacy earlier in the evening because late nights reduce energy",
       "A partner wants shorter, more frequent connection because long sessions feel draining",
@@ -3295,6 +3375,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 87,
@@ -3327,6 +3408,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Core Insecurities", "Avoidant Attachment", "Boundaries"],
     tags: ["pressure-response", "emotional-attachment-patterns", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 88,
@@ -3357,6 +3439,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Desire", "Intimacy", "Boundaries", "Desire Discrepancy"],
     tags: ["intimacy", "relationship-dynamics-intimacy", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 89,
@@ -3394,6 +3477,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 90,
@@ -3433,6 +3517,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Spiritual Sexuality",
     ],
     tags: ["cross-cultural", "identity-attraction", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 91,
@@ -3471,6 +3556,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Relationship Satisfaction",
     ],
     tags: ["erotic-polarity", "identity-attraction", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 92,
@@ -3508,6 +3594,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Ethical Containment",
     ],
     tags: ["consent-first", "privacy-by-design", "consent-boundaries", "expectation-norm"],
+    updated: "2026-12-20",
   },
   {
     id: 93,
@@ -3518,7 +3605,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A way of holding intense fantasies, impulses, or taboo curiosity within clear boundaries so exploration remains consensual, private, and non-harmful.",
     extendedNotes:
-      "Ethical containment allows people to acknowledge desire without acting in ways that violate consent, agreements, or safety. It can involve fantasy-only exploration, role play with negotiated limits, or structured disclosure with aftercare. The goal is neither indulgence nor suppression-it is responsible integration.",
+      "Ethical containment allows people to acknowledge desire without acting in ways that violate consent, agreements, or safety. It can involve fantasy-only exploration, role play with negotiated limits, or structured disclosure with aftercare. The goal is neither indulgence nor suppression: it is responsible integration.",
     examples: [
       "Journaling or guided imagery instead of acting out a risky impulse",
       "Negotiating a role-play scene with a safe word and limits",
@@ -3552,6 +3639,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 94,
@@ -3597,6 +3685,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 95,
@@ -3605,7 +3694,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "frameworks",
     definition:
-      "The built-in biological systems shaped by evolution—such as hormones, reward circuits, and threat detection—that influence desire, attraction, and bonding.",
+      "The built-in biological systems shaped by evolution (such as hormones, reward circuits, and threat detection) that influence desire, attraction, and bonding.",
     extendedNotes:
       "Evolutionary hardware sets broad parameters (what feels rewarding, what feels risky), but it is not destiny. Health, sleep, stress, aging, and context can all change how the hardware expresses. Pairing this concept with psychological and social “software” avoids simplistic conclusions and supports individualized care.",
     examples: [
@@ -3635,6 +3724,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Arousal Accelerator",
     ],
     tags: ["bonding", "attraction", "reward-system", "desire-arousal", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 96,
@@ -3673,6 +3763,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Sexual Script",
     ],
     tags: ["novelty", "desire-drivers", "desire-arousal", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 97,
@@ -3681,7 +3772,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "State & Experience",
     category: "sensitive",
     definition:
-      "A stage where intimacy expands into deeper meaning—through growth, spirituality, creativity, devotion, or a mature sense of erotic identity.",
+      "A stage where intimacy expands into deeper meaning, through growth, spirituality, creativity, devotion, or a mature sense of erotic identity.",
     extendedNotes:
       "This stage can include spiritual sexuality, expanded intimacy scripts, and deeper emotional attunement. It should be described without superiority claims: not everyone wants transcendence, and cultural/religious expressions differ widely. Consent, humility, and non-harm principles remain central.",
     examples: [
@@ -3716,6 +3807,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 98,
@@ -3724,7 +3816,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Identity & Orientation",
     category: "sensitive",
     definition:
-      "An erotic interest in being seen, watched, or desired—ethical when it’s consensual and privacy-safe (often expressed privately rather than publicly).",
+      "An erotic interest in being seen, watched, or desired, which is ethical when it’s consensual and privacy-safe (often expressed privately rather than publicly).",
     extendedNotes:
       "Consensual exhibitionism can include compliments, mirrors, outfits, role play, or agreed sharing between partners. Photos or videos should only be shared when every person in them is an adult who clearly agrees, and only with people who’ve said they want to see them. Laws on nudity and sharing images differ from place to place, so it helps to know the local rules. Many people prefer “private exhibitionism” within a relationship.",
     examples: [
@@ -3748,6 +3840,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Voyeurism", "Sexting", "Consent Frameworks"],
     tags: ["being-seen", "praise", "fantasy-kink-exploration", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 99,
@@ -3756,7 +3849,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "State & Experience",
     category: "sensitive",
     definition:
-      "A stage where someone actively broadens their intimacy range—trying new activities, dynamics, or communication skills with consent and aftercare.",
+      "A stage where someone actively broadens their intimacy range, trying new activities, dynamics, or communication skills with consent and aftercare.",
     extendedNotes:
       "Experimenting works best when it’s paced, optional, and clearly negotiated. Starting gently and stepping up slowly can help, but each step still needs a clear yes, and anyone can stop at any time. This stage can include non-sexual experiments too (rituals, communication, play).",
     examples: [
@@ -3780,6 +3873,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Roleplay Boundaries", "Aftercare", "Consent", "Presence vs Performance"],
     tags: ["sexual-growth", "intimacy-experiments", "fantasy-kink-exploration", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 100,
@@ -3822,6 +3916,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 101,
@@ -3854,6 +3949,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Communication Style", "Signal Mismatch", "Consent Frameworks"],
     tags: ["initiation-style", "sexual-communication-initiation", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 102,
@@ -3884,6 +3980,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Desire", "Arousal", "Sexual Script"],
     tags: ["sexuality", "imagination", "fantasy-kink-exploration", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 103,
@@ -3921,6 +4018,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "consent-boundaries",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 104,
@@ -3958,6 +4056,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 105,
@@ -3995,6 +4094,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 106,
@@ -4032,6 +4132,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Typical Sexual Fantasies",
     ],
     tags: ["imagination", "erotic-fantasy", "desire-arousal", "metric-measurement"],
+    updated: "2026-12-20",
   },
   {
     id: 107,
@@ -4040,7 +4141,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "sensitive",
     definition:
-      "A clear separation between what feels arousing in imagination and what a person wants-or would be ethical-to do in real life.",
+      "A clear separation between what feels arousing in imagination and what a person wants to do, or what would be ethical to do, in real life.",
     extendedNotes:
       "Many fantasies involve symbolism, novelty, or power dynamics that do not translate into real-world preferences. The distinction supports consent and reduces shame by allowing fantasy to be understood as imagination rather than intention. It is also helpful for safe disclosure: partners can share themes while agreeing on what stays in fantasy and what is negotiable in practice.",
     examples: [
@@ -4077,6 +4178,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 108,
@@ -4087,7 +4189,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The degree to which a person’s fantasies align with what they actually want (and is ethical) to do in real life.",
     extendedNotes:
-      "Low congruence is normal: many fantasies are symbolic, taboo, or narrative-driven without being desired in practice. High congrruence can support exploration when consent, safety, and boundaries are clear. Being aroused by a fantasy is not a plan to act on it, so there is no need for shame.",
+      "Low congruence is normal: many fantasies are symbolic, taboo, or narrative-driven without being desired in practice. High congruence can support exploration when consent, safety, and boundaries are clear. Being aroused by a fantasy is not a plan to act on it, so there is no need for shame.",
     examples: [
       "Enjoying a fantasy theme but not wanting to enact it",
       "Wanting to try a mild version of a fantasy with clear limits",
@@ -4121,6 +4223,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 109,
@@ -4158,6 +4261,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 110,
@@ -4168,7 +4272,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Feedback Comfort refers to the level of ease a person experiences when giving, receiving, or processing feedback within a relationship.",
     extendedNotes:
-      "Feedback Comfort describes how emotionally safe feedback feels rather than how often it occurs. It is closely related to Emotional Safety and Communication Patterns in Relationships, as tone, timing, and trust shape whether feedback is experienced as supportive or threatening. Someone with high comfort can hear “that didn’t feel good” and stay calm enough to talk it through. Being open to feedback doesn’t mean agreeing with every point, but what someone says about their own body or limits isn’t up for debate.",
+      "Feedback Comfort describes how emotionally safe feedback feels rather than how often it occurs. It is closely related to Emotional Safety and Communication Patterns, as tone, timing, and trust shape whether feedback is experienced as supportive or threatening. Someone with high comfort can hear “that didn’t feel good” and stay calm enough to talk it through. Being open to feedback doesn’t mean agreeing with every point, but what someone says about their own body or limits isn’t up for debate.",
     examples: [
       "A partner receives constructive feedback without becoming defensive",
       "Feedback is shared calmly during emotionally neutral moments",
@@ -4200,6 +4304,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 111,
@@ -4238,6 +4343,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Reward System Recalibration",
     ],
     tags: ["habit-change", "relationship-dynamics-intimacy", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 112,
@@ -4280,6 +4386,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 113,
@@ -4290,7 +4397,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Flirtation Style refers to the characteristic ways a person signals interest, attraction, or playfulness within romantic or intimate interactions.",
     extendedNotes:
-      "Flirtation Style describes how attraction is expressed through tone, timing, humor, attention, or physical cues rather than through explicit intent. It overlaps with Play Style and Communication Patterns in Relationships, shaping how signals are sent and interpreted between partners. Day to day, it shows in how someone keeps a conversation going, how they respond, and how comfortable they are leaving things unsaid. A playful or subtle style says how interest is expressed, not how much desire or commitment lies behind it.",
+      "Flirtation Style describes how attraction is expressed through tone, timing, humor, attention, or physical cues rather than through explicit intent. It overlaps with Play Style and Communication Patterns, shaping how signals are sent and interpreted between partners. Day to day, it shows in how someone keeps a conversation going, how they respond, and how comfortable they are leaving things unsaid. A playful or subtle style says how interest is expressed, not how much desire or commitment lies behind it.",
     examples: [
       "One partner uses humor and teasing to signal interest",
       "A partner flirts openly, saying “I can’t stop looking at you” across the dinner table",
@@ -4317,6 +4424,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 114,
@@ -4355,6 +4463,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Emotional Safety",
     ],
     tags: ["arousal", "presence", "desire-arousal", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 115,
@@ -4365,7 +4474,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Foreplay Expectations refer to the assumptions or preferences individuals hold about the role, timing, and importance of preparatory intimacy within sexual or intimate interactions.",
     extendedNotes:
-      "Foreplay Expectations describe how people differ in what helps them feel mentally and physically ready for intimacy. They are shaped by Emotional Intimacy and Communication Patterns in Relationships, as expectations often emerge from unspoken norms rather than explicit discussion. Talking about what helps, such as more time, slower touch, or a calmer setting, can bring these expectations into the open. Needing a longer warm-up is often about readiness and connection, not a lack of desire.",
+      "Foreplay Expectations describe how people differ in what helps them feel mentally and physically ready for intimacy. They are shaped by Emotional Intimacy and Communication Patterns, as expectations often emerge from unspoken norms rather than explicit discussion. Talking about what helps, such as more time, slower touch, or a calmer setting, can bring these expectations into the open. Needing a longer warm-up is often about readiness and connection, not a lack of desire.",
     examples: [
       "One partner expects extended emotional buildup before physical intimacy",
       "One partner thinks foreplay starts in the bedroom; the other thinks it starts with a flirty text at lunch",
@@ -4397,6 +4506,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "expectation-norm",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 116,
@@ -4407,7 +4517,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Recurring situations where two people's needs, preferences, or expectations rub against each other and create tension in the relationship.",
     extendedNotes:
-      "Friction points are not failures-they are negotiation zones. Common friction involves initiation style, frequency expectations, privacy needs, or different cultural scripts. Mapping friction points helps couples separate solvable logistics from deeper value conflicts and choose targeted experiments rather than repeating the same argument.",
+      "Friction points are not failures: they are negotiation zones. Common friction involves initiation style, frequency expectations, privacy needs, or different cultural scripts. Mapping friction points helps couples separate solvable logistics from deeper value conflicts and choose targeted experiments rather than repeating the same argument.",
     examples: [
       "One partner wants spontaneous sex while the other needs planned time",
       "Different definitions of “quality time” create conflict",
@@ -4441,6 +4551,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 117,
@@ -4479,6 +4590,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "identity-orientation",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 118,
@@ -4516,6 +4628,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Cortisol",
     ],
     tags: ["consent-first", "desire-arousal", "signal-cue"],
+    updated: "2026-12-20",
   },
   {
     id: 119,
@@ -4524,7 +4637,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "State & Experience",
     category: "sensitive",
     definition:
-      "A stage where sexuality feels steady, values-aligned, and sustainable—supported by clear communication, consent, and predictable conditions for connection.",
+      "A stage where sexuality feels steady, values-aligned, and sustainable, supported by clear communication, consent, and predictable conditions for connection.",
     extendedNotes:
       "“Grounded” doesn’t mean boring; it means the relationship has a reliable intimacy rhythm and both partners feel safe to express needs and boundaries. Recommendations often focus on maintenance habits: check-ins, repair, and small novelty that fits the couple’s culture and lifestyle.",
     examples: [
@@ -4559,6 +4672,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 122,
@@ -4601,6 +4715,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 123,
@@ -4609,9 +4724,9 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "State & Experience",
     category: "sensitive",
     definition:
-      "A mind–body alignment where biological readiness and learned beliefs/scripts support each other, making desire and intimacy feel easier and more natural.",
+      "A mind-body alignment where biological readiness and learned beliefs/scripts support each other, making desire and intimacy feel easier and more natural.",
     extendedNotes:
-      "Consonance can look like: your body feels safe, your mind feels permission, and your relationship context supports pacing and consent. It’s often built through reducing brakes (stress, shame), improving safety cues, and updating scripts via positive experience—not by forcing outcomes.",
+      "Consonance can look like: your body feels safe, your mind feels permission, and your relationship context supports pacing and consent. It’s often built through reducing brakes (stress, shame), improving safety cues, and updating scripts via positive experience, not by forcing outcomes.",
     examples: [
       "Feeling mentally open and physically responsive in the same context",
       "Desire increases after shame scripts are addressed and sleep improves",
@@ -4645,6 +4760,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 124,
@@ -4655,7 +4771,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A model that separates biological “hardware” (body, brain, hormones, nervous system) from learned “software” (beliefs, scripts, experiences) to explain sexual functioning.",
     extendedNotes:
-      "The framework helps people troubleshoot without blame: a desire issue might be hardware (sleep, medication, pain), software (shame, scripts), or both. It is also culturally flexible—software differs widely across countries, religions, and subcultures. Using the model encourages comprehensive solutions: medical care when needed plus communication and skill-building.",
+      "The framework helps people troubleshoot without blame: a desire issue might be hardware (sleep, medication, pain), software (shame, scripts), or both. It is also culturally flexible. Software differs widely across countries, religions, and subcultures. Using the model encourages comprehensive solutions: medical care when needed plus communication and skill-building.",
     examples: [
       "Low libido improves after addressing sleep and stress (hardware) and reducing shame (software)",
       "Arousal increases when partners change initiation habits and context",
@@ -4690,6 +4806,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 125,
@@ -4700,7 +4817,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A situation where biological factors and learned beliefs/scripts pull in different directions, creating confusion or difficulty with desire, arousal, or intimacy.",
     extendedNotes:
-      "Mismatch can be temporary (stress, medication) or long-standing (deep shame scripts, chronic pain). The value of the concept is reducing blame: instead of “I’m broken,” the question becomes “Which parts are hardware, which are software, and what support do they need?” It also encourages multi-path solutions—medical, psychological, relational, and cultural.",
+      "Mismatch can be temporary (stress, medication) or long-standing (deep shame scripts, chronic pain). The value of the concept is reducing blame: instead of “I’m broken,” the question becomes “Which parts are hardware, which are software, and what support do they need?” It also encourages multi-path solutions: medical, psychological, relational, and cultural.",
     examples: [
       "Strong attraction but low physical response due to fatigue or medication",
       "Body is responsive but mind feels unsafe because of shame or past conditioning",
@@ -4728,6 +4845,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Cognitive and Somatic Dissonance",
     ],
     tags: ["relationship-context", "sexual-function", "desire-arousal", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 126,
@@ -4766,6 +4884,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 127,
@@ -4774,7 +4893,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Trait & Disposition",
     category: "sensitive",
     definition:
-      "A sub-type indicating preference for higher novelty, faster escalation, and comfort with uncertainty—ideally with strong consent practices and safety planning.",
+      "A sub-type indicating preference for higher novelty, faster escalation, and comfort with uncertainty, ideally with strong consent practices and safety planning.",
     extendedNotes:
       "High-risk orientation can be playful and exciting when paired with explicit consent and aftercare, but it can create friction with low-risk partners if pacing isn’t negotiated. Wanting more intensity is fine, but it shouldn’t turn into pressure. Each new step needs a clear yes, and that yes can change at any time.",
     examples: [
@@ -4803,6 +4922,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Curiosity & Exploration Orientation",
     ],
     tags: ["novelty-seeking", "consent-safety", "fantasy-kink-exploration", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 128,
@@ -4813,7 +4933,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Sex that is not intended to form a romantic relationship, often occurring as a one-time or occasional encounter.",
     extendedNotes:
-      "Hookups can be ethical and positive when consent is clear, safer-sex is practiced, and expectations are aligned. Risk increases when alcohol, pressure, or vague “maybe” signals are involved. Casual sex is not something to be ashamed of. Respecting each other’s privacy afterward is part of treating people with care.",
+      "Hookups can be ethical and positive when consent is clear, safer sex is practiced, and expectations are aligned. Risk increases when alcohol, pressure, or vague “maybe” signals are involved. Casual sex is not something to be ashamed of. Respecting each other’s privacy afterward is part of treating people with care.",
     examples: [
       "One-time consensual encounter",
       "Occasional sex without dating",
@@ -4840,6 +4960,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Safer-Sex Agreements",
     ],
     tags: ["consent", "casual-sex", "safer-sex", "consent-boundaries", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 129,
@@ -4883,6 +5004,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 130,
@@ -4920,6 +5042,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Validation",
     ],
     tags: ["sexual-anxiety", "emotional-attachment-patterns", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 131,
@@ -4952,6 +5075,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Initiation Style", "Signal Mismatch", "Consent Frameworks"],
     tags: ["consent-checkin", "sexual-communication-initiation", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 132,
@@ -4962,7 +5086,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Initiation Anxiety refers to discomfort, hesitation, or emotional stress associated with starting intimacy, affection, or sexual connection in a relationship.",
     extendedNotes:
-      "Initiation Anxiety describes how emotional risk, uncertainty, or fear of rejection influences whether and how intimacy is initiated. It often overlaps with Rejection Sensitivity and Communication Patterns in Relationships, where unclear signals heighten hesitation. In daily life, it can look like waiting for a partner to make the first move, putting things off, or hinting instead of asking. This hesitation often reflects discomfort with starting, not a lack of desire.",
+      "Initiation Anxiety describes how emotional risk, uncertainty, or fear of rejection influences whether and how intimacy is initiated. It often overlaps with Rejection Sensitivity and Communication Patterns, where unclear signals heighten hesitation. In daily life, it can look like waiting for a partner to make the first move, putting things off, or hinting instead of asking. This hesitation often reflects discomfort with starting, not a lack of desire.",
     examples: [
       "A partner waits for clear signals before initiating intimacy",
       "Initiation decreases after experiences of perceived rejection",
@@ -4994,6 +5118,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 133,
@@ -5036,6 +5161,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 134,
@@ -5046,7 +5172,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Initiation Pattern refers to the recurring ways intimacy, affection, or sexual connection is typically initiated within a relationship.",
     extendedNotes:
-      "Initiation Pattern describes how timing, signals, and roles around starting intimacy tend to repeat over time. It is closely linked to Communication Patterns in Relationships and Emotional Intimacy, as initiation often reflects comfort with vulnerability and responsiveness. Noticing who usually starts, how often, and in what mood can reveal a pattern worth talking about. A partner who starts less often does not necessarily want less closeness.",
+      "Initiation Pattern describes how timing, signals, and roles around starting intimacy tend to repeat over time. It is closely linked to Communication Patterns and Emotional Intimacy, as initiation often reflects comfort with vulnerability and responsiveness. Noticing who usually starts, how often, and in what mood can reveal a pattern worth talking about. A partner who starts less often does not necessarily want less closeness.",
     examples: [
       "One partner usually initiates physical closeness while the other responds",
       "Sex usually starts with a cuddle on the sofa that slowly turns into more",
@@ -5078,6 +5204,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 135,
@@ -5088,7 +5215,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Interest Mismatch refers to differences between partners in levels of curiosity, engagement, or enthusiasm toward specific relational, emotional, or intimate topics.",
     extendedNotes:
-      "Interest Mismatch describes variation in what captures attention or motivation rather than lack of care or connection. It is closely related to Mismatch Tolerance and Communication Patterns in Relationships, as differences become more or less impactful depending on how they are acknowledged and navigated. A common example is one partner lighting up about a topic while another feels lukewarm. A gap on one topic does not, by itself, mean partners are a poor match.",
+      "Interest Mismatch describes variation in what captures attention or motivation rather than lack of care or connection. It is closely related to Mismatch Tolerance and Communication Patterns, as differences become more or less impactful depending on how they are acknowledged and handled. A common example is one partner lighting up about a topic while another feels lukewarm. A gap on one topic does not, by itself, mean partners are a poor match.",
     examples: [
       "One partner shows curiosity about emotional discussions while the other prefers practical topics",
       "An excited message about a tantra workshop gets a thumbs-up emoji in reply",
@@ -5120,6 +5247,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 136,
@@ -5162,6 +5290,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "expectation-norm",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 137,
@@ -5172,7 +5301,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Patterns found in how people answer individual survey items, including consistency, extremes, missingness, or changes across time or contexts.",
     extendedNotes:
-      "Item-level patterns can improve measurement quality (detecting confusing items, translation issues, or response bias). They also raise privacy sensitivity because granular answers can be more identifying than aggregate scores—especially in small regions or niche subgroups—so access should be controlled and minimized.",
+      "Item-level patterns can improve measurement quality (detecting confusing items, translation issues, or response bias). They also raise privacy sensitivity because granular answers can be more identifying than aggregate scores (especially in small regions or niche subgroups), so access should be controlled and minimized.",
     examples: [
       "Noticing one item produces unusually high “neutral” responses in one language",
       "Detecting straight-lining (same answer for many items)",
@@ -5200,6 +5329,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Aggregation & Coarsening",
     ],
     tags: ["privacy-risk", "data-privacy-measurement", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 138,
@@ -5230,6 +5360,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Consent", "Fantasy", "Safe Word", "Boundaries"],
     tags: ["consent", "sexuality", "fantasy-kink-exploration", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 139,
@@ -5267,6 +5398,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 140,
@@ -5304,6 +5436,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 141,
@@ -5346,6 +5479,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "need-preference",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 142,
@@ -5354,7 +5488,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Trait & Disposition",
     category: "pattern",
     definition:
-      "A curiosity subtype where exploration is motivated by skill-building—understanding bodies, communication, technique, and “getting better” through practice.",
+      "A curiosity subtype where exploration is motivated by skill-building: understanding bodies, communication, technique, and “getting better” through practice.",
     extendedNotes:
       "This subtype often prefers structured learning, feedback, and gradual progress. Staying present matters, so mastery doesn’t turn into performance pressure.",
     examples: [
@@ -5378,6 +5512,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Skill- and Knowledge-Based Confidence", "Presence vs Performance"],
     tags: ["pleasure-skills", "sex-education", "pleasure-sexual-wellbeing", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 143,
@@ -5409,6 +5544,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     relatedTerms: ["Desire", "Sexual Desire", "Desire Discrepancy", "Responsive Desire", "Arousal"],
     tags: ["variability", "desire-arousal", "state-experience"],
     sources: [SDI_1996, SDI2_2024],
+    updated: "2026-12-20",
   },
   {
     id: 144,
@@ -5454,6 +5590,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 145,
@@ -5486,6 +5623,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Validity", "Reliability", "Bias"],
     tags: ["measurement", "cross-cultural-research", "product-assessment", "metric-measurement"],
+    updated: "2026-12-20",
   },
   {
     id: 146,
@@ -5494,7 +5632,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Data & Research Method",
     category: "frameworks",
     definition:
-      "A network of brain regions involved in emotion, motivation, memory, and threat/reward processing—core drivers of bonding and sexual response.",
+      "A network of brain regions involved in emotion, motivation, memory, and threat/reward processing, core drivers of bonding and sexual response.",
     extendedNotes:
       "The limbic system helps assign meaning to touch, attraction cues, and relational safety. It can learn strong associations (positive or negative), which is why context and past experiences influence desire. While popular science sometimes oversimplifies limbic “wiring,” the key takeaway is that emotion and safety shape arousal.",
     examples: [
@@ -5530,6 +5668,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "data-research-method",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 147,
@@ -5562,6 +5701,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Relationship Form Preference", "Autonomy Need", "Sexual Stage"],
     tags: ["global-lifestyles", "relationship-dynamics-intimacy", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 148,
@@ -5594,6 +5734,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Feedback Loops", "Relationship Satisfaction", "Stress And Desire"],
     tags: ["couples-tools", "wellbeing-trends", "relationship-dynamics-intimacy", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 150,
@@ -5636,6 +5777,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 151,
@@ -5668,6 +5810,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Risk Orientation", "Routine Comfort", "Consent Frameworks"],
     tags: ["relationship-dynamics-intimacy", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 154,
@@ -5678,7 +5821,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An arousal pattern where thoughts, imagination, anticipation, or fantasy typically activate desire before (or more than) physical touch does.",
     extendedNotes:
-      "Mind-led arousal often responds strongly to narrative, novelty, teasing, and private mental space. It can be culturally shaped: in more conservative contexts, imagination may be a safer pathway than explicit action. Mind-led arousal is healthiest when paired with consent clarity—fantasy and desire cues should never pressure a partner.",
+      "Mind-led arousal often responds strongly to narrative, novelty, teasing, and private mental space. It can be culturally shaped: in more conservative contexts, imagination may be a safer pathway than explicit action. Mind-led arousal is healthiest when paired with consent clarity. Fantasy and desire cues should never pressure a partner.",
     examples: [
       "Getting turned on by fantasy or role-play ideas",
       "Desire spikes with anticipation texts before a date",
@@ -5705,6 +5848,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Consent Frameworks",
     ],
     tags: ["imagination", "anticipation", "desire-arousal", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 155,
@@ -5715,7 +5859,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Mismatch Tolerance refers to the capacity to remain emotionally regulated and connected when differences in needs, preferences, or rhythms exist within a relationship.",
     extendedNotes:
-      "Mismatch Tolerance describes how individuals experience and manage relational differences rather than whether mismatches occur. It is closely connected to Emotional Safety and Communication Patterns in Relationships, as tolerance is shaped by trust, flexibility, and repair. It shows most when a need goes unmet: staying calm enough to talk it through and look for a middle ground. Partners can differ in many ways and still feel close.",
+      "Mismatch Tolerance describes how individuals experience and manage relational differences rather than whether mismatches occur. It is closely connected to Emotional Safety and Communication Patterns, as tolerance is shaped by trust, flexibility, and repair. It shows most when a need goes unmet: staying calm enough to talk it through and look for a middle ground. Partners can differ in many ways and still feel close.",
     examples: [
       "Partners stay emotionally connected despite differing intimacy needs",
       "A night owl and an early bird joke about their clashing bedtimes and still curl up together",
@@ -5747,6 +5891,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 156,
@@ -5779,6 +5924,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Risk Orientation", "Curiosity & Exploration Orientation", "Consent Frameworks"],
     tags: ["relationship-dynamics-intimacy", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 157,
@@ -5817,6 +5963,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Jealousy Management",
     ],
     tags: ["ethical-nonmonogamy", "relationship-dynamics-intimacy", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 158,
@@ -5827,7 +5974,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A relationship agreement where partners commit to sexual and/or romantic exclusivity with each other.",
     extendedNotes:
-      "Monogamy can mean different things in different countries, communities, and life stages: some couples define it as sexual exclusivity, others include emotional exclusivity, and some renegotiate boundaries over time. The healthiest version is explicit and consent-based—partners clearly define what “exclusive” means to them (online flirting, porn, emotional intimacy, etc.).",
+      "Monogamy can mean different things in different countries, communities, and life stages: some couples define it as sexual exclusivity, others include emotional exclusivity, and some renegotiate boundaries over time. The healthiest version is explicit and consent-based: partners clearly define what “exclusive” means to them (online flirting, porn, emotional intimacy, etc.).",
     examples: [
       "“Just us” sexually and romantically",
       "Agreement to not date or sleep with others",
@@ -5859,6 +6006,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "identity-orientation",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 159,
@@ -5904,6 +6052,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 160,
@@ -5949,6 +6098,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "data-research-method",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 161,
@@ -5987,6 +6137,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Aftercare",
     ],
     tags: ["bonding", "dopamine", "pleasure", "oxytocin", "desire-arousal", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 162,
@@ -6019,6 +6170,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Ethical Constraints", "Consent", "Emotional Safety", "Aftercare"],
     tags: ["wellbeing", "consent-safety", "consent-boundaries", "expectation-norm"],
+    updated: "2026-12-20",
   },
   {
     id: 163,
@@ -6063,6 +6215,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 164,
@@ -6108,6 +6261,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "identity-orientation",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 165,
@@ -6140,6 +6294,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Consent Frameworks", "Ethical Constraints", "Non-Harm Principles"],
     tags: ["consent-boundaries", "expectation-norm"],
+    updated: "2026-12-20",
   },
   {
     id: 166,
@@ -6185,6 +6340,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 167,
@@ -6222,6 +6378,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Performance Anxiety",
     ],
     tags: ["sexual-satisfaction", "outcome-focus", "pleasure-sexual-wellbeing", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 168,
@@ -6250,6 +6407,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Asexuality", "Desire", "Intimacy"],
     tags: ["sexuality", "attraction", "identity", "identity-attraction", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 169,
@@ -6293,6 +6451,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 170,
@@ -6337,6 +6496,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "data-research-method",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 171,
@@ -6345,7 +6505,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "sensitive",
     definition:
-      "A concept describing how speed, timing, and escalation shape arousal—how quickly it builds, peaks, and settles for a person or couple.",
+      "A concept describing how speed, timing, and escalation shape arousal: how quickly it builds, peaks, and settles for a person or couple.",
     extendedNotes:
       "Pacing is a major compatibility factor: some people like a slow build, others prefer quick escalation. Differences can be negotiated by creating “pacing agreements” (slow/fast lanes) and using consent check-ins at key moments. Everyday limits, like little privacy or not much time, can also rush the pace.",
     examples: [
@@ -6375,6 +6535,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Consent Frameworks",
     ],
     tags: ["arousal-curve", "global-lifestyles", "pacing", "desire-arousal", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 172,
@@ -6407,6 +6568,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Relational Orientation", "Boundaries", "Consent Frameworks"],
     tags: ["consent-first", "pleasure-sexual-wellbeing", "need-preference"],
+    updated: "2026-12-20",
   },
   {
     id: 173,
@@ -6445,6 +6607,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "consent-boundaries",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 175,
@@ -6490,6 +6653,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 176,
@@ -6527,6 +6691,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "State-Based Reward",
     ],
     tags: ["outcome-focus", "sexual-pressure", "pleasure-sexual-wellbeing", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 177,
@@ -6569,6 +6734,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 178,
@@ -6606,6 +6772,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "need-preference",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 179,
@@ -6643,6 +6810,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 180,
@@ -6680,6 +6848,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 181,
@@ -6722,6 +6891,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 182,
@@ -6766,6 +6936,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "identity-orientation",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 183,
@@ -6810,6 +6981,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 184,
@@ -6820,7 +6992,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A consensual dynamic where partners intentionally trade control and responsibility (dominant/submissive roles or negotiated leadership) for erotic or emotional effect.",
     extendedNotes:
-      "Power exchange is defined by consent, negotiation, and boundaries—often including safewords, aftercare, and debriefs. It can be playful and low-intensity or more structured. Cultural context matters for privacy and language, but the core safety rule remains: no pressure, clear agreements.",
+      "Power exchange is defined by consent, negotiation, and boundaries, often including safewords, aftercare, and debriefs. It can be playful and low-intensity or more structured. Cultural context matters for privacy and language, but the core safety rule remains: no pressure, clear agreements.",
     examples: [
       "Using a safeword during a consensual scene",
       "Negotiating “who leads” for the night",
@@ -6842,6 +7014,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Power Orientation", "Consent Frameworks", "Aftercare", "Ethical Constraints"],
     tags: ["kink-safety", "aftercare", "fantasy-kink-exploration", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 185,
@@ -6881,6 +7054,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Typical Sexual Fantasies",
     ],
     tags: ["dominance-submission", "fantasy-kink-exploration", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 186,
@@ -6920,6 +7094,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 187,
@@ -6928,7 +7103,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "frameworks",
     definition:
-      "Ethical and contemplative traditions that emphasize skillful living-applied to relationships through compassion, integrity, presence, and self-knowledge.",
+      "Ethical and contemplative traditions that emphasize skillful living, applied to relationships through compassion, integrity, presence, and self-knowledge.",
     extendedNotes:
       "Practical wisdom traditions include diverse sources (philosophy, mindfulness, religious and secular ethics, community teachings) that offer tools for regulating emotion, repairing harm, and clarifying values. In sexuality and intimacy, they can support non-shaming reflection and consent-centered behavior. For global audiences, it helps to present traditions inclusively and avoid claiming any single worldview is superior.",
     examples: [
@@ -6957,6 +7132,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Spiritual Sexuality",
     ],
     tags: ["mindfulness", "global-culture", "relationship-dynamics-intimacy", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 188,
@@ -7002,6 +7178,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 189,
@@ -7039,6 +7216,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "consent-boundaries",
       "need-preference",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 190,
@@ -7047,7 +7225,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Trait & Disposition",
     category: "pattern",
     definition:
-      "A pleasure orientation where satisfaction comes mainly from the experience itself—connection, sensation, play, and closeness—rather than specific outcomes.",
+      "A pleasure orientation where satisfaction comes mainly from the experience itself (connection, sensation, play, and closeness) rather than specific outcomes.",
     extendedNotes:
       "Process-focused people often benefit from state-based rewards and may feel turned off by pressure or scorekeeping. This orientation still allows closeness when privacy, time, or energy run short, because small moments count. It pairs well with consent-centered pacing and aftercare.",
     examples: [
@@ -7078,6 +7256,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 192,
@@ -7107,6 +7286,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Anonymization", "Privacy", "Ethics"],
     tags: ["privacy", "research", "data-privacy-measurement", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 193,
@@ -7115,9 +7295,9 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "frameworks",
     definition:
-      "Learned mental patterns—beliefs, expectations, associations, and memories—that shape how a person experiences desire, arousal, and intimacy.",
+      "Learned mental patterns (beliefs, expectations, associations, and memories) that shape how a person experiences desire, arousal, and intimacy.",
     extendedNotes:
-      "Psychological software includes sexual scripts, body beliefs, relational expectations, and conditioned turn-ons/turn-offs. It can be updated through new experiences, therapy, education, and supportive relationships, though change is often gradual. This concept helps people look for leverage points beyond “more effort,” such as reducing shame, building safety, and practicing communication.",
+      "Psychological software includes sexual scripts, body beliefs, relational expectations, and conditioned turn-ons/turn-offs. It can be updated through new experiences, therapy, education, and supportive relationships, though change is often gradual. This concept helps people look for places to make a change beyond “more effort,” such as reducing shame, building safety, and practicing communication.",
     examples: [
       "Someone’s arousal drops when they feel judged because of past criticism",
       "A person learns to enjoy slower touch after practicing mindfulness and requesting pacing",
@@ -7152,6 +7332,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 194,
@@ -7160,7 +7341,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Data & Research Method",
     category: "frameworks",
     definition:
-      "A measurement approach where report scores estimate complex traits from survey answers—useful, but never perfectly precise.",
+      "A measurement approach where report scores estimate complex traits from survey answers. It is useful, but never perfectly precise.",
     extendedNotes:
       "Psychometric approximations translate self-report into structured dimensions with known limits (noise, bias, context effects). An approximation like this can guide reflection, but it is not a diagnosis or a fixed label. Translation and culture can also change how a question is understood.",
     examples: [
@@ -7184,6 +7365,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Validity", "Reliability"],
     tags: ["data-privacy-measurement", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 195,
@@ -7221,6 +7403,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Re-Identification Risk",
     ],
     tags: ["privacy-risk", "data-privacy-measurement", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 196,
@@ -7231,7 +7414,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A stage where someone intentionally slows down or pauses sexual activity to recover energy, reduce pressure, and restore safety or desire.",
     extendedNotes:
-      "This stage can be healthy and strategic—especially during burnout, grief, postpartum, illness, or major life transitions. The goal is not avoidance; it’s restoring capacity and agency. Recommendations often focus on non-sexual intimacy, stress reduction, and low-pressure connection.",
+      "This stage can be healthy and strategic, especially during burnout, grief, postpartum, illness, or major life transitions. The goal is not avoidance; it’s restoring capacity and agency. Recommendations often focus on non-sexual intimacy, stress reduction, and low-pressure connection.",
     examples: [
       "Choosing cuddling and affection without escalation",
       "Taking a break from performance goals during a stressful month",
@@ -7259,6 +7442,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Longitudinal Check-ins",
     ],
     tags: ["stress-and-desire", "pleasure-sexual-wellbeing", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 197,
@@ -7269,7 +7453,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A communication style that expresses desire and meaning through reflection, metaphor, values language, or “what this represents” emotionally.",
     extendedNotes:
-      "This style often emphasizes purpose, intimacy meaning, and emotional truth more than explicit mechanics. It can be especially common in cultures where direct sex talk feels taboo, offering a respectful pathway to communicate needs indirectly—ideally with consent clarity added when decisions are required.",
+      "This style often emphasizes purpose, intimacy meaning, and emotional truth more than explicit mechanics. It can be especially common in cultures where direct sex talk feels taboo, offering a respectful pathway to communicate needs indirectly, ideally with consent clarity added when decisions are required.",
     examples: [
       "Discussing intimacy as “connection and devotion”",
       "Using rituals or meaning-setting to initiate",
@@ -7291,6 +7475,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Typical Beliefs", "Practical Wisdom Traditions", "Consent Frameworks"],
     tags: ["meaning-based-intimacy", "sexual-communication-initiation", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 198,
@@ -7301,7 +7486,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Rejection Sensitivity describes a heightened tendency to anticipate, perceive, and react strongly to signs of rejection or emotional dismissal in relationships.",
     extendedNotes:
-      "Rejection Sensitivity reflects how emotional cues are interpreted, particularly in situations involving closeness, feedback, or uncertainty. It often overlaps with Attachment Style and Communication Patterns in Relationships, where ambiguous signals can trigger disproportionate emotional responses. It is a pattern that repeats over time, not one moment of feeling hurt. Expecting rejection can make a neutral moment, such as a slow reply, feel like proof that a partner is pulling away. Checking what a partner meant before reacting can keep a small worry from turning into a fight.",
+      "Rejection Sensitivity reflects how emotional cues are interpreted, particularly in situations involving closeness, feedback, or uncertainty. It often overlaps with Attachment Style and Communication Patterns, where ambiguous signals can trigger disproportionate emotional responses. It is a pattern that repeats over time, not one moment of feeling hurt. Expecting rejection can make a neutral moment, such as a slow reply, feel like proof that a partner is pulling away. Checking what a partner meant before reacting can keep a small worry from turning into a fight.",
     examples: [
       "A neutral message delay is interpreted as loss of interest",
       "Feedback during a disagreement feels like personal rejection",
@@ -7333,6 +7518,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 199,
@@ -7343,7 +7529,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Relational Attunement refers to the ability to notice, interpret, and respond appropriately to another person’s emotional signals within a relationship.",
     extendedNotes:
-      "Relational Attunement describes how emotional awareness and responsiveness operate moment to moment between partners. It is closely linked to Emotional Intimacy and Communication Patterns in Relationships, as attuned interactions support emotional connection and repair. Attunement shows in small moments, like noticing when a partner’s mood shifts and offering comfort at the right time. The concept helps explain how emotional alignment develops beyond verbal communication alone.",
+      "Relational Attunement describes how emotional awareness and responsiveness operate moment to moment between partners. It is closely linked to Emotional Intimacy and Communication Patterns, as attuned interactions support emotional connection and repair. Attunement shows in small moments, like noticing when a partner’s mood shifts and offering comfort at the right time. The concept helps explain how emotional alignment develops beyond verbal communication alone.",
     examples: [
       "One partner adjusts their tone after sensing emotional discomfort",
       "A relationship insight highlights mismatched attunement during stressful conversations",
@@ -7375,6 +7561,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 200,
@@ -7413,6 +7600,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Relational Attunement",
     ],
     tags: ["attachment-patterns", "emotional-attachment-patterns", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 201,
@@ -7450,6 +7638,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 202,
@@ -7460,7 +7649,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A relationship philosophy that rejects ranking relationships by default and instead builds agreements based on autonomy, consent, and personal values.",
     extendedNotes:
-      "Relationship anarchy (RA) treats different bonds (romantic, sexual, friendship) as customizable rather than automatically hierarchical. RA does not mean “no commitment”—it means commitment is chosen and negotiated rather than assumed. In places with stricter social norms, RA can still be practiced privately, through agreements between those involved.",
+      "Relationship anarchy (RA) treats different bonds (romantic, sexual, friendship) as customizable rather than automatically hierarchical. RA does not mean “no commitment.” It means commitment is chosen and negotiated rather than assumed. In places with stricter social norms, RA can still be practiced privately, through agreements between those involved.",
     examples: [
       "Not assuming romance is more important than friendship",
       "Negotiating each relationship on its own terms",
@@ -7488,6 +7677,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Autonomy Need",
     ],
     tags: ["consent-first", "relationship-dynamics-intimacy", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 203,
@@ -7498,7 +7688,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A person’s preferred relationship structure, such as monogamy, non-monogamy, or other commitment styles, based on needs and values.",
     extendedNotes:
-      "Relationship form preference is about what feels sustainable and meaningful—not a moral ranking. Preferences can be influenced by culture, religion, community norms, and personal history, and they can also evolve across life stages. Clear communication about expectations (exclusivity, openness, emotional commitment) reduces conflict and supports informed consent in relationship agreements.",
+      "Relationship form preference is about what feels sustainable and meaningful, not a moral ranking. Preferences can be influenced by culture, religion, community norms, and personal history, and they can also evolve across life stages. Clear communication about expectations (exclusivity, openness, emotional commitment) reduces conflict and supports informed consent in relationship agreements.",
     examples: [
       "A person prefers monogamy with clear exclusivity",
       "Someone prefers consensual non-monogamy with negotiated boundaries",
@@ -7533,6 +7723,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "need-preference",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 204,
@@ -7575,6 +7766,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 205,
@@ -7604,6 +7796,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Validity", "Bias", "Scores & Benchmarks", "Privacy"],
     tags: ["measurement", "research", "data-privacy-measurement", "metric-measurement"],
+    updated: "2026-12-20",
   },
   {
     id: 206,
@@ -7647,6 +7840,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 208,
@@ -7655,7 +7849,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Trait & Disposition",
     category: "sensitive",
     definition:
-      "A communication style where someone shares less verbally, prefers privacy, and may pull back under pressure—often needing time and safety to speak openly.",
+      "A communication style where someone shares less verbally, prefers privacy, and may pull back under pressure, often needing time and safety to speak openly.",
     extendedNotes:
       "This style can be culturally shaped (modesty norms) or nervous-system shaped (stress responses). It can be healthy when partners respect pacing and create low-pressure invitations. A no said softly still counts, and going ahead still needs a clear yes, even a quiet one. Silence is not a yes.",
     examples: [
@@ -7679,6 +7873,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Stress And Desire", "Signal Mismatch", "Consent Frameworks"],
     tags: ["privacy", "pressure-response", "emotional-attachment-patterns", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 209,
@@ -7716,6 +7911,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 210,
@@ -7747,6 +7943,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     relatedTerms: ["Spontaneous Desire", "Desire", "Desire Discrepancy", "Libido", "Arousal"],
     tags: ["sexuality", "desire-patterns", "context", "desire-arousal", "pattern-dynamic"],
     sources: [BASSON_2000, SAND_2007],
+    updated: "2026-12-20",
   },
   {
     id: 211,
@@ -7789,6 +7986,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 212,
@@ -7827,6 +8025,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Evolutionary Mismatch",
     ],
     tags: ["habit-change", "pleasure-sexual-wellbeing", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 213,
@@ -7871,6 +8070,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 214,
@@ -7913,6 +8113,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 215,
@@ -7950,6 +8151,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 216,
@@ -7982,6 +8184,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Power Orientation", "Erotic Polarity", "Consent Frameworks"],
     tags: ["consent-boundaries", "fantasy-kink-exploration", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 217,
@@ -8019,6 +8222,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "need-preference",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 218,
@@ -8061,6 +8265,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "relationship-dynamics-intimacy",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 219,
@@ -8090,6 +8295,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Consent", "Boundaries", "Kink", "Communication"],
     tags: ["consent", "communication", "safety", "consent-boundaries", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 220,
@@ -8132,6 +8338,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 221,
@@ -8164,6 +8371,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Validity", "Reliability"],
     tags: ["data-privacy-measurement", "metric-measurement"],
+    updated: "2026-12-20",
   },
   {
     id: 222,
@@ -8201,6 +8409,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Emotional Safety",
     ],
     tags: ["relationship-security", "trust", "emotional-attachment-patterns", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 223,
@@ -8238,6 +8447,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Attentional Focus",
     ],
     tags: ["arousal-pattern", "relationship-dynamics-intimacy", "need-preference"],
+    updated: "2026-12-20",
   },
   {
     id: 224,
@@ -8275,6 +8485,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Commitment Scripts",
     ],
     tags: ["relationship-dynamics-intimacy", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 225,
@@ -8312,6 +8523,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Energy Level",
     ],
     tags: ["wellbeing", "satisfaction", "pleasure-sexual-wellbeing", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 226,
@@ -8355,6 +8567,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 227,
@@ -8400,6 +8613,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 228,
@@ -8438,6 +8652,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Consent",
     ],
     tags: ["global-wellbeing", "stigma-reduction", "identity-attraction", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 229,
@@ -8484,6 +8699,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "framework-model",
     ],
     sources: [KINSEY, SIS_SES_2002, SESII_W_2006, SESII_WM_2010, REVIEW_2023],
+    updated: "2026-12-20",
   },
   {
     id: 230,
@@ -8521,6 +8737,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "expectation-norm",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 231,
@@ -8567,6 +8784,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "framework-model",
     ],
     sources: [KINSEY, BANCROFT_2000, SESII_W_2006, REVIEW_2009, SESII_WM_2010, REVIEW_2023],
+    updated: "2026-12-20",
   },
   {
     id: 232,
@@ -8597,6 +8815,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Communication", "Consent", "Emotional Safety", "Desire"],
     tags: ["self-awareness", "sexuality", "learning", "product-assessment", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 233,
@@ -8639,6 +8858,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "need-preference",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 234,
@@ -8676,6 +8896,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "metric-measurement",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 235,
@@ -8706,6 +8927,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Fantasy", "Desire", "Intimacy"],
     tags: ["sexuality", "expectations", "sexual-communication-initiation", "expectation-norm"],
+    updated: "2026-12-20",
   },
   {
     id: 236,
@@ -8751,6 +8973,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 237,
@@ -8759,7 +8982,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Trait & Disposition",
     category: "sensitive",
     definition:
-      "Sexual Self-Efficacy refers to a person’s confidence in understanding, expressing, and navigating their sexual needs, boundaries, and preferences.",
+      "Sexual Self-Efficacy refers to a person’s confidence in understanding, expressing, and standing up for their sexual needs, boundaries, and preferences.",
     extendedNotes:
       "Sexual Self-Efficacy describes perceived capability rather than experience level or performance outcomes. It is closely related to Emotional Safety and Boundary Setting, as confidence increases when communication and consent feel supported. In daily life, it shows in how easily someone starts intimacy, says what they like, or says no. This confidence can grow with practice and with a partner who responds with care.",
     examples: [
@@ -8788,6 +9011,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 238,
@@ -8796,7 +9020,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "State & Experience",
     category: "sensitive",
     definition:
-      "The set of sexual desires, fantasies, or impulses a person disowns, suppresses, or judges—often because they conflict with identity, values, or social norms.",
+      "The set of sexual desires, fantasies, or impulses a person disowns, suppresses, or judges, often because they conflict with identity, values, or social norms.",
     extendedNotes:
       "Sexual shadow work is about bringing curiosity and compassion to hidden or “unacceptable” parts of desire without acting them out in harmful ways. For many people, the shadow contains taboo themes, power fantasies, or contradictions that feel scary to name. Exploring it safely can reduce shame, improve consent clarity, and support healthier erotic self-knowledge.",
     examples: [
@@ -8827,6 +9051,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "state-experience",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 239,
@@ -8837,7 +9062,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An individual’s characteristic pattern of arousal triggers, turn-ons/turn-offs, emotional needs, and preferred dynamics that tends to repeat across relationships and contexts.",
     extendedNotes:
-      "A sexual signature can include sensory preferences (touch, pace), psychological themes (novelty, reassurance), and relational conditions (safety, privacy). It’s not fixed—plasticity and life stages can shift it—but it often has recognizable “core notes.” Clarifying your signature supports healthier communication and reduces mismatched expectations.",
+      "A sexual signature can include sensory preferences (touch, pace), psychological themes (novelty, reassurance), and relational conditions (safety, privacy). It’s not fixed (plasticity and life stages can shift it), but it often has recognizable “core notes.” Clarifying your signature supports healthier communication and reduces mismatched expectations.",
     examples: [
       "Someone needs emotional closeness before physical desire kicks in",
       "A person is reliably turned on by playful teasing and anticipation",
@@ -8871,6 +9096,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 240,
@@ -8879,9 +9105,9 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "sensitive",
     definition:
-      "A concept that describes where someone currently is in their intimacy journey (e.g., paused, repairing, exploring, integrating), based on context and readiness.",
+      "A concept that describes where someone currently is in their intimate life (e.g., paused, repairing, exploring, integrating), based on context and readiness.",
     extendedNotes:
-      "Sexual stages are meant to be temporary and compassionate—reflecting energy, safety, stress, and relationship context rather than “progress level.” Someone in a repair stage might focus on feeling close again, while someone exploring might focus on clear limits and checking in. No stage is better than another, and each person’s values about privacy and sex deserve respect.",
+      "Sexual stages are meant to be temporary and compassionate, reflecting energy, safety, stress, and relationship context rather than “progress level.” Someone in a repair stage might focus on feeling close again, while someone exploring might focus on clear limits and checking in. No stage is better than another, and each person’s values about privacy and sex deserve respect.",
     examples: [
       "A person in a high-stress season shows “Recharging / Pausing”",
       "After conflict, a couple shows “Repairing / Reconnecting”",
@@ -8908,6 +9134,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Grounded / Integrated",
     ],
     tags: ["context-aware", "relationship-dynamics-intimacy", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 241,
@@ -8918,7 +9145,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The social process of marking sex, desire, or sexual topics as “unmentionable,” shameful, or inappropriate, making open learning and communication harder.",
     extendedNotes:
-      "Tabooization can be subtle (avoiding words, jokes, or questions) or explicit (punishment, censorship, moral condemnation). It often increases misinformation and anxiety by pushing curiosity underground, and it can differ widely across regions, generations, and subcultures. Reducing taboo doesn’t mean removing values—it means making space for respectful, accurate conversations about consent, health, and pleasure.",
+      "Tabooization can be subtle (avoiding words, jokes, or questions) or explicit (punishment, censorship, moral condemnation). It often increases misinformation and anxiety by pushing curiosity underground, and it can differ widely across regions, generations, and subcultures. Reducing taboo doesn’t mean removing values. It means making space for respectful, accurate conversations about consent, health, and pleasure.",
     examples: [
       "A family that treats all sexual questions as disrespectful",
       "Someone avoiding medical care because talking about sex feels embarrassing",
@@ -8952,6 +9179,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "expectation-norm",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 242,
@@ -8997,6 +9225,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 243,
@@ -9007,7 +9236,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An ambiguous relationship that includes dating-like behavior without clear labels, commitments, or agreements.",
     extendedNotes:
-      "Situationships often happen when people avoid clarity talks, have mismatched goals, or face external constraints (distance, family pressure, life transitions). They can be temporary and consensual, but they frequently create insecurity and mixed signals. A small step—defining expectations and boundaries—usually improves emotional safety.",
+      "Situationships often happen when people avoid clarity talks, have mismatched goals, or face external constraints (distance, family pressure, life transitions). They can be temporary and consensual, but they frequently create insecurity and mixed signals. A small step, defining expectations and boundaries, usually improves emotional safety.",
     examples: [
       "Regular intimacy and texting without exclusivity talk",
       "Acting like a couple but avoiding labels",
@@ -9034,6 +9263,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Core Insecurities",
     ],
     tags: ["mixed-signals", "relationship-dynamics-intimacy", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 244,
@@ -9076,6 +9306,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 245,
@@ -9114,6 +9345,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Desire Discrepancy",
     ],
     tags: ["relationship-norms", "relationship-dynamics-intimacy", "expectation-norm"],
+    updated: "2026-12-20",
   },
   {
     id: 246,
@@ -9146,6 +9378,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Sensual Massage", "Sensory Play", "Wave-Based Arousal", "Process-Focused"],
     tags: ["pleasure-sexual-wellbeing", "need-preference"],
+    updated: "2026-12-20",
   },
   {
     id: 247,
@@ -9191,6 +9424,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 248,
@@ -9229,6 +9463,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Aftercare",
     ],
     tags: ["consent", "nervous-system", "pleasure-sexual-wellbeing", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 249,
@@ -9262,6 +9497,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Novelty", "Event-Based Reward", "Reward System Recalibration", "Arousal Curve"],
     tags: ["sustainable-intimacy", "desire-arousal", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 250,
@@ -9300,6 +9536,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Aftercare",
     ],
     tags: ["spiritual-sexuality", "pleasure-sexual-wellbeing", "identity-orientation"],
+    updated: "2026-12-20",
   },
   {
     id: 251,
@@ -9337,6 +9574,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 252,
@@ -9367,6 +9605,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     relatedTerms: ["Responsive Desire", "Desire", "Desire Discrepancy", "Libido", "Arousal"],
     tags: ["sexuality", "desire-patterns", "variability", "desire-arousal", "pattern-dynamic"],
     sources: [DESIRE_REVIEW_2018, ESSM_2020],
+    updated: "2026-12-20",
   },
   {
     id: 253,
@@ -9375,7 +9614,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Practice & Skill",
     category: "sensitive",
     definition:
-      "Intentional shaping of internal state-stress, safety, attention, and mood-to support connection, arousal, and better decision-making in intimacy.",
+      "Intentional shaping of internal state (stress, safety, attention and mood) to support connection, arousal, and better decision-making in intimacy.",
     extendedNotes:
       "State optimization focuses on conditions that make desire and presence more likely (sleep, privacy, emotional safety, pacing) rather than forcing outcomes. It can be as simple as creating a calm transition from work to home or as structured as a pre-intimacy ritual. The aim is supportive context, not performance pressure.",
     examples: [
@@ -9405,6 +9644,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Flow States",
     ],
     tags: ["arousal-support", "desire-arousal", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 254,
@@ -9415,7 +9655,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A reward pattern where satisfaction comes primarily from ongoing states such as closeness, relaxation, play, and shared presence rather than specific outcomes.",
     extendedNotes:
-      'State-based reward supports long-term intimacy by making the process rewarding even when specific goals vary. It often strengthens bonding, reduces pressure, and improves resilience during life stages when frequency or performance changes. It does not exclude orgasm or novelty-it simply broadens what "counts" as rewarding.',
+      "State-based reward supports long-term intimacy by making the process rewarding even when specific goals vary. It often strengthens bonding, reduces pressure, and improves resilience during life stages when frequency or performance changes. It does not exclude orgasm or novelty: it simply broadens what “counts” as rewarding.",
     examples: [
       "Enjoying slow kissing and touch even without escalation",
       "Feeling satisfied from emotional closeness and aftercare",
@@ -9450,6 +9690,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 255,
@@ -9488,6 +9729,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "consent-boundaries",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 256,
@@ -9525,6 +9767,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 257,
@@ -9562,6 +9805,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "State Optimization",
     ],
     tags: ["relationship-skills", "relationship-dynamics-intimacy", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 258,
@@ -9594,6 +9838,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Genital", "Arousal Non-Concordance", "Consent Frameworks", "Emotional Safety"],
     tags: ["emotional-context", "consent-boundaries", "signal-cue"],
+    updated: "2026-12-20",
   },
   {
     id: 259,
@@ -9626,6 +9871,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Repairing / Reconnecting", "Emotional Safety", "Boundaries"],
     tags: ["emotional-safety", "reassurance", "emotional-attachment-patterns", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 260,
@@ -9658,6 +9904,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Aggregation & Coarsening", "Quasi-Identifiers", "Re-Identification Risk"],
     tags: ["data-privacy-measurement", "data-research-method"],
+    updated: "2026-12-20",
   },
   {
     id: 261,
@@ -9668,7 +9915,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A widespread shortfall in sexual education that leaves many people without practical, evidence-based knowledge about bodies, consent, pleasure, and healthy relationship skills.",
     extendedNotes:
-      "A systemic education gap is not just “missing information”—it often creates myths, shame, and unrealistic expectations that shape adult intimacy and communication. The size and content of the gap varies by country, school system, and community, but the outcome is similar: people learn from peers, porn, or trial-and-error instead of guided, accurate learning. Closing the gap usually involves normalizing questions, teaching consent and anatomy, and building communication skills.",
+      "A systemic education gap is not just “missing information.” It often creates myths, shame, and unrealistic expectations that shape adult intimacy and communication. The size and content of the gap varies by country, school system, and community, but the outcome is similar: people learn from peers, porn, or trial-and-error instead of guided, accurate learning. Closing the gap usually involves normalizing questions, teaching consent and anatomy, and building communication skills.",
     examples: [
       "Adults who never learned accurate anatomy and struggle to describe what feels good",
       "Partners who assume consent is “obvious” because no one taught explicit boundary skills",
@@ -9690,6 +9937,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Consent", "Boundaries", "Sexual Script", "Desire", "Aftercare"],
     tags: ["consent-skills", "pleasure-sexual-wellbeing", "pattern-dynamic"],
+    updated: "2026-12-20",
   },
   {
     id: 262,
@@ -9698,7 +9946,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Trait & Disposition",
     category: "sensitive",
     definition:
-      "Taboo Curiosity refers to interest in ideas, themes, or scenarios that feel culturally, socially, or personally restricted within intimate or sexual contexts",
+      "Taboo Curiosity refers to interest in ideas, themes, or scenarios that feel culturally, socially, or personally restricted within intimate or sexual contexts.",
     extendedNotes:
       "Taboo Curiosity describes curiosity about boundaries rather than intent to act on them. It is closely related to Erotic Curiosity and Fantasy Comfort, as feelings of safety and nonjudgment shape how curiosity is experienced. It can show up as a mix of interest and hesitation when a sensitive theme comes up. Being curious is okay, and acting on an idea still needs a clear yes from each person involved.",
     examples: [
@@ -9727,6 +9975,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 264,
@@ -9764,6 +10013,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "need-preference",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 265,
@@ -9807,6 +10057,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "pleasure-sexual-wellbeing",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 266,
@@ -9850,6 +10101,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 267,
@@ -9887,6 +10139,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "signal-cue",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 268,
@@ -9924,6 +10177,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "signal-cue",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 269,
@@ -9956,6 +10210,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Social Software", "Sexual Script", "Sexual Tabooization", "Consent Frameworks"],
     tags: ["sexual-scripts", "cultural-norms", "relationship-dynamics-intimacy", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 270,
@@ -9995,6 +10250,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Fantasy Comfort",
     ],
     tags: ["kink-curiosity", "fantasy-vs-reality", "fantasy-kink-exploration", "trait-disposition"],
+    updated: "2026-12-20",
   },
   {
     id: 271,
@@ -10003,7 +10259,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Data & Research Method",
     category: "frameworks",
     definition:
-      "A major nerve connecting brain and body that supports regulation of heart rate, breathing, digestion, and social engagement—important for calming into intimacy.",
+      "A major nerve connecting brain and body that supports regulation of heart rate, breathing, digestion, and social engagement. It is important for calming into intimacy.",
     extendedNotes:
       "The vagus nerve is often discussed as part of polyvagal ideas and “rest-and-digest” functioning. Practices like slow exhale breathing, humming, and gentle movement can support vagal tone for some people, though effects vary and are not a replacement for medical care. In relationships, feeling safe and connected is one of the most reliable ways to support regulation.",
     examples: [
@@ -10038,6 +10294,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "data-research-method",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 272,
@@ -10077,6 +10334,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "framework-model",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 273,
@@ -10119,6 +10377,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 274,
@@ -10158,6 +10417,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 275,
@@ -10186,6 +10446,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Reliability", "Bias", "Privacy", "Scores & Benchmarks"],
     tags: ["measurement", "research", "data-privacy-measurement", "metric-measurement"],
+    updated: "2026-12-20",
   },
   {
     id: 276,
@@ -10194,7 +10455,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Identity & Orientation",
     category: "sensitive",
     definition:
-      "An erotic interest in watching others in sexual or intimate contexts—ethical only when everyone involved consents and privacy is protected.",
+      "An erotic interest in watching others in sexual or intimate contexts, which is ethical only when everyone involved consents and privacy is protected.",
     extendedNotes:
       "Watching a partner who has said yes is very different from spying, which causes harm and is a crime in many places. Healthy practice includes explicit permission, clear boundaries, and strong privacy/digital safety practices, especially across regions with different legal norms.",
     examples: [
@@ -10224,6 +10485,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "identity-orientation",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 277,
@@ -10266,6 +10528,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "trait-disposition",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 278,
@@ -10310,6 +10573,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "pattern-dynamic",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 279,
@@ -10334,6 +10598,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Re-Identification Risk", "Anonymization", "Privacy"],
     tags: ["privacy", "data-privacy-measurement", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 280,
@@ -10361,6 +10626,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Re-Identification Risk", "Aggregation & Coarsening"],
     tags: ["privacy", "data-privacy-measurement", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 283,
@@ -10369,7 +10635,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "State & Experience",
     category: "desire",
     definition:
-      "Feeling intentionally prioritized and desired—through actions, attention, and follow-through.",
+      "Feeling intentionally prioritized and desired, through actions, attention, and follow-through.",
     extendedNotes:
       "Being chosen often comes through in small acts, like a partner who makes time, keeps promises, and remembers the little things. Doing them steadily tends to count for more than one big gesture. Feeling like an afterthought, on the other hand, can slowly wear down closeness. What makes someone feel chosen differs from person to person, so it can help to say which acts matter most to you.",
     examples: [],
@@ -10391,6 +10657,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Grounded / Integrated",
     ],
     tags: ["relationship-dynamics-intimacy", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 284,
@@ -10399,7 +10666,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "State & Experience",
     category: "desire",
     definition:
-      "A felt sense that vulnerability won’t be punished—often supported by gentleness, consent, and reliable repair.",
+      "A felt sense that vulnerability won’t be punished, often supported by gentleness, consent, and reliable repair.",
     extendedNotes:
       "Being safe often means someone can say no, admit a mistake, or share a worry without fear of anger or being mocked. It’s shaped by responsiveness, conflict repair, and daily habits.",
     examples: [],
@@ -10421,6 +10688,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Relationship Stability",
     ],
     tags: ["relationship-dynamics-intimacy", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 285,
@@ -10451,6 +10719,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Grounded / Integrated",
     ],
     tags: ["being-seen", "relationship-dynamics-intimacy", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 287,
@@ -10485,6 +10754,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Libido",
     ],
     tags: ["desire-arousal", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 288,
@@ -10518,6 +10788,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Physical Touch Comfort",
     ],
     tags: ["relationship-dynamics-intimacy", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 289,
@@ -10526,7 +10797,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Practice & Skill",
     category: "frameworks",
     definition:
-      "The ways partners share information, feelings, needs, and boundaries—through words, tone, timing, and behavior.",
+      "The ways partners share information, feelings, needs, and boundaries, through words, tone, timing, and behavior.",
     extendedNotes:
       "It covers more than words: a sigh, a late reply or a hand on the shoulder can say a lot. It’s usually easier when people feel safe being honest, and harder when they’re stressed or already upset. Listening well, like summing up what a partner said before replying, matters as much as talking. Describing your own feelings, as in “I felt left out last night,” tends to land better than blame. In a sexual relationship, it also covers what you like, what you don’t and how to check in.",
     examples: [],
@@ -10552,6 +10823,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Initiation Style",
     ],
     tags: ["communication", "sexual-communication-initiation", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 290,
@@ -10560,7 +10832,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Practice & Skill",
     category: "frameworks",
     definition:
-      "Recurring interaction loops between partners (e.g., pursue–withdraw, criticism–defensiveness) that shape connection and conflict over time.",
+      "Recurring interaction loops between partners (e.g., pursue-withdraw, criticism-defensiveness) that shape connection and conflict over time.",
     extendedNotes:
       "These patterns are the moves partners repeat each time a tense topic comes up, often without noticing. In one common loop, the more someone pushes to talk, the more a partner pulls away, which can make the pushing stronger. Stress can make these loops kick in faster, while feeling safe to speak up can calm them. Seeing the loop as the shared problem, rather than blaming each other, can make it easier to break, but abuse or control is never a shared fault. You may also see them called “relationship communication cycles,” and pursue-withdraw is one well-known type.",
     examples: [
@@ -10591,6 +10863,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "sexual-communication-initiation",
       "practice-skill",
     ],
+    updated: "2026-12-20",
   },
   {
     id: 291,
@@ -10599,7 +10872,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "frameworks",
     definition:
-      "How two partners’ needs, styles, and contexts interact—creating ease, friction, or growth opportunities.",
+      "How two partners’ needs, styles, and contexts interact, creating ease, friction, or growth opportunities.",
     extendedNotes:
       "How partners fit together often shows in small moments, like planning a weekend or getting past a fight. It’s shaped by responsiveness, conflict repair, and daily habits.",
     examples: [],
@@ -10622,6 +10895,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Friction Points",
     ],
     tags: ["compatibility-dynamics", "relationship-dynamics-intimacy", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 292,
@@ -10657,6 +10931,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Ethics",
     ],
     tags: ["consent", "consent-awareness", "consent-boundaries", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 296,
@@ -10690,6 +10965,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Sexting",
     ],
     tags: ["communication", "sexual-communication-initiation", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 297,
@@ -10726,6 +11002,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Vagus Nerve",
     ],
     tags: ["emotional-regulation", "emotional-attachment-patterns", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 298,
@@ -10734,7 +11011,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "frameworks",
     definition:
-      "The principles that guide what’s appropriate, respectful, and non-harmful—especially around consent, privacy, and power.",
+      "The principles that guide what’s appropriate, respectful, and non-harmful, especially around consent, privacy, and power.",
     extendedNotes:
       "Ethics shows up in small choices, like asking before sharing a private text and taking no for an answer. It’s about how your actions affect other people, not only what the rules allow. Being honest about things that shape a partner’s choices, like other partners or your sexual health, is part of it. Whoever has more power, through age, money or status, carries more of the responsibility to act with care.",
     examples: [],
@@ -10760,6 +11037,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Silent (Assumed) Monogamy",
     ],
     tags: ["ethics", "consent-boundaries", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 302,
@@ -10786,6 +11064,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Monogamy", "Physical Touch Comfort", "Open Relationship", "Sexual Stage"],
     tags: ["relationship-dynamics-intimacy", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 303,
@@ -10820,6 +11099,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Direct & Assertive",
     ],
     tags: ["communication", "sexual-communication-initiation", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 304,
@@ -10852,6 +11132,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Communication Patterns",
     ],
     tags: ["initiation-style", "sexual-communication-initiation", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 306,
@@ -10860,7 +11141,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "State & Experience",
     category: "desire",
     definition:
-      "A felt sense of closeness and mutual knowing—often involving emotional safety, responsiveness, and (sometimes) physical or sexual connection.",
+      "A felt sense of closeness and mutual knowing, often involving emotional safety, responsiveness, and (sometimes) physical or sexual connection.",
     extendedNotes:
       "Intimacy can grow from small moments, like sharing a worry, laughing at the same joke, or lying close without talking. It comes in more than one form, such as emotional, physical, sexual and intellectual, and one can be present without the others. Responding with interest when a partner opens up, and talking hurts through instead of burying them, help keep it alive. It can fade during stressful stretches and come back when there’s room for it again.",
     examples: [
@@ -10888,6 +11169,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Trust",
     ],
     tags: ["intimacy", "relationship-dynamics-intimacy", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 307,
@@ -10919,6 +11201,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Relationship Anarchy",
     ],
     tags: ["jealousy", "relationship-dynamics-intimacy", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 309,
@@ -10950,6 +11233,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Sexual Desire", "Desire", "Novelty Seeking", "Libido", "Performance Anxiety"],
     tags: ["novelty", "desire-arousal", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 310,
@@ -10978,6 +11262,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Novelty", "Desire", "Libido", "Performance Anxiety", "Sexual Desire"],
     tags: ["novelty-seeking", "desire-arousal", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 311,
@@ -11014,6 +11299,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Five Love Languages",
     ],
     tags: ["relationship-dynamics-intimacy", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 313,
@@ -11042,6 +11328,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Re-Identification Risk", "Aggregation & Coarsening"],
     tags: ["privacy", "data-privacy-measurement", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 316,
@@ -11068,6 +11355,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Aggregation & Coarsening", "Anonymization", "Privacy"],
     tags: ["privacy", "data-privacy-measurement", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 318,
@@ -11092,6 +11380,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Trust Repair", "Trust Building", "Emotional Intimacy", "Trust", "Being Safe"],
     tags: ["relationship-dynamics-intimacy", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 319,
@@ -11124,6 +11413,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Jealousy Management",
     ],
     tags: ["consent", "consent-boundaries", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 320,
@@ -11156,6 +11446,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Fantasy vs Practice Distinction",
     ],
     tags: ["sensuality", "fantasy-kink-exploration", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 321,
@@ -11164,7 +11455,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "sensitive",
     definition:
-      "Touch focused on relaxation, presence, and sensory pleasure—sometimes sexual, often about pacing and safety.",
+      "Touch focused on relaxation, presence, and sensory pleasure (sometimes sexual, often about pacing and safety).",
     extendedNotes:
       "Sensual massage can be slow and calm, with a quick check on pressure and no need for it to lead to sex. It’s shaped by context, communication, and personal history.",
     examples: [],
@@ -11186,6 +11477,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Presence vs Performance",
     ],
     tags: ["sensuality", "pleasure-sexual-wellbeing", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 322,
@@ -11218,6 +11510,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Communication",
     ],
     tags: ["communication", "sexual-communication-initiation", "practice-skill"],
+    updated: "2026-12-20",
   },
   {
     id: 323,
@@ -11247,6 +11540,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: ["Desire", "Libido", "Novelty", "Responsive Arousal", "Arousal"],
     tags: ["sexual-desire", "desire-arousal", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 324,
@@ -11255,7 +11549,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "sensitive",
     definition:
-      "A state where the body and mind feel open to sexual connection—often requiring safety, low stress, and sufficient arousal conditions.",
+      "A state where the body and mind feel open to sexual connection, often requiring safety, low stress, and sufficient arousal conditions.",
     extendedNotes:
       "In practice, being ready can mean feeling relaxed, aroused enough, free of pain and not distracted. Sleep, stress and how safe you feel with a partner can all make it easier or harder. Going ahead before the body is ready can make sex uncomfortable or even painful. More time, lubricant or slowing down can help the body catch up. If sex keeps hurting, or the pain is strong, see a doctor to check for a physical cause, and a sex therapist can help as well. Readiness also isn’t the same as consent, which is a clear and freely given yes.",
     examples: [],
@@ -11281,6 +11575,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "State Optimization",
     ],
     tags: ["desire-arousal", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 325,
@@ -11289,7 +11584,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Framework & Model",
     category: "sensitive",
     definition:
-      "A monogamy default assumed without explicit discussion—often leading to mismatched expectations or boundary confusion.",
+      "A monogamy default assumed without explicit discussion, often leading to mismatched expectations or boundary confusion.",
     extendedNotes:
       "Partners can assume they’re exclusive without ever saying so, because it feels like the default. Problems can surface when each person pictures something different, such as whether flirting, dating apps or staying close to an ex is okay. Saying what exclusive means to each of you, and coming back to it over time, can prevent painful surprises.",
     examples: [],
@@ -11315,6 +11610,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Opt-In Consent",
     ],
     tags: ["consent", "consent-boundaries", "framework-model"],
+    updated: "2026-12-20",
   },
   {
     id: 330,
@@ -11323,7 +11619,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "State & Experience",
     category: "desire",
     definition:
-      "Confidence that a partner will act with care, reliability, and respect for boundaries—especially when vulnerability is involved.",
+      "Confidence that a partner will act with care, reliability, and respect for boundaries, especially when vulnerability is involved.",
     extendedNotes:
       "Trust often grows through small promises kept, like calling when running late or keeping private things private. It covers more than faithfulness, including honesty, reliability and care with what a partner shares. It usually builds slowly and can be shaken much faster. Showing up when a partner needs help or comfort adds to it over time. Past betrayals, even from earlier relationships, can make trusting someone new harder.",
     examples: [],
@@ -11347,6 +11643,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Being Safe",
     ],
     tags: ["trust", "relationship-dynamics-intimacy", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 331,
@@ -11381,6 +11678,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Intimacy",
     ],
     tags: ["trust", "relationship-dynamics-intimacy", "state-experience"],
+    updated: "2026-12-20",
   },
   {
     id: 332,
@@ -11413,6 +11711,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Being Safe",
     ],
     tags: ["trust", "relationship-dynamics-intimacy", "state-experience"],
+    updated: "2026-12-20",
   },
 ];
 
