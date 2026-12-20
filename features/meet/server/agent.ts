@@ -301,6 +301,10 @@ const STANDUP: Record<
 };
 /** The rest of a question Meet cut in two comes this soon after its first half (2.6 s seen, 20 Dec). */
 const CONTINUE_MS = 4_000;
+/** Jarvis asking for the question again: the rest that comes next still joins it (live, 20 Dec:
+ *  "what do customer?" got "Sorry, I didn't catch that" before "say about the report?" came). */
+const CLARIFY =
+  /\b(?:didn'?t catch|did not catch|couldn'?t (?:catch|hear|make (?:it|that) out)|can'?t make (?:it|that) out|cut off|say (?:it|that) again|finish the question)\b/i;
 const MIN_REVIEW_WORDS = 5;
 /** After raising its hand, it speaks at a pause; past this it posts in the chat instead. */
 const FLOOR_WAIT_MS = 30_000;
@@ -2730,7 +2734,7 @@ export function createAgent(o: AgentOptions) {
     // answer to the first half is dropped (20 Dec full suite).
     if (
       asking &&
-      !asking.begun &&
+      (!asking.begun || CLARIFY.test(lastAnswer ?? "")) &&
       asking.speaker === u.speaker &&
       t - asking.at <= CONTINUE_MS &&
       !paused &&

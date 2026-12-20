@@ -2545,3 +2545,16 @@ describe("meet agent: fixes from the 20 Dec review", () => {
     expect(h.answerer.ask).toHaveBeenCalled();
   });
 });
+
+describe("meet agent: the rest of a cut question after a 'didn't catch that' (20 Dec)", () => {
+  it("joins the halves and answers the whole question", async () => {
+    const h = harness({ answer: "Sorry, I didn't catch that. What would you like to know?" });
+    h.caption("a", "Mark", "Jarvis, what do customer?");
+    await h.advance(1500);
+    h.stopTalking();
+    h.caption("b", "Mark", "say about the report?");
+    await h.advance(2500);
+    const prompts = h.answerer.ask.mock.calls.map((c) => String(c[0]));
+    expect(prompts.some((p) => p.includes("what do customer say about the report"))).toBe(true);
+  });
+});
