@@ -349,6 +349,32 @@ const squashWords = (s: string) =>
 const MAX_DEEPER = 3;
 /** The pseudo-source holding the dashboard numbers; no brain record has this id. */
 const NUMBERS_ID = "ap/business-numbers";
+/**
+ * Where the team can open a record (20 Dec): its own link when anyone on the team can open it
+ * (Notion, Slack, Drive, our site), AP for the numbers; never a mailbox link, which opens only
+ * for its owner.
+ */
+function sourceLink(s: BrainSource): string | null {
+  if (
+    s.url &&
+    /^https:\/\/(?:[\w-]+\.)*(?:notion\.(?:so|com|site)|slack\.com|docs\.google\.com|drive\.google\.com|loveiq\.org)\//i.test(
+      s.url
+    )
+  )
+    return s.url;
+  if (s.id === NUMBERS_ID || /^analytics\//.test(s.id)) return "https://www.loveiq.org/admin/ap";
+  if (/^(?:ga4|gsc)\//.test(s.id)) return "https://www.loveiq.org/admin/ap/sources";
+  return null;
+}
+/** A record as the chat names it: its title and link, or its kind and date when it has no link. */
+function sourceLine(s: BrainSource): string {
+  const title = s.title
+    .replace(/\s*\(part \d+ of \d+\)\s*$/i, "")
+    .trim()
+    .slice(0, 70);
+  const link = sourceLink(s);
+  return link ? `${title} ${link}` : `${title} (${s.kind}${s.date ? ", " + s.date : ""})`;
+}
 /** Words too common to tie a remark to a promise. */
 const COMMON = new Set([
   "about",
@@ -988,9 +1014,10 @@ export function createAgent(o: AgentOptions) {
       // small talk stays spoken: a "doing well, thanks" in the chat is noise
       // the copy in the chat is a nicety: in a meeting with its chat off (17 Dec) the answer must
       // still count, and still open the window for a follow-up without the name
+      const cited = sources.slice(0, 2).filter((s) => s.id && s.title);
       if (!smallTalk)
         await o.io
-          .chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""))
+          .chat(a.text + (cited.length ? "\nSources: " + cited.map(sourceLine).join(" · ") : ""))
           .catch((err: unknown) => log({ type: "chat_failed", error: String(err).slice(0, 160) }));
       if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
       if (!guests && !smallTalk) {

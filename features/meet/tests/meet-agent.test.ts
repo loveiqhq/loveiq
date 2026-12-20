@@ -170,7 +170,7 @@ describe("meet agent: answers when its name is said", () => {
     expect(prompt).toContain("Mark asks you: how many reports did we sell in November?");
     expect(prompt).toContain("Pricing 3.0: arms A3/B3");
     expect(h.said).toEqual(["We sold 29 reports in November.", "Most were the €1.99 start."]);
-    expect(h.chats.at(-1)).toContain("Sources: decision/d1");
+    expect(h.chats.at(-1)).toContain("Sources: Pricing 3.0 (decision, 2026-10-06)");
   });
 
   it("stays silent when nobody says its name", async () => {
@@ -1095,6 +1095,37 @@ describe("meet agent: its face follows the call (visi, 20 Dec)", () => {
     await h.advance(2500);
     expect(h.said.join(" ")).toContain("I couldn't find");
     expect(h.events).toContain("feel unsure");
+  });
+});
+
+describe("meet agent: sources people can click (20 Dec)", () => {
+  it("links a Notion page and AP's numbers, never a mailbox", async () => {
+    const h = harness();
+    h.brain.search.mockResolvedValue([
+      {
+        n: 1,
+        kind: "notion board",
+        title: "Test Repository (Done): Lower prices vs. Higher prices (Pricing 3.0) (part 2 of 2)",
+        id: "notion/task:3f2e#2",
+        url: "https://app.notion.com/p/Lower-prices-3f2e",
+        body: "Lower prices won.",
+      },
+      {
+        n: 2,
+        kind: "gmail",
+        title: "Email: Monthly uptime report",
+        id: "gmail/thread:1a2",
+        url: "https://mail.google.com/mail/u/ec@loveiq.org/#all/1a2",
+        body: "Uptime 99.9%.",
+      },
+    ]);
+    h.caption("b1", "Mark", "Jarvis, which price test won in November?");
+    await h.advance(2500);
+    const line = h.chats.find((c) => c.includes("Sources:")) ?? "";
+    expect(line).toContain("https://app.notion.com/p/Lower-prices-3f2e");
+    expect(line).not.toContain("mail.google.com");
+    expect(line).not.toContain("notion/task:");
+    expect(line).toContain("Email: Monthly uptime report (gmail)");
   });
 });
 
