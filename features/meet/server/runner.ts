@@ -67,6 +67,17 @@ const berlinTime = (iso: string) =>
  * two hours, which alerts the team once; after that, and for a failed nightly full test, the failure
  * stays in the detail for a day. A later pass of the same test clears it.
  */
+/** The last 7 days of self-tests in one line, for AP's Meet bot page (20 Dec). */
+export function selfTestWeek(runs: SelfTestRun[], now: Date): string | undefined {
+  const week = runs.filter((r) => now.getTime() - Date.parse(r.at) < 7 * 24 * HOUR_MS);
+  const count = (suite: "daily" | "full", name: string) => {
+    const s = week.filter((r) => r.suite === suite);
+    return s.length ? `${name} ${s.filter((r) => r.pass).length} of ${s.length} passed` : null;
+  };
+  const parts = [count("daily", "daily"), count("full", "nightly")].filter(Boolean);
+  return parts.length ? "Self-tests, last 7 days: " + parts.join(", ") : undefined;
+}
+
 export function selfTestStatus(
   runs: SelfTestRun[],
   now: Date

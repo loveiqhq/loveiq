@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Meeting } from "@features/meet/server/calendar";
-import { toJoin, selfTestStatus } from "@features/meet/server/runner";
+import { toJoin, selfTestStatus, selfTestWeek } from "@features/meet/server/runner";
 
 const meeting = (o: Partial<Meeting> = {}): Meeting => ({
   uid: "u1",
@@ -111,6 +111,21 @@ describe("meet runner: the self-tests' results in AP", () => {
 
   it("is idle with no results", () => {
     expect(selfTestStatus([], now)).toEqual({ state: "idle" });
+  });
+
+  it("sums up the last 7 days of each suite in one line (20 Dec)", () => {
+    const runs = [
+      run("daily", true, "2026-12-12T06:00:00Z"), // 8 days ago: left out
+      run("daily", true, "2026-12-15T06:00:00Z"),
+      run("daily", false, "2026-12-16T06:00:00Z"),
+      run("daily", true, "2026-12-17T06:00:00Z"),
+      run("full", true, "2026-12-18T02:30:00Z"),
+      run("full", true, "2026-12-19T02:30:00Z"),
+    ];
+    expect(selfTestWeek(runs, now)).toBe(
+      "Self-tests, last 7 days: daily 2 of 3 passed, nightly 2 of 2 passed"
+    );
+    expect(selfTestWeek([], now)).toBeUndefined();
   });
 
   it("is stuck for two hours after a failed daily test, which alerts the team once", () => {

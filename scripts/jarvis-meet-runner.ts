@@ -20,6 +20,7 @@ import { claimCall, releaseCall } from "@features/meet/server/busy";
 import { meetingsBetween } from "@features/meet/server/calendar";
 import {
   selfTestStatus,
+  selfTestWeek,
   toJoin,
   type RunnerConfig,
   type SelfTestRun,
@@ -105,8 +106,11 @@ const heartbeat = () => {
   if (paused || saidOff)
     return report("paused", paused ? "paused on the Mac Studio" : "switched off in AP");
   // a failed self-test shows in AP, and a failed daily one alerts the team (19 Dec)
-  const s = selfTestStatus(selfTests(), new Date());
-  report(s.state, s.detail);
+  const runs = selfTests();
+  const s = selfTestStatus(runs, new Date());
+  // and how the week went, which AP shows under the bot's state (20 Dec)
+  const detail = [s.detail, selfTestWeek(runs, new Date())].filter(Boolean).join(" · ");
+  report(s.state, detail.slice(0, 300) || undefined);
 };
 
 async function readCalendar(from: Date, to: Date) {
