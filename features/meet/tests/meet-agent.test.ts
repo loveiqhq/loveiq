@@ -92,6 +92,10 @@ function harness(
     tag: vi.fn(async (text: string) => {
       events.push("tag " + text);
     }),
+    dismissLanguageNudge: vi.fn(async () => {
+      events.push("check closed");
+      return true;
+    }),
     captionLanguage: vi.fn(async (lang: string) => {
       events.push("captions " + lang);
       return o.captionLanguage ?? true;
@@ -184,6 +188,7 @@ function harness(
       queued = 0;
     },
     chatIn: (sender: string, text: string) => agent.onChat(sender, text),
+    meetHears: (name: string) => agent.meetHears(name),
     prime: (brief: string, commitments?: Parameters<typeof agent.prime>[1]) =>
       agent.prime(brief, commitments),
     agenda: (topic: string, brief: string) => agent.agenda(topic, brief),
@@ -2168,5 +2173,38 @@ describe("meet agent: a question about people, the Board or Slack also searches 
     h.caption("b2", "Mark", "Jarvis, what was said in Slack about the migration?");
     await h.advance(3000);
     expect(routed(h).some((s) => s.includes("slack"))).toBe(true);
+  });
+});
+
+describe("meet agent: Meet's own language check (its prompt after ~30 s of speech, 20 Dec probe)", () => {
+  it("follows it to a language Jarvis speaks", async () => {
+    const h = harness();
+    await h.meetHears("German");
+    expect(h.events).toEqual(["check closed", "captions de"]);
+    expect(h.chats.at(-1)).toMatch(/^Meet hears German\. Listening in German\./);
+  });
+
+  it("keeps a language someone asked for", async () => {
+    const h = harness();
+    h.caption("a", "Eman", "Jarvis, Bosnian please.");
+    await h.advance(3000);
+    await h.meetHears("German");
+    expect(h.events.filter((e) => e.startsWith("captions"))).toEqual(["captions bs"]);
+    expect(h.chats.at(-1)).toBe('Meet hears German. Say "Jarvis, German" and I\'ll listen in it.');
+  });
+
+  it("acts once while the prompt is still up", async () => {
+    const h = harness();
+    await h.meetHears("German");
+    await h.meetHears("German");
+    expect(h.events).toEqual(["check closed", "captions de", "check closed"]);
+    expect(h.chats.filter((c) => c.startsWith("Meet hears"))).toHaveLength(1);
+  });
+
+  it("only closes the prompt for a language it doesn't speak", async () => {
+    const h = harness();
+    await h.meetHears("French");
+    expect(h.events).toEqual(["check closed"]);
+    expect(h.chats).toEqual([]);
   });
 });

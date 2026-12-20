@@ -103,6 +103,13 @@ export async function signedInAs(profileDir: string): Promise<string | null> {
   }
 }
 
+/** Meet's own "Check your meeting language" prompt (seen live, 20 Dec). */
+const languageCheck = (page: Page) =>
+  page
+    .locator('[role="dialog"], [role="alertdialog"], dialog')
+    .filter({ hasText: "Check your meeting language" })
+    .first();
+
 export async function openMeet(o: MeetPageOptions) {
   const context = await launch(o.profileDir, o.headless);
   const page: Page = context.pages()[0] ?? (await context.newPage());
@@ -367,6 +374,33 @@ export async function openMeet(o: MeetPageOptions) {
      * (`li[data-value="de-DE"]`, as a live probe found the list) and Settings closes again. True once
      * Meet shows `want`.
      */
+    /** The language Meet's check hears ("we detect you're speaking German") while its prompt is open. */
+    async languageNudge(): Promise<string | null> {
+      const box = languageCheck(page);
+      // visible only: Meet keeps the closed prompt in the page
+      if (!(await box.isVisible().catch(() => false))) return null;
+      const text = await box.innerText({ timeout: 2_000 }).catch(() => "");
+      return /speaking (\p{L}+)/u.exec(text)?.[1] ?? null;
+    },
+    /** Close that prompt (Jarvis switches through the captions settings itself); true once it's gone. */
+    async dismissLanguageNudge(): Promise<boolean> {
+      const box = languageCheck(page);
+      const open = () => box.isVisible().catch(() => false);
+      for (const close of [
+        () => box.getByRole("button", { name: "Ignore" }).click({ timeout: 2_000 }),
+        () =>
+          page
+            .getByRole("button", { name: "Ignore", exact: true })
+            .first()
+            .click({ timeout: 2_000 }),
+        () => page.keyboard.press("Escape"),
+      ]) {
+        if (!(await open())) return true;
+        await close().catch(() => {});
+        await page.waitForTimeout(300);
+      }
+      return !(await open());
+    },
     async captionLanguage(want: { code: string; label: string }): Promise<boolean> {
       const inBar = () =>
         page

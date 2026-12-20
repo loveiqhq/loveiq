@@ -45,6 +45,7 @@ import {
   FILLERS_BY_LANG,
   LABELS,
   LANGUAGE_NAME,
+  languageWord,
   SWITCHED,
   THINK_FILLERS_BY_LANG,
   toLatin,
@@ -92,6 +93,8 @@ export interface MeetIO {
   tile?(name: string): Promise<string | null>;
   /** True when the host has muted it. */
   isMuted?(): Promise<boolean>;
+  /** Close Meet's own "Check your meeting language" prompt; true once it's gone. */
+  dismissLanguageNudge?(): Promise<boolean>;
   /** Put a page on the bot's own board, the tab it shares. */
   board?(html: string): Promise<void>;
   /** Share the board in the call; true once Meet shows it presenting. */
@@ -714,6 +717,10 @@ export function createAgent(o: AgentOptions) {
   const parked: string[] = [];
   /** When each person joined (Meet's notice), for "what did I miss?". */
   const joinedAt = new Map<string, number>();
+  /** Someone asked for this language, or the meeting's title named it: Meet's own check won't change it. */
+  let chosenLanguage = (o.language ?? "en") !== "en";
+  /** Meet's language check came (it comes once a call). */
+  let meetHeard = false;
   /** The question in hand until its answer begins: the rest of it, if Meet cut it in two, joins it. */
   let asking: { id: number; speaker: string; request: string; at: number; begun: boolean } | null =
     null;
@@ -1591,6 +1598,7 @@ export function createAgent(o: AgentOptions) {
     } else if (c.kind === "recap") {
       await recap("asked");
     } else if (c.kind === "language") {
+      chosenLanguage = true;
       await setLanguage(c.lang);
     } else if (c.kind === "no-notes") {
       offRecord = true;
@@ -1670,7 +1678,7 @@ export function createAgent(o: AgentOptions) {
   }
 
   /** Listen in another language: Meet's captions follow it, and answers come in it (20 Dec). */
-  async function setLanguage(l: Lang, announce = true) {
+  async function setLanguage(l: Lang, announce = true, lead = "") {
     if (!o.io.captionLanguage) return;
     if (l === lang) {
       if (announce) await o.io.chat(`I'm already listening in ${LANGUAGE_NAME[l]}.`);
@@ -1686,7 +1694,7 @@ export function createAgent(o: AgentOptions) {
     }
     lang = l;
     await o.io.chat(
-      `Listening in ${LANGUAGE_NAME[l]}${l === "bs" ? " (through Meet's Serbian captions, the closest it has)" : ""}. Say "Jarvis, English" to switch back.`
+      `${lead}Listening in ${LANGUAGE_NAME[l]}${l === "bs" ? " (through Meet's Serbian captions, the closest it has)" : ""}. Say "Jarvis, English" to switch back.`
     );
     if (announce && voiced() && !paused) await sayAll(SWITCHED[l]);
   }
@@ -2430,6 +2438,24 @@ export function createAgent(o: AgentOptions) {
   }
 
   return {
+    /**
+     * Meet's own language check heard another language: its prompt, once a call, after about 30 s
+     * of speech (English, German and six others, not Bosnian; live probe, 20 Dec). Jarvis follows
+     * it to a language it speaks, unless someone chose the language.
+     */
+    async meetHears(name: string) {
+      const closed = await o.io.dismissLanguageNudge?.().catch(() => false);
+      if (meetHeard) return;
+      meetHeard = true;
+      const l = languageWord(name.split(/\s+/)[0] ?? "");
+      log({ type: "meet_language", heard: name, lang: l, chosen: chosenLanguage, closed });
+      if (!l || l === lang) return;
+      if (chosenLanguage)
+        return void (await o.io.chat(
+          `Meet hears ${LANGUAGE_NAME[l]}. Say "Jarvis, ${LANGUAGE_NAME[l]}" and I'll listen in it.`
+        ));
+      await setLanguage(l, false, `Meet hears ${LANGUAGE_NAME[l]}. `);
+    },
     /** A captions update from the page: every visible speaker turn and its text. */
     onCaptions(blocks: CaptionBlock[], at: number) {
       // Meet's Serbian captions (Jarvis's Bosnian) may come in Cyrillic: read them in Latin letters

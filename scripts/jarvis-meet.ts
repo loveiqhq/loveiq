@@ -641,6 +641,7 @@ async function main() {
       accent: (n) => meet.accent(n),
       offRecord: (on) => meet.offRecord(on),
       tag: (t, s) => meet.tag(t, s),
+      dismissLanguageNudge: () => meet.dismissLanguageNudge(),
       captionLanguage: async (l) => {
         const ok = await meet.captionLanguage(CAPTION_LANGUAGE[l]);
         if (ok) speechLang = l;
@@ -795,6 +796,7 @@ async function main() {
     clearInterval(watcher);
     clearInterval(beat);
     clearInterval(guestWatch);
+    clearInterval(languageWatch);
     await agent.idle();
     // its own notes of the call first, below "Jarvis call notes" in Notion (20 Dec): team calls only
     // (write-back on), never a test call, never with a guest seen at any point, never off the record. A
@@ -873,6 +875,13 @@ async function main() {
     // ten times a second: a finished turn is noticed within 100 ms (19 Dec)
     100
   );
+  // Meet's own language check (its prompt after ~30 s of another language, once a call)
+  const languageWatch = setInterval(() => {
+    void meet
+      .languageNudge()
+      .then((name) => (name ? agent.meetHears(name) : undefined))
+      .catch(() => {});
+  }, 5_000);
   // Out of the call without being asked to leave: rejoin up to 3 times while it is still on.
   let checkingCall = false;
   let rejoins = 0;

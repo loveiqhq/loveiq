@@ -148,6 +148,10 @@ const TESTER_VOICES = [
   ["pFZP5JQG7iQjIQuC4Bku", "Lily, British"],
 ] as const;
 const TESTER_VOICE = TESTER_VOICES[Math.floor(Date.now() / 86_400_000) % TESTER_VOICES.length]!;
+/** `--script "line|[sleep:6]|line"`: a probe, the speaker says these; never a daily result (20 Dec). */
+const PROBE = process.argv.includes("--script")
+  ? process.argv[process.argv.indexOf("--script") + 1]
+  : undefined;
 
 const log = (m: string) => {
   mkdirSync(LOG_DIR, { recursive: true });
@@ -278,7 +282,7 @@ async function main() {
           "--name",
           "Sam",
           "--say",
-          FULL ? fullScript(slide) : QUICK,
+          PROBE ?? (FULL ? fullScript(slide) : QUICK),
           "--listen",
           "45",
           // the full suite's speaker has another accent each night (the quick one alerts the team)
@@ -416,6 +420,20 @@ async function main() {
     releaseCall("selftest");
   }
   if (FULL) log("test speaker's voice: " + TESTER_VOICE[1]);
+  if (PROBE) {
+    // what the bot's captions showed, line by line, and nothing recorded as a test result
+    // each finished turn is in its end-of-turn line, debug or not
+    const logFile = /\(log: (\S+\.jsonl)\)/.exec(bot.out.join("\n"))?.[1];
+    const heard = logFile
+      ? readFileSync(logFile, "utf8")
+          .split("\n")
+          .filter((l) => /"type":"eot"/.test(l))
+          .map((l) => String((JSON.parse(l) as { text?: string }).text ?? ""))
+      : [];
+    log("probe heard: " + heard.join(" | ").slice(0, 3000));
+    releaseCall("selftest");
+    process.exit(0);
+  }
   log(result);
   // the runner shows the last results in AP, and a failed daily test as "stuck" (19 Dec)
   appendFileSync(
