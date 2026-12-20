@@ -423,3 +423,21 @@ describe("glossary examples", () => {
     expect(fromProduct).toEqual([]);
   });
 });
+
+describe("glossary punctuation", () => {
+  // House style: a full stop, comma, colon or brackets where a long dash would go.
+  it("writes no long dashes anywhere on a term's page", () => {
+    const dashed = glossaryTerms
+      .filter((term) =>
+        [
+          term.definition,
+          term.extendedNotes,
+          ...term.misinterpretations,
+          ...term.reality,
+          ...term.examples,
+        ].some((text) => /[—–]/.test(text))
+      )
+      .map(({ slug }) => slug);
+    expect(dashed).toEqual([]);
+  });
+});
