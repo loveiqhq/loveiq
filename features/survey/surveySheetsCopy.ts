@@ -233,7 +233,7 @@ export const UPSELL_SHEET_COPY = {
     title: "Continue with standard",
     price: "Free",
   },
-  /** Before production: her written OK to these exact words. */
+  /** She approved these exact words before release: a change to them needs her approval again. */
   quoteLead: "Extra tests are ",
   quoteEmphasis: "worth every cent",
   quoteEnd: ". They make a report far more complete.",

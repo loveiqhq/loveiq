@@ -452,7 +452,7 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
       ]
     );
     expect(block.verdict).toMatch(
-      /^Choose your price earns €3\.83 per finisher against €[\d.]+, with a higher pay rate \(66\.7% vs 50\.0%\) and 1 free claim\. /
+      /^Called on 7 Dec 2026 on judgement \(Marcus and Fatih\): Choose your price for every reader, and the €1\.99 page retired\. In this range, Choose your price earned €3\.83 per finisher against €[\d.]+, with a higher pay rate \(66\.7% vs 50\.0%\) and 1 free claim\. /
     );
   });
 
@@ -461,7 +461,7 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
     expect(reads("survey_submission")).toEqual([]);
     expect(reads("payment")).toEqual([]);
     expect(block.arms).toEqual([]);
-    expect(block.why).toMatch(/^Not running in this range/);
+    expect(block.why).toMatch(/^Not in this range: the test ran from 26 Nov 2026 until /);
   });
 
   // Marcus, 7 Dec 2026: the picker test reads the same halves and picks, by its own stamps; its
@@ -557,12 +557,35 @@ describe("GET /api/admin/ap/survey: the short guide for every run", () => {
 
   it("reads the intro wizard's days just before the switch-on, once the range reaches it", async () => {
     const guide = await guideOf([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
-    // The range is the switch-on's day, so the intro wizard's figures are the day before's.
-    expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, the day before 7 Dec 2026: /);
+    // The range is the switch-on's day, so the intro wizard's figures are the day before's; the
+    // change beside the value is against the guide's own day before, and says so.
+    expect(guide?.tiles[0]?.foot).toMatch(
+      /^vs the period before · Intro wizard, the day before 7 Dec 2026: /
+    );
     const bodies = mockSupabaseFetch.mock.calls
       .filter(([path]) => path === "/rest/v1/rpc/ap_facts")
       .map(([, init]) => JSON.parse(String((init as RequestInit | undefined)?.body ?? "{}")));
     expect(bodies).toContainEqual({ p_from: "2026-12-06", p_to: "2026-12-06" });
+  });
+
+  it("gives no intro figure when the guide's records for those days can't be read", async () => {
+    mockSupabaseFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/rest/v1/rpc/ap_facts") return json(facts([]));
+      if (path === "/rest/v1/rpc/ap_guide_facts") {
+        const { p_from } = JSON.parse(String(init?.body ?? "{}")) as { p_from?: string };
+        return p_from === DAY
+          ? json([{ day: DAY, step: "guide_card_1", n: 5, ms: [], wentOn: 4, left: 1 }])
+          : json({ message: "boom" }, 500);
+      }
+      if (path === FLAG) return json([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
+      return json(null, 404);
+    });
+    const res = await surveyGet(
+      new Request(`http://localhost/api/admin/ap/survey?period=custom&from=${DAY}&to=${DAY}`)
+    );
+    const { guide } = (await res.json()) as { guide: { tiles: Array<{ foot: string }> } | null };
+    // Without them the guide's visitors would count as the intro's: the line names the day, no figure.
+    expect(guide?.tiles[0]?.foot).toBe("Intro wizard, the day before 7 Dec 2026: —");
   });
 
   it("says nothing while it is off, has no row or can't be read", async () => {
@@ -574,7 +597,7 @@ describe("GET /api/admin/ap/survey: the short guide for every run", () => {
       const guide = await guideOf(flag);
       expect(guide).not.toBeNull();
       expect(guide?.allSince).toBeNull();
-      expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, same dates: /);
+      expect(guide?.tiles[0]?.foot).toMatch(/^vs the period before · Intro wizard, same dates: /);
     }
   });
 });

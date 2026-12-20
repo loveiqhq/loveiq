@@ -578,6 +578,9 @@ describe("the practices on phones", () => {
     expect(scrolled).toEqual([]);
     scrollStrip(strip, 300);
     rests(strip);
+    // On the next frame, never in the turn the strip comes to rest (Playwright's WebKit dropped it).
+    expect(scrolled).toEqual([]);
+    vi.advanceTimersToNextFrame();
     expect(scrolled).toEqual([["practice-detail", { block: "start", behavior: "smooth" }]]);
   });
 

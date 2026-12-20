@@ -23,3 +23,12 @@ test("ships to this stage's CloudWatch group only", () => {
   // it fails at every start while events flow. Off; arriving events are the check.
   assert.match(vector, /healthcheck:\n\s+enabled: false/);
 });
+
+// CloudWatch bills bytes, and ~70% of every event was not the line (15 Dec 2026): ~1.2 KB of Docker
+// labels, the container id and start time, and the line twice (raw .message and parsed .log).
+test("an event carries its line once and no Docker metadata", () => {
+  for (const field of ["label", "container_id", "container_created_at", "source_type"]) {
+    assert.match(vector, new RegExp(`del\\(\\.${field}\\)`));
+  }
+  assert.match(vector, /if is_object\(\.log\) \{ del\(\.message\) \}/);
+});

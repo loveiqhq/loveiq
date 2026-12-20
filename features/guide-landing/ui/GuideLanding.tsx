@@ -463,7 +463,7 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
                 <span>actually ask.</span>
               </h2>
             </div>
-            <LandingFaq items={faqItems(price, GUIDE_GUARANTEE_DAYS)} />
+            <LandingFaq items={faqItems(price, GUIDE_GUARANTEE_DAYS, specialists)} />
             <div className="glp-help">
               <svg
                 aria-hidden="true"

@@ -37,16 +37,12 @@ import {
 } from "@features/analytics/client";
 import { funnelVisitorId } from "@features/analytics/funnelVisitor";
 import { assignSurveyVariant, type SurveyVariant } from "@shared/experiments/surveyVariant";
-import {
-  freshQuestionOrderArm,
-  SURVEY_2_ARM,
-  type Survey2Visit,
-} from "@shared/experiments/questionOrderArm";
+import { freshQuestionOrderArm, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 import { pruneTopics, withPickedAreas } from "@features/survey/survey2/areas";
 import { SURVEY_2_AREAS_QID, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import { type DetailsField } from "@features/survey/survey2/details";
 import { EXPERT_QID, expertPhoneValid, isExpertYes } from "@features/survey/survey2/expert";
-import DetailsStep, { type DetailsStepHandle } from "./questions/DetailsStep";
+import DetailsStep, { DETAILS_NEXT_HINT_ID, type DetailsStepHandle } from "./questions/DetailsStep";
 
 /** 16016, whose topics Survey 2.0 asks inside the areas picked on `16016a`. */
 const TOPICS_QID = "16016";
@@ -56,7 +52,6 @@ const TOPICS_QID = "16016";
  * Looked up when used, never at import: the survey data is read at render (a test swaps it).
  */
 const optInQuestion = () => surveyQuestions.find((q) => q.qId === OPT_IN_QID);
-const countryQuestion = () => surveyQuestions.find((q) => q.qId === "15001");
 import { askedScreens, EMAIL_QID, OPT_IN_QID } from "./questionOrder";
 import {
   forgetOptInSheetShown,
@@ -148,12 +143,11 @@ interface SurveyEngineProps {
    */
   gatePrice?: boolean;
   /**
-   * Survey 2.0 for a FRESH run: `forced` (2.0) or `off` (the new order), as SurveyPage's guide and
-   * consent showed it, so the questions always follow the words agreed to; `test` draws the half
-   * here from the session id. A draft keeps the order it began in (resolveDraftQuestionOrderArm).
-   * `off` by default.
+   * Survey 2.0 for a FRESH run, the classic survey without it, as SurveyPage's consent showed it,
+   * so the questions always follow the words agreed to. A draft keeps the order it began in
+   * (resolveDraftQuestionOrderArm). Off by default.
    */
-  survey2?: Survey2Visit;
+  survey2?: boolean;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -208,7 +202,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   payToStart = false,
   sheets: sheetsOffered = NO_SHEETS,
   gatePrice = false,
-  survey2 = "off",
+  survey2 = false,
 }) => {
   // Mark's 50/50 (shared/experiments/gateRevealArm.ts, his write-up of 16 Nov): the halfway
   // sheet tells the EUR 1.99 offer in the words of the page that follows, the archetype free
@@ -247,12 +241,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     getAnswer,
     getLatestAnswers,
     setCurrentIndex,
-    // While 2.0's switch is on, a fresh run's half of the Survey 2.0 test: 2.0 or the new order,
-    // by its session id. A buyer who paid before the survey is in no survey test, so stays on
-    // today's survey.
-  } = useSurveyState({
-    freshArm: freshQuestionOrderArm(payToStart ? "off" : survey2, getSessionId()),
-  });
+    // A fresh run is Survey 2.0 while its switch is on. A buyer who paid before the survey stays on
+    // the classic one.
+  } = useSurveyState({ freshArm: freshQuestionOrderArm(!payToStart && survey2) });
   const {
     submit: submitSurvey,
     retryPending,
@@ -305,6 +296,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const detailsRef = useRef<DetailsStepHandle>(null);
   /** The details field to open: the email, once the server refused it. */
   const [detailsFocus, setDetailsFocus] = useState<DetailsField | undefined>(undefined);
+  /** Whether Next would move on from the details screen's open field (DetailsStep says). */
+  const [detailsReady, setDetailsReady] = useState(false);
   /** The sheet goes; the caller then handles the reader's choice, if any. */
   const closeOptInSheet = useCallback(() => {
     optInSheetOpenRef.current = false;
@@ -374,15 +367,22 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // Survey 2.0 asks 16016's topics only inside the areas picked on the screen before it
   // (features/survey/survey2/areas.ts). Keyed by the areas, so only a change to them redraws.
   const areasKey = JSON.stringify(answers[SURVEY_2_AREAS_QID] ?? null);
+  // The expert question is retired (HIDDEN_QIDS). A draft resumes by its saved position, so a run
+  // that had answered it keeps its screen: one screen fewer would put a reader on the details
+  // page past the end, on the pre-report with nothing submitted.
+  const expertAnswered = EXPERT_QID in answers;
   const orderedQuestions = useMemo(
     () =>
       withPickedAreas(
-        askedScreens(surveyQuestions, orderArm, prefilledKey.split(",")).map((q) =>
-          applyEmailQuestionArm(q, emailArm)
-        ),
+        askedScreens(
+          surveyQuestions,
+          orderArm,
+          prefilledKey.split(","),
+          expertAnswered ? [EXPERT_QID] : []
+        ).map((q) => applyEmailQuestionArm(q, emailArm)),
         { [SURVEY_2_AREAS_QID]: JSON.parse(areasKey) as unknown }
       ),
-    [prefilledKey, orderArm, emailArm, areasKey]
+    [prefilledKey, orderArm, emailArm, areasKey, expertAnswered]
   );
   const totalQuestions = orderedQuestions.length;
   const question = orderedQuestions[currentIndex];
@@ -528,8 +528,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   );
 
   const hasAnswer = useMemo(() => {
-    // Survey 2.0's details screen: Next always does something there (opens the next field or
-    // says what is missing, DetailsStep), so it is drawn ready.
+    // Survey 2.0's details screen: Next, Enter and a swipe always go to the screen, which opens
+    // the next field or says at the field what is missing (DetailsStep). How Next is drawn
+    // follows its open field instead (detailsReady, canGoNext).
     if (question?.answerType === "details") return true;
     if (currentAnswer === null || currentAnswer === undefined) return false;
     if (typeof currentAnswer === "string") return currentAnswer.trim().length > 0;
@@ -1406,9 +1407,13 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       />
     );
   }
+  // The details screen's Next is drawn ready once its open field is filled; tapped before that,
+  // it still goes to the screen, which says what is missing at the field.
   const canGoNext =
-    (hasAnswer && isEmailValid && isSelectionCountValid && isExpertPhoneValid) ||
-    !question.required;
+    question.answerType === "details"
+      ? detailsReady
+      : (hasAnswer && isEmailValid && isSelectionCountValid && isExpertPhoneValid) ||
+        !question.required;
   // Only for an answer that is missing: a wrong one (an email, too many picks) is already
   // explained at the field.
   const blockedHint =
@@ -1539,8 +1544,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   onAnswer={setAnswer}
                   onOptInOff={offerOptInSheet}
                   optInOptions={optInQuestion()?.options ?? []}
-                  countryQuestion={countryQuestion() ?? question}
                   focusField={detailsFocus}
+                  onReadyChange={setDetailsReady}
                 />
               )}
 
@@ -1588,7 +1593,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                 hasAnswer={hasAnswer || !question.required}
                 onPrevious={goPrev}
                 onNext={goNext}
-                nextHintId={NEXT_HINT_ID}
+                nextHintId={question.answerType === "details" ? DETAILS_NEXT_HINT_ID : NEXT_HINT_ID}
                 progress={
                   <SurveyProgress
                     index={currentIndex}

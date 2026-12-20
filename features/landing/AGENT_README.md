@@ -25,7 +25,7 @@
 - `ui/white/WHero.tsx` — the hero; its right-hand slot holds question 1 (the retired card page) or `WHeroVideo` (the video page), and below lg sits right under the button.
 - `ui/white-v1/LandingPageWhiteV1.tsx` — round 2's retired arm (the pre-rebuild landing).
 - `ui/white/WNavSection.tsx` — white landing top nav.
-- `ui/FooterSection.tsx` — site footer (reused by legal pages, glossary, trust-zone, report, about, 404).
+- `ui/FooterSection.tsx` — dark footer, now only on the report and 404 pages. The site footer is `ui/white/WFooterSection.tsx`; a new page's link goes in its `exploreLinks`.
 - `ui/NavSection.tsx` — dark nav, now only used by the 404 page (`features/not-found`).
 - `ui/ScrollAnimator.tsx` — IntersectionObserver-based fade-in orchestrator: `.animate-on-scroll` elements and `[data-reveal]` groups get `.animate` once in view.
 - `ui/CountUpOnView.tsx` — a number that rolls up from 0 once in view (research stats only, never a price).

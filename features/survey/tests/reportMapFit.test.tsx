@@ -87,6 +87,13 @@ describe("the report map on a desktop", () => {
       }
       return rect(0, 0, 0);
     });
+    // The card's own height, which its scale leaves as it is: the map's natural height less the
+    // 48px under it, inside its scale (the shadow's room from 640px).
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.parentElement?.hasAttribute("data-report-map") ? naturalHeight - 48 : 0;
+    });
     vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
       return this.getAttribute("role") === "region" ? regionHeight : 0;
     });
@@ -193,6 +200,28 @@ describe("the report map on a desktop", () => {
     expect(card.children).toHaveLength(6);
   });
 
+  // Real iOS Safari does not shrink text under CSS zoom (an iPhone 17e on iOS 18.7, 13 Dec 2026):
+  // in a card drawn at 0.7872 the 10px chapter names stayed 10px and five were cut. The card is
+  // scaled with a transform, and the box around it takes the drawn size.
+  it("scales the card with a transform and gives the box around it the drawn size", () => {
+    render(mapScreen());
+    const map = mapEl();
+    const card = map.firstElementChild as HTMLElement;
+    expect(card.className).toContain("[transform:scale(var(--map-s))]");
+    expect(card.className).toMatch(/(^| )origin-top-left( |$)/);
+    expect(map.className).not.toMatch(/\[zoom:/);
+    expect(map.className).toContain("w-[calc(214px*var(--map-s))]");
+    expect(map.className).toContain("h-[calc(var(--map-h,730px)*var(--map-s))]");
+    expect(map.style.getPropertyValue("--map-h")).toBe(`${NATURAL_HEIGHT - 48}px`);
+  });
+
+  it("measures the card on a phone too, where the classes set its scale", () => {
+    wide = false;
+    render(mapScreen());
+    expect(mapEl().style.getPropertyValue("--map-h")).toBe(`${NATURAL_HEIGHT - 48}px`);
+    expect(mapEl().style.getPropertyValue("--map-zoom")).toBe("");
+  });
+
   // Mark at the sync, 10 Dec, seeing a scroll bar that barely moved: "Why is it scrollable
   // again?" A window shorter than the smallest map needs (about 600px) is a few pixels taller
   // than its screen, and Chrome then draws a whole bar for them. Where the map is fitted no bar
@@ -211,7 +240,7 @@ describe("the report map on a desktop", () => {
   it("keeps the card's shadow inside the screen", () => {
     render(mapScreen());
     const map = mapEl();
-    expect(map.className).toMatch(/(^| )sm:pb-\[48px\]( |$)/);
+    expect(map.className).toContain("sm:h-[calc((var(--map-h,730px)_+_48px)*var(--map-s))]");
     const row = map.parentElement!.parentElement!;
     expect(row.className).toMatch(/(^| )sm:pl-14( |$)/);
     expect(document.querySelector("h1")!.parentElement!.className).toMatch(/(^| )sm:pl-14( |$)/);

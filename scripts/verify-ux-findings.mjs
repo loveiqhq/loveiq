@@ -3,9 +3,9 @@
  *
  * A scanner's verdict is a claim about a video. This turns it into evidence, or
  * refuses to: it maps the finding to a criterion from the review protocol, runs
- * that criterion's probe against production, and replies in the Slack thread
- * with what actually happened. No model is involved — a probe cannot
- * hallucinate, which is the entire point.
+ * that criterion's probe against production, and posts what actually happened
+ * in #prod-alerts, with a link to the reader's survey entry. No model is involved — a
+ * probe cannot hallucinate, which is the entire point.
  *
  *   node scripts/verify-ux-findings.mjs            # verify, post to Slack
  *   node scripts/verify-ux-findings.mjs --dry-run  # verify, print, post nothing
@@ -43,6 +43,7 @@ import {
 // The only part of this script that writes to GitHub, kept in its own module so
 // it can be tested without running everything else. See scripts/lib/replay-pr.mjs.
 import { AUTO_PR_CRITERIA, openReproductionPr } from "./lib/replay-pr.mjs";
+import { entryPermalink, postVerdict, verdictWithEntry } from "./lib/verdict-post.mjs";
 import { devicesForSession } from "./lib/session-devices.mjs";
 import { redactReportToken } from "./lib/redact-report-token.mjs";
 import { UX_SCANNERS } from "../features/ux-review/server/scanners.ts";
@@ -198,7 +199,7 @@ const OWN_RECORD_EVIDENCE = new Set(["survey-behaviour-log", "paywall-exit-log"]
  * A challenger observes the same recordings as its champion so the two can be
  * compared on identical evidence. Its findings are probed and written to the
  * ledger — that is the whole point, it cannot be scored otherwise — but they
- * never reach a reader's Slack thread and never open a pull request. A prompt
+ * never reach Slack and never open a pull request. A prompt
  * being trialled has not earned either.
  *
  * Read from scanners.ts by NAME, because that is what the observation event
@@ -553,7 +554,7 @@ const probeRunRows = (results) =>
  *
  * The schedule (hourly) and the lookback (6h) overlap deliberately, so a run
  * that fails or a finding that lands late is still picked up. Without a claim
- * that same overlap posts every verdict to the thread twice — the reason this
+ * that same overlap posts every verdict twice — the reason this
  * exists. Reuses `slack_alert_sent`, the table the cron already dedupes on, via
  * the same two-phase RPC.
  *
@@ -562,18 +563,17 @@ const probeRunRows = (results) =>
  * the next run; a duplicate one erodes trust in the channel.
  */
 /**
- * Post a verdict into the submission's thread and say whether the claim may be
- * finalised.
+ * Post a verdict to #prod-alerts and say whether the claim may be finalised.
  *
- * postThreadReply throws on an ordinary Slack failure — a rate limit,
- * not_in_channel, a revoked scope. Uncaught, that killed the whole batch: one
- * throttled message and findings later in the run never had their claims
- * attempted, after their probes had already spent real browser minutes.
+ * postVerdict throws on an ordinary Slack failure — a rate limit, a revoked
+ * webhook. Uncaught, that killed the whole batch: one throttled message and
+ * findings later in the run never had their claims attempted, after their
+ * probes had already spent real browser minutes.
  *
  * A failed post deliberately does NOT finalise the claim. The claim goes stale
  * after ten minutes and the next run retries, which is the behaviour we want:
  * the verdict still has to reach a human. Only a post that succeeded — or a
- * finding with no thread to post into, where retrying changes nothing — is
+ * finding whose reader has no survey entry, where retrying changes nothing — is
  * marked done.
  */
 /**
@@ -584,32 +584,49 @@ const probeRunRows = (results) =>
  * should finalise the claim and only a genuine failure should be retried. But it
  * meant the ledger's `delivered` column was true whenever the verdict had been
  * thrown away, which is the single thing that column exists to record. Sessions
- * with no thread are readers who never submitted the survey: the ones who did
- * not convert, and the most interesting findings we have.
+ * with no survey entry are readers who never submitted the survey: the ones who
+ * did not convert, and the most interesting findings we have.
  *
- *   "posted"    it reached the thread
- *   "no_thread" nothing to post into; the claim is still finalised
- *   "failed"    Slack refused; leave the claim open so the next run retries
+ * #PROD-ALERTS, NOT THE READER'S THREAD, since 14 Dec 2026. Verdicts were replies
+ * under each reader's message in #incoming-surveys, and the people who read that
+ * channel found them noise (Marcus). The daily summary had already moved to
+ * #prod-alerts (#989), so the whole UX review now posts there. Who gets a post is
+ * unchanged: only a reader with a survey entry, which the post links, so the
+ * digest and its audit keep counting the same readers.
+ *
+ *   "posted"     it reached #prod-alerts
+ *   "not_posted" no survey entry, a dry run or classify-only; the claim is still finalised
+ *   "failed"     Slack refused; leave the claim open so the next run retries
  */
 async function deliverVerdict(sessionId, verdict) {
-  if (CLASSIFY_ONLY) return "no_thread";
+  if (CLASSIFY_ONLY) return "not_posted";
   if (DRY_RUN) {
     // --dry-run is documented as "verify and print", and it printed the verdict
     // CLASSIFICATION but never the message. The text is the part worth reading
-    // before it reaches a thread: it is where the probe's own words, the devices
-    // it drove and any PR link end up.
-    console.log(`  would post to ${sessionId}:\n    ${verdict.replace(/\n/g, "\n    ")}`);
+    // before it reaches #prod-alerts: it is where the probe's own words, the
+    // devices it drove and any PR link end up.
+    console.log(
+      `  would post to #prod-alerts for ${sessionId}:\n    ${verdict.replace(/\n/g, "\n    ")}`
+    );
     // Not "posted": a dry run posts nothing, and saying otherwise would be the
     // same untruth this function was just fixed for.
-    return "no_thread";
+    return "not_posted";
   }
   try {
-    const threadTs = await threadFor(sessionId);
-    if (!threadTs) {
-      console.log(`  (no survey thread for ${sessionId}; not posted — recorded in ux_finding)`);
-      return "no_thread";
+    const entry = await surveyEntryFor(sessionId);
+    if (!entry) {
+      console.log(`  (no survey entry for ${sessionId}; not posted — recorded in ux_finding)`);
+      return "not_posted";
     }
-    await postThreadReply(threadTs, verdict);
+    const permalink = await entryPermalink({
+      token: requireEnv("SLACK_BOT_TOKEN"),
+      channel: entry.channel,
+      ts: entry.ts,
+    });
+    await postVerdict(
+      requireEnv("SLACK_OPS_WEBHOOK_URL"),
+      verdictWithEntry(verdict, { id: entry.id, permalink })
+    );
     return "posted";
   } catch (err) {
     console.log(
@@ -727,12 +744,13 @@ async function claimFinding(observationId) {
   }
 }
 
-/** The survey notification this recording belongs under, so the verdict lands
- *  next to the finding rather than at the bottom of the channel. This is the
- *  only copy: review.ts's findThreadTs() was deleted once the cron stopped
- *  posting findings. Unlike that one, this hard-fails on a missing secret
- *  rather than returning null, which is this script's stated contract. */
-async function threadFor(sessionId) {
+/** The reader's survey entry: their submission id and its message in
+ *  #incoming-surveys (the channel it was posted in and its ts), which the
+ *  #prod-alerts post links to. Null when they have none.
+ *  This is the only copy: review.ts's findThreadTs() was deleted once the cron
+ *  stopped posting findings. Unlike that one, this hard-fails on a missing
+ *  secret rather than returning null, which is this script's stated contract. */
+async function surveyEntryFor(sessionId) {
   const url = requireEnv("SUPABASE_URL");
   const key = requireEnv("SUPABASE_SERVICE_ROLE_KEY");
   const head = { apikey: key, Authorization: `Bearer ${key}` };
@@ -741,9 +759,9 @@ async function threadFor(sessionId) {
    *
    * Two of the three real survey restarts found in 30 days have no
    * posthog_session_id, so this lookup could never reach them — and they all
-   * have a Slack thread. The restart detector keys those as `submission:<id>`
-   * so the finding lands under the reader's own entry rather than being
-   * recorded and silently dropped.
+   * have a survey entry. The restart detector keys those as `submission:<id>`
+   * so the finding links the reader's own entry rather than being recorded and
+   * silently dropped.
    */
   const direct = /^submission:(\d+)$/.exec(sessionId);
   let id = direct ? Number(direct[1]) : null;
@@ -757,23 +775,12 @@ async function threadFor(sessionId) {
   }
   if (!id) return null;
   const msgs = await fetch(
-    `${url}/rest/v1/slack_journey_message?survey_submission_id=eq.${id}&select=message_ts&limit=1`,
+    `${url}/rest/v1/slack_journey_message?survey_submission_id=eq.${id}&select=channel,message_ts&limit=1`,
     { headers: head }
   );
   if (!msgs.ok) return null;
-  return (await msgs.json())[0]?.message_ts ?? null;
-}
-
-async function postThreadReply(threadTs, text) {
-  const token = requireEnv("SLACK_BOT_TOKEN");
-  const channel = requireEnv("SLACK_JOURNEY_CHANNEL_ID");
-  const res = await fetch("https://slack.com/api/chat.postMessage", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ channel, thread_ts: threadTs, text }),
-  });
-  const json = await res.json();
-  if (!json.ok) throw new Error(`slack: ${json.error}`);
+  const row = (await msgs.json())[0];
+  return row?.message_ts ? { id, ts: row.message_ts, channel: row.channel } : null;
 }
 
 if (process.argv.includes("--selftest")) {
@@ -1125,8 +1132,8 @@ if (findings.length >= FINDINGS_FETCH_LIMIT) {
  *
  * So these are synthesised directly from the events. They are not a second
  * opinion on the scanner's output; they are the mechanical half of the detector,
- * and they carry `scannerName` saying so, because a verdict in a reader's thread
- * should not imply a model saw something it did not.
+ * and they carry `scannerName` saying so, because a verdict in #prod-alerts should
+ * not imply a model saw something it did not.
  *
  * Deliberately narrow: only dead clicks on a REAL control. A tap on a paragraph
  * is not a defect — the scanner prompt's HARD RULE says so, the probe agrees,
@@ -1188,8 +1195,8 @@ if (OWN_EVENT_FINDINGS.length === OWN_EVENT_FETCH_LIMIT) {
  * disagree.
  *
  * Keyed by SUBMISSION when there is no recording, which is what makes the
- * unrecorded two reachable — all three have a Slack thread, so all three can be
- * reported to the reader's own entry.
+ * unrecorded two reachable — all three have a survey entry, so all three can be
+ * reported with a link to the reader's own entry.
  */
 async function ownSurveyRestarts(lookbackHours) {
   const url = process.env.SUPABASE_URL;
@@ -1370,9 +1377,9 @@ for (const [sid, rawPath, sel, n] of OWN_EVENT_FINDINGS) {
 const ownOutcomeSessions = new Set();
 
 for (const r of RESTART_FINDINGS) {
-  // `submission:<id>` when the session was never recorded. threadFor()
+  // `submission:<id>` when the session was never recorded. surveyEntryFor()
   // understands both, so a reader whose session PostHog never saw still gets
-  // the finding under their own entry.
+  // the finding linked to their own entry.
   const sid = r.posthog_session_id ? String(r.posthog_session_id) : `submission:${r.id}`;
   if (ownOutcomeSessions.has(sid)) continue;
   ownOutcomeSessions.add(sid);
@@ -1533,7 +1540,7 @@ let replaysLeft = REPLAY_BUDGET;
  *
  * Two, because a genuine day rarely holds more than one or two distinct
  * reproduced defects. Nothing is lost when it bites: every verdict still
- * reaches the reader's thread and the ledger, and the deferred reproduction
+ * reaches #prod-alerts and the ledger, and the deferred reproduction
  * opens its PR on the next run.
  */
 const MAX_PRS_PER_RUN = Number(process.env.MAX_PRS_PER_RUN ?? 2);
@@ -1701,8 +1708,7 @@ for (const [
    * spent the full probe budget. That happened on 2026-09-15: session
    * 01a0a59b was probed twice for L1 in a single run. Probes drive real
    * browsers on two engines and take minutes each, so this is wasted wall clock
-   * for an answer already computed — and it posts the same verdict twice into
-   * the same thread.
+   * for an answer already computed — and it posts the same verdict twice.
    *
    * The claim above is keyed by OBSERVATION id, deliberately: it exists to stop
    * a later run re-answering a finding. It cannot collapse these, because the
@@ -1724,7 +1730,7 @@ for (const [
      * never on which scanner raised it — so the second finding is entitled to
      * the first one's result. One probe run, two rows, a real comparison.
      *
-     * Still not re-delivered: the reader's thread gets one verdict, as before.
+     * Still not re-delivered: #prod-alerts gets one verdict per reader and problem, as before.
      */
     const answered = outcomeThisRun.get(pairKey);
     console.log(
@@ -1934,7 +1940,7 @@ for (const [
          * "failed" is probe grammar — a probe that fails has reproduced the
          * defect. The survey-log witness is not a probe and does not fail: it
          * CONFIRMS. Reading "`survey-behaviour-log` failed: the restart is
-         * independently confirmed" in a reader's own Slack thread is the kind
+         * independently confirmed" in a Slack post about a reader is the kind
          * of sentence that makes a team stop trusting the channel.
          */
         .map((r) =>
@@ -1979,9 +1985,9 @@ for (const [
       `  [${ran || "no probes"}]`
   );
   // A challenger is being measured, not consulted. Its verdict is recorded and
-  // scored; it does not appear under a reader's submission, because a prompt on
-  // trial has not earned a place in the channel — and two scanners posting the
-  // same verdict twice is how a useful thread becomes noise.
+  // scored; it is not posted, because a prompt on trial has not earned a place
+  // in the channel — and two scanners posting the same verdict twice is how a
+  // useful channel becomes noise.
   /**
    * ONLY A REPRODUCTION, OR AN HONEST "I COULD NOT CHECK", REACHES A PERSON.
    *
@@ -2014,9 +2020,9 @@ for (const [
   }
   if (sent !== "failed") await markVerified(observationId);
 
-  // The row is written whether or not a thread existed to post into. That gap
-  // is the reason this table exists: a session with no survey submission has no
-  // Slack thread, and those are the readers who did NOT convert — the most
+  // The row is written whether or not the reader had a survey entry to link. That
+  // gap is the reason this table exists: a session with no survey submission has
+  // no entry, and those are the readers who did NOT convert — the most
   // interesting findings we have, and the ones that used to vanish.
   await recordFinding({
     ...base,

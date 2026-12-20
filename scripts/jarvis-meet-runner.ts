@@ -1,0 +1,164 @@
+/**
+ * Keeps the Meet bot in its calendar's meetings: every minute it reads teamwork@'s calendar
+ * (the secret iCal address in ~/.config/jarvis-meet/calendar-ics-url) and starts
+ * scripts/jarvis-meet.ts for a meeting that is starting; features/meet/server/runner.ts holds
+ * the rules. Run on the Mac Studio by the LaunchAgent org.loveiq.jarvis-meet.
+ *
+ *   ~/.config/jarvis-meet/runner.json  {"organizers": ["ec@loveiq.org"]}: who can bring it in
+ *   ~/.config/jarvis-meet/paused       while this file exists it joins nothing (the off switch)
+ *
+ * One call at a time (the bot has one Chrome profile). A call that crashes while its meeting
+ * still runs is joined again, up to 3 tries; a finished call or a refused join is not.
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { createBrainClient } from "@features/meet/server/brain";
+import { claimCall, releaseCall } from "@features/meet/server/busy";
+import { meetingsBetween } from "@features/meet/server/calendar";
+import {
+  selfTestStatus,
+  toJoin,
+  type RunnerConfig,
+  type SelfTestRun,
+} from "@features/meet/server/runner";
+
+const DIR = join(homedir(), ".config", "jarvis-meet");
+const STATE = join(homedir(), ".local", "share", "jarvis-meet", "joined.json");
+const SELF = "teamwork@loveiq.org";
+const POLL_MS = 60_000;
+const MAX_TRIES = 3;
+const HOUR = 3_600_000;
+
+const log = (m: string) => console.log(new Date().toISOString() + " " + m);
+const config = (): RunnerConfig => {
+  const base = { organizers: [], companyDomains: ["loveiq.org", "appliedpsychometrics.org"] };
+  try {
+    return {
+      ...base,
+      ...(JSON.parse(readFileSync(join(DIR, "runner.json"), "utf8")) as Partial<RunnerConfig>),
+    };
+  } catch {
+    return base;
+  }
+};
+
+/** Tries per meeting (key = uid@start); -1 = done, never again. Kept two days. */
+let tries: Record<string, number> = {};
+try {
+  tries = JSON.parse(readFileSync(STATE, "utf8")) as Record<string, number>;
+} catch {
+  // first run
+}
+const save = () => {
+  const cutoff = Date.now() - 48 * HOUR;
+  tries = Object.fromEntries(
+    Object.entries(tries).filter(([k]) => Date.parse(k.split("@").pop() ?? "") > cutoff)
+  );
+  mkdirSync(dirname(STATE), { recursive: true });
+  writeFileSync(STATE, JSON.stringify(tries));
+};
+let call: ChildProcess | null = null;
+/** AP's off switch, asked through the brain before each call; unreadable counts as on. */
+const brain = createBrainClient({
+  url: "https://www.loveiq.org/api/mcp",
+  token: readFileSync(join(DIR, "brain-token"), "utf8").trim(),
+});
+let saidOff = false;
+const switchedOff = async () => {
+  const answer = await brain.call("meet_bot_switch", {}).catch(() => "ON");
+  const off = /^OFF/.test(String(answer));
+  if (off && !saidOff) log("switched off in AP: joining nothing");
+  saidOff = off;
+  return off;
+};
+
+/** AP's live state while no call runs, every 5 minutes: a quiet Mac Studio shows there as "No signal". */
+const report = (state: string, detail?: string) =>
+  void brain.call("report_meet_status", { state, detail }).catch(() => {});
+/** The self-tests' results, newest last (scripts/jarvis-meet-selftest.ts appends them). */
+const selfTests = (): SelfTestRun[] => {
+  try {
+    return readFileSync(
+      join(homedir(), ".local", "share", "jarvis-meet", "selftest-history.jsonl"),
+      "utf8"
+    )
+      .trim()
+      .split("\n")
+      .slice(-50)
+      .flatMap((l) => {
+        try {
+          return [JSON.parse(l) as SelfTestRun];
+        } catch {
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
+};
+const heartbeat = () => {
+  if (call) return;
+  const paused = existsSync(join(DIR, "paused"));
+  if (paused || saidOff)
+    return report("paused", paused ? "paused on the Mac Studio" : "switched off in AP");
+  // a failed self-test shows in AP, and a failed daily one alerts the team (19 Dec)
+  const s = selfTestStatus(selfTests(), new Date());
+  report(s.state, s.detail);
+};
+
+async function readCalendar(from: Date, to: Date) {
+  const res = await fetch(readFileSync(join(DIR, "calendar-ics-url"), "utf8").trim(), {
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error("calendar HTTP " + res.status);
+  return meetingsBetween(await res.text(), from, to, SELF);
+}
+
+async function poll() {
+  if (call || existsSync(join(DIR, "paused"))) return;
+  const now = new Date();
+  const meetings = await readCalendar(
+    new Date(now.getTime() - 12 * HOUR),
+    new Date(now.getTime() + 2 * 60_000)
+  );
+  const skip = new Set(Object.keys(tries).filter((k) => tries[k]! < 0 || tries[k]! >= MAX_TRIES));
+  const [next] = toJoin(meetings, now, skip, config());
+  if (!next || (await switchedOff()) || !claimCall("runner")) return;
+  const key = next.key;
+  tries[key] = (tries[key] ?? 0) + 1;
+  save();
+  log(`joining ${next.url} (try ${tries[key]})`);
+  const proc = spawn(
+    join(process.cwd(), "node_modules", ".bin", "tsx"),
+    ["scripts/jarvis-meet.ts", ...next.args],
+    {
+      stdio: "inherit",
+    }
+  );
+  call = proc;
+  proc.on("exit", (code) => {
+    log(`call ended (exit ${code})`);
+    if (code === 0 || code === 2) tries[key] = -1;
+    else if ((tries[key] ?? 0) >= MAX_TRIES) report("stuck", `the call crashed ${MAX_TRIES} times`);
+    save();
+    call = null;
+    releaseCall("runner");
+  });
+}
+
+process.on("SIGTERM", () => {
+  log("stopping");
+  if (!call) process.exit(0);
+  call.once("exit", () => process.exit(0));
+  call.kill("SIGTERM");
+});
+
+readCalendar(new Date(), new Date(Date.now() + 24 * HOUR))
+  .then((m) => log(`runner started; ${m.length} meeting(s) with teamwork@ in the next 24 h`))
+  .catch((err: unknown) => log("runner started; calendar not readable: " + String(err)));
+setInterval(() => void poll().catch((err: unknown) => log("poll failed: " + String(err))), POLL_MS);
+setInterval(heartbeat, 5 * 60_000);
+heartbeat();

@@ -1,0 +1,780 @@
+/**
+ * Jarvis in a Google Meet call.
+ *
+ *   npx tsx scripts/jarvis-meet.ts <meet link | new> [--mode correct|suggest|answer|quiet] [--topic "..."]
+ *        [--voice <ElevenLabs voice id>] [--no-voice] [--headless] [--admit]
+ *
+ * "new" starts a meeting from the bot's own (signed-in) profile and prints its link; --admit
+ * lets in whoever knocks, for test calls. Default mode "correct": answers when its name is
+ * said and speaks up on a misstated fact or a better option.
+ *
+ * Test speaker (a second bot that says lines into the call, to test Jarvis without people):
+ *   npx tsx scripts/jarvis-meet.ts <meet link> --name "Test Speaker" --say "Jarvis, how many reports did we sell in November?|Thanks"
+ *
+ * Secrets stay out of the repo, in 0600 files under ~/.config/jarvis-meet/:
+ *   claude-token  from `claude setup-token` (the teamwork@ seat): Claude runs on the Team plan, not the API
+ *   brain-token   the brain's shared LOVEIQ_MCP_TOKEN, from Parameter Store /loveiq/prod/app/LOVEIQ_MCP_TOKEN
+ * The ElevenLabs key comes from ELEVENLABS_API_KEY, ~/.config/jarvis-meet/elevenlabs-key (the Studio) or the
+ * macOS keychain item "elevenlabs-mcp".
+ *
+ * --check tests every service (voice, brain, Claude, the bot's Google sign-in) without joining a call.
+ * The bot's Chrome profile is ~/.config/jarvis-meet/chrome-profile (teamwork@ signed in by hand once).
+ * Each call writes a JSON-lines log to ~/.local/share/jarvis-meet/.
+ */
+import { execFileSync, spawn } from "node:child_process";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+import type { Mode } from "@features/meet/server/addressing";
+import { createAgent } from "@features/meet/server/agent";
+import { createBrainClient } from "@features/meet/server/brain";
+import { buildBrief, parseCommitments } from "@features/meet/server/brief";
+import { weatherLine } from "@features/meet/server/weather";
+import { occasionFor, type Occasion } from "@features/meet/server/occasions";
+import { callSummary } from "@features/meet/server/calls";
+import { createEot } from "@features/meet/server/eot";
+import { createClaudeSession } from "@features/meet/server/claude";
+import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
+import {
+  followUpPrompt,
+  FILLERS,
+  THINK_FILLERS,
+  INTRO_CHAT,
+  INTRO_SPOKEN,
+  answerSystemPrompt,
+  reviewerSystemPrompt,
+  thinkerSystemPrompt,
+  READ_TOOLS,
+} from "@features/meet/server/prompts";
+import { localVoice } from "@features/meet/server/local-voice";
+import { speakable } from "@features/meet/server/speakable";
+import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
+
+const DIR = join(homedir(), ".config", "jarvis-meet");
+/** Birthdays and work anniversaries: a private file on this Mac, never in the repository. */
+const occasions = ((): Occasion[] => {
+  try {
+    return (
+      (JSON.parse(readFileSync(join(DIR, "people.json"), "utf8")) as { people?: Occasion[] })
+        .people ?? []
+    );
+  } catch {
+    return [];
+  }
+})();
+const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
+const BRAIN_URL = "https://www.loveiq.org/api/mcp";
+/** ElevenLabs "Sarah": American, reassuring and confident; a female voice (Eman, 15 Dec). */
+const VOICE = "EXAVITQu4vr4xnSDxMaL";
+const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
+/** Said often: made once at start, played from memory with no wait. */
+const CACHED = [
+  ...FILLERS,
+  ...THINK_FILLERS,
+  "Yes?",
+  "Sure, I'll put it in the chat.",
+  "Hi!",
+  "What can I do for you?",
+  "On it.",
+  "Give me a minute.",
+  "Done.",
+  "May I share my screen?",
+];
+
+const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Names the team wants said a certain way: {"Dželila": "Jeh-lee-la"}. */
+const pronunciations = (): Record<string, string> => {
+  try {
+    return JSON.parse(readFileSync(join(DIR, "pronunciations.json"), "utf8")) as Record<
+      string,
+      string
+    >;
+  } catch {
+    return {};
+  }
+};
+/** How each person likes answers, by first name: {"Mark": "One sentence, numbers first."}. */
+const people = (): Record<string, string> => {
+  try {
+    return JSON.parse(readFileSync(join(DIR, "people.json"), "utf8")) as Record<string, string>;
+  } catch {
+    return {};
+  }
+};
+/** How the team took its unasked remarks, by kind, across calls. */
+const FEEDBACK = join(LOG_DIR, "feedback.json");
+type Tally = Record<string, { liked: number; disliked: number }>;
+const tally = (): Tally => {
+  try {
+    return JSON.parse(readFileSync(FEEDBACK, "utf8")) as Tally;
+  } catch {
+    return {};
+  }
+};
+/** A kind waved off 3+ times, and more than twice as often as welcomed, is not made any more. */
+const mutedKinds = () =>
+  Object.entries(tally())
+    .filter(([, f]) => f.disliked >= 3 && f.disliked > 2 * f.liked)
+    .map(([kind]) => kind);
+const noteFeedback = (kind: string, score: number) => {
+  const all = tally();
+  const f = (all[kind] ??= { liked: 0, disliked: 0 });
+  if (score > 0) f.liked++;
+  else f.disliked++;
+  writeFileSync(FEEDBACK, JSON.stringify(all));
+};
+/** Meetings it introduced itself in, so a rejoin skips the intro. */
+const INTROS = join(LOG_DIR, "intros.json");
+const introducedRecently = (code: string) => {
+  try {
+    const t = (JSON.parse(readFileSync(INTROS, "utf8")) as Record<string, string>)[code];
+    return !!t && Date.now() - Date.parse(t) < 6 * 3_600_000;
+  } catch {
+    return false;
+  }
+};
+const rememberIntro = (code: string) => {
+  let all: Record<string, string> = {};
+  try {
+    all = JSON.parse(readFileSync(INTROS, "utf8")) as Record<string, string>;
+  } catch {
+    // first meeting
+  }
+  all[code] = new Date().toISOString();
+  writeFileSync(INTROS, JSON.stringify(all));
+};
+
+/** Every service the bot needs answers, without joining a call: the deploy smoke test and the daily self-test. */
+async function selfCheck(apiKey: string, profileDir: string): Promise<boolean> {
+  const steps: [string, () => Promise<string>][] = [
+    [
+      "voice (ElevenLabs)",
+      async () => {
+        const r = await fetch("https://api.elevenlabs.io/v1/user/subscription", {
+          headers: { "xi-api-key": apiKey },
+        });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const s = (await r.json()) as { character_count?: number; character_limit?: number };
+        return `${s.character_count} of ${s.character_limit} credits used`;
+      },
+    ],
+    [
+      "brain",
+      async () => {
+        const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
+        return `${(await brain.search("pricing", { limit: 1 })).length} result(s)`;
+      },
+    ],
+    [
+      "Claude (teamwork@ seat)",
+      async () => {
+        const c = createClaudeSession({
+          systemPrompt: "Reply with the single word OK.",
+          env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") },
+          model: "haiku",
+        });
+        const a = await c.ask("ping");
+        c.close();
+        if (a.isError) throw new Error(a.text.slice(0, 160));
+        return `"${a.text.trim().slice(0, 20)}" in ${a.ms} ms`;
+      },
+    ],
+    [
+      "Google sign-in (bot's Chrome)",
+      async () => {
+        const who = await signedInAs(profileDir);
+        if (!who) throw new Error("not signed in: sign teamwork@ into the bot's Chrome once");
+        return who;
+      },
+    ],
+  ];
+  let ok = true;
+  for (const [name, run] of steps) {
+    try {
+      console.log(`ok    ${name}: ${await run()}`);
+    } catch (err) {
+      ok = false;
+      console.log(`FAIL  ${name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return ok;
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      mode: { type: "string", default: "correct" },
+      name: { type: "string", default: "Jarvis (AI)" },
+      topic: { type: "string" },
+      voice: { type: "string", default: VOICE },
+      "no-voice": { type: "boolean", default: false },
+      headless: { type: "boolean", default: false },
+      admit: { type: "boolean", default: false },
+      model: { type: "string", default: "haiku" },
+      "deep-model": { type: "string", default: "sonnet" },
+      say: { type: "string" },
+      listen: { type: "string", default: "40" },
+      check: { type: "boolean", default: false },
+      outsiders: { type: "boolean", default: false },
+      "ends-at": { type: "string" },
+      "write-back": { type: "boolean", default: false },
+      work: { type: "boolean", default: false },
+      "no-share": { type: "boolean", default: false },
+      "no-drafts": { type: "boolean", default: false },
+      // the self-test only: greet the bot's own account, which its test speaker joins as
+      "own-account-as": { type: "string" },
+    },
+  });
+  const url = positionals[0] ?? "";
+  if (
+    !values.check &&
+    url !== "new" &&
+    !/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}/.test(url)
+  )
+    throw new Error('Give a Google Meet link (https://meet.google.com/abc-defg-hij) or "new"');
+  const mode = values.mode as Mode;
+  if (!MODES.includes(mode)) throw new Error("--mode is one of " + MODES.join(", "));
+  const tester = values.say !== undefined;
+  const endsAt = values["ends-at"] ? Date.parse(values["ends-at"]) : undefined;
+  let leftOnPurpose = false;
+  if (values.admit && url !== "new")
+    throw new Error('--admit lets anyone in: only for test calls the bot starts itself ("new")');
+
+  mkdirSync(LOG_DIR, { recursive: true });
+  const logFile = join(
+    LOG_DIR,
+    new Date().toISOString().replace(/[:.]/g, "-") +
+      "-" +
+      (url.split("/").pop() ?? "new").slice(0, 12) +
+      ".jsonl"
+  );
+  /** Every event of this call, for the summary AP shows when it ends. */
+  const events: Record<string, unknown>[] = [];
+  const log = (e: Record<string, unknown>) => {
+    events.push(e);
+    appendFileSync(logFile, JSON.stringify({ t: new Date().toISOString(), ...e }) + "\n");
+  };
+  const say = (m: string) => {
+    console.log(m);
+    log({ type: "meet", message: m });
+  };
+
+  // ElevenLabs: warn at 80% of the month's credits; above 98% answer in the chat only.
+  const apiKey =
+    process.env.ELEVENLABS_API_KEY ??
+    (existsSync(join(DIR, "elevenlabs-key"))
+      ? secret("elevenlabs-key")
+      : execFileSync("security", ["find-generic-password", "-s", "elevenlabs-mcp", "-w"])
+          .toString()
+          .trim());
+  if (values.check) {
+    process.exitCode = (await selfCheck(apiKey, join(DIR, "chrome-profile"))) ? 0 : 1;
+    return;
+  }
+  let voice = !values["no-voice"];
+  try {
+    const s = (await (
+      await fetch("https://api.elevenlabs.io/v1/user/subscription", {
+        headers: { "xi-api-key": apiKey },
+      })
+    ).json()) as { character_count?: number; character_limit?: number };
+    const used = (s.character_count ?? 0) / (s.character_limit || 1);
+    log({ type: "voice_credits", used: s.character_count, limit: s.character_limit });
+    if (used >= 0.8) say(`ElevenLabs credits ${Math.round(used * 100)}% used this month`);
+    if (used >= 0.98) voice = false;
+  } catch {
+    say("could not read the ElevenLabs credits; going on");
+  }
+
+  const pron = pronunciations();
+  const cache = new Map<string, Uint8Array[]>();
+  const synth = async (sentence: string) => {
+    const chunks: Uint8Array[] = [];
+    for await (const pcm of speechStream(speakable(sentence, pron), {
+      apiKey,
+      voiceId: values.voice,
+    }))
+      chunks.push(pcm);
+    return chunks;
+  };
+  let onCaptions: (blocks: CaptionBlock[], at: number) => void = () => {};
+  let onChat: (sender: string, text: string) => void = () => {};
+  let onJoined: (name: string) => void = () => {};
+  const meet = await openMeet({
+    url,
+    botName: values.name,
+    // the test speaker: a copy of the bot's signed-in profile (a guest bot gets refused by Meet)
+    profileDir: join(DIR, tester ? "chrome-profile-speaker" : "chrome-profile"),
+    headless: values.headless,
+    roomNoise: tester,
+    onCaptions: (b, at) => onCaptions(b, at),
+    onChat: (s, t) => onChat(s, t),
+    onJoined: (n) => onJoined(n),
+    log: say,
+  });
+  // Live tests: while ~/.config/jarvis-meet/debug-shots exists, keep a picture of the bot's own Meet
+  // page in LOG_DIR/live.png, every 10 s. Off unless that file is there.
+  setInterval(() => {
+    if (existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")))
+      void meet.page.screenshot({ path: join(LOG_DIR, "live.png") }).catch(() => {});
+  }, 10_000).unref();
+  const speak = async (sentence: string, onSound?: () => void) => {
+    // onSound: once, as its first sound is queued (the agent times the gap people hear by it)
+    let first = onSound;
+    const play = async (pcm: Parameters<typeof meet.play>[0]) => {
+      await meet.play(pcm, SAMPLE_RATE);
+      first?.();
+      first = undefined;
+    };
+    const hit = cache.get(sentence);
+    if (hit) {
+      for (const pcm of hit) await play(pcm);
+      return;
+    }
+    try {
+      for await (const pcm of speechStream(speakable(sentence, pron), {
+        apiKey,
+        voiceId: values.voice,
+      }))
+        await play(pcm);
+    } catch (err) {
+      // ElevenLabs failed: the Mac's own voice says it instead.
+      log({ type: "voice_fallback", error: String(err) });
+      await play(await localVoice(speakable(sentence, pron)));
+    }
+  };
+
+  if (tester) {
+    const j = await meet.join(2 * 60_000);
+    say("join: " + j);
+    if (j !== "joined") return void (await meet.close(), (process.exitCode = 1));
+    await meet.captionsOn();
+    const seen = new Map<string, string>();
+    onCaptions = (blocks) => blocks.forEach((b) => seen.set(b.id, b.speaker + ": " + b.text));
+    await sleep(3_000);
+    // Lines to say, plus test steps in brackets: [present:file.html] [stop-present]
+    // [wait:words] (until someone else's caption has them, up to 3 min), [wait-new:words] (only
+    // words said after it starts) [shot:name] [sleep:seconds] [chat:text]
+    for (const line of values
+      .say!.split("|")
+      .map((s) => s.trim())
+      .filter(Boolean)) {
+      const step = /^\[(\w[\w-]*)(?::(.*))?\]$/.exec(line);
+      if (step) {
+        const [, kind, arg = ""] = step;
+        if (kind === "present") {
+          await meet.board(readFileSync(arg, "utf8"));
+          const ok = await meet.present();
+          if (!ok)
+            await meet.page
+              .screenshot({ path: join(LOG_DIR, "selftest-page-present-failed.png") })
+              .catch(() => {});
+          say("speaker presenting: " + ok);
+        } else if (kind === "stop-present") {
+          say("speaker stopped presenting: " + (await meet.stopPresenting()));
+        } else if (kind === "chat") {
+          await meet.chat(arg).then(
+            () => say("speaker chat sent"),
+            (err: unknown) => say("speaker chat failed: " + String(err).slice(0, 120))
+          );
+        } else if (kind === "wait" || kind === "wait-new") {
+          const want = new RegExp(arg, "i");
+          const until = Date.now() + 180_000;
+          let hit = false;
+          // across caption lines: Meet can split one sentence over two
+          const others = () =>
+            [...seen.values()]
+              .filter((l) => !/^(You|Test Speaker)\b/.test(l))
+              .map((l) => l.replace(/^[^:]*:\s*/, ""))
+              .join(" ");
+          const from = kind === "wait-new" ? others().length : 0;
+          while (Date.now() < until && !(hit = want.test(others().slice(from)))) await sleep(500);
+          say(`waited for "${arg}": ${hit ? "seen" : "NOT SEEN"}`);
+        } else if (kind === "shot") {
+          // what this participant sees: the whole page, and the shared screen alone when someone presents
+          await meet.page
+            .screenshot({ path: join(LOG_DIR, `selftest-page-${arg}.png`) })
+            .catch(() => {});
+          const self = await meet.presenting();
+          const jpg = self ? null : await meet.screen();
+          if (jpg) {
+            const file = join(LOG_DIR, `selftest-shot-${arg}.jpg`);
+            writeFileSync(file, Buffer.from(jpg, "base64"));
+            // A broken share sends Chrome's own test screen, a green pie on green (15 Dec): it never
+            // counts as the board.
+            const green = await meet.page.evaluate(() => {
+              const v = [...document.querySelectorAll("video")]
+                .filter((x) => x.videoWidth > 0 && !x.paused)
+                .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+              if (!v) return 0;
+              const c = document.createElement("canvas");
+              c.width = 64;
+              c.height = 36;
+              const g = c.getContext("2d")!;
+              g.drawImage(v, 0, 0, 64, 36);
+              const d = g.getImageData(0, 0, 64, 36).data;
+              let n = 0;
+              for (let i = 0; i < d.length; i += 4)
+                if (d[i + 1]! > 120 && d[i]! < 110 && d[i + 2]! < 110) n++;
+              return n / (d.length / 4);
+            });
+            say(
+              green > 0.3
+                ? `shot: Chrome's test screen, not the board (${file})`
+                : "shot saved: " + file
+            );
+          } else
+            say(
+              self ? "shot: the test speaker is presenting itself" : "shot: nobody is presenting"
+            );
+        } else if (kind === "sleep") await sleep(Number(arg) * 1_000);
+        continue;
+      }
+      say("saying: " + line);
+      await speak(line);
+      while ((await meet.queuedSeconds()) > 0) await sleep(200);
+      await sleep(10_000);
+    }
+    await sleep(Number(values.listen) * 1_000);
+    say("CAPTIONS SEEN:\n" + [...seen.values()].join("\n"));
+    await meet.leave();
+    await meet.close();
+    return;
+  }
+
+  const env = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") };
+  const today = new Date().toISOString().slice(0, 10);
+  const answerer = createClaudeSession({
+    systemPrompt: answerSystemPrompt(today),
+    env,
+    model: values.model,
+  });
+  const checker = createClaudeSession({
+    systemPrompt: reviewerSystemPrompt(),
+    env,
+    model: values.model,
+  });
+  const deep = createClaudeSession({
+    systemPrompt: reviewerSystemPrompt(),
+    env,
+    model: values["deep-model"],
+    effort: "medium",
+  });
+  // The thinker (opinions, explanations, a shared screen) and the drafter (pages to show) read
+  // the brain through its MCP server, read-only tools only; the token stays in 0600 files.
+  const mcpConfig = join(DIR, "mcp-brain.json");
+  writeFileSync(
+    mcpConfig,
+    JSON.stringify({
+      mcpServers: {
+        brain: {
+          type: "http",
+          url: BRAIN_URL,
+          headers: { Authorization: `Bearer ${secret("brain-token")}` },
+        },
+      },
+    }),
+    { mode: 0o600 }
+  );
+  chmodSync(mcpConfig, 0o600);
+  const allowedTools = READ_TOOLS.map((t) => `mcp__brain__${t}`);
+  const thinker = createClaudeSession({
+    systemPrompt: thinkerSystemPrompt(today),
+    env,
+    model: values["deep-model"],
+    effort: "medium",
+    mcpConfig,
+    allowedTools,
+    timeoutMs: 120_000,
+  });
+  const drafter = createClaudeSession({
+    systemPrompt: thinkerSystemPrompt(today),
+    env,
+    model: values["deep-model"],
+    effort: "medium",
+    mcpConfig,
+    allowedTools,
+    timeoutMs: 240_000,
+  });
+  answerer.warm();
+  checker.warm();
+  deep.warm();
+  thinker.warm();
+  drafter.warm();
+  const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
+  // the notes, plus today's weather in Sarajevo and Berlin for small talk (Eman, 17 Dec)
+  const brief = Promise.all([
+    buildBrief(brain, today, values.topic).catch(() => ""),
+    weatherLine(),
+  ]).then(([b, w]) => [b, w].filter(Boolean).join("\n\n"));
+  if (voice)
+    for (const s of CACHED)
+      void synth(s)
+        .then((c) => cache.set(s, c))
+        .catch(() => {});
+
+  // The end-of-turn model, in shadow (19 Dec): only where its files are, on the Studio.
+  const EOT_DIR = join(homedir(), ".cache", "jarvis-meet", "eot", "anyreach");
+  const eotModel = existsSync(join(EOT_DIR, "model_q8.onnx"))
+    ? createEot(EOT_DIR).catch((err: unknown) => {
+        log({ type: "eot_failed", error: String(err).slice(0, 200) });
+        return null;
+      })
+    : null;
+
+  // A fix asked for in the call, after a yes: scripts/jarvis-work.ts makes it in its own clone, and
+  // its result comes back here for the chat (19 Dec).
+  const queueWork = async (r: {
+    request: string;
+    speaker: string;
+    context: { speaker: string; text: string }[];
+  }) => {
+    const id = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+    const dir = join(LOG_DIR, "work");
+    mkdirSync(dir, { recursive: true });
+    const job = join(dir, id + ".json");
+    writeFileSync(job, JSON.stringify({ id, ...r, meeting: values.topic ?? "ad hoc" }, null, 2));
+    const worker = join(process.cwd(), "scripts", "jarvis-work.ts");
+    if (!existsSync(worker)) throw new Error("the pull-request worker is not on this Mac");
+    // its result goes in the chat while the call is on; a worker that never answers is said too
+    const deadline = Date.now() + 20 * 60_000;
+    const poll = setInterval(() => {
+      let result: string | undefined;
+      try {
+        result = (JSON.parse(readFileSync(job, "utf8")) as { result?: string }).result;
+      } catch {
+        return;
+      }
+      if (!result && Date.now() < deadline) return;
+      clearInterval(poll);
+      const said = result ?? "That change didn't finish.";
+      log({ type: "work_done", result: said.slice(0, 300) });
+      void meet.chat(said).catch(() => {});
+    }, 10_000);
+    poll.unref();
+    const child = spawn(join(process.cwd(), "node_modules", ".bin", "tsx"), [worker, job], {
+      detached: true,
+      stdio: "ignore",
+    });
+    // a worker that cannot start must never take the bot down mid-call
+    child.on("error", (err) => {
+      clearInterval(poll);
+      log({ type: "work_failed", error: String(err).slice(0, 200) });
+      void meet.chat("I couldn't start that change.").catch(() => {});
+    });
+    child.unref();
+  };
+
+  const agent = createAgent({
+    io: {
+      chat: (t) => meet.chat(t),
+      say: speak,
+      stopSpeaking: () => meet.stopAudio(),
+      speakingFor: () => meet.queuedSeconds(),
+      othersVoice: () => meet.othersVoice(),
+      leave: () => {
+        leftOnPurpose = true;
+        return meet.leave();
+      },
+      show: (s, c) => meet.show(s, c),
+      board: (html) => meet.board(html),
+      present: () => meet.present(),
+      stopPresenting: () => meet.stopPresenting(),
+      raiseHand: (up) => meet.raiseHand(up),
+      react: (e) => meet.react(e),
+      isMuted: () => meet.isMuted(),
+      hasOutsiders: values.outsiders ? async () => true : () => meet.hasOutsiders(),
+      screen: () => meet.screen(),
+      tile: (n) => meet.tile(n),
+    },
+    brain,
+    answerer,
+    checker,
+    deep,
+    thinker,
+    drafter,
+    share: !values["no-share"],
+    drafts: !values["no-drafts"],
+    mode,
+    names: ["jarvis"],
+    debug: existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")),
+    occasion: (n: string) => occasionFor(n, new Date(), occasions),
+    // Meet labels the bot's own captions and chat "You". Its account name is not a self label: someone on
+    // that account's other device (the self-test's speaker) must be heard.
+    selfLabels: ["You"],
+    voice,
+    log,
+    endsAt,
+    preferences: people(),
+    writeback: values["write-back"],
+    work: values.work ? queueWork : undefined,
+    eot: eotModel
+      ? (text, before) =>
+          eotModel.then((f) => (f ? f(text, before) : Promise.reject(new Error("no model"))))
+      : undefined,
+    mutedKinds: mutedKinds(),
+    onFeedback: noteFeedback,
+  });
+  // Meet shows the bot's own Google account (teamwork@) as "Jarvis (AI)" ("Admin LoveIQ" before 19 Dec):
+  // it never greets itself. The self-test's speaker is that account on a second device: --own-account-as names
+  // it, so Jarvis hears and greets a person, not its own name (17 and 19 Dec).
+  const own = (n: string) => /^(admin loveiq|jarvis \(ai\))$/i.test(n.trim());
+  const who = (n: string) => (values["own-account-as"] && own(n) ? values["own-account-as"] : n);
+  onCaptions = (blocks, at) =>
+    agent.onCaptions(
+      values["own-account-as"] ? blocks.map((b) => ({ ...b, speaker: who(b.speaker) })) : blocks,
+      at
+    );
+  onChat = (s, t) => agent.onChat(who(s), t);
+
+  onJoined = (n) => {
+    if (values["own-account-as"] || !own(n)) agent.onJoined(who(n), Date.now());
+  };
+
+  // AP's live state (Reports › Meet bot); not for the test calls it starts itself (17 Dec)
+  const status = (state: string, detail?: string) =>
+    url === "new"
+      ? Promise.resolve()
+      : brain.call("report_meet_status", { state, meeting: values.topic ?? "ad hoc", detail }).then(
+          () => {},
+          () => {}
+        );
+  await status("joining");
+  const joined = await meet.join();
+  say("join: " + joined + (url === "new" ? " " + meet.url() : ""));
+  if (joined !== "joined") {
+    await status("stuck", joined === "denied" ? "not let in" : "could not join: " + joined);
+    answerer.close();
+    checker.close();
+    deep.close();
+    thinker.close();
+    drafter.close();
+    await meet.close();
+    // 2 = not let in: the runner does not knock again
+    process.exitCode = 2;
+    return;
+  }
+  if (values.admit) await meet.autoAdmit(true);
+  // The host may have to let it in, or accept that it takes notes, before the call page shows
+  // (16 Dec): keep trying captions every 10 s for up to 5 minutes.
+  let captions = await meet.captionsOn();
+  for (let i = 0; !captions && i < 30; i++) {
+    await sleep(10_000);
+    captions = await meet.captionsOn();
+  }
+  say("captions: " + (captions ? "on" : "NOT ON"));
+  await status(captions ? "in_call" : "stuck", captions ? undefined : "captions would not turn on");
+  // in a call, every 2 minutes: AP shows "No signal" when these stop
+  const beat = captions ? setInterval(() => void status("in_call"), 120_000) : undefined;
+  // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
+  await meet.openChat().catch(() => {});
+  const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
+  if (!introducedRecently(code)) {
+    // a meeting can turn chat off for participants (16 Dec): the intro chat must never stop the bot
+    await meet
+      .chat(INTRO_CHAT)
+      .catch((err) => say("intro chat: not sent: " + String(err).slice(0, 200)));
+    if (voice) await speak(INTRO_SPOKEN);
+    rememberIntro(code);
+    // a scheduled meeting gets a suggested agenda in the chat as it starts (19 Dec)
+    if (values.topic) void brief.then((b) => agent.agenda(values.topic!, b)).catch(() => {});
+  }
+  const open = brain
+    .call("meeting_promises", {})
+    .then(parseCommitments)
+    .catch(() => []);
+  void Promise.all([brief, open])
+    .then(([b, c]) => agent.prime(b, c))
+    .catch(() => {});
+  const startedAt = new Date().toISOString();
+  log({ type: "start", mode, model: values.model, deep: values["deep-model"], url: meet.url() });
+
+  let stopping = false;
+  const stop = async (why: string) => {
+    if (stopping) return;
+    stopping = true;
+    clearInterval(ticker);
+    clearInterval(watcher);
+    clearInterval(beat);
+    await agent.idle();
+    // Follow-up drafts for Eman to look over; never sent from here.
+    const said = agent.history().map((u) => `${u.speaker}: ${u.text}`);
+    if (said.length >= 6) {
+      const r = await deep.ask(followUpPrompt(said.join("\n").slice(-12_000)));
+      if (!r.isError && r.text.trim() && r.text.trim() !== "NONE") {
+        const dir = join(LOG_DIR, "followups");
+        mkdirSync(dir, { recursive: true });
+        const draft = join(dir, logFile.split("/").pop()!.replace(".jsonl", ".md"));
+        writeFileSync(draft, r.text.trim() + "\n");
+        say("follow-up drafts: " + draft);
+      }
+    }
+    // The call's counts for AP's Meet bot page (nothing anyone said); never the test calls it starts
+    // itself, which had filled that page (all 21 "ad hoc" calls of 19 Dec were tests).
+    const version = (() => {
+      try {
+        return readFileSync(join(process.cwd(), "VERSION"), "utf8").trim();
+      } catch {
+        return undefined;
+      }
+    })();
+    if (url !== "new")
+      await brain
+        .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))
+        .catch((err: unknown) => log({ type: "record_call_failed", error: String(err) }));
+    await status("idle", "left: " + why);
+    answerer.close();
+    checker.close();
+    deep.close();
+    thinker.close();
+    drafter.close();
+    await meet.leave();
+    await meet.close();
+    log({ type: "end", why, utterances: agent.history().length });
+    say("ended: " + why + " (log: " + logFile + ")");
+  };
+  const ticker = setInterval(
+    () =>
+      void agent.tick().catch((err: unknown) => log({ type: "tick_error", error: String(err) })),
+    // ten times a second: a finished turn is noticed within 100 ms (19 Dec)
+    100
+  );
+  // Out of the call without being asked to leave: rejoin up to 3 times while it is still on.
+  let checkingCall = false;
+  let rejoins = 0;
+  const watcher = setInterval(() => {
+    if (checkingCall || stopping) return;
+    checkingCall = true;
+    void (async () => {
+      if (endsAt !== undefined && Date.now() > endsAt + 15 * 60_000)
+        return void stop("15 minutes past the scheduled end");
+      if (await meet.inCall()) return;
+      const why = await meet.whyOut();
+      const timeLeft = endsAt === undefined || Date.now() < endsAt - 60_000;
+      if (!leftOnPurpose && why === "dropped" && timeLeft && rejoins < 3) {
+        rejoins++;
+        log({ type: "rejoin", try: rejoins });
+        if (await meet.rejoin()) return;
+      }
+      void stop(why === "dropped" ? "the bot left or dropped out" : "the call: " + why);
+    })().finally(() => (checkingCall = false));
+  }, 5_000);
+  process.on("SIGINT", () => void stop("stopped by hand").then(() => process.exit(0)));
+  process.on("SIGTERM", () => void stop("stopped by the service").then(() => process.exit(0)));
+}
+
+main().catch((err: unknown) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exitCode = 1;
+});

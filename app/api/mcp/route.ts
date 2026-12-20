@@ -1,3 +1,6 @@
+import { readFeatureFlag } from "@shared/flags/system-flags";
+import { meetCallRow, meetStatusRow, nextStatus } from "@features/meet/server/calls";
+import { escapeSlack, notifySlack } from "@shared/observability/slack";
 import { NextResponse } from "next/server";
 import { publicUrl } from "@shared/http/public-url";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
@@ -1095,6 +1098,83 @@ export const TOOLS = [
     },
   },
   {
+    name: "record_meet_call",
+    title: "Log a call the Meet bot joined",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+    description:
+      "For the Meet bot only (features/meet). When a call it joined ends, log its counts for AP's " +
+      "Meet bot page: questions asked, answers given, the median time to its first words, the " +
+      "remarks it made unasked and how they were taken, errors. Counts and timings only, never " +
+      "anything anyone said.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        started_at: {
+          type: "string",
+          description: "When the call started, e.g. 2026-12-16T09:00:00Z.",
+        },
+        meeting: { type: "string", description: "The calendar title, or 'ad hoc'." },
+        questions: { type: "number", description: "Questions asked of the bot (integer)." },
+        answers: { type: "number", description: "Questions it answered (integer)." },
+        median_first_sound_ms: {
+          type: "number",
+          description: "Median ms to its first words (integer).",
+        },
+        remarks: {
+          type: "number",
+          description: "Corrections, suggestions and reminders it made unasked.",
+        },
+        liked: { type: "number", description: "Remarks met with thanks or a good catch." },
+        disliked: { type: "number", description: "Remarks waved off." },
+        errors: { type: "number", description: "Answers that failed." },
+        version: { type: "string", description: "The bot's code version." },
+      },
+      required: ["started_at", "meeting"],
+    },
+  },
+  {
+    name: "meet_bot_switch",
+    title: "Is the Meet bot switched on?",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "For the Meet bot only (features/meet): ON or OFF, AP's off switch for it (system flag " +
+      "meet_bot). It asks before it joins a call.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "report_meet_status",
+    title: "Tell AP what the Meet bot is doing",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "For the Meet bot only (features/meet): what it is doing right now, for AP's Meet bot page: " +
+      "idle, paused, joining, in_call or stuck, the meeting's title and a short reason. Getting " +
+      "stuck alerts the ops channel once. Never anything anyone said.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        state: {
+          type: "string",
+          enum: ["idle", "paused", "joining", "in_call", "stuck"],
+          description: "What it is doing.",
+        },
+        meeting: { type: "string", description: "The calendar title, or 'ad hoc'." },
+        detail: { type: "string", description: "A short reason, e.g. 'not let in'." },
+        version: { type: "string", description: "The bot's code version." },
+      },
+      required: ["state"],
+    },
+  },
+  {
     name: "record_decision",
     title: "Write down what was decided",
     /**
@@ -2064,7 +2144,7 @@ export const TOOLS = [
       `toDateTime('${LANDING_TEST_START_DAY} 00:00:00'), read in the project's Berlin time): ` +
       "compare the arms from then. Before it, 'pain_point' (the pain-point page as released, " +
       `asking question 01002 beside its film) ran against 'video' from ${LANDING_PAIN_POINT_START_DAY} ` +
-      `to ${LANDING_PAIN_POINT_LAST_DAY}, when it was paused for version C. ` +
+      `to ${LANDING_PAIN_POINT_LAST_DAY}, its last whole day: it was paused for version C early on 2026-11-26. ` +
       "Round 3 ('landing-hero-video-ab': 'white_card' question 1 " +
       `against 'white_video' the presenter video, read from ${LANDING_HERO_RESTART_DAY} to ` +
       `${LANDING_HERO_LAST_DAY}) ended with the video kept, and 'video' is that same page. ` +
@@ -2081,7 +2161,7 @@ export const TOOLS = [
       "complete carry it from that release), and hero_video_error with properties.reason for " +
       "a start that failed ('abandoned': the visitor left while it was starting). " +
       "Added 2026-10-13: landing_card_answer (a tap on question 1's card, properties.location " +
-      `'hero' or 'footer', properties.value the point picked, 1 to 7, and from ${LANDING_PAIN_POINT_LAST_DAY} ` +
+      "'hero' or 'footer', properties.value the point picked, 1 to 7, and from 2026-11-26 " +
       "properties.question the survey question it answers: '10003' on 'pain_point_c', '01002' " +
       "everywhere else and on every earlier event), cta_click with properties.element " +
       "'question_card' (that card's Continue; without it, the button beside it), " +
@@ -5959,6 +6039,66 @@ async function callTool(
     );
   }
 
+  if (name === "record_meet_call") {
+    const checked = meetCallRow(args);
+    if ("error" in checked) return textResult(checked.error, true);
+    try {
+      const res = await supabaseFetch("/rest/v1/meet_bot_call", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(checked.row),
+      });
+      if (!res.ok) throw new Error(`meet_bot_call insert: HTTP ${res.status}`);
+    } catch (err) {
+      logger.error({ err }, "brain: could not log a Meet bot call");
+      return textResult("Could not log that call. Nothing was written.", true);
+    }
+    return textResult(
+      `Logged "${checked.row.meeting}": ${checked.row.answers} of ${checked.row.questions} questions answered.`,
+      false
+    );
+  }
+
+  if (name === "meet_bot_switch") {
+    // A pause, not a gate: an unreadable switch must not stop the bot.
+    const on = await readFeatureFlag("meet_bot", true);
+    return textResult(
+      on === false ? "OFF: the Meet bot joins no calls until it is switched back on in AP." : "ON",
+      false
+    );
+  }
+
+  if (name === "report_meet_status") {
+    const checked = meetStatusRow(args);
+    if ("error" in checked) return textResult(checked.error, true);
+    let alert = false;
+    try {
+      const cur = await supabaseFetch("/rest/v1/meet_bot_status?select=state,since&id=eq.1");
+      const [prev] = cur.ok ? ((await cur.json()) as { state: string; since: string }[]) : [];
+      const next = nextStatus(prev ?? null, checked.row, new Date());
+      alert = next.alert;
+      const res = await supabaseFetch("/rest/v1/meet_bot_status", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify(next.row),
+      });
+      if (!res.ok) throw new Error(`meet_bot_status upsert: HTTP ${res.status}`);
+    } catch (err) {
+      logger.error({ err }, "brain: could not keep the Meet bot's state");
+      return textResult("Could not keep that state. Nothing was written.", true);
+    }
+    const { meeting, detail } = checked.row;
+    if (alert)
+      await notifySlack({
+        channel: "ops",
+        kind: "meet_bot_stuck",
+        text:
+          `Jarvis is stuck${meeting ? ` in "${escapeSlack(meeting)}"` : ""}: ` +
+          `${escapeSlack(detail ?? "no reason given")}. AP › Reports › Meet bot shows its state.`,
+      }).catch(() => {});
+    return textResult(`Kept: ${checked.row.state}.`, false);
+  }
+
   if (name === "record_decision") {
     const decision = typeof args.decision === "string" ? args.decision.trim() : "";
     const actor = typeof args.actor === "string" ? args.actor.trim() : "";
@@ -8341,6 +8481,10 @@ export const MCP_INSTRUCTIONS =
   "period looked like; live for what is true right now. Never infer a current number " +
   "from an indexed chunk when query_product_data can read it directly, and never " +
   "conclude something does not exist from an empty search — check list_sources first.\n\n" +
+  "THE MEET BOT'S OWN TOOLS: `record_meet_call` logs each call the bot joined (counts only) " +
+  "for AP, `meet_bot_switch` tells it whether AP has switched it off, and " +
+  "`report_meet_status` tells AP what it is doing right now. People have no reason to call any " +
+  "of them.\n\n" +
   "IT CAN ALSO ACT. `post_to_slack` posts a message to a channel or sends someone " +
   "a direct message; it cannot be undone, since this bot may write but not delete. " +
   "`write_to_notion` adds a page or a task to the Notion workspace, and " +

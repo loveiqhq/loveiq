@@ -391,7 +391,7 @@ function main() {
 
 /**
  * "details" is Survey 2.0's one-page details screen (features/survey/survey2/steps.ts): it is never
- * a row in the CSV, and writes five answers of its own (name, email, opt-in, country, postal code).
+ * a row in the CSV, and writes three answers of its own (name, email, opt-in).
  */
 export type AnswerType = "open" | "scale" | "single" | "multiple" | "country" | "details";
 

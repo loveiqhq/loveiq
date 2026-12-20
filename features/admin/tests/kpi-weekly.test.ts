@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@features/admin/server/supabase", () => ({ supabaseFetch: vi.fn() }));
 
 import { tallyRuns, type DropoffRun } from "@features/admin/server/dropoff-report";
-import { dropoffWeeks } from "@features/admin/server/dropoff-weekly";
+import {
+  addDays,
+  askedQuestions,
+  dropoffWeeks,
+  SURVEY_2_WEEK,
+} from "@features/admin/server/dropoff-weekly";
 import {
   adSpend,
   buildKpiRows,
@@ -479,6 +484,23 @@ describe("dropoffColumns", () => {
     expect(c.lastFullWeek).toBe("Q1 5.0%, the highest (5 to 11 Oct)");
     expect(c.weekBefore).toBe("Q1 10.0%");
     expect(c.change).toBe("▼ 5.0 pts (highest question)");
+    expect(c.thisWeekSoFar).toBe("Q1 2.0% (1 day)");
+  });
+
+  it("numbers the top question in the order of the survey its week counts", () => {
+    // The Tuesday after Survey 2.0 became everyone's: the week before counts the classic survey,
+    // whose 10003 comes later; Survey 2.0's own week opens on it.
+    const weeks = dropoffWeeks(new Date(`${addDays(SURVEY_2_WEEK, 8)}T08:15:00Z`), 2);
+    const week = (left: number) =>
+      tallyRuns([
+        ...Array.from({ length: left }, () => ({ ...run("10003"), reached: ["10003"] })),
+        ...Array.from({ length: 100 - left }, () => ({ ...run(null), reached: ["10003"] })),
+      ]);
+    const classicN = askedQuestions(46).find((q) => q.qId === "10003")!.n;
+    expect(classicN).toBeGreaterThan(1);
+    const c = dropoffColumns(weeks, [week(10), week(5), week(2)], addDays(SURVEY_2_WEEK, 8));
+    expect(c.weekBefore).toBe(`Q${classicN} 10.0%`);
+    expect(c.lastFullWeek).toMatch(/^Q1 5\.0%, the highest \(/);
     expect(c.thisWeekSoFar).toBe("Q1 2.0% (1 day)");
   });
 });

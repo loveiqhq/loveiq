@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { getPayToStartOffer } from "@features/pay-to-start/server/offer";
 import { PayToStartLanding } from "@features/pay-to-start/ui/landing/PayToStartLanding";
 import { PTS_HERO } from "@features/pay-to-start/ui/landing/payToStartContent";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+import { siteUrl } from "@shared/seo/site-url";
 
 /**
  * Pay to start, the initial report (Marcus, 19.10; Figma Report-3.0 "Pay to start >

@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const analytics = vi.hoisted(() => ({
   getGaMeasurementContext: vi.fn(() => ({ clientId: "ga.1", sessionId: "s.1", consent: true })),
+  track: vi.fn(),
 }));
 vi.mock("@features/analytics/client", () => analytics);
+const guideTrack = vi.hoisted(() => ({ trackGuide: vi.fn() }));
+vi.mock("@features/guides/ui/track", () => guideTrack);
 const posthog = vi.hoisted(() => ({
   capture: vi.fn(),
   get_property: vi.fn(() => "anonymous"),
@@ -340,6 +343,64 @@ describe("the paywall's buttons", () => {
       expect(screen.getByRole("alert").textContent).toBe(message);
       expect((cardButton() as HTMLButtonElement).disabled).toBe(false);
       cleanup();
+    }
+  });
+
+  it("count the paywall, each press with its button, and why a checkout didn't open", async () => {
+    const reasons: Array<[() => Promise<Response>, string]> = [
+      [() => json({ state: "unavailable", message: "Checkout is paused." }), "unavailable"],
+      [() => json({ error: "Please try again later." }, 429), "rate_limited"],
+      [() => json({ error: "Invalid request." }, 403), "expired"],
+      [() => json({ error: "Unable to process request." }, 500), "failed"],
+      [() => Promise.reject(new TypeError("Failed to fetch")), "unreachable"],
+    ];
+    for (const [answer, reason] of reasons) {
+      guideTrack.trackGuide.mockClear();
+      analytics.track.mockClear();
+      fetchMock.mockImplementationOnce(answer);
+      render(await view({ checkout: "cancelled" }));
+      fireEvent.click(stickyButton());
+      await flush();
+      expect(guideTrack.trackGuide.mock.calls).toEqual([
+        ["unlock_view", "cancelled"],
+        ["buy_click", "unlock-sticky"],
+        ["checkout_failed", reason],
+      ]);
+      expect(analytics.track).toHaveBeenCalledWith(
+        "begin_checkout",
+        expect.objectContaining({ plan: "guide", place: "unlock-sticky", value: 3.99 })
+      );
+      expect(analytics.track).toHaveBeenCalledWith("guide_checkout_failed", {
+        guide: "body_confidence",
+        place: "unlock-sticky",
+        reason,
+      });
+      cleanup();
+    }
+  });
+
+  it("free the buttons and say so when checkout doesn't answer in 15 seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) =>
+            init.signal?.addEventListener("abort", () =>
+              reject(new DOMException("The operation was aborted.", "AbortError"))
+            )
+          )
+      );
+      render(await view());
+      fireEvent.click(cardButton());
+      expect((cardButton() as HTMLButtonElement).disabled).toBe(true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(screen.getByRole("alert").textContent).toBe(UNLOCK_COPY.checkout.unreachable);
+      expect((cardButton() as HTMLButtonElement).disabled).toBe(false);
+      expect(guideTrack.trackGuide).toHaveBeenCalledWith("checkout_failed", "timeout");
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

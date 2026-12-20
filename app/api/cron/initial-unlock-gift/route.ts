@@ -3,11 +3,11 @@
  * not the board's day 4: Marcus, LoveIQ Sync 27 Oct 2026 ("one day post-survey").
  *
  * Hourly. A reader the EUR 1.99 gate stopped (`personal_report.initial_gate_seen_at`, its
- * first view) who has paid nothing a day on gets one of two arms
- * (shared/experiments/initialGiftArm.ts), written to `personal_report.initial_gift_arm`:
- *   - gift (80%): the initial unlock as a EUR 0 payment (features/report/server/
- *     initialUnlockGift.ts) and E07, "We unlocked your Core Archetype for you";
- *   - holdout (20%): nothing, the arm only, so the gift can be read against them.
+ * first view) who has paid nothing a day on gets the gift, written to
+ * `personal_report.initial_gift_arm` = `gift`: the initial unlock as a EUR 0 payment
+ * (features/report/server/initialUnlockGift.ts) and E07, "We unlocked your Core Archetype for
+ * you". Until 7 Dec 2026, 2 in 10 were held out (`holdout`: nothing, the arm only) to read the
+ * gift against (registry #9); the test ended with the gift for everyone, and those rows stay.
  *
  * Safe to rerun. The arm is written with `initial_gift_arm=is.null`, so a report is
  * treated by one run alone; the send is claimed with `initial_gift_sent_at=is.null` BEFORE
@@ -31,7 +31,9 @@ import { NextResponse } from "next/server";
 import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { initialUnlockGiftEmail } from "@features/report/server/emails/initial-unlock-gift";
 import { giftEmail } from "@features/email-journeys/emails/free-funnel";
-import { isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
+import { EMAIL_STAGES, isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
+import { readersChooseThePrice } from "@features/email-journeys/server/journeys";
+import { wasSent } from "@features/email-journeys/server/send";
 import {
   surveyActiveMs,
   surveyMinutesFromDuration,
@@ -43,7 +45,6 @@ import {
 import { grantGiftedInitialUnlock } from "@features/report/server/initialUnlockGift";
 import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
-import { assignInitialGiftArm } from "@shared/experiments/initialGiftArm";
 import { suppressionState } from "@shared/emails/suppression";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { buildUnsubscribeUrl, UNSUBSCRIBE_CAMPAIGNS } from "@shared/emails/unsubscribe-token";
@@ -217,7 +218,6 @@ async function patchReport(
 interface Summary {
   candidates: number;
   gifted: number;
-  heldOut: number;
   skippedPaid: number;
   /** The person already has an arm on another report (a retake). */
   skippedEarlierReport: number;
@@ -227,6 +227,8 @@ interface Summary {
   skippedNoToken: number;
   /** Another run assigned or sent first. */
   skippedTaken: number;
+  /** "You choose the price" already reached them (its switch was on, then turned off). */
+  skippedChosePrice: number;
   failed: number;
 }
 
@@ -280,19 +282,30 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
     summary.skippedSuppressed++;
     return;
   }
+  // Told on day 1 that they choose the price (I3's switch was on, then turned off): never told
+  // next that we unlocked it for free. Unreadable waits for the next run.
+  const toldTheyChoose = await wasSent(
+    EMAIL_STAGES.i3Price,
+    `sub:${candidate.survey_submission_id}`
+  ).catch(() => null);
+  if (toldTheyChoose === null) {
+    summary.failed++;
+    return;
+  }
+  if (toldTheyChoose) {
+    summary.skippedChosePrice++;
+    return;
+  }
   const reportToken = await fetchAccessToken(candidate.survey_submission_id);
   if (!reportToken) {
     summary.skippedNoToken++;
     return;
   }
 
-  const arm = assignInitialGiftArm(candidate.id);
-  if (!(await patchReport(candidate.id, "initial_gift_arm=is.null", { initial_gift_arm: arm }))) {
+  if (
+    !(await patchReport(candidate.id, "initial_gift_arm=is.null", { initial_gift_arm: "gift" }))
+  ) {
     summary.skippedTaken++;
-    return;
-  }
-  if (arm === "holdout") {
-    summary.heldOut++;
     return;
   }
 
@@ -423,10 +436,14 @@ export async function GET(request: Request) {
     return NextResponse.json({ skipped: true, reason: "flag_off" });
   }
   // Mark's Choose to Pay journey: "You choose the price" (I3, features/email-journeys) replaces
-  // the gift on day 1, so while its switch is on nobody is gifted, and no reader is told both
-  // that we unlocked it for free and that they choose what to pay. Unreadable is off: the gift
-  // runs as before.
-  if (await isEmailSwitchOn("i3Price").catch(() => false)) {
+  // the gift on day 1, so while it sends nobody is gifted, and no reader is told both that we
+  // unlocked it for free and that they choose what to pay. It sends only while the readers
+  // choose their price: with its switch on and Choose your price off, the gift runs, or day 1
+  // would have no email at all. Unreadable is off: the gift runs as before.
+  if (
+    (await isEmailSwitchOn("i3Price").catch(() => false)) &&
+    (await readersChooseThePrice().catch(() => false))
+  ) {
     await recordCronRun(
       "initial-unlock-gift",
       Date.now(),
@@ -447,7 +464,6 @@ export async function GET(request: Request) {
   const summary: Summary = {
     candidates: 0,
     gifted: 0,
-    heldOut: 0,
     skippedPaid: 0,
     skippedEarlierReport: 0,
     skippedSuppressed: 0,
@@ -455,6 +471,7 @@ export async function GET(request: Request) {
     skippedNoEmail: 0,
     skippedNoToken: 0,
     skippedTaken: 0,
+    skippedChosePrice: 0,
     failed: 0,
   };
 

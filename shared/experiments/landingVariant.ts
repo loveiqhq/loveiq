@@ -117,11 +117,13 @@ export const LANDING_HERO_LAST_DAY = "2026-11-11";
 export const LANDING_PAIN_POINT_START_DAY = "2026-11-18";
 
 /**
- * B's last day in the readouts: the day before version C's first whole day. B is paused
- * there, so A against B is read from LANDING_PAIN_POINT_START_DAY to this day, and never
- * moves again. Move it with LANDING_TEST_START_DAY if C's release slips.
+ * B's last whole day in the readouts: the day before C went live. C took B's half early on
+ * 26 Nov 2026 (its first visit 01:42 Berlin), leaving B 7 visits that day against the video
+ * page's 83, so that day is in neither readout: A against B is read from
+ * LANDING_PAIN_POINT_START_DAY to this day, A against C from LANDING_TEST_START_DAY. It never
+ * moves again.
  */
-export const LANDING_PAIN_POINT_LAST_DAY = "2026-11-26";
+export const LANDING_PAIN_POINT_LAST_DAY = "2026-11-25";
 
 /**
  * The first whole (Berlin) reporting day of the CURRENT landing comparison, where its

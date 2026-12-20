@@ -26,6 +26,8 @@ import { supabaseFetch } from "@features/admin/server/supabase";
 import { computeRate } from "@features/admin/server/digest-metrics";
 import logger from "@shared/observability/logger";
 import { surveyQuestions } from "@/data/survey-data";
+import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
+import { SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 
 /**
  * q_id -> a short human question, so a line can say "Q58 (What is your email?)"
@@ -35,8 +37,10 @@ import { surveyQuestions } from "@/data/survey-data";
  */
 export function surveyQuestionNames(maxLen = 60): Map<string, string> {
   const m = new Map<string, string>();
-  for (const q of surveyQuestions) {
-    if (!q.qId || !q.question) continue;
+  // The survey data's questions, then Survey 2.0's own screens (the areas of 16016, the details
+  // page), which the data doesn't hold.
+  for (const q of [...surveyQuestions, ...orderAskedQuestions(surveyQuestions, SURVEY_2_ARM)]) {
+    if (!q.qId || !q.question || m.has(q.qId)) continue;
     m.set(q.qId, q.question.length > maxLen ? `${q.question.slice(0, maxLen - 1)}…` : q.question);
   }
   return m;

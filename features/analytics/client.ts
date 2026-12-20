@@ -16,6 +16,7 @@ import type {
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { readConsent } from "@shared/consent/consent";
 import { __resetFunnelVisitorForTests, funnelVisitorId } from "./funnelVisitor";
+import { getSessionId } from "@features/survey/ui/hooks/surveySession";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import {
   LANDING_VARIANT_COOKIE,
@@ -1662,13 +1663,53 @@ export const trackSurveyFormError = (params: {
 }) => track("survey_form_error", params);
 
 /**
+ * A sheet opened or closed, kept in our own survey_sheet_event as well (Eman, 17 Dec 2026: every
+ * click is stored in our tables, not only PostHog), under the survey's session id, as the survey's
+ * own tracking keeps each question (app/api/survey-sheet-event). A string beacon, as
+ * pingFunnelEvent's, so a close the page leaves on still arrives; the route stores nothing for our
+ * own probes. Called after track(), and never in its way: a lost row costs the reader nothing.
+ */
+const persistSurveySheetEvent = (row: {
+  sheet: SurveySheetId | "missOut";
+  question_id: string;
+  event: "shown" | "closed";
+  via?: string;
+  outcome?: OptInSheetOutcome;
+  ticked?: boolean;
+  ms_open?: number;
+}) => {
+  try {
+    if (typeof window === "undefined") return;
+    const csrf = getCsrfToken();
+    const sessionId = getSessionId();
+    if (!csrf || !sessionId) return;
+    const url = "/api/survey-sheet-event";
+    const payload = JSON.stringify({ ...row, session_id: sessionId, _csrf: csrf });
+    if (navigator.sendBeacon) {
+      if (navigator.sendBeacon(url, payload)) return;
+    }
+    fetch(url, {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json", "x-csrf-token": csrf },
+      body: payload,
+    }).catch(() => {
+      /* best-effort */
+    });
+  } catch {
+    // The row is lost; the reader and PostHog lose nothing.
+  }
+};
+
+/**
  * The marketing opt-in's "Sure you want to miss out?" sheet opened: the reader answered
  * No on the last question (16015) and moved on (features/survey/optInSheet.ts). Once per
- * run. PostHog and GA4; before the submit there is no submission to persist it against.
+ * run. PostHog and GA4, and our own survey_sheet_event as `missOut` (persistSurveySheetEvent).
  */
 export const trackOptInSheetShown = () => {
   optInSheetOpenedAt = Date.now();
   track("survey_optin_sheet_shown", { question_id: "16015" });
+  persistSurveySheetEvent({ sheet: "missOut", question_id: "16015", event: "shown" });
 };
 
 /**
@@ -1683,7 +1724,8 @@ let optInSheetOpenedAt: number | null = null;
  * How the sheet closed: "yes" (the reader opted in after all), "not_now" (the No stands)
  * or "dismissed" (closed without a choice: `via` says how), and how long it was open. The
  * outcome is the reader's marketing choice, so it goes to PostHog only, like an answer
- * (trackLandingCardAnswer); GA4 sees only that the sheet closed.
+ * (trackLandingCardAnswer); GA4 sees only that the sheet closed. Our own survey_sheet_event
+ * keeps all of it, as it keeps the answers.
  */
 export const trackOptInSheetClosed = ({
   outcome,
@@ -1699,27 +1741,41 @@ export const trackOptInSheetClosed = ({
     { question_id: "16015" },
     { outcome, ...(via ? { via } : {}), ...(msOpen === null ? {} : { ms_open: msOpen }) }
   );
+  persistSurveySheetEvent({
+    sheet: "missOut",
+    question_id: "16015",
+    event: "closed",
+    outcome,
+    ...(via ? { via } : {}),
+    ...(msOpen === null ? {} : { ms_open: msOpen }),
+  });
 };
 
 /**
  * A sheet between questions opened (features/survey/surveySheets.ts): which one, over which
- * question. Once per run each. PostHog and GA4; before the submit there is no submission to
- * persist it against. AP measures the sheets through its question funnel, before and after
- * each switch goes on.
+ * question. Once per run each. PostHog and GA4, and our own survey_sheet_event under the
+ * survey's session (persistSurveySheetEvent). AP measures the sheets through its question funnel,
+ * before and after each switch goes on.
  */
-export const trackSurveySheetShown = (params: { sheet: SurveySheetId; question_id: string }) =>
+export const trackSurveySheetShown = (params: { sheet: SurveySheetId; question_id: string }) => {
   track("survey_sheet_shown", params);
+  persistSurveySheetEvent({ ...params, event: "shown" });
+};
 
 /**
  * How it closed: `via` (Keep going, the scrim, Esc, a swipe, Back, a full screen's Previous),
  * how long it was open, and `ticked`: for the State of Desire sheet whether its box was ticked,
  * for the premium survey upsell whether premium was picked when Next was pressed (its
- * click-through; nothing is sold). Those go to PostHog only; GA4 sees only that it closed.
+ * click-through; nothing is sold). Those go to PostHog, not GA4, which sees only that it closed;
+ * our own survey_sheet_event keeps all of it.
  */
 export const trackSurveySheetClosed = (
   params: { sheet: SurveySheetId; question_id: string },
   detail: { via: SurveySheetCloseVia; ms_open: number; ticked?: boolean }
-) => track("survey_sheet_closed", params, detail);
+) => {
+  track("survey_sheet_closed", params, detail);
+  persistSurveySheetEvent({ ...params, ...detail, event: "closed" });
+};
 
 export const trackWizardSlideAdvanced = (params: {
   from_slide: number;

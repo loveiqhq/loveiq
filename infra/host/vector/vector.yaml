@@ -27,7 +27,7 @@ transforms:
         if err == null && is_object(parsed) { .log = parsed }
       }
       # Second layer behind Caddy's own filter: no headers, no viewer IP, no query string leave this
-      # host for a Caddy line; `.message` (the raw original) is rebuilt from the redacted copy.
+      # host for a Caddy line; `.message` (the raw original) is dropped below.
       if .service == "caddy" && is_object(.log) {
         del(.log.request.headers)
         del(.log.resp_headers)
@@ -35,8 +35,15 @@ transforms:
         if is_string(.log.request.uri) {
           .log.request.uri = replace(string!(.log.request.uri), r'\?.*', "")
         }
-        .message = encode_json(.log)
       }
+      # CloudWatch bills bytes, and ~70% of every event was not the line (15 Dec 2026): ~1.2 KB of
+      # Docker labels, the container id and start time, and the line twice. No event is dropped: a
+      # line that parsed keeps `.log`, one that did not keeps `.message`.
+      del(.label)
+      del(.container_id)
+      del(.container_created_at)
+      del(.source_type)
+      if is_object(.log) { del(.message) }
 
 sinks:
   # CloudWatch Logs (4 Dec 2026, Eman: logs move to AWS): this stage's own group, one stream per

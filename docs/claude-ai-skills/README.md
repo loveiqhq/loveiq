@@ -25,7 +25,8 @@ since 2026-10-05, `loveiq-voice` since 2026-11-23. Its rules come from the Notio
 Fifteen skills from outside LoveIQ go in the organization library too: `security-audit`
 (Cloudflare), `impeccable`, ten `taste-skill` design skills, `awesome-design-md`, `img2threejs`
 and `playwright-cli`. So do the Claude Code skills in `.claude/skills/` (`copy-gate`,
-`report-chapter`, `jarvis-brief`, `assessment-factory` and `integration-nextjs-app-router`), so
+`report-chapter`, `jarvis-brief`, `assessment-factory`, `integration-nextjs-app-router` and
+`building-pages-for-search`), so
 that everyone has them outside this repo as well. The copy of record for all of them is
 `.claude/skills/`; `.claude/skills/THIRD_PARTY.md` lists each upstream, its pinned commit, what
 the audit found and the update steps. `npm run skills:pack` does not build them. Zip the folder

@@ -452,7 +452,7 @@ export interface ReproducedFinding {
 }
 
 /**
- * THE REPLAY HAS NOT EARNED A READER'S THREAD YET.
+ * THE REPLAY HAS NOT EARNED A SLACK POST YET.
  *
  * Every other probe answers a narrow question with a known precision; the
  * replay answers "did anything go wrong anywhere on this reader's route",
@@ -462,8 +462,8 @@ export interface ReproducedFinding {
  * element, followed an unlock out to Stripe and judged Stripe's loading screen
  * (PR #282, labelled `disagree`). So a confirmation that rests on the replay
  * ALONE is still recorded as reproduced and still named in the daily digest,
- * but it is neither posted into the reader's thread nor turned into a pull
- * request until a person has looked. Lift this once it has been right.
+ * but it is neither posted to #prod-alerts nor turned into a pull request until a
+ * person has looked. Lift this once it has been right.
  */
 export function confirmedByReplayAlone(
   runs:
@@ -488,7 +488,7 @@ export interface VerificationStat {
   gap: number;
   contradicted: number;
   duplicate: number;
-  /** Verdicts the verifier posts (inconclusive, a named gap) that found no thread. */
+  /** Verdicts the verifier posts (inconclusive, a named gap) whose reader had no survey entry. */
   undelivered: number;
   /** The sessions behind `undelivered`, for digest-audit.ts. */
   undeliveredSessions: string[];
@@ -1186,8 +1186,8 @@ export async function fetchVerificationStats(at = Date.now()): Promise<Verificat
      * Counted here they made the 2026-09-24 digest say "19 of these had no
      * survey entry" when 9 had none. And one reader and problem is one verdict:
      * a second scanner that flagged the same session for the same thing
-     * inherits the first one's probe result, undelivered by design because the
-     * thread gets one message, so per row it read as a second person.
+     * inherits the first one's probe result, undelivered by design because #prod-alerts
+     * gets one message per reader and problem, so per row it read as a second person.
      */
     const confirmed = new Map<string, ReproducedFinding & { label: string | null }>();
     const unposted = new Map<string, { none: boolean; sessionId: string | null }>();
@@ -1392,15 +1392,16 @@ function confirmedBlock(v: VerificationStat | null): string {
   const all = [...groups.values()].sort((a, b) => b.n - a.n);
   const lines = all.slice(0, 5).map((g) => {
     const who = g.n === 1 ? "" : ` (${g.n} people)`;
+    // Posted to #prod-alerts with a link to the reader's survey entry, so a reader with
+    // no entry is not posted (the verifier's rule since 14 Dec 2026, when it left the
+    // threads). Each sentence reads right for any count: "1 of them ... were" would not.
     const posted = g.held
       ? "Only our automatic replay could make it happen again, so nothing was posted: it needs a person to check."
       : g.undelivered === 0
-        ? g.n === 1
-          ? "Posted in that person's thread."
-          : "Posted in their threads."
+        ? "Posted in #prod-alerts."
         : g.undelivered === g.n
-          ? "No survey entry to post it under."
-          : `${g.undelivered} of them had no survey entry to post under.`;
+          ? "Not posted: no survey entry."
+          : `Posted in #prod-alerts, except for ${g.undelivered} with no survey entry.`;
     // Named because it is the stronger claim: no model was involved at any
     // point, so there is nothing here that could have been imagined.
     const how = g.own === g.n ? " Found in our own records, without any AI." : "";
@@ -1442,7 +1443,7 @@ function dismissedLine(v: VerificationStat | null): string {
    * attached, and that is worth someone noticing.
    */
   const nowhere = v.undelivered
-    ? ` ${v.undelivered} of these had no survey entry to post under.`
+    ? ` Not posted for ${v.undelivered} of these: no survey entry.`
     : "";
   return `*Everything else:* ${parts.join(", ")}.${nowhere}`;
 }
@@ -1465,6 +1466,8 @@ export function buildDigestMessage(
 ): {
   text: string;
   blocks: SlackBlock[];
+  /** Worth a post: a problem we reproduced, or no recordings reviewed at all (a silent scanner). */
+  needsAttention: boolean;
 } {
   const observed = stats.reduce((n, s) => n + s.observed, 0);
   const yes = stats.reduce((n, s) => n + s.yes, 0);
@@ -1491,8 +1494,8 @@ export function buildDigestMessage(
     context(
       "The AI suspects a problem from watching a recording; it is often wrong about why. " +
         "It only counts as confirmed once we reproduce it in a real browser at that person's " +
-        "screen size. Confirmed problems are posted in the thread of the survey entry they " +
-        "belong to, and every verdict is recorded either way."
+        "screen size. Confirmed problems are posted in #prod-alerts with a link to the survey " +
+        "entry they belong to, and every verdict is recorded either way."
     ),
   ];
   // "unusual" survives into the NOTIFICATION text, not just the blocks. That
@@ -1504,7 +1507,11 @@ export function buildDigestMessage(
       : verification?.reproduced
         ? `${verification.reproduced} confirmed on a real phone`
         : `nothing confirmed, ${yes} suspected of ${observed} watched`;
-  return { text: `UX review — last 24 hours. ${summary}.`, blocks };
+  return {
+    text: `UX review — last 24 hours. ${summary}.`,
+    blocks,
+    needsAttention: observed === 0 || Boolean(confirmed),
+  };
 }
 
 export async function fetchFindings(): Promise<UxFinding[]> {
@@ -1853,7 +1860,11 @@ export function biggestIndexDrop(
  *
  * Open = `price_shown` (logged once per quote, so a RE-open is invisible to it)
  * or `paywall_initiated` (a tap that opens it). Closed = `paywall_dismissed`.
- * A page change with no tap in the window before it is Back, not a control.
+ * A page change with no tap in the window before it is Back, not a control. Except Stripe's
+ * return to /checkout/return: checkout leaves with the paywall still open and a buyer comes back
+ * there, so it is a purchase (all 5 of this lane's findings in the 30 days to 14 Dec 2026).
+ * Back cannot land there: the return page replaces its own history entry with the report. The
+ * path decides, not `checkout_started`: 4 of the 37 returns in those 30 days had no such event.
  *
  * Rows are `[session, epoch ms, event, pathname]` sorted by session, then time.
  * One exit per session: the first is the finding.
@@ -1887,7 +1898,14 @@ export function paywallLeftOpen(
     else if (event === "paywall_dismissed") open = false;
     else if (event === "$pageview") {
       const isReport = path.startsWith("/report/");
-      if (onReport && open && !isReport && at - lastTap > PAYWALL_EXIT_TAP_WINDOW_MS) {
+      const fromStripe = path.startsWith("/checkout/");
+      if (
+        onReport &&
+        open &&
+        !isReport &&
+        !fromStripe &&
+        at - lastTap > PAYWALL_EXIT_TAP_WINDOW_MS
+      ) {
         out.push({ sessionId: sid, to: path });
       }
       // A new page, or the same report reloaded: the modal starts shut.

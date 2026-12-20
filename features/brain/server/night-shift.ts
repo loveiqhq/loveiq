@@ -243,6 +243,8 @@ export const WRITE_TOOLS = [
   "settle_decision_conflict",
   "record_experiment",
   "export_all_data",
+  "record_meet_call",
+  "report_meet_status",
 ];
 
 export const researchModel = () => process.env.BRAIN_RESEARCH_MODEL?.trim() || "sonnet";

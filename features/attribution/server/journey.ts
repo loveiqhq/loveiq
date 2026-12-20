@@ -30,6 +30,8 @@ import { PRICE_TEST_END_AT } from "@features/checkout/server/reportPurchase";
 import { PAY_TO_START_JOURNEY, isPayToStartTracker } from "@features/pay-to-start/logic/journey";
 import { offerDefinitionOf } from "@features/pay-to-start/logic/offer";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
+import { CHOOSE_PRICE_CUSTOM_MAX_CENTS } from "@features/report/logic/choosePrice";
+import { CONSENT_TERMS_VERSION_SURVEY_2 } from "@features/survey/server/server";
 
 /**
  * `payment.metadata.source` on the free full report an unlock-feedback answer grants
@@ -228,6 +230,11 @@ export interface SubmissionJourney {
    * consent stamp, so every rebuild of the message keeps saying so. Absent means no.
    */
   stateOfDesireTicked?: boolean;
+  /**
+   * A Survey 2.0 run, off the terms version its submission recorded, so every rebuild of the
+   * message counts its questions out of Survey 2.0's total. Absent means the classic survey.
+   */
+  survey2?: boolean;
 }
 
 interface SubmissionRow {
@@ -241,6 +248,7 @@ interface SubmissionRow {
   posthog_session_id: string | null;
   /** When the State of Desire box was ticked; absent on rows read before its migration. */
   state_of_desire_opt_in_at?: string | null;
+  terms_version?: string | null;
   app_user: {
     email: string | null;
     first_name: string | null;
@@ -615,7 +623,13 @@ function checkoutAmountOf(
 ): { amount: number; currency: string } | undefined {
   for (const click of clicksNewestFirst) {
     const cents = click.metadata?.amount_cents;
-    if (typeof cents === "number" && Number.isInteger(cents) && cents > 0) {
+    if (
+      typeof cents === "number" &&
+      Number.isInteger(cents) &&
+      cents > 0 &&
+      // The browser's number: at most what Choose your price can charge.
+      cents <= CHOOSE_PRICE_CUSTOM_MAX_CENTS
+    ) {
       return { amount: cents / 100, currency: "EUR" };
     }
   }
@@ -661,7 +675,7 @@ export async function buildSubmissionJourney(
       fetchJson<SubmissionRow>(
         `/rest/v1/survey_submission?id=eq.${submissionId}` +
           `&select=id,session_id,start_date_time,created_date_time,status,duration_ms,utm_tracker,` +
-          `posthog_session_id,state_of_desire_opt_in_at,` +
+          `posthog_session_id,state_of_desire_opt_in_at,terms_version,` +
           `app_user!fk_survey_submission_user(email,first_name,user_profile(location_primary))`,
         "survey_submission"
       ),
@@ -942,6 +956,7 @@ export async function buildSubmissionJourney(
     ...(checkoutAmount ? { checkoutAmount } : {}),
     emailReturns: backByEmail,
     ...(sub.state_of_desire_opt_in_at ? { stateOfDesireTicked: true } : {}),
+    ...(sub.terms_version === CONSENT_TERMS_VERSION_SURVEY_2 ? { survey2: true } : {}),
   };
 }
 

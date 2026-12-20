@@ -1,16 +1,24 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addDays,
   askedQuestions,
   buildDropoffWeeklyPayload,
   DROPOFF_FLOOR,
   dropoffWeeks,
   shortDate,
+  SURVEY_2_WEEK,
+  weekArm,
   type QuestionEnds,
 } from "@features/admin/server/dropoff-weekly";
 import { HIDDEN_QIDS } from "@features/survey/questionFlags";
 import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
-import { QUESTION_ORDER_WINNER } from "@shared/experiments/questionOrderArm";
+import {
+  QUESTION_ORDER_WINNER,
+  SURVEY_2_ARM,
+  SURVEY_2_TEST_END,
+} from "@shared/experiments/questionOrderArm";
+import { reportingDay } from "@shared/time/reporting-day";
 import { surveyQuestions } from "@/data/survey-data";
 
 const iso = (d: Date) => d.toISOString();
@@ -98,5 +106,29 @@ describe("buildDropoffWeeklyPayload", () => {
     expect(rowOf(p, "00001").r[0]).toBe(4.7);
     expect(rowOf(p, "00000").r).toEqual([null, 15.6, null]);
     expect(rowOf(p, "00000").q).toMatch(/email/i);
+  });
+
+  it("gives Survey 2.0's questions, in its own order and words, when asked for them", () => {
+    const s2 = askedQuestions(46, SURVEY_2_ARM);
+    const p = buildDropoffWeeklyPayload(
+      weeks,
+      [new Map([["10003", { sessions: 100, quits: 7 }]]), new Map(), new Map()],
+      "12 Oct",
+      SURVEY_2_ARM
+    );
+    expect(p.rows.map((r) => r.q)).toEqual(s2.map((q) => q.name));
+    // 10003 opens Survey 2.0 (it is the classic survey's 8th).
+    expect(p.rows[0]).toMatchObject({ n: 1, r: [7, null, null] });
+  });
+});
+
+describe("the week Survey 2.0 became everyone's survey", () => {
+  it("is the Monday of the Berlin day its test ended: from it a week counts Survey 2.0", () => {
+    const ended = reportingDay(new Date(SURVEY_2_TEST_END));
+    expect(new Date(`${SURVEY_2_WEEK}T12:00:00Z`).getUTCDay()).toBe(1);
+    expect(SURVEY_2_WEEK <= ended && ended < addDays(SURVEY_2_WEEK, 7)).toBe(true);
+    expect(weekArm(SURVEY_2_WEEK)).toBe(SURVEY_2_ARM);
+    expect(weekArm(addDays(SURVEY_2_WEEK, 7))).toBe(SURVEY_2_ARM);
+    expect(weekArm(addDays(SURVEY_2_WEEK, -7))).toBe(QUESTION_ORDER_WINNER);
   });
 });

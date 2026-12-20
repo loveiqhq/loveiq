@@ -290,6 +290,7 @@ export const TRIALS: Trial[] = [
         reportUrl: report(EMAIL_LINKS.priceReminder),
         siteUrl: SITE,
         unsubscribeUrl: UNSUB,
+        wroteYesterday: true,
       }),
   },
   {

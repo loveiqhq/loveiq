@@ -1,0 +1,1920 @@
+import type { Commitment } from "./brief";
+import { parseAddress, type Command, type Mode } from "./addressing";
+import { snippetsForPrompt, type BrainClient, type BrainSource } from "./brain";
+import type { Answer } from "./claude";
+import type { CaptionBlock } from "./meet-page";
+import { parsePeriod } from "./period";
+import { createPolicy, type Delivery } from "./policy";
+import {
+  whatIfPrompt,
+  deeperPrompt,
+  missingFigures,
+  agendaItems,
+  agendaPrompt,
+  parseTodos,
+  recapPrompt,
+  todosPrompt,
+  type FollowUps,
+  FILLERS,
+  freshLine,
+  THINK_FILLERS,
+  MODE_LINES,
+  answerPrompt,
+  briefMessage,
+  challengePrompt,
+  checkPrompt,
+  parseChallenge,
+  parseCheck,
+  parseSort,
+  sortPrompt,
+  draftPrompt,
+  parseDraft,
+  type Draft,
+} from "./prompts";
+import { createSentenceSplitter } from "./speech";
+import { createTranscript, type Utterance } from "./transcript";
+
+/**
+ * Jarvis in a meeting: hears the captions, answers when its name is said, and in correct
+ * or suggest mode reviews what people say against the brain.
+ *
+ * Answers: the brain search (plus the dashboard numbers for a number question) starts while
+ * the person is still talking; if the answer is slow, it says "One sec." like a person
+ * would; Claude's answer is spoken sentence by sentence as it streams, and a copy with the
+ * sources goes to the chat.
+ *
+ * Review: the fast reviewer sorts a statement (a claim, a proposal, or nothing) and writes
+ * the search that would settle it. A claim the records contradict becomes a correction; a
+ * proposal the records argue against becomes a challenge (a better option, with evidence).
+ * Both are kept only when the quote is in the brain's text word for word, and a correction
+ * also needs the strong reviewer to agree. The policy decides when, if ever, either is said.
+ */
+/** Others on the call: ms since anyone made a sound, ms their current sound has lasted, and the
+ *  loudest level (0 to 1) of the last two seconds. */
+export type Voice = { quietMs: number; speakingMs: number; peak: number };
+
+export interface MeetIO {
+  chat(text: string): Promise<void>;
+  /** Say one sentence; resolves once its audio is queued, and calls onSound once its first sound is. */
+  say(sentence: string, onSound?: () => void): Promise<void>;
+  stopSpeaking(): Promise<void>;
+  /** Seconds of the bot's speech still to play. */
+  speakingFor(): Promise<number>;
+  /** Others' voices from the call's audio; null when the page can't tell. */
+  othersVoice?(): Promise<Voice | null>;
+  leave(): Promise<void>;
+  /** Raise or lower its hand in Meet, when the page supports it. */
+  raiseHand?(up: boolean): Promise<void>;
+  /** Send a Meet reaction, when the page supports it. */
+  react?(emoji: string): Promise<void>;
+  /** True when someone from outside the company is on the call: no company records are shared then. */
+  hasOutsiders?(): Promise<boolean>;
+  /** A picture of what someone is sharing (base64 JPEG), or null when nobody shares. */
+  screen?(): Promise<string | null>;
+  /** One participant's camera picture, found by their name (base64 JPEG), or null. */
+  tile?(name: string): Promise<string | null>;
+  /** True when the host has muted it. */
+  isMuted?(): Promise<boolean>;
+  /** Put a page on the bot's own board, the tab it shares. */
+  board?(html: string): Promise<void>;
+  /** Share the board in the call; true once Meet shows it presenting. */
+  present?(): Promise<boolean>;
+  /** True once Meet no longer shows it presenting. */
+  stopPresenting?(): Promise<boolean | void>;
+  /** What the bot's video tile shows, when it has one. */
+  show?(
+    state: "listening" | "thinking" | "speaking" | "paused",
+    card?: { title: string; lines: string[] }
+  ): Promise<void>;
+}
+
+export interface Asker {
+  ask(text: string, onText?: (t: string) => void, images?: string[]): Promise<Answer>;
+}
+
+export interface AgentOptions {
+  io: MeetIO;
+  brain: BrainClient;
+  /** Fast model for spoken answers. */
+  answerer: Asker;
+  /** Fast reviewer: sorts statements and checks facts. */
+  checker?: Asker;
+  /** Strong reviewer: second opinion on corrections, and challenges to proposals. */
+  deep?: Asker;
+  /** The stronger model with the brain's read-only tools: opinions, explanations, the shared screen. */
+  thinker?: Asker;
+  /** Drafts to show on its own screen (a separate session, so a draft never holds up an answer). */
+  drafter?: Asker;
+  /** False: never share its screen (drafts are described in the chat instead). */
+  share?: boolean;
+  /** A pull request for a small fix asked for in the call, after a yes (19 Dec); off when unset. */
+  work?: (r: {
+    request: string;
+    speaker: string;
+    context: { speaker: string; text: string }[];
+  }) => Promise<void>;
+  /** The end-of-turn model's score for what someone said, given the turns before; shadow only (19 Dec). */
+  eot?: (text: string, before: ["a" | "u", string][]) => Promise<number>;
+  /** Offer a draft, unasked, when the team talks through a design idea (correct mode only). */
+  drafts?: boolean;
+  mode: Mode;
+  /** Names it answers to, lowercase. */
+  names: string[];
+  /** Caption labels of the bot itself ("You" in Meet's English UI). */
+  selfLabels: string[];
+  /** Live tests: log every line heard from others (debug mode only). */
+  debug?: boolean;
+  /** Today's birthday or work anniversary for someone, for their hello (occasions.ts). */
+  occasion?: (name: string) => string | null;
+  /** False: never speak, answer in the chat. */
+  voice?: boolean;
+  settleMs?: number;
+  /** Say the filler when no answer has started after this long. */
+  fillerAfterMs?: number;
+  today?: () => string;
+  now?: () => number;
+  /** When the meeting ends (from the calendar): it says so in the chat 5 minutes before. */
+  endsAt?: number;
+  /** How each person likes answers, by first name (people.json). */
+  preferences?: Record<string, string>;
+  /** Save decisions, tasks and research requests (brain, Notion). Off until the team knows. */
+  writeback?: boolean;
+  /** Kinds of remark (correction, challenge, reminder) the team keeps waving off: not made. */
+  mutedKinds?: string[];
+  /** How people took a remark: 1 (thanks, good catch) or -1 (not now, wrong). */
+  onFeedback?: (kind: string, score: number) => void;
+  log?: (event: Record<string, unknown>) => void;
+}
+
+const CHECKABLE =
+  /\d|€|\$|%|\b(january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|yesterday|last week|decided|decision|launched|released|price|priced|revenue|sold|sales|users|sign-?ups|conversion|budget|deadline|owns|owner|responsible)\b/i;
+const PROPOSAL =
+  /\b(we should|we shouldn'?t|let'?s|i think we|i'?d suggest|i suggest|my idea|what if we|the plan is|we could|we need to|i propose|why don'?t we|how about we|i want us to|we'?re going to|my proposal|i'?d rather)\b/i;
+const NUMBER_QUESTION =
+  /\b(how many|how much|revenue|sales|sold|visitors|visits|conversion|sign-?ups|users|spend|spent|costs?|percent|numbers)\b/i;
+const REVIEW_EVERY_MS = 6_000;
+const PREFETCH_FRESH_MS = 20_000;
+const AWAIT_FOLLOW_UP_MS = 8_000;
+const MIN_REVIEW_WORDS = 5;
+/** After raising its hand, it speaks at a pause; past this it posts in the chat instead. */
+const FLOOR_WAIT_MS = 30_000;
+/** "Send it in the chat", "post the numbers", "share the link": write the answer instead of saying it. */
+const CHAT_REQUEST =
+  /\b(in|into|to|on) the chat\b|\b(send|post|drop|share|write|paste)\b.{0,40}\b(links?|details|summary|numbers|list|steps)\b/i;
+const CHAT_LIMIT = 480;
+const CHAT_ACK = "Sure, I'll put it in the chat.";
+
+/** Split a written answer into messages Meet's chat accepts, on line breaks where it can. */
+function chatChunks(text: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const line of text.split("\n")) {
+    for (let rest = line; ;) {
+      const piece =
+        rest.length > CHAT_LIMIT
+          ? rest.slice(
+              0,
+              rest.lastIndexOf(" ", CHAT_LIMIT) > 0 ? rest.lastIndexOf(" ", CHAT_LIMIT) : CHAT_LIMIT
+            )
+          : rest;
+      rest = rest.slice(piece.length).trimStart();
+      if (cur && cur.length + 1 + piece.length > CHAT_LIMIT) {
+        out.push(cur);
+        cur = piece;
+      } else cur = cur ? cur + "\n" + piece : piece;
+      if (!rest) break;
+    }
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+/** After an answer, follow-ups from the same person (or any question) need no name for this long. */
+/** A question that points back at what was just said: "how much did it make?" */
+const POINTS_BACK = /\b(it|that|this|they|them|those|these|there)\b/i;
+const DECISION =
+  /^(?:(?:note|record|log|save)\s+(?:that|this|it)\s+(?:down\s+)?as\s+a\s+decision|(?:that'?s|this is)\s+a\s+decision|record\s+(?:the|that|this)\s+decision)\b[:,.]?\s*(.*)$/i;
+const TASK =
+  /^(?:(?:add|make|create|note)\s+(?:a\s+)?task|make\s+(?:that|this|it)\s+a\s+task)\s+for\s+(\p{L}+)\b[:,.]?\s*(.*)$/iu;
+type Writeback = { kind: "decision"; text: string } | { kind: "task"; owner: string; text: string };
+const writebackOf = (request: string): Writeback | null => {
+  const d = DECISION.exec(request.trim());
+  if (d) return { kind: "decision", text: d[1]!.trim() };
+  const t = TASK.exec(request.trim());
+  return t ? { kind: "task", owner: t[1]!, text: t[2]!.trim() } : null;
+};
+/** "What if we raised the price?": answered as an estimate from past experiments. */
+const WHAT_IF =
+  /\b(what if|what would happen|would it help|if we (changed|raised|lowered|dropped|switched|moved|tried)|should we (raise|lower|change|drop|try|switch))\b/i;
+/** Claude saying the subscription seat is out of usage for now. */
+const LIMIT = /hit your .*limit|usage limit|rate limit/i;
+/** How people take a remark it made unasked. */
+const LIKED =
+  /\b(thanks|thank you|good (catch|point)|nice catch|great point|exactly|fair point)\b/i;
+const DISLIKED =
+  /\b(not now|that'?s (wrong|not right)|no,? that'?s|we know|not helpful|irrelevant|don'?t interrupt|enough)\b/i;
+/** A question about the company itself, which guests never get an answer to. */
+const COMPANY =
+  /\b(we|our|us|loveiq|applied psychometrics|revenue|sales|sold|customers?|users?|team|reports?|price|pricing|survey|dashboard|numbers?|kpis?|decid\w*|plans?|roadmap|experiments?|notion|slack|email|whatsapp|meeting notes)\b/i;
+/** A question about what is on the shared screen. */
+const SCREEN =
+  /\b(screen|slide|deck|chart|graph|on this page|what (?:we|you) see|shared|sharing|look at (?:this|that))\b/i;
+/** Small talk or a question about Jarvis itself: answered without the brain. */
+const SMALL_TALK =
+  /^(?:hey|hi|hello|good (?:morning|afternoon|evening)|how are you|how'?s it going|how are things|how do you feel|who are you|what are you|what(?:'s| is) your name|what can you do|what do you do|are you (?:real|human|a (?:real )?(?:person|human|robot|bot)|an? ai|alive|listening|there|awake)|tell (?:me|us) (?:a|another|some) jokes?|(?:make|crack|tell) (?:us |me )?(?:a |another )?joke|say something funny|make (?:us|me) laugh|nice to (?:meet|have) you|thank(?:s| you)|welcome|introduce yourself|can you hear (?:me|us))\b/i;
+const isSmallTalk = (request: string) =>
+  SMALL_TALK.test(request.trim()) &&
+  request.trim().split(/\s+/).length <= 12 &&
+  !NUMBER_QUESTION.test(request);
+/** "What do you think", "should we": a view with reasons, from the thinker. */
+const OPINION =
+  /\b(what do you think|what'?s your (?:take|view|opinion|gut)|your (?:opinion|view|take|thoughts)|thoughts on|do you (?:think|agree|like|prefer|recommend)|should (?:we|i|they)|shouldn'?t (?:we|i)|would you|is (?:it|this|that) (?:a good|worth|better|smart|wise)|pros and cons|why (?:should|shouldn'?t|would|wouldn'?t|not|did you)|which (?:one |option )?(?:is better|would you|do you)|how does (?:it|this|that) look|does (?:it|this|that) look|is (?:it|this|that) (?:good|ok|okay|right|clear))\b/i;
+/** "Explain", "walk us through": a fuller spoken answer. */
+const LONG =
+  /\b(explain|walk (?:me|us) through|in detail|elaborate|go deeper|dig deeper|take your time|tell (?:me|us) (?:more|everything)|step by step|the (?:full|whole) (?:story|picture)|break (?:it|this|that) down|deep dive|teach (?:me|us))\b/i;
+/** Words about how something looks: with someone presenting, a picture of the screen goes along. */
+const VISUAL =
+  /\b(design|layout|looks?|colou?rs?|fonts?|button|carousel|slider|banner|header|footer|hero|page|screen|section|cards?|modal|pop-?up|form|checkout|landing|logo|icon|image|copy|headline|spacing|ui|ux|mobile|desktop|flow|chart|graph|table|dashboard|prototype)\b/i;
+const DEICTIC = /\b(this|that|these|those|here)\b/i;
+/** "Draft a simpler checkout", "show us the funnel": a draft for its own screen. */
+const DRAFT_REQUEST =
+  /\b(?:draft|mock ?(?:it )?up|sketch|wireframe|prototype|visuali[sz]e|design (?:it|that|this|one|a|an|the|me|us)|(?:build|make|create|put together) (?:a |an |the |me |us )?(?:quick |rough |first )?(?:draft|mock-?up|version|prototype|page|screen|layout|design|chart|board))\b|\b(?:show (?:us|me) (?:what you mean|how|a|an|the|it|that|this)|share (?:your|the) screen|put (?:it|that|this) on (?:the |your )?screen|can (?:you|we) see (?:it|that|this|what you mean))\b/i;
+/** The request already asks to see it: that is the permission to share. */
+const SHOW_NOW =
+  /\b(?:show (?:us|me|it|that)|share (?:your|the) screen|put (?:it|that|this) on (?:the |your )?screen|present (?:it|that))\b/i;
+const SHARE_OK =
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|go for it|please|please do|do it|of course|absolutely|share it|show (?:us|me|it)|let'?s see(?: it)?|why not)\b/i;
+const SHARE_NO = /^(?:no|nope|not now|not yet|later|don'?t|skip it|no thanks)\b/i;
+/** The team's task board, Notion's "Board": two databases share that name, so it goes by id (19 Dec). */
+export const BOARD = "398e0cbe-f1a3-8060-bba4-e2e14e170454";
+
+/** "Open a pull request to …", "fix the typo in the pricing section on the landing page". */
+const WORK_ASK =
+  /^(?:please |can you |could you |would you )?(?:(?:open|make|create|raise|start) (?:a |an )?(?:pr|pull request)\b|(?:fix|change|update|correct|rename|reword|replace) .{3,100}? (?:on|in) (?:the |our )?(?:site|website|landing page|homepage|page|survey|report|checkout|code|repo|readme|footer|header|email)\b)/i;
+/** A yes and nothing else ("Yes, Jarvis.", "Jarvis, add them"), and a no: a remark that only starts
+ *  with "okay" is neither (review, 19 Dec). Matched on the words without the name or punctuation. */
+const YES_ONLY =
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|of course|absolutely)(?: (?:please|go ahead|do it|thanks|thank you))?$/i;
+const NO_ONLY =
+  /^(?:(?:no|nope)(?: (?:not now|not yet|thanks|thank you|leave (?:them|it)))?|not now|not yet|later|skip it|no thanks|leave (?:them|it))$/i;
+
+/** "Show us visitors this month", "chart revenue against ad spend": the brain's chart, on screen (19 Dec). */
+const CHART_ASK =
+  /\b(?:chart|graph|plot|trend)\b|\bshow (?:us|me) (?:the |our )?(?:daily |weekly )?(?:visitors|traffic|sessions|surveys?|submissions|reports?|sales|revenue|ad spend)\b/i;
+const CHART_WORDS: [RegExp, string][] = [
+  [/\b(?:visitors?|traffic)\b/i, "visitors"],
+  [/\bsessions?\b/i, "sessions"],
+  [/\b(?:surveys? start(?:ed|s)?|survey starts)\b/i, "survey_starts"],
+  [/\b(?:finished surveys?|surveys? finished|submissions?)\b/i, "submissions"],
+  [/\b(?:reports? opened|report opens?)\b/i, "report_opens"],
+  [/\b(?:sales|reports? (?:sold|paid))\b/i, "reports_paid"],
+  [/\brevenue\b/i, "revenue"],
+  [/\bads? spend\b/i, "ad_spend"],
+];
+const MONEY = new Set(["revenue", "ad_spend"]);
+
+/** The chart a request asks for: one or two of show_chart's metrics and how many days, or null. */
+export function chartFor(
+  request: string,
+  today: string
+): { metrics: string[]; days: number } | null {
+  // a chart is asked for by name, or "show us" with a number right after; not a draft or a chat answer
+  if (!CHART_ASK.test(request) || CHAT_REQUEST.test(request)) return null;
+  // in the order they were said: the first one decides the kind
+  const found = CHART_WORDS.map(([re, id]) => ({ id, at: request.search(re) }))
+    .filter((m) => m.at >= 0)
+    .sort((a, z) => a.at - z.at)
+    .map((m) => m.id);
+  if (!found.length) return null;
+  // two numbers share one axis, so they must be the same kind
+  const metrics = found.filter((m) => MONEY.has(m) === MONEY.has(found[0]!)).slice(0, 2);
+  const n = /\b(\d{1,3}) days\b/i.exec(request);
+  const days = n
+    ? Math.min(180, Math.max(7, Number(n[1])))
+    : /\bthis month\b/i.test(request)
+      ? Math.max(7, Number(today.slice(8, 10)) - 1)
+      : /\b(?:this|last) week\b/i.test(request)
+        ? 7
+        : 30;
+  return { metrics, days };
+}
+const STOP_SHARE =
+  /\b(?:stop (?:sharing|presenting|showing|the share)|(?:close|hide|take down) (?:it|that|the (?:screen|share|draft))|we'?re done with (?:it|that|the draft))\b/i;
+/** A change to the draft on screen, said without the name ("make the button bigger"). */
+const CHANGE_START =
+  /^(?:make|change|move|add|remove|drop|swap|try|use|put|replace|rename|switch|can you|could you)\b/i;
+/** Talk that sounds like a design idea, for an unasked draft. */
+const DESIGN_IDEA =
+  /\b(?:we could|what if|how about|let'?s|maybe|idea|instead|redesign|new version|different|i'?d like|imagine|it should|it would be (?:nice|cool|better))\b/i;
+const MAX_DRAFT_OFFERS = 2;
+const SHARING_IDLE_MS = 5 * 60_000;
+const SHARING_FOLLOW_MS = 90_000;
+/** How often it checks for guests while a draft is on screen or offered. */
+const GUEST_CHECK_MS = 5_000;
+/** Words in an answer that say it is unsure. */
+const HEDGE = /\b(not sure|couldn'?t find|no record|don'?t know|I think)\b/i;
+/** The same words, ignoring case and punctuation. */
+const sameWords = (a: string, b: string) => squashWords(a) === squashWords(b);
+const squashWords = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+/** Deeper looks per call, at most. */
+const MAX_DEEPER = 3;
+/** The pseudo-source holding the dashboard numbers; no brain record has this id. */
+const NUMBERS_ID = "ap/business-numbers";
+/** Words too common to tie a remark to a promise. */
+const COMMON = new Set([
+  "about",
+  "after",
+  "again",
+  "their",
+  "there",
+  "these",
+  "those",
+  "where",
+  "which",
+  "would",
+  "could",
+  "should",
+  "today",
+  "tomorrow",
+  "check",
+  "review",
+  "update",
+  "still",
+  "think",
+  "going",
+  "something",
+]);
+const CONVERSATION_MS = 25_000;
+const FOLLOW_UP =
+  /\?\s*$|^(and|but|so why|what|why|how|when|where|who|which|can|could|would|should|is|are|was|were|do|does|did|tell|explain|elaborate|go on|say more|more on)\b/i;
+const CLOSING =
+  /^(ok(ay)?|thanks|thank you|great|perfect|got it|cool|nice|that'?s (all|it|enough))\b/i;
+/** "How about you?", "how's yours": a question back, to whoever Jarvis is talking with (17 Dec). */
+const RETURN_QUESTION =
+  /\b(how about you|and you|what about you|how'?s yours|how is yours|how was yours|how'?s your (?:day|morning|week|evening)|how are you(?: doing)?)\b/i;
+/** After a short "thanks", a moment more for the rest of the reply ("Thanks." "It's good, how's yours?"). */
+const CLOSING_GRACE_MS = 6_000;
+/** When the open promises of the people here go in the chat: a minute and a half into the talk. */
+const CHECK_IN_AFTER_MS = 90_000;
+/** People gathering: one light line once the room has been quiet this long, in the call's first minutes. */
+const GATHER_QUIET_MS = 20_000;
+const GATHER_WINDOW_MS = 5 * 60_000;
+const NOT_A_NAME =
+  /^(ok(ay)?|so|well|yes|yeah|no|right|and|but|hmm|um|oh|also|sure|great|thanks)$/i;
+/** "Eman, what do you think?": a question to a colleague, not to the bot. */
+const toSomeoneElse = (text: string) => {
+  const m = /^([A-ZÀ-Ž][\p{L}]+),/u.exec(text.trim());
+  return !!m && !NOT_A_NAME.test(m[1]!);
+};
+
+const squash = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+const quoted = (quote: string, sources: BrainSource[]) =>
+  sources.some((s) => squash(s.title + " " + s.body).includes(squash(quote)));
+
+function sentencesOf(text: string): string[] {
+  const s = createSentenceSplitter();
+  const out = s.push(text + " ");
+  const rest = s.flush();
+  return rest ? [...out, rest] : out;
+}
+
+/** A short, warm hello by first name, like a colleague; the time of day picks the opener. */
+export function hello(names: string[], hour: number, n = 0): string {
+  const firsts = names.map((x) => x.trim().split(/\s+/)[0]!);
+  const who =
+    firsts.length === 1
+      ? firsts[0]!
+      : `${firsts.slice(0, -1).join(", ")} and ${firsts[firsts.length - 1]}`;
+  const opener = hour < 12 ? "Morning" : hour < 18 ? "Hi" : "Evening";
+  if (firsts.length > 1) return `${opener}, ${who}! Good to see you.`;
+  const lines = [
+    `${opener}, ${who}! How's your day going?`,
+    `Hey ${who}, good to see you.`,
+    `${opener}, ${who}! Welcome in.`,
+  ];
+  return lines[n % lines.length]!;
+}
+
+/** A hello for someone who just joined, with their camera picture: kind, short, never personal. */
+/** People are still arriving and the room is quiet: one light line for everyone (Eman, 17 Dec). */
+export function gatheringPrompt(): string {
+  return (
+    "GATHERING. People are still arriving for the meeting and the room has gone quiet. Say one light, " +
+    "friendly line to everyone, at most 20 words, the way a colleague would while waiting: about " +
+    "today's weather where the team is (your notes have it, if anywhere) or the day of the week. A " +
+    "remark, not a question. No names, nothing about work, no business numbers."
+  );
+}
+
+export function greetingPrompt(name: string, occasion?: string | null): string {
+  const first = name.trim().split(/\s+/)[0]!;
+  return [
+    `GREETING. ${first} just joined the call; the picture is their camera.`,
+    `Say one short, warm hello to ${first} by first name, like a friendly colleague: spoken, at most 20 words.`,
+    ...(occasion ? [occasion] : []),
+    "If something in their background or setting is nice to notice, or they clearly have a new look, add one light, kind remark about it.",
+    "Never comment on their body, face, weight, age, health or anything that could embarrass them, and nothing negative.",
+    "If nothing stands out, just greet them and ask how their day is going. Reply with the spoken line only.",
+  ].join("\n");
+}
+
+export function createAgent(o: AgentOptions) {
+  const now = o.now ?? Date.now;
+  const today = o.today ?? (() => new Date().toISOString().slice(0, 10));
+  const log = o.log ?? (() => {});
+  const transcript = createTranscript({ settleMs: o.settleMs ?? 900, questionSettleMs: 450 });
+  const policy = createPolicy({ mode: o.mode });
+  const lastText = new Map<string, string>();
+  /** Who just joined (Meet's own notice): greeted together at the next pause, each once a call. */
+  const arrivals: { name: string; at: number }[] = [];
+  const greeted = new Set<string>();
+  let greetings = 0;
+  /** Teammates seen this call (joined or spoke): two or more and a quiet room = people gathering. */
+  const seen = new Set<string>();
+  let gathered = false;
+  /** The search started while someone is still asking; "earlier" holds the last one that came back. */
+  type Prefetch = {
+    at: number;
+    request: string;
+    sources: Promise<BrainSource[]>;
+    done?: BrainSource[];
+  };
+  const prefetched = new Map<string, Prefetch>();
+  const talkingOver = new Map<string, number>();
+  const toReview: { u: Utterance; kind: "claim" | "proposal" }[] = [];
+  let paused = false;
+  let gone = false;
+  let lastHumanAt = now();
+  let firstHumanAt: number | null = null;
+  let checkedIn = false;
+  const bornAt = now();
+  let awaiting: { speaker: string; until: number } | null = null;
+  let engaged: { speaker: string; until: number; closing?: boolean } | null = null;
+  // the last fillers said, so the next one is a different line
+  let lastFiller: string | null = null;
+  let lastThink: string | null = null;
+  let lastAnswer: string | null = null;
+  let floor: { d: Delivery; since: number } | null = null;
+  let toldMuted = false;
+  let toldTime = false;
+  let recapped = false;
+  let deepened = 0;
+  /** Out of Claude usage until then: no answers, no remarks. */
+  let limitedUntil = 0;
+  /** Raise a remark unless the team keeps waving off its kind. */
+  const raise: typeof policy.flag = (f, earlier) =>
+    o.mutedKinds?.includes(f.kind ?? "correction") ? undefined : policy.flag(f, earlier);
+  /** The last remark it made unasked, to read how people took it. */
+  let lastRemark: { kind: string; at: number } | null = null;
+  /** Every record seen so far this call (titles, bodies, dates): a figure from one is not "unconfirmed" later. */
+  let seenText = "";
+  /** Open promises from recent meeting notes, and the ones already brought up. */
+  const commitments: Commitment[] = [];
+  const reminded = new Set<string>();
+  const topicWords = (s: string) =>
+    new Set(
+      squash(s)
+        .split(" ")
+        .filter((w) => w.length >= 5 && !COMMON.has(w))
+    );
+  /** A promise this remark is about: its owner named plus a shared word, or three shared words. */
+  const commitmentFor = (text: string) => {
+    const said = topicWords(text);
+    const names = new Set(squash(text).split(" "));
+    return commitments.find((c) => {
+      if (reminded.has(c.key)) return false;
+      const shared = [...topicWords(c.text)].filter((w) => said.has(w)).length;
+      const named = names.has(c.owner.split(" ")[0]!.toLowerCase());
+      return (named && shared >= 1) || shared >= 3;
+    });
+  };
+  /** A draft waiting for "yes" before it is shared, and the one on screen. */
+  let pendingShare: { draft: Draft; until: number } | null = null;
+  /** "Shall I add them?": the call's to-dos and decisions, waiting for a yes. */
+  let pendingFollowUps: { f: FollowUps; until: number } | null = null;
+  /** "Shall I open a pull request?": a fix asked for, waiting for a yes. */
+  let pendingWork: { request: string; speaker: string; until: number } | null = null;
+  let sharing: { draft: Draft; since: number; lastAt: number } | null = null;
+  let stoppingShare = false;
+  let lastGuestCheckAt = -Infinity;
+  let drafting = false;
+  let draftsOffered = 0;
+  const ideaLines: number[] = [];
+  /** What people typed in the chat, so the models read it with what was said. */
+  const chatLines: { speaker: string; text: string }[] = [];
+  /** Background number checks, waited for by idle(). */
+  const checks = new Set<Promise<void>>();
+  const background = (p: Promise<void>) => {
+    const q = p.catch(() => {});
+    checks.add(q);
+    void q.finally(() => checks.delete(q));
+  };
+  let speechToken = 0;
+  let work: Promise<unknown> = Promise.resolve();
+  let reviewing: Promise<void> | null = null;
+  let lastReviewAt = -Infinity;
+  let ticking = false;
+
+  /** Add what was just said to the search, so the brain knows what "it" is. */
+  const withContext = (request: string) => {
+    if (!POINTS_BACK.test(request) || request.split(/\s+/).length > 12) return request;
+    const prev = transcript
+      .history()
+      .filter((u) => !isSelf(u.speaker) && !u.text.includes(request))
+      .at(-1);
+    return prev ? `${request} (${prev.text})` : request;
+  };
+  const preferenceFor = (speaker: string) =>
+    Object.entries(o.preferences ?? {}).find(([name]) =>
+      speaker.toLowerCase().startsWith(name.toLowerCase())
+    )?.[1];
+  /** What was said without the name and punctuation, for a yes or a no. */
+  const bare = (text: string) =>
+    text
+      .replace(new RegExp(`\\b(?:${o.names.join("|")})\\b`, "gi"), " ")
+      .replace(/[^\p{L}\p{N}'\s]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const isSelf = (speaker: string) =>
+    o.selfLabels.some((l) => l.toLowerCase() === speaker.trim().toLowerCase());
+  const voiced = () => (o.voice ?? true) && policy.mode() !== "quiet";
+  const show = (
+    state: "listening" | "thinking" | "speaking" | "paused",
+    card?: { title: string; lines: string[] }
+  ) => {
+    void o.io.show?.(state, card)?.catch(() => {});
+  };
+  const later = (job: () => Promise<unknown>) => {
+    work = work.then(job).catch((err: unknown) => log({ type: "error", error: String(err) }));
+  };
+  const recent = () => [
+    ...transcript
+      .history()
+      .slice(-12)
+      .map((u) => ({ speaker: isSelf(u.speaker) ? "Jarvis" : u.speaker, text: u.text })),
+    ...chatLines.slice(-4).map((c) => ({ speaker: c.speaker + " (in the chat)", text: c.text })),
+  ];
+
+  async function search(q: string): Promise<BrainSource[]> {
+    return o.brain.search(q).catch((err: unknown) => {
+      log({ type: "brain_error", error: String(err) });
+      return [];
+    });
+  }
+
+  /** The dashboard's own figures for the period a question names (default: last 30 days). */
+  async function numbers(text: string): Promise<BrainSource[]> {
+    const p = parsePeriod(text, today());
+    try {
+      const out = await o.brain.call(
+        "get_business_numbers",
+        p ? { since: p.since, until: p.until } : { days: 30 }
+      );
+      return [
+        {
+          n: 0,
+          kind: "numbers",
+          title: "AP dashboard, " + (p ? p.since + " to " + p.until : "last 30 days"),
+          id: NUMBERS_ID,
+          body: out.replace(/\s+/g, " ").slice(0, 1500),
+        },
+      ];
+    } catch (err) {
+      log({ type: "brain_error", error: String(err) });
+      return [];
+    }
+  }
+
+  /** Brain records for a question or statement: search, plus the dashboard for a number question. */
+  async function gather(text: string): Promise<BrainSource[]> {
+    const [found, nums] = await Promise.all([
+      search(text),
+      NUMBER_QUESTION.test(text) ? numbers(text) : Promise.resolve([]),
+    ]);
+    const all = [...found, ...nums];
+    seenText = (
+      seenText +
+      " " +
+      all.map((s) => `${s.title} ${s.body} ${s.date ?? ""}`).join(" ")
+    ).slice(-200_000);
+    return all;
+  }
+
+  /** Greet who just joined, like a colleague: correct mode only, never over talk, never with guests. */
+  const greetArrivals = async (t: number) => {
+    if (paused || policy.mode() !== "correct" || !voiced()) {
+      arrivals.length = 0;
+      return;
+    }
+    if (transcript.live().some((l) => !isSelf(l.speaker) && t - l.changedAt < 1_500)) return;
+    if ((await o.io.speakingFor()) > 0) return;
+    const names = [...new Set(arrivals.map((a) => a.name))].filter(
+      (n) => !greeted.has(n.toLowerCase())
+    );
+    arrivals.length = 0;
+    if (names.length === 0) return;
+    // fail closed: no names said out loud while someone from outside the team may be listening
+    if (o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true))) return;
+    names.forEach((n) => greeted.add(n.toLowerCase()));
+    const plain = hello(names, new Date(now()).getHours(), greetings++);
+    later(async () => {
+      // a guest may join, or Jarvis be paused or switched, while this runs: check again, fail closed
+      const stillOk = async () =>
+        !paused &&
+        !gone &&
+        policy.mode() === "correct" &&
+        voiced() &&
+        !(o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true)));
+      if (!(await stillOk())) return;
+      // one person: a glance at their camera, for a kind word about their setting (Eman, 16 Dec)
+      const img =
+        names.length === 1 && o.io.tile ? await o.io.tile(names[0]!).catch(() => null) : null;
+      let line = plain;
+      if (img) {
+        const a = await o.answerer
+          .ask(greetingPrompt(names[0]!, o.occasion?.(names[0]!)), undefined, [img])
+          .catch(() => null);
+        if (a && !a.isError && a.text.trim()) line = a.text.trim();
+      }
+      if (!(await stillOk())) return;
+      log({ type: "greeting", names, looked: !!img, line });
+      await sayAll(line);
+      // their reply ("thanks, how was your day?") is for Jarvis, no name needed; one person only,
+      // so it never cuts in when a group greets each other
+      if (names.length === 1)
+        engaged = {
+          speaker: names[0]!,
+          until: now() + CONVERSATION_MS + (await o.io.speakingFor()) * 1000,
+        };
+    });
+  };
+
+  /** People gathering in a quiet room: one light line, once, never with guests (Eman, 17 Dec). */
+  const gatheringLine = async () => {
+    if (paused || policy.mode() !== "correct" || !voiced()) return;
+    if ((await o.io.speakingFor()) > 0) return;
+    gathered = true;
+    // the meeting is under way, or someone from outside is here: no line this call
+    if (transcript.history().filter((u) => !isSelf(u.speaker)).length > 3) return;
+    if (o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true))) return;
+    later(async () => {
+      const a = await o.answerer.ask(gatheringPrompt()).catch(() => null);
+      const line = a && !a.isError ? a.text.trim() : "";
+      if (!line || line.length > 240) return;
+      // a guest may join, or Jarvis be paused, switched or talked over, while it writes: check again
+      if (paused || gone || policy.mode() !== "correct" || !voiced()) return;
+      if (now() - lastHumanAt < 3_000) return;
+      if (o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true))) return;
+      log({ type: "gathering", line });
+      await sayAll(line);
+    });
+  };
+
+  /** One open promise for the chat: whose, when, the gist, and where it stands. */
+  const promiseLine = (c: Commitment) => {
+    const day = new Date(c.day + "T12:00:00Z").toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+    const what = c.text.split(": ")[0]!.replace(/[.!]?$/, "");
+    const where = /^board:/i.test(c.status)
+      ? " On the Board: " +
+        c.status.replace(/^board:\s*/i, "").replace(/\s+https?:\/\/\S+$/, "") +
+        "."
+      : /not on the board/i.test(c.status)
+        ? " Not on the Board."
+        : "";
+    return `- ${c.owner.split(" ")[0]}, ${day} (${c.meeting}): ${what}.${where}`;
+  };
+
+  /** The open promises of the people here, from earlier meetings' notes: newest first, three each (19 Dec). */
+  async function checkIn() {
+    if (paused || gone || !commitments.length) return;
+    if (await o.io.hasOutsiders?.().catch(() => true)) return;
+    const here = new Set([...seen].map((n) => n.split(" ")[0]!));
+    const per = new Map<string, number>();
+    const picked = commitments
+      .filter((c) => here.has(c.owner.split(" ")[0]!.toLowerCase()) && !reminded.has(c.key))
+      .sort((a, z) => z.day.localeCompare(a.day))
+      .filter((c) => {
+        const n = per.get(c.owner) ?? 0;
+        per.set(c.owner, n + 1);
+        return n < 3;
+      })
+      .slice(0, 6);
+    if (!picked.length) return;
+    for (const c of picked) reminded.add(c.key);
+    await o.io.chat(["Open from earlier meetings:", ...picked.map(promiseLine)].join("\n"));
+    log({ type: "check_in", items: picked.length });
+  }
+
+  async function sayAll(text: string, card?: { title: string; lines: string[] }) {
+    const token = ++speechToken;
+    show("speaking", card);
+    for (const s of sentencesOf(text)) {
+      if (token !== speechToken) break;
+      await o.io.say(s);
+    }
+    show("listening");
+  }
+
+  /** Up to 3 s for a pause in what others are saying; false = still talking, so keep to the chat. */
+  async function waitForGap(): Promise<boolean> {
+    for (let i = 0; i < 30; i++) {
+      const t = now();
+      if (!transcript.live().some((l) => !isSelf(l.speaker) && t - l.changedAt < 700)) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    log({ type: "kept_to_chat" });
+    return false;
+  }
+
+  async function answer(
+    speaker: string,
+    request: string,
+    viaChat = false,
+    turn?: { endedAt: number; by: "voice" | "captions" }
+  ) {
+    const started = now();
+    // Guests on the call: general questions get a general answer; company ones get nothing.
+    const [guests, muted] = await Promise.all([
+      o.io.hasOutsiders?.().catch(() => true) ?? false,
+      o.io.isMuted?.().catch(() => false) ?? false,
+    ]);
+    if (guests && COMPANY.test(request)) {
+      await o.io.chat(
+        "Someone from outside LoveIQ is on this call, so I won't share company records here."
+      );
+      log({ type: "refused_outsiders", speaker });
+      return;
+    }
+    if (muted && !toldMuted) {
+      toldMuted = true;
+      await o.io.chat("I'm muted, so I'll answer here in the chat.");
+    }
+    // "Show us visitors this month": the chart on its own screen, said in one line (19 Dec)
+    const chart = !guests && o.io.board ? chartFor(request, today()) : null;
+    if (chart) {
+      await showChart(chart);
+      return;
+    }
+    // A draft for its own screen, or a change to the one on screen: made in the background.
+    if (
+      !guests &&
+      o.io.board &&
+      (o.drafter ?? o.thinker) &&
+      (DRAFT_REQUEST.test(request) || (sharing && CHANGE_START.test(request.trim())))
+    ) {
+      await startDraft(speaker, request, false);
+      return;
+    }
+    if (sharing && STOP_SHARE.test(request)) {
+      await stopSharing("asked");
+      return;
+    }
+    // a guest on the call: the draft comes off screen before anything else is said
+    if (guests && (sharing || pendingShare)) {
+      pendingShare = null;
+      await stopSharing("guests");
+    }
+    if (sharing) sharing.lastAt = now();
+    show("thinking");
+    const token = ++speechToken;
+    let started_talking = false;
+    let gotText = false;
+    let filler2: ReturnType<typeof setTimeout> | null = null;
+    /** When the first sentence of the answer itself (not the filler) was ready to say. */
+    let firstSpokenAt: number | null = null;
+    /** When its first sound, a filler too, was queued to play. */
+    let firstHeardAt: number | null = null;
+    let speech: Promise<void> = Promise.resolve();
+    // Wait for a moment when nobody else is mid-sentence; if none comes, the answer stays in the chat.
+    let gap: Promise<boolean> | null = null;
+    const speak = (s: string) => {
+      if (!voiced() || muted) return;
+      if (!FILLERS.includes(s) && firstSpokenAt === null) firstSpokenAt = now();
+      gap ??= waitForGap();
+      if (!started_talking) {
+        started_talking = true;
+        show("speaking");
+      }
+      speech = speech.then(async () => {
+        if (token !== speechToken || !(await gap)) return;
+        await o.io.say(s, () => (firstHeardAt ??= now()));
+      });
+    };
+    const smallTalk = isSmallTalk(request);
+    // small talk needs no "one sec": its answer comes about as soon as a filler would (19 Dec)
+    const filler =
+      voiced() && !muted && !viaChat && !smallTalk
+        ? setTimeout(
+            () => !started_talking && speak((lastFiller = freshLine(FILLERS, lastFiller))),
+            o.fillerAfterMs ?? 450
+          )
+        : null;
+    try {
+      const pre = prefetched.get(speaker);
+      prefetched.delete(speaker);
+      const gatherStart = now();
+      // An early search counts only if it was for this exact question: the last words are often
+      // the period ("...last month?"), and a search without them gets the wrong numbers.
+      const usable = pre && started - pre.at < PREFETCH_FRESH_MS && sameWords(pre.request, request);
+      const whatIf = !guests && WHAT_IF.test(request);
+      const base =
+        guests || smallTalk ? [] : await (usable ? pre.sources : gather(withContext(request)));
+      // a what-if also reads past experiments and decisions
+      const sources = whatIf
+        ? [
+            ...base,
+            ...(await o.brain
+              .search(withContext(request), {
+                limit: 4,
+                sources: ["decision", "research", "report", "analytics"],
+              })
+              .catch(() => [] as BrainSource[])),
+          ]
+        : base;
+      const gatherMs = now() - gatherStart;
+      const written = viaChat || CHAT_REQUEST.test(request);
+      if (written) {
+        if (filler) clearTimeout(filler);
+        if (!viaChat) speak(CHAT_ACK);
+      }
+      const aboutScreen = SCREEN.test(request);
+      const opinion = !smallTalk && OPINION.test(request);
+      const long = !smallTalk && LONG.test(request);
+      // With someone presenting, a question about how something looks, "this", or an opinion
+      // brings a picture of the screen (screen() is null when nobody presents).
+      const looks =
+        aboutScreen || (!smallTalk && (opinion || VISUAL.test(request) || DEICTIC.test(request)));
+      const shot = looks && !sharing ? ((await o.io.screen?.().catch(() => null)) ?? null) : null;
+      // Opinions, explanations, a shared screen and the draft on screen go to the thinker: the
+      // stronger model, with the brain's read-only tools. The rest stays fast.
+      const deepThink =
+        !guests &&
+        !written &&
+        !smallTalk &&
+        !!o.thinker &&
+        (opinion || long || !!shot || !!sharing);
+      const asker = deepThink ? o.thinker! : o.answerer;
+      if (deepThink && voiced() && !muted)
+        filler2 = setTimeout(() => {
+          if (!gotText) speak((lastThink = freshLine(THINK_FILLERS, lastThink)));
+        }, 6_000);
+      const splitter = createSentenceSplitter();
+      const a = await asker.ask(
+        answerPrompt({
+          recent: recent(),
+          snippets: snippetsForPrompt(sources, deepThink ? 600 : 300, written),
+          speaker,
+          request,
+          written,
+          preference: preferenceFor(speaker),
+          screen: shot ? "attached" : aboutScreen && !sharing ? "none" : undefined,
+          guests,
+          whatIf,
+          smallTalk,
+          long,
+          opinion: deepThink && opinion,
+          showing:
+            sharing && !guests
+              ? { spoken: sharing.draft.spoken, why: sharing.draft.why }
+              : undefined,
+        }),
+        (t) => {
+          gotText = true;
+          if (filler) clearTimeout(filler);
+          if (filler2) clearTimeout(filler2);
+          if (!written) splitter.push(t).forEach(speak);
+        },
+        shot ? [shot] : undefined
+      );
+      if (filler) clearTimeout(filler);
+      if (filler2) clearTimeout(filler2);
+      if (a.isError) {
+        log({ type: "answer_error", detail: a.text });
+        if (LIMIT.test(a.text)) {
+          // the message says when it resets; quiet for 30 minutes at a time until then
+          limitedUntil = now() + 30 * 60_000;
+          const back = /resets ([0-9:]+\s?[ap]m)/i.exec(a.text)?.[1];
+          await o.io.chat(
+            `I've reached my usage limit for now${back ? ` (back at ${back})` : ""}, so I'll stay quiet until then.`
+          );
+          return;
+        }
+        await o.io.chat("Sorry, I can't answer right now.");
+        return;
+      }
+      const rest = splitter.flush();
+      if (rest && !written) speak(rest);
+      await speech;
+      if (written) {
+        for (const chunk of chatChunks(a.text)) await o.io.chat(chunk);
+        background(verify(a.text, sources));
+        engaged = { speaker, until: now() + CONVERSATION_MS };
+        lastAnswer = a.text;
+        log({
+          type: "written_answer",
+          speaker,
+          request,
+          ms: now() - started,
+          chars: a.text.length,
+        });
+        return;
+      }
+      const ids = sources
+        .slice(0, 2)
+        .map((s) => s.id)
+        .filter(Boolean);
+      // small talk stays spoken: a "doing well, thanks" in the chat is noise
+      // the copy in the chat is a nicety: in a meeting with its chat off (17 Dec) the answer must
+      // still count, and still open the window for a follow-up without the name
+      if (!smallTalk)
+        await o.io
+          .chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""))
+          .catch((err: unknown) => log({ type: "chat_failed", error: String(err).slice(0, 160) }));
+      if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
+      if (!guests && !smallTalk) {
+        background(verify(a.text, sources));
+        if (!sources.length && o.writeback && !deepThink)
+          background(followThrough(speaker, request));
+        if (!deepThink && thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
+      }
+      if (sharing) sharing.lastAt = now();
+      // the window opens when it stops talking, not when its answer is queued (17 Dec)
+      engaged = { speaker, until: now() + CONVERSATION_MS + (await o.io.speakingFor()) * 1000 };
+      lastAnswer = a.text;
+      log({
+        type: "answer",
+        speaker,
+        request,
+        ms: now() - started,
+        firstSoundMs: firstSpokenAt === null ? null : firstSpokenAt - started,
+        // from the end of their voice to Jarvis's first sound: the gap people hear
+        ...(turn && firstHeardAt !== null
+          ? { turnGapMs: firstHeardAt - turn.endedAt, turnEnd: turn.by }
+          : {}),
+        firstTextMs: a.firstTextMs,
+        gatherMs,
+        sources: ids,
+        via: deepThink ? "thinker" : "answerer",
+        ...(smallTalk ? { smallTalk: true } : {}),
+        ...(shot ? { screen: true } : {}),
+      });
+    } finally {
+      if (filler) clearTimeout(filler);
+      if (filler2) clearTimeout(filler2);
+      show(paused ? "paused" : "listening");
+    }
+  }
+
+  /** A draft for its own screen (or a change to the one on screen), made in the background so
+   *  answers never wait for it; when ready it asks before sharing, unless asked to show it. */
+  async function startDraft(speaker: string, request: string, proactive: boolean) {
+    const drafter = o.drafter ?? o.thinker;
+    if (!drafter || !o.io.board) return;
+    if (drafting) {
+      if (!proactive) await sayOrChat("Still working on the last draft.");
+      return;
+    }
+    drafting = true;
+    const changing =
+      !!sharing &&
+      !proactive &&
+      !/\b(new|another|second|different) (draft|version|one)\b/i.test(request);
+    const current = changing ? sharing!.draft.html : undefined;
+    if (!proactive) await sayOrChat(changing ? "On it." : "On it. Give me a minute.");
+    log({ type: "draft_started", proactive, changing });
+    background(
+      (async () => {
+        try {
+          const r = await drafter.ask(draftPrompt({ recent: recent(), speaker, request, current }));
+          const d = r.isError ? null : parseDraft(r.text);
+          if (!d) {
+            log({ type: "draft_failed", detail: r.text.slice(0, 200) });
+            if (!proactive) later(() => o.io.chat("I couldn't put a draft together this time."));
+            return;
+          }
+          if (await o.io.hasOutsiders?.().catch(() => true)) {
+            log({ type: "draft_withheld", why: "guests" });
+            return;
+          }
+          await o.io.board!(d.html);
+          if (changing && sharing) {
+            sharing.draft = d;
+            sharing.lastAt = now();
+            log({ type: "draft_changed" });
+            later(() => sayOrChat(d.spoken || "Updated."));
+            return;
+          }
+          if (!proactive && SHOW_NOW.test(request)) {
+            log({ type: "draft_ready", shown: true });
+            later(() => startSharing(d));
+            return;
+          }
+          pendingShare = { draft: d, until: now() + 60_000 };
+          log({ type: proactive ? "draft_offered" : "draft_ready", shown: false });
+          later(() =>
+            sayOrChat(
+              proactive
+                ? "Team, I sketched what you just described. May I share my screen?"
+                : "Done. May I share my screen?"
+            )
+          );
+        } finally {
+          drafting = false;
+        }
+      })()
+    );
+  }
+
+  async function sayOrChat(text: string) {
+    if (voiced()) await sayAll(text);
+    else await o.io.chat(text);
+  }
+
+  /** A chart on its own screen, said in one line. The board's browser reaches nothing outside, so
+   *  the picture is fetched here, only from our own chart address, and goes in as data. */
+  async function showChart(c: { metrics: string[]; days: number }) {
+    const text = await o.brain.call("show_chart", c).then(String, (err: unknown) => {
+      log({ type: "chart_failed", error: String(err).slice(0, 200) });
+      return "";
+    });
+    const pic = /Picture: (https:\/\/www\.loveiq\.org\/api\/admin\/digest-image\/\S+)/.exec(
+      text
+    )?.[1];
+    const title = (text.split("\n")[0] ?? "").replace(/\.$/, "");
+    const headline = (/^Over the .+$/m.exec(text)?.[0] ?? "").replace(/\.$/, "");
+    const png = pic
+      ? await fetch(pic, { signal: AbortSignal.timeout(10_000) })
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .catch(() => null)
+      : null;
+    // a guest may have joined while it was made: company numbers stay off screen and unsaid
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      log({ type: "chart_withheld" });
+      return;
+    }
+    // two numbers have no headline line: say what there is
+    const spoken = [title, headline].filter(Boolean).join(". ");
+    if (!png || !o.io.board) {
+      await sayOrChat(spoken ? spoken + "." : "I couldn't draw that chart just now.");
+      return;
+    }
+    const esc = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    await o.io.board(
+      // eslint-disable-next-line no-secrets/no-secrets -- page markup, not a secret
+      `<!doctype html><html><head><title>${esc(title)}</title><style>html,body{margin:0;height:100%;background:#fff}body{display:flex;align-items:center;justify-content:center}img{height:92vh;width:auto;max-width:96vw}</style></head><body><img alt="${esc(title)}" src="data:image/png;base64,${Buffer.from(png).toString("base64")}"></body></html>`
+    );
+    log({ type: "chart", metrics: c.metrics, days: c.days });
+    await startSharing({ spoken: spoken + ".", why: [], html: "" });
+  }
+
+  async function startSharing(d: Draft) {
+    pendingShare = null;
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      await o.io.chat(
+        "Someone from outside LoveIQ is on this call, so I'll keep the draft off screen."
+      );
+      return;
+    }
+    const ok = o.share === false ? false : ((await o.io.present?.().catch(() => false)) ?? false);
+    if (!ok) {
+      await o.io.chat(
+        `I couldn't share my screen. The gist: ${d.spoken}` +
+          (d.why.length ? "\n- " + d.why.slice(0, 6).join("\n- ") : "")
+      );
+      log({ type: "present_failed" });
+      return;
+    }
+    sharing = { draft: d, since: now(), lastAt: now() };
+    log({ type: "presenting", why: d.why.length });
+    await sayOrChat(d.spoken || "Here it is.");
+    if (d.why.length)
+      await o.io.chat("Why it looks this way:\n- " + d.why.slice(0, 8).join("\n- "));
+    engaged = { speaker: "*", until: now() + CONVERSATION_MS };
+  }
+
+  async function stopSharing(why: "asked" | "idle" | "guests") {
+    if (!sharing || stoppingShare) return;
+    stoppingShare = true;
+    try {
+      sharing = null;
+      if ((await o.io.stopPresenting?.().catch(() => false)) === false)
+        log({ type: "stop_present_failed" });
+      if (why === "asked" && voiced()) await sayAll("Done.");
+      log({ type: "stopped_presenting", why });
+    } finally {
+      stoppingShare = false;
+    }
+  }
+
+  async function command(c: Command) {
+    log({ type: "command", command: c });
+    if (c.kind === "pause") {
+      paused = true;
+      speechToken++;
+      await o.io.stopSpeaking();
+      show("paused");
+      await o.io.chat('Paused. Say "Jarvis, resume" when you need me.');
+    } else if (c.kind === "resume") {
+      paused = false;
+      show("listening");
+      await o.io.chat("I'm back.");
+    } else if (c.kind === "leave") {
+      gone = true;
+      speechToken++;
+      await o.io.stopSpeaking();
+      await o.io.chat("Leaving the call. Bye!");
+      await o.io.leave();
+    } else if (c.kind === "repeat") {
+      if (lastAnswer) await sayAll(lastAnswer);
+    } else if (c.kind === "shorter") {
+      if (!lastAnswer) return;
+      const a = await o.answerer.ask("Say your last answer again in one short spoken sentence.");
+      if (a.isError) return;
+      lastAnswer = a.text;
+      if (voiced()) await sayAll(a.text);
+      else await o.io.chat(a.text);
+    } else if (c.kind === "recap") {
+      await recap("asked");
+    } else {
+      policy.setMode(c.mode);
+      await o.io.chat(MODE_LINES[c.mode]);
+    }
+  }
+
+  /** Figures in an answer, looked up in the records it drew on; any not found is said in the chat. */
+  async function verify(text: string, sources: BrainSource[]) {
+    const ids = sources
+      .map((s) => s.id)
+      .filter((id) => id && id !== NUMBERS_ID)
+      .slice(0, 12);
+    if (!ids.length || !/\d/.test(text)) return;
+    const report = await o.brain.call("check_answer", { answer: text, sources: ids });
+    const known =
+      " " +
+      squash(
+        seenText + " " + sources.map((s) => `${s.title} ${s.body} ${s.date ?? ""}`).join(" ")
+      ) +
+      " ";
+    const missing = missingFigures(report).filter((f) => !known.includes(" " + squash(f) + " "));
+    if (!missing.length) return;
+    const list =
+      missing.length === 1
+        ? missing[0]
+        : missing.slice(0, -1).join(", ") + " and " + missing.at(-1);
+    await o.io.chat(
+      `Checking my numbers: I couldn't find ${list} in the records I used, so treat ${missing.length === 1 ? "it" : "them"} as unconfirmed.`
+    );
+    log({ type: "unconfirmed_figures", figures: missing });
+  }
+
+  async function writeback(speaker: string, wb: Writeback) {
+    if (!o.writeback) {
+      await o.io.chat("Saving decisions and tasks is switched off for now.");
+      return;
+    }
+    const said = recent()
+      .map((l) => `${l.speaker}: ${l.text}`)
+      .join("\n");
+    const ask = async (q: string) => (await o.answerer.ask(`${said}\n\n${q}`)).text.trim();
+    if (wb.kind === "decision") {
+      const decision =
+        wb.text ||
+        (await ask(
+          "State the decision just made as one plain sentence someone would recognise months later. Reply with only that sentence."
+        ));
+      await o.brain.call("record_decision", { decision, actor: speaker });
+      await o.io.chat(`Recorded as a decision: ${decision}`);
+    } else {
+      const title =
+        wb.text ||
+        (await ask(
+          `Name the task just agreed for ${wb.owner} as a short title. Reply with only the title.`
+        ));
+      const url = await addTask(title, wb.owner);
+      await o.io.chat(
+        url === null
+          ? `I couldn't add that to the Board, so it's only here: ${title} (for ${wb.owner}).`
+          : `Added to the Board: ${title} (for ${wb.owner}).${url ? " " + url : ""}`
+      );
+    }
+    log({ type: "writeback", kind: wb.kind });
+  }
+
+  async function offerWork(speaker: string, request: string) {
+    // never with guests on the call: the change and its context are company work
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      pendingWork = null;
+      await sayOrChat(
+        "Someone from outside LoveIQ is on this call, so I'll leave code changes for later."
+      );
+      return;
+    }
+    await sayOrChat(`Shall I open a pull request for this: ${request}?`);
+    // a yes counts only once the question has been asked
+    pendingWork = { request, speaker, until: now() + 90_000 };
+    log({ type: "work_offered", request });
+  }
+
+  async function startWork(speaker: string, request: string) {
+    if (!o.work || (await o.io.hasOutsiders?.().catch(() => true))) return;
+    try {
+      await o.work({ request, speaker, context: recent() });
+    } catch (err) {
+      log({ type: "work_failed", error: String(err).slice(0, 200) });
+      await o.io.chat("I couldn't start that change.");
+      return;
+    }
+    await o.io.chat("I've started on it. The pull request link comes here when it's ready.");
+    log({ type: "work_started", request });
+  }
+
+  /** A task in the team's Board backlog: its link, or null when Notion refused it. */
+  async function addTask(title: string, owner: string): Promise<string | null> {
+    try {
+      const res = await o.brain.call("write_to_notion", {
+        parent: BOARD,
+        title,
+        content: `For ${owner}. Agreed in a call on ${today()}.`,
+        properties: { Status: "Backlog" },
+      });
+      return /https:\/\/\S+/.exec(String(res))?.[0] ?? "";
+    } catch (err) {
+      log({ type: "task_failed", title, error: String(err).slice(0, 200) });
+      return null;
+    }
+  }
+
+  /** After a recap: the call's to-dos and decisions in the chat, added only after a yes (19 Dec). */
+  async function offerFollowUps(said: string[]) {
+    const a = await o.answerer.ask(todosPrompt(said.join("\n").slice(-8_000)));
+    const f = a.isError ? null : parseTodos(a.text);
+    if (!f || (!f.todos.length && !f.decisions.length)) return;
+    await o.io.chat(
+      [
+        ...(f.todos.length
+          ? [
+              "To-dos for the Board:",
+              ...f.todos.map((t, i) => `${i + 1}. ${t.owner ? t.owner + ": " : ""}${t.task}`),
+            ]
+          : []),
+        ...(f.decisions.length ? ["Decisions:", ...f.decisions.map((d) => `- ${d.decision}`)] : []),
+        'Say "yes" and I\'ll add them, or "no" to leave them.',
+      ].join("\n")
+    );
+    if (voiced()) await sayAll("I've put the to-dos and decisions in the chat. Shall I add them?");
+    // the window opens once the question is asked, and stays short
+    pendingFollowUps = { f, until: now() + 90_000 };
+    log({ type: "followups_offered", todos: f.todos.length, decisions: f.decisions.length });
+  }
+
+  async function addFollowUps(speaker: string, f: FollowUps) {
+    // a guest may have joined since the question
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      await o.io.chat("Someone from outside LoveIQ is on this call, so I'll leave them for now.");
+      return;
+    }
+    const added: string[] = [];
+    const missed: string[] = [];
+    for (const t of f.todos) {
+      const owner = t.owner || speaker;
+      const url = await addTask(t.task, owner);
+      (url === null ? missed : added).push(`${t.task} (${owner})${url ? " " + url : ""}`);
+    }
+    let recorded = 0;
+    for (const d of f.decisions)
+      await o.brain.call("record_decision", { decision: d.decision, actor: d.by || speaker }).then(
+        () => recorded++,
+        (err: unknown) => {
+          missed.push(d.decision);
+          log({ type: "decision_failed", error: String(err).slice(0, 200) });
+        }
+      );
+    await o.io.chat(
+      [
+        ...(added.length ? ["Added to the Board:", ...added.map((x) => "- " + x)] : []),
+        ...(recorded
+          ? [`Recorded ${recorded} decision${recorded > 1 ? "s" : ""} in the decision log.`]
+          : []),
+        ...(missed.length
+          ? ["I couldn't add these, so they're only here:", ...missed.map((x) => "- " + x)]
+          : []),
+      ].join("\n")
+    );
+    log({
+      type: "followups_added",
+      tasks: added.length,
+      decisions: recorded,
+      missed: missed.length,
+    });
+  }
+
+  /** A question the brain had nothing on goes to the Night Shift, answered in the brain by morning. */
+  async function followThrough(speaker: string, request: string) {
+    await o.brain.call("queue_research", {
+      question: request,
+      asked_by: speaker,
+      why: `Asked in a meeting on ${today()}; the brain had nothing on it.`,
+    });
+    await o.io.chat(
+      "I couldn't find that in our records, so I've asked the Night Shift to look into it. The answer will be in the brain by morning."
+    );
+  }
+
+  /** An answer with fewer than two records behind it, or one that says it is unsure. */
+  const thin = (sources: BrainSource[], text: string) =>
+    sources.filter((s) => s.id !== NUMBERS_ID).length < 2 || HEDGE.test(text);
+
+  /** After a thin answer: more records and the stronger model, posted only when it adds something. */
+  async function digDeeper(speaker: string, request: string, first: string) {
+    if (!o.deep || deepened >= MAX_DEEPER) return;
+    deepened++;
+    const more = await o.brain.search(withContext(request), { limit: 10 }).catch(() => []);
+    const r = await o.deep.ask(
+      deeperPrompt({ speaker, request, first, snippets: snippetsForPrompt(more, 600, true) })
+    );
+    const text = r.text.trim();
+    if (r.isError || !text || /NOTHING_NEW/.test(text)) return;
+    if (await o.io.hasOutsiders?.().catch(() => true)) return;
+    for (const chunk of chatChunks(`More on ${speaker.split(" ")[0]}'s question: ${text}`))
+      await o.io.chat(chunk);
+    log({ type: "deeper", speaker, request });
+  }
+
+  /** The fuller what-if, from the stronger model, posted in the chat. */
+  async function whatIfMore(speaker: string, request: string, sources: BrainSource[]) {
+    const r = await o.deep!.ask(
+      whatIfPrompt({ speaker, request, snippets: snippetsForPrompt(sources, 600, true) })
+    );
+    if (r.isError || !r.text.trim()) return;
+    for (const chunk of chatChunks(
+      `What-if for ${speaker.split(" ")[0]}, in more detail: ${r.text.trim()}`
+    ))
+      await o.io.chat(chunk);
+    log({ type: "what_if", speaker });
+  }
+
+  async function recap(why: "asked" | "end") {
+    const said = transcript
+      .history()
+      .filter((u) => !isSelf(u.speaker))
+      .map((u) => `${u.speaker}: ${u.text}`);
+    if (said.length < 3) {
+      if (why === "asked") await o.io.chat("Not enough has been said yet for a recap.");
+      return;
+    }
+    show("thinking");
+    const a = await o.answerer.ask(recapPrompt(said.join("\n").slice(-8_000)));
+    show("listening");
+    if (a.isError) return;
+    for (const chunk of chatChunks(a.text)) await o.io.chat(chunk);
+    if (why === "asked" && voiced()) await sayAll("I've put a recap in the chat.");
+    log({ type: "recap", why });
+    // what was agreed goes on the Board and in the decision log, once someone says yes (19 Dec)
+    if (o.writeback && !(await o.io.hasOutsiders?.().catch(() => true))) await offerFollowUps(said);
+  }
+
+  async function review(item: { u: Utterance; kind: "claim" | "proposal" }) {
+    const { u } = item;
+    if (!o.checker) return;
+    const sorted = await o.checker.ask(
+      sortPrompt({ speaker: u.speaker, statement: u.text, recent: recent() })
+    );
+    const s = sorted.isError ? null : parseSort(sorted.text);
+    const kind = s?.kind ?? item.kind;
+    if (kind === "none") return;
+    const sources = await gather(s?.query || u.text);
+    if (!sources.length) return;
+    const snippets = snippetsForPrompt(sources, 600);
+    const since = transcript
+      .history()
+      .filter((h) => h.startedAt > u.endedAt && !isSelf(h.speaker))
+      .map((h) => ({ speaker: h.speaker, text: h.text }));
+    if (kind === "claim") {
+      const a = await o.checker.ask(
+        checkPrompt({ speaker: u.speaker, statement: u.text, snippets })
+      );
+      const v = a.isError ? null : parseCheck(a.text);
+      log({ type: "check", statement: u.text, verdict: v });
+      if (!v || !v.contradiction || v.confidence < 0.75 || !v.correction || !v.quote) return;
+      if (!quoted(v.quote, sources))
+        return log({
+          type: "check_dropped",
+          reason: "the quote is not in the brain's text",
+          quote: v.quote,
+        });
+      if (o.deep) {
+        const b = await o.deep.ask(
+          checkPrompt({ speaker: u.speaker, statement: u.text, snippets })
+        );
+        const w = b.isError ? null : parseCheck(b.text);
+        if (!w || !w.contradiction || w.confidence < 0.6)
+          return log({ type: "check_dropped", reason: "the strong reviewer disagrees" });
+      }
+      raise(
+        {
+          kind: "correction",
+          id: String(u.endedAt),
+          claim: u.text,
+          correction: v.correction,
+          quote: v.quote,
+          source: v.source || sources[0]!.id,
+          keys: [...v.keys, ...(s?.keys ?? [])],
+          at: now(),
+        },
+        since
+      );
+    } else {
+      if (!o.deep) return;
+      const a = await o.deep.ask(
+        challengePrompt({ speaker: u.speaker, statement: u.text, recent: recent(), snippets })
+      );
+      const c = a.isError ? null : parseChallenge(a.text);
+      log({ type: "challenge_review", statement: u.text, verdict: c });
+      if (!c || !c.challenge || c.confidence < 0.75 || !c.point || !c.quote) return;
+      if (!quoted(c.quote, sources))
+        return log({
+          type: "challenge_dropped",
+          reason: "the quote is not in the brain's text",
+          quote: c.quote,
+        });
+      raise(
+        {
+          kind: "challenge",
+          minTurns: 1,
+          id: String(u.endedAt),
+          claim: u.text,
+          correction: c.point,
+          quote: c.quote,
+          source: c.source || sources[0]!.id,
+          keys: [],
+          at: now(),
+        },
+        since
+      );
+    }
+  }
+
+  async function deliver(d: Delivery) {
+    const f = d.flag;
+    if (await o.io.hasOutsiders?.().catch(() => true))
+      return log({ type: "refused_outsiders", kind: f.kind ?? "correction" });
+    if (o.io.raiseHand) void o.io.raiseHand(false).catch(() => {});
+    const label =
+      f.kind === "challenge" ? "Suggestion" : f.kind === "reminder" ? "Reminder" : "Correction";
+    if (d.action === "speak" && voiced())
+      await sayAll(f.correction, { title: label, lines: [f.quote, f.source] });
+    await o.io.chat(`${label}: ${f.correction}\n"${f.quote}" (${f.source})`);
+    log({ type: f.kind ?? "correction", action: d.action, claim: f.claim, source: f.source });
+    lastRemark = { kind: f.kind ?? "correction", at: now() };
+  }
+
+  function handle(u: Utterance, voice?: Voice | null) {
+    if (o.debug && !isSelf(u.speaker))
+      log({
+        type: "heard",
+        speaker: u.speaker,
+        text: u.text.slice(0, 300),
+        ...(voice ? { quietMs: voice.quietMs, peak: voice.peak } : {}),
+      });
+    if (isSelf(u.speaker)) return;
+    seen.add(u.speaker.toLowerCase());
+    policy.heard(u);
+    // the end-of-turn model, in shadow: its score for each finished turn, so its thresholds can be
+    // set on our own calls before it decides anything (19 Dec)
+    if (o.eot) {
+      const before = transcript
+        .history()
+        .slice(-5, -1)
+        .map((x): ["a" | "u", string] => [isSelf(x.speaker) ? "a" : "u", x.text]);
+      const at = now();
+      void o.eot(u.text, before).then(
+        (score) =>
+          log({
+            type: "eot",
+            score: Math.round(score * 1000) / 1000,
+            ms: now() - at,
+            text: u.text.slice(0, 160),
+          }),
+        () => {}
+      );
+    }
+    if (lastRemark && now() - lastRemark.at < 20_000) {
+      const score = LIKED.test(u.text) ? 1 : DISLIKED.test(u.text) ? -1 : 0;
+      if (score) {
+        o.onFeedback?.(lastRemark.kind, score);
+        log({ type: "feedback", kind: lastRemark.kind, score });
+        lastRemark = null;
+      }
+    }
+    const addr = parseAddress(u.text, o.names);
+    const t = now();
+    if (
+      floor &&
+      addr.addressed &&
+      (!addr.request ||
+        /^(go ahead|yes|yeah|please|sure|go on|what is it|tell us)\b/i.test(addr.request))
+    ) {
+      const d = floor.d;
+      floor = null;
+      later(() => deliver(d));
+      return;
+    }
+    // "May I share my screen?": a yes or a no from anyone, with or without the name.
+    if (pendingShare && t > pendingShare.until) pendingShare = null;
+    if (pendingShare && !paused) {
+      const reply = (addr.addressed ? addr.request : u.text).trim();
+      if (SHARE_OK.test(reply)) {
+        const d = pendingShare.draft;
+        pendingShare = null;
+        later(() => startSharing(d));
+        return;
+      }
+      if (SHARE_NO.test(reply)) {
+        const d = pendingShare.draft;
+        pendingShare = null;
+        later(() => o.io.chat(`No problem. The gist: ${d.spoken}`));
+        return;
+      }
+    }
+    // "Shall I add them?" after a recap: a yes or a no from anyone, with or without the name
+    if (pendingFollowUps && t > pendingFollowUps.until) pendingFollowUps = null;
+    if (pendingFollowUps && !paused) {
+      const reply = bare(u.text);
+      if (YES_ONLY.test(reply)) {
+        const f = pendingFollowUps.f;
+        pendingFollowUps = null;
+        later(() => addFollowUps(u.speaker, f));
+        return;
+      }
+      if (NO_ONLY.test(reply)) {
+        pendingFollowUps = null;
+        later(() => o.io.chat("Okay, I'll leave them."));
+        return;
+      }
+    }
+    if (pendingWork && t > pendingWork.until) pendingWork = null;
+    if (pendingWork && !paused) {
+      const reply = bare(u.text);
+      if (YES_ONLY.test(reply)) {
+        const w = pendingWork;
+        pendingWork = null;
+        later(() => startWork(w.speaker, w.request));
+        return;
+      }
+      if (NO_ONLY.test(reply)) {
+        pendingWork = null;
+        later(() => sayOrChat("Okay, I'll leave it."));
+        return;
+      }
+    }
+    if (sharing && !paused && STOP_SHARE.test(u.text)) {
+      later(() => stopSharing("asked"));
+      return;
+    }
+    let request: string | null = null;
+    if (addr.addressed) {
+      if (addr.command) {
+        const c = addr.command;
+        later(() => command(c));
+        return;
+      }
+      if (paused) return;
+      if (!addr.request) {
+        awaiting = { speaker: u.speaker, until: t + AWAIT_FOLLOW_UP_MS };
+        // "Hello Jarvis" is a greeting; "Jarvis?" is a call for attention
+        const greeting = /^(hello|hi|hey|good (morning|afternoon|evening))\b/i.test(u.text.trim());
+        if (voiced()) later(() => sayAll(greeting ? "Hi! What can I do for you?" : "Yes?"));
+        return;
+      }
+      const wb = writebackOf(addr.request);
+      if (wb) {
+        later(() => writeback(u.speaker, wb));
+        return;
+      }
+      request = addr.request;
+    } else if (!paused && awaiting && awaiting.speaker === u.speaker && t <= awaiting.until) {
+      request = u.text;
+    } else if (!paused && engaged && t <= engaged.until && !toSomeoneElse(u.text)) {
+      const words = u.text.trim().split(/\s+/).length;
+      // "Thanks!" closes; "Thanks! How was your day?" is a reply that wants an answer (16 Dec)
+      if (CLOSING.test(u.text.trim()) && words <= 3 && !/\?\s*$/.test(u.text)) {
+        if (/thank/i.test(u.text)) void o.io.react?.("👍")?.catch(() => {});
+        // the rest of a reply may come as its own line ("Thanks." then "It's good, how's yours?"): for a
+        // moment more, a question back from the same person is still for Jarvis, and nothing else
+        engaged = {
+          speaker: engaged.speaker,
+          until: Math.min(engaged.until, t + CLOSING_GRACE_MS),
+          closing: true,
+        };
+        return;
+      }
+      if (
+        (engaged.speaker === "*" || u.speaker === engaged.speaker || /\?\s*$/.test(u.text)) &&
+        (engaged.closing
+          ? u.speaker === engaged.speaker && RETURN_QUESTION.test(u.text)
+          : FOLLOW_UP.test(u.text.trim()) ||
+            /\?\s*$/.test(u.text) ||
+            RETURN_QUESTION.test(u.text) ||
+            isSmallTalk(u.text))
+      )
+        request = u.text;
+    }
+    // While its draft is on screen, a question to "you" or a change ("make the button bigger")
+    // is for Jarvis, from anyone, without the name.
+    if (
+      !request &&
+      !addr.addressed &&
+      !paused &&
+      sharing &&
+      t - sharing.lastAt < SHARING_FOLLOW_MS &&
+      !toSomeoneElse(u.text) &&
+      (/\byou\b/i.test(u.text) || CHANGE_START.test(u.text.trim()))
+    )
+      request = u.text;
+    if (request && now() < limitedUntil) return;
+    if (request) {
+      awaiting = null;
+      const r = request;
+      // the end of their turn: when their voice stopped, if the call's audio says so
+      const turn =
+        voice && voice.quietMs < 10_000
+          ? { endedAt: t - voice.quietMs, by: "voice" as const }
+          : { endedAt: u.endedAt, by: "captions" as const };
+      // "Jarvis, fix the typo on the landing page": a pull request, after a yes (19 Dec)
+      if (o.work && !sharing && WORK_ASK.test(r)) {
+        const who = u.speaker;
+        later(() => offerWork(who, r));
+        return;
+      }
+      later(() => answer(u.speaker, r, false, turn));
+      return;
+    }
+    // The team talking through a design idea: a draft, unasked, offered once it is ready.
+    if (
+      o.drafts &&
+      !paused &&
+      !sharing &&
+      !pendingShare &&
+      !drafting &&
+      draftsOffered < MAX_DRAFT_OFFERS &&
+      policy.mode() === "correct" &&
+      (o.drafter ?? o.thinker) &&
+      o.io.board &&
+      VISUAL.test(u.text) &&
+      DESIGN_IDEA.test(u.text) &&
+      u.text.split(/\s+/).length >= 6
+    ) {
+      ideaLines.push(t);
+      while (ideaLines.length && t - ideaLines[0]! > 120_000) ideaLines.shift();
+      if (ideaLines.length >= 2) {
+        ideaLines.length = 0;
+        draftsOffered++;
+        const speaker = u.speaker;
+        later(() => startDraft(speaker, "a first draft of what the team just described", true));
+      }
+    }
+    const c = paused ? undefined : commitmentFor(u.text);
+    if (c) {
+      reminded.add(c.key);
+      const said = c.text.charAt(0).toLowerCase() + c.text.slice(1).replace(/[.!]?$/, ".");
+      raise({
+        id: "promise:" + c.key,
+        claim: u.text,
+        correction: `${c.owner.split(" ")[0]} said on ${c.day} they'd ${said}`,
+        quote: c.text,
+        source: `${c.meeting}, ${c.day}`,
+        keys: [],
+        at: t,
+        kind: "reminder",
+        minTurns: 1,
+      });
+    }
+    const mode = policy.mode();
+    if (
+      paused ||
+      !o.checker ||
+      (mode !== "correct" && mode !== "suggest") ||
+      u.text.split(/\s+/).length < MIN_REVIEW_WORDS
+    )
+      return;
+    const kind = PROPOSAL.test(u.text) ? "proposal" : CHECKABLE.test(u.text) ? "claim" : null;
+    if (!kind) return;
+    toReview.push({ u, kind });
+    if (toReview.length > 4) toReview.shift();
+  }
+
+  return {
+    /** A captions update from the page: every visible speaker turn and its text. */
+    onCaptions(blocks: CaptionBlock[], at: number) {
+      for (const b of blocks) {
+        if (lastText.get(b.id) === b.text) continue;
+        lastText.set(b.id, b.text);
+        transcript.push({ blockId: b.id, speaker: b.speaker, text: b.text, at });
+        // live tests only (debug): every change to a caption block, to see how Meet splits a sentence
+        if (o.debug)
+          log({ type: "caption", block: b.id, speaker: b.speaker, tail: b.text.slice(-80) });
+        if (isSelf(b.speaker)) continue;
+        lastHumanAt = at;
+        firstHumanAt ??= at;
+        if (paused) continue;
+        // Start the brain search while they are still talking.
+        const addr = parseAddress(b.text, o.names);
+        if (
+          addr.addressed &&
+          !addr.command &&
+          addr.request.split(/\s+/).length >= 3 &&
+          !isSmallTalk(addr.request)
+        ) {
+          const pre = prefetched.get(b.speaker);
+          // again on each new word, at most every 0.3 s, so the last one is usually the whole question
+          if (!pre || (!sameWords(pre.request, addr.request) && at - pre.at >= 300)) {
+            const entry: Prefetch = {
+              at,
+              request: addr.request,
+              sources: gather(withContext(addr.request)),
+            };
+            void entry.sources.then((s) => (entry.done = s)).catch(() => {});
+            prefetched.set(b.speaker, entry);
+          }
+        }
+      }
+    },
+
+    /** Someone joined the call: Meet's own "<name> joined" notice. */
+    onJoined(name: string, at: number) {
+      const n = name.trim();
+      if (!n || gone || isSelf(n)) return;
+      seen.add(n.toLowerCase());
+      if (greeted.has(n.toLowerCase())) return;
+      arrivals.push({ name: n, at });
+    },
+
+    /** A message typed in the Meet chat: one that names the bot is answered there, in writing. */
+    onChat(sender: string, text: string) {
+      if (isSelf(sender) || gone) return;
+      chatLines.push({ speaker: sender || "Someone", text: text.slice(0, 500) });
+      if (chatLines.length > 20) chatLines.shift();
+      if (paused) return;
+      const addr = parseAddress(text, o.names);
+      const request = addr.addressed && !addr.command ? addr.request : null;
+      if (!request) return;
+      later(() => answer(sender || "Someone", request, true));
+    },
+
+    /** Load the meeting brief into the models before the call, so most answers need no search. */
+    /** A suggested agenda as a scheduled meeting starts, in the chat (19 Dec): the Board's "To
+     *  discuss" items, the open promises and the records on its topic. Never with guests. */
+    async agenda(topic: string, brief: string) {
+      if (paused || gone || (await o.io.hasOutsiders?.().catch(() => true))) return;
+      const toDiscuss = await o.brain
+        .call("search_company_context", {
+          query: topic,
+          sources: ["notion"],
+          meta: { status: "To discuss" },
+          limit: 8,
+        })
+        .then(String, () => "");
+      const a = await (o.deep ?? o.answerer).ask(
+        agendaPrompt(topic, [toDiscuss.slice(0, 6_000), brief.slice(0, 4_000)].join("\n\n"))
+      );
+      const items = a.isError ? [] : agendaItems(a.text);
+      if (!items.length || (await o.io.hasOutsiders?.().catch(() => true))) return;
+      await o.io.chat(
+        [`Suggested agenda for ${topic}:`, ...items.map((x, i) => `${i + 1}. ${x}`)].join("\n")
+      );
+      log({ type: "agenda", items });
+    },
+
+    async prime(brief: string, open: Commitment[] = []) {
+      commitments.push(...open);
+      if (!brief) return;
+      const msg = briefMessage(brief);
+      await Promise.all([o.answerer.ask(msg), o.deep?.ask(msg)]);
+      log({ type: "brief", chars: brief.length });
+    },
+
+    /** Run often (every 100 ms): finish turns, yield to talk-over, review, deliver. */
+    async tick() {
+      if (gone || ticking) return;
+      ticking = true;
+      try {
+        const t = now();
+        const voice = (await o.io.othersVoice?.().catch(() => null)) ?? null;
+        for (const u of transcript.tick(t, voice?.quietMs)) handle(u, voice);
+        // a moment after the last arrival, so people who join together get one hello
+        if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)
+          await greetArrivals(t);
+        if (
+          !gathered &&
+          !arrivals.length &&
+          seen.size >= 2 &&
+          t - bornAt < GATHER_WINDOW_MS &&
+          t - lastHumanAt >= GATHER_QUIET_MS
+        )
+          await gatheringLine();
+        // open promises from earlier meetings, of the people here: once, in the chat (19 Dec)
+        if (!checkedIn && firstHumanAt !== null && t - firstHumanAt >= CHECK_IN_AFTER_MS) {
+          checkedIn = true;
+          later(() => checkIn());
+        }
+        if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
+          toldTime = true;
+          void o.io.chat("About 5 minutes left in this meeting.").catch(() => {});
+        }
+        if (
+          o.endsAt !== undefined &&
+          !recapped &&
+          t >= o.endsAt - 60_000 &&
+          t < o.endsAt &&
+          transcript.history().length >= 10
+        ) {
+          recapped = true;
+          later(() => recap("end"));
+        }
+        if ((await o.io.speakingFor()) > 0) {
+          for (const l of transcript.live()) {
+            if (isSelf(l.speaker)) continue;
+            if (!talkingOver.has(l.speaker)) talkingOver.set(l.speaker, l.changedAt);
+            // their voice says how long they have been talking; the captions come later (19 Dec)
+            const humanSpeechMs = Math.max(t - talkingOver.get(l.speaker)!, voice?.speakingMs ?? 0);
+            if (policy.shouldYield({ humanSpeechMs })) {
+              speechToken++;
+              await o.io.stopSpeaking();
+              show("listening");
+              log({ type: "yield", to: l.speaker });
+              talkingOver.clear();
+              break;
+            }
+          }
+        } else {
+          talkingOver.clear();
+        }
+        if (sharing && !stoppingShare && t - sharing.lastAt > SHARING_IDLE_MS)
+          later(() => stopSharing("idle"));
+        // Someone from outside joins while a draft is up or offered: off screen at once (fail closed).
+        if ((sharing || pendingShare) && t - lastGuestCheckAt >= GUEST_CHECK_MS) {
+          lastGuestCheckAt = t;
+          const outsiders = (await o.io.hasOutsiders?.().catch(() => true)) ?? false;
+          if (outsiders) {
+            pendingShare = null;
+            if (sharing && !stoppingShare) later(() => stopSharing("guests"));
+          }
+        }
+        if (!reviewing && toReview.length && t - lastReviewAt >= REVIEW_EVERY_MS) {
+          lastReviewAt = t;
+          const item = toReview.shift()!;
+          reviewing = review(item)
+            .catch((err: unknown) => log({ type: "review_error", error: String(err) }))
+            .finally(() => {
+              reviewing = null;
+            });
+        }
+        if (!paused && floor) {
+          if (t - floor.since > FLOOR_WAIT_MS) {
+            const d: Delivery = { ...floor.d, action: "chat" };
+            floor = null;
+            later(() => deliver(d));
+          } else if (t - floor.since >= 2_500 && t - lastHumanAt >= 2_500) {
+            const d = floor.d;
+            floor = null;
+            later(() => deliver(d));
+          }
+        } else if (!paused) {
+          const d = policy.due({ now: t, silentForMs: t - lastHumanAt });
+          if (d && d.action === "speak" && voiced() && o.io.raiseHand) {
+            floor = { d, since: t };
+            void o.io.raiseHand(true).catch(() => {});
+            log({ type: "hand_raised", kind: d.flag.kind ?? "correction" });
+          } else if (d) later(() => deliver(d));
+        }
+      } finally {
+        ticking = false;
+      }
+    },
+
+    /** Resolves once queued answers, commands and reviews have finished (for tests and shutdown). */
+    async idle() {
+      for (let i = 0; i < 20; i++) {
+        const w = work;
+        const r = reviewing;
+        await Promise.all([w, r, ...checks]);
+        if (w === work && r === reviewing && !checks.size) return;
+      }
+    },
+
+    mode: () => policy.mode(),
+    history: () => transcript.history(),
+  };
+}

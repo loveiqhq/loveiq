@@ -13,6 +13,8 @@ import { SERIES, type SeriesStep } from "@features/newsletter/logic/catalog";
 export const EMAIL_TAGS_FROM = "2026-11-11";
 /** Resend's open tracking went on on 16 Oct 2026: no open is known before. */
 export const OPENS_FROM = "2026-10-16";
+/** Pay to start's last day: its switch went off on 27 Nov 2026 at 05:59 Berlin. */
+export const PAY_TO_START_LAST_DAY = "2026-11-27";
 /** A goal counts within this many days of the send. */
 export const GOAL_DAYS = 7;
 /** A rate on fewer delivered emails is greyed and never ranked. */
@@ -21,7 +23,8 @@ export const MIN_DELIVERED = 20;
 export const CLICK_DAYS = 30;
 
 export type Funnel = "after" | "full" | "pre" | "gate" | "shared";
-export type GoalKind = "open_report" | "buy_full" | "buy_core" | "answer" | "invite" | "share";
+export type GoalKind =
+  "open_report" | "buy_full" | "buy_core" | "answer" | "invite" | "share" | "buy_guide";
 export type Scope = "overall" | "assessment";
 /** Systemic: sent by a reader's journey. Newsletter: an issue of one of our newsletters. */
 export type EmailKind = "systemic" | "newsletter";
@@ -30,10 +33,24 @@ export const OTHER_NEWSLETTERS = { key: "other", name: "Other topics that will f
 
 export const FUNNEL_NAMES: Record<Funnel, string> = {
   after: "Pay after the report",
-  full: "Pay to start · €29.99",
-  pre: "Pay to start · €1.99",
-  gate: "€1.99 after the survey",
+  full: "Pay to start · €29.99 (retired 27 Nov 2026)",
+  pre: "Pay to start · €1.99 (retired 27 Nov 2026)",
+  // The page a reader meets after the survey: the €1.99 page from 27 Oct 2026, Choose your
+  // price for half from 26 Nov and for everyone from 9 Dec 2026.
+  gate: "Pre-unlock page",
   shared: "Sharing",
+};
+
+/**
+ * The emails sent before there is a reader, survey paused (R1) and its second email (R2): each
+ * send is read from its own log (email_journey_send), not per reader.
+ */
+export const NO_READER = ["survey_paused", "survey_paused_2"];
+
+/** A funnel's last day: its tab shows only in a range that reaches it. */
+export const FUNNEL_LAST_DAY: Partial<Record<Funnel, string>> = {
+  full: PAY_TO_START_LAST_DAY,
+  pre: PAY_TO_START_LAST_DAY,
 };
 
 export interface EmailDef {
@@ -44,15 +61,19 @@ export interface EmailDef {
   newsletter?: string;
   /** A newsletter issue's subject line, shown under its name. */
   subject?: string;
-  /** Its per-reader rows' stage tags. */
+  /** Its per-reader rows' stage tags (for an email with no reader yet, its send log's key). */
   stages: string[];
-  /** Counted per reader from this Berlin day on. */
+  /**
+   * Counted per email from this Berlin day on: per reader, or, for survey paused (no reader yet),
+   * by its own send log (email_journey_send).
+   */
   readerFrom?: string;
   /** Counted from Resend's daily tallies of this test, from (and to) these days. */
   tally?: { experiment: string; from: string; to?: string };
   /** The assessment whose survey, report or payment sends it; null: none. */
   assessment: "A" | null;
-  funnel: Funnel;
+  /** Null: no funnel sends it (a newsletter). */
+  funnel: Funnel | null;
   /** Other funnels that send it too. */
   also?: Funnel[];
   /** What the email is sent to make the reader do. */
@@ -64,9 +85,13 @@ export interface EmailDef {
   unsub: string[];
   /** Sent today: listed even with no send in the range. */
   live: boolean;
+  /** Not sent any more (live false): why, with its dates, for its row. */
+  ended?: string;
+  /** Its A/B test is over: the outcome, with its day, for its row. Its versions are never ranked. */
+  testEnded?: string;
   /** Sent, but counted nowhere: why. */
   untracked?: string;
-  /** Built and switched off (Mark's rework): listed from its first send. */
+  /** Built and switched off (the newsletter's issues): listed from its first send. */
   switchedOff?: true;
 }
 
@@ -99,9 +124,9 @@ const ISSUES: Record<SeriesStep, Pick<EmailDef, "subject" | "goal" | "goalNote">
   },
   4: {
     subject: "You said you want more body confidence. So we built you a guide.",
-    goal: "Open the Body Confidence Guide",
+    goal: "Buy the Body Confidence Guide",
     goalNote:
-      "The guide’s page knows no reader: its main call to action’s clicks stand in (CTR · main CTA).",
+      "A guide bought within 7 days with the address they took the test with. One paid with another address shows on Payment, on the guide’s row (From: …).",
   },
   5: {
     subject: "The best books on desire",
@@ -117,18 +142,41 @@ const ISSUES: Record<SeriesStep, Pick<EmailDef, "subject" | "goal" | "goalNote">
 
 /** Every email, in the order a reader meets them. */
 export const EMAILS: EmailDef[] = [
+  // Survey paused (R1, then R2 two days on) goes to an unfinished survey: no reader yet, so each
+  // send is read from its send log (email_journey_send), and its delivery, opens and clicks by
+  // its email id (resend_webhook_event, kept from 5 Dec 2026). Before, R1 was counted from its
+  // A/B test's daily counts, whose last send was on 18 Oct 2026; none went out from 19 Oct to
+  // 26 Nov.
   {
     key: "survey_paused",
     name: "Survey paused · come back",
     kind: "systemic",
     stages: ["survey_paused"],
-    tally: { experiment: "survey-paused", from: "2026-09-19" },
+    readerFrom: "2026-10-19",
+    tally: { experiment: "survey-paused", from: "2026-09-19", to: "2026-10-18" },
     assessment: "A",
-    funnel: "after",
-    also: ["gate"],
+    funnel: "gate",
+    also: ["after"],
     goal: "Finish the survey",
     goalNote: "It goes to an unfinished survey, before there is a reader to follow.",
     unsub: ["survey_paused"],
+    live: true,
+    // Its test's last sends: B on 28 Sep, A on 18 Oct 2026 (email_experiment_event); none went
+    // out from 19 Oct, and the redesign took over with the email journeys on 18 Nov 2026.
+    testEnded:
+      "its A/B test's last emails went out on 28 Sep (B) and 18 Oct 2026 (A); the redesign (No version) replaced both on 18 Nov 2026",
+  },
+  {
+    key: "survey_paused_2",
+    name: "Survey paused · answers still saved",
+    kind: "systemic",
+    stages: ["survey_paused_2"],
+    readerFrom: PER_READER,
+    assessment: "A",
+    funnel: "gate",
+    goal: "Finish the survey",
+    goalNote: "It goes to an unfinished survey, before there is a reader to follow.",
+    unsub: ["survey_paused_2"],
     live: true,
   },
   {
@@ -138,12 +186,12 @@ export const EMAILS: EmailDef[] = [
     stages: ["report_ready"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
-    funnel: "after",
-    also: ["gate"],
+    funnel: "gate",
     goal: "Open the report",
     goalKind: "open_report",
     unsub: ["survey_complete"],
     live: true,
+    testEnded: "its A/B test ended 18 Nov 2026: the new design (No version) replaced both",
   },
   {
     key: "initial_gift",
@@ -169,7 +217,9 @@ export const EMAILS: EmailDef[] = [
     goal: "Answer the unlock question",
     goalKind: "answer",
     unsub: ["unlock_feedback"],
-    live: true,
+    live: false,
+    ended: "off since 22 Oct 2026, last sent 3 Nov 2026",
+    testEnded: "its subject test (#8) ended 23 Nov 2026 without a winner",
   },
   {
     key: "h72",
@@ -182,7 +232,8 @@ export const EMAILS: EmailDef[] = [
     goal: "Buy the full report",
     goalKind: "buy_full",
     unsub: ["72h_no_unlock"],
-    live: true,
+    live: false,
+    ended: "last sent 30 Oct 2026: it skips every reader the pre-unlock page stops",
   },
   {
     key: "receipt_initial",
@@ -195,8 +246,10 @@ export const EMAILS: EmailDef[] = [
     also: ["pre"],
     goal: "Open the report",
     goalKind: "open_report",
-    unsub: ["initial_unlocked"],
-    live: true,
+    // Its unsubscribe campaign is Core Archetype unlocked's, and counted there.
+    unsub: [],
+    live: false,
+    ended: "replaced by Core Archetype unlocked on 18 Nov 2026",
   },
   {
     key: "receipt_full",
@@ -249,7 +302,8 @@ export const EMAILS: EmailDef[] = [
     goal: "Finish the survey",
     goalNote: "It goes out before the survey, so there is no reader to follow yet.",
     unsub: [],
-    live: true,
+    live: false,
+    ended: "pay to start, retired 27 Nov 2026",
     untracked:
       "It goes out before the survey: no reader to count it by, so only the email service has it.",
   },
@@ -265,7 +319,8 @@ export const EMAILS: EmailDef[] = [
     goal: "Open the report",
     goalKind: "open_report",
     unsub: [],
-    live: true,
+    live: false,
+    ended: "pay to start, retired 27 Nov 2026",
   },
   {
     key: "pts_report_unlocked",
@@ -278,7 +333,8 @@ export const EMAILS: EmailDef[] = [
     goal: "Open the report",
     goalKind: "open_report",
     unsub: [],
-    live: true,
+    live: false,
+    ended: "pay to start, retired 27 Nov 2026",
   },
   {
     key: "pts_initial_unlocked",
@@ -291,7 +347,8 @@ export const EMAILS: EmailDef[] = [
     goal: "Open the report",
     goalKind: "open_report",
     unsub: [],
-    live: true,
+    live: false,
+    ended: "pay to start, retired 27 Nov 2026",
   },
   {
     key: "report_share",
@@ -345,21 +402,21 @@ export const EMAILS: EmailDef[] = [
     unsub: ["invite_reminder_2"],
     live: true,
   },
-  // Mark's rework, phase 1 (features/email-journeys): built and switched off; each is listed
-  // from its first send.
+  // Mark's rework, phase 1 (features/email-journeys): every switch on since 18 Nov 2026 08:57
+  // Berlin.
   {
     key: "what_199_opens",
-    name: "What €1.99 opens",
+    name: "What your Core Archetype opens",
     kind: "systemic",
     stages: ["what_199_opens"],
     readerFrom: PER_READER,
     assessment: "A",
     funnel: "gate",
-    goal: "Unlock the Core Archetype (€1.99)",
+    // A paid unlock: a €0 choice on Choose your price is no purchase.
+    goal: "Buy the Core Archetype",
     goalKind: "buy_core",
     unsub: ["what_199_opens"],
-    live: false,
-    switchedOff: true,
+    live: true,
   },
   {
     key: "gift_unopened",
@@ -372,8 +429,7 @@ export const EMAILS: EmailDef[] = [
     goal: "Open the report",
     goalKind: "open_report",
     unsub: ["gift_unopened"],
-    live: false,
-    switchedOff: true,
+    live: true,
   },
   {
     key: "choose_your_price",
@@ -404,7 +460,7 @@ export const EMAILS: EmailDef[] = [
   },
   {
     key: "core_unlocked",
-    name: "Core Archetype unlocked (new design)",
+    name: "Core Archetype unlocked",
     kind: "systemic",
     stages: ["core_unlocked"],
     readerFrom: PER_READER,
@@ -413,9 +469,9 @@ export const EMAILS: EmailDef[] = [
     also: ["pre"],
     goal: "Open the report",
     goalKind: "open_report",
-    unsub: [],
-    live: false,
-    switchedOff: true,
+    // Its unsubscribe link carries the €1.99 receipt's campaign, which it replaced: counted here.
+    unsub: ["initial_unlocked"],
+    live: true,
   },
   {
     key: "rest_of_your_report",
@@ -459,7 +515,7 @@ export const EMAILS: EmailDef[] = [
   },
   {
     key: "full_unlocked",
-    name: "Full report unlocked (new design)",
+    name: "Full report unlocked",
     kind: "systemic",
     stages: ["full_unlocked"],
     readerFrom: PER_READER,
@@ -468,9 +524,9 @@ export const EMAILS: EmailDef[] = [
     also: ["full"],
     goal: "Share the report",
     goalKind: "share",
+    // Its unsubscribe link carries the receipts' campaign: counted on Purchase · full report.
     unsub: [],
-    live: false,
-    switchedOff: true,
+    live: true,
   },
   {
     key: "back_into_report",
@@ -483,12 +539,12 @@ export const EMAILS: EmailDef[] = [
     goal: "Open the report",
     goalKind: "open_report",
     unsub: ["back_into_report"],
-    live: false,
-    switchedOff: true,
+    live: true,
   },
   // The LoveIQ newsletter's first six issues (features/newsletter), sent to readers who asked for
-  // hints and insights in the survey, whatever their funnel: built and switched off until Mark
-  // approves the test sends; each is listed from its first send.
+  // hints and insights in the survey, whatever their funnel, so tied to no assessment. Each is
+  // listed from its first send. On since 14 Dec 2026 but email 4, sent once, and email 6, built
+  // and switched off until the State of Desire page exists.
   ...SERIES.map((s): EmailDef => ({
     key: s.stage,
     name: s.name,
@@ -497,15 +553,25 @@ export const EMAILS: EmailDef[] = [
     ...ISSUES[s.step],
     stages: [s.stage],
     readerFrom: NEWSLETTER_FROM,
-    assessment: "A",
-    funnel: "after",
-    also: ["full", "pre", "gate"],
+    assessment: null,
+    funnel: null,
     goalKind: s.goal ?? undefined,
     unsub: [s.stage],
     live: false,
-    switchedOff: true,
+    ...(s.step === 4 ? { ended: "sent once, 14 to 16 Dec 2026" } : {}),
+    ...(s.step === 6 ? { switchedOff: true as const } : {}),
   })),
 ];
+
+/** The first Berlin day an email is counted, per reader or from its tallies; null: never. */
+export function countedFrom(d: EmailDef): string | null {
+  return [d.readerFrom, d.tally?.from].filter((x): x is string => Boolean(x)).sort()[0] ?? null;
+}
+
+/** The first day any email is counted (survey paused's daily counts): none is before. */
+export const COUNTED_FROM = EMAILS.map(countedFrom)
+  .filter((x): x is string => x !== null)
+  .sort()[0]!;
 
 /** The goal per stage, as ap_emails reads it. */
 export function goalsByStage(defs: EmailDef[] = EMAILS): Record<string, GoalKind> {

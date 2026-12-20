@@ -331,6 +331,15 @@ describe("the admin's test", () => {
     ]);
   });
 
+  it("sends subject C when the admin picks none", async () => {
+    withDb({ own: [2318], reports: [own()] });
+    const { status, body } = await send({ mode: "test" });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ sent: true, arm: "C" });
+    expect(claims()).toEqual([expect.objectContaining({ subject_arm: "C", send_batch: "test" })]);
+    expect(mockSend.mock.calls[0]![0].subject).toBe(subjectFor("C", "The Spiritual Lover"));
+  });
+
   it("is not stopped by the admin's other, bought reports", async () => {
     withDb({
       own: [2416, 2318],
@@ -493,9 +502,16 @@ describe("a tranche", () => {
       "reader3@example.com",
     ]);
     expect(claims().map((c) => c.send_batch)).toEqual(Array(3).fill("tranche:first-250"));
-    // A tranche's readers count in the subject test.
+    // The subject test (#8) ended on 23 Nov 2026: every reader gets C, its call, and no send
+    // carries the test's tags.
+    expect(claims().map((c) => c.subject_arm)).toEqual(["C", "C", "C"]);
     for (const [email] of mockSend.mock.calls) {
-      expect(email.tags).toContainEqual({ name: "exp", value: "unlock_feedback_subject" });
+      expect(email.subject).toBe(subjectFor("C", "The Spiritual Lover"));
+      expect(email.tags).toEqual([
+        { name: "template", value: "unlock_feedback" },
+        { name: "stage", value: "unlock_feedback" },
+        { name: "sub", value: expect.any(String) },
+      ]);
     }
     // Each send is recorded with its time.
     expect(log.filter((c) => c.startsWith("PATCH /rest/v1/unlock_feedback?id=eq."))).toHaveLength(

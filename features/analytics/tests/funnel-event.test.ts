@@ -67,7 +67,6 @@ describe("POST /api/funnel-event", () => {
     };
     expect(await bucketOf("survey_engine_mount")).toBe("funnel-event");
     expect(await bucketOf("intro_slide_2")).toBe("funnel-event");
-    expect(await bucketOf("unique_visitor")).toBe("funnel-event");
     for (const e of ["intro_view", "consent_view", "intro_back_2", "intro_skip_4", "consent_back"])
       expect(await bucketOf(e)).toBe("funnel-event-intro");
   });
@@ -93,7 +92,7 @@ describe("POST /api/funnel-event", () => {
   });
 
   it("returns 400 when visitor_id is not a UUID", async () => {
-    const res = await POST(makeRequest({ event: "unique_visitor", visitor_id: "nope" }));
+    const res = await POST(makeRequest({ event: "survey_engine_mount", visitor_id: "nope" }));
     expect(res.status).toBe(400);
     expect(mockSupabaseFetch).not.toHaveBeenCalled();
   });
@@ -102,7 +101,7 @@ describe("POST /api/funnel-event", () => {
   // why. The route now says which field failed, never what the body held.
   it("says why it refused a body, without the body", async () => {
     vi.mocked(logger.warn).mockClear();
-    await POST(makeRequest({ event: "unique_visitor", visitor_id: "nope-not-a-uuid" }));
+    await POST(makeRequest({ event: "survey_engine_mount", visitor_id: "nope-not-a-uuid" }));
     expect(logger.warn).toHaveBeenCalledTimes(1);
     const [fields, message] = vi.mocked(logger.warn).mock.calls[0]!;
     expect(message).toBe("funnel-event: refused a body that does not parse");
@@ -114,7 +113,7 @@ describe("POST /api/funnel-event", () => {
 
   it("returns 403 when CSRF check fails", async () => {
     vi.mocked(csrf.verifyCsrfHeaderOrBody).mockResolvedValue(false);
-    const res = await POST(makeRequest({ event: "unique_visitor", visitor_id: VALID_UUID }));
+    const res = await POST(makeRequest({ event: "survey_engine_mount", visitor_id: VALID_UUID }));
     expect(res.status).toBe(403);
     expect(mockSupabaseFetch).not.toHaveBeenCalled();
   });
@@ -125,14 +124,14 @@ describe("POST /api/funnel-event", () => {
       remaining: 0,
       resetAt: new Date(),
     });
-    const res = await POST(makeRequest({ event: "unique_visitor", visitor_id: VALID_UUID }));
+    const res = await POST(makeRequest({ event: "survey_engine_mount", visitor_id: VALID_UUID }));
     expect(res.status).toBe(429);
     expect(mockSupabaseFetch).not.toHaveBeenCalled();
   });
 
-  it("returns 204 and inserts the row on success (unique_visitor)", async () => {
+  it("returns 204 and inserts the row on success", async () => {
     mockSupabaseFetch.mockResolvedValue({ ok: true });
-    const res = await POST(makeRequest({ event: "unique_visitor", visitor_id: VALID_UUID }));
+    const res = await POST(makeRequest({ event: "survey_engine_mount", visitor_id: VALID_UUID }));
     expect(res.status).toBe(204);
     expect(mockSupabaseFetch).toHaveBeenCalledOnce();
     const [path, options] = mockSupabaseFetch.mock.calls[0]!;
@@ -142,8 +141,15 @@ describe("POST /api/funnel-event", () => {
     );
     const body = JSON.parse((options as { body: string }).body);
     expect(body.visitor_id).toBe(VALID_UUID);
-    expect(body.event_type).toBe("unique_visitor");
+    expect(body.event_type).toBe("survey_engine_mount");
     expect(body.day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("refuses a visit: only proxy.ts counts one, from a real page load (13 Dec 2026)", async () => {
+    // A beacon is never a page load, and nothing has sent this event since 14 Jun 2026.
+    const res = await POST(makeRequest({ event: "unique_visitor", visitor_id: VALID_UUID }));
+    expect(res.status).toBe(400);
+    expect(mockSupabaseFetch).not.toHaveBeenCalled();
   });
 
   it("returns 204 and inserts survey_engine_mount with utm_source", async () => {
@@ -259,7 +265,7 @@ describe("POST /api/funnel-event", () => {
 
   it("returns 204 even when the insert fails (best-effort)", async () => {
     mockSupabaseFetch.mockResolvedValue({ ok: false, status: 500 });
-    const res = await POST(makeRequest({ event: "unique_visitor", visitor_id: VALID_UUID }));
+    const res = await POST(makeRequest({ event: "survey_engine_mount", visitor_id: VALID_UUID }));
     // Failure is logged but the client gets 204 regardless — same posture as
     // analytics-event. Don't tell the client whether persistence succeeded.
     expect(res.status).toBe(204);
@@ -267,7 +273,7 @@ describe("POST /api/funnel-event", () => {
 
   it("returns 204 when supabaseFetch throws (network error)", async () => {
     mockSupabaseFetch.mockRejectedValue(new Error("network down"));
-    const res = await POST(makeRequest({ event: "unique_visitor", visitor_id: VALID_UUID }));
+    const res = await POST(makeRequest({ event: "survey_engine_mount", visitor_id: VALID_UUID }));
     expect(res.status).toBe(204);
   });
 
@@ -305,7 +311,7 @@ describe("POST /api/funnel-event", () => {
   it("rejects an abusively long utm_source (>2048 chars)", async () => {
     const res = await POST(
       makeRequest({
-        event: "unique_visitor",
+        event: "survey_engine_mount",
         visitor_id: VALID_UUID,
         utm_source: "x".repeat(2049),
       })

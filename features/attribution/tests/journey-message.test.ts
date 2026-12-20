@@ -299,6 +299,24 @@ describe("refreshJourneyMessage", () => {
     expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
   });
 
+  it("draws the report's open that came while a payment's redraw read, never over it", async () => {
+    // The payment's redraw read before the reader's open existed, and drew "paid" after the
+    // report's own redraw had drawn the open. It looks once more and draws the open again.
+    mockSupabaseFetch
+      .mockResolvedValueOnce(storedRow("completed"))
+      .mockResolvedValueOnce(json([], true, 204))
+      .mockResolvedValueOnce(storedRow("paid"))
+      .mockResolvedValue(json([], true, 204));
+    mockBuildSubmissionJourney
+      .mockResolvedValueOnce(journeyAt({ purchasedAt: "x" }))
+      .mockResolvedValue(journeyAt({ purchasedAt: "x", reportViewedAt: "y" }));
+    mockFetchWithTimeout.mockResolvedValue(json({ ok: true }));
+    await refreshJourneyMessage(1756, "paid");
+    expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
+    const patch = mockSupabaseFetch.mock.calls.at(-1) as [string, { body: string }];
+    expect(JSON.parse(patch[1].body).state).toBe("report_opened");
+  });
+
   it("advances from a null stored state", async () => {
     mockSupabaseFetch.mockResolvedValueOnce(storedRow(null));
     mockBuildSubmissionJourney.mockResolvedValue(journeyAt({}));

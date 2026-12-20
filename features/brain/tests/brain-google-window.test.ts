@@ -340,7 +340,12 @@ const answer = (json: unknown, status = 200): Answer => ({
 
 /** Each GA4 report answered by what it asks for, and the Google Ads API by its address. */
 function perReport(
-  fail: { channels?: boolean | "cut"; ads?: boolean | "usd"; onChannels?: () => void } = {}
+  fail: {
+    channels?: boolean | "cut";
+    ads?: boolean | "usd" | "empty";
+    ga4Ads?: "empty" | "no 26th";
+    onChannels?: () => void;
+  } = {}
 ) {
   return async (url: string, init?: { body?: string }) => {
     if (String(url).includes("googleads.googleapis.com")) {
@@ -348,6 +353,8 @@ function perReport(
         return answer({
           results: ADS.results.map((r) => ({ ...r, customer: { currencyCode: "USD" } })),
         });
+      // An answer with no rows and no error: what a failed read is not.
+      if (fail.ads === "empty") return answer({ results: [] });
       return fail.ads ? answer({}, 500) : answer(ADS);
     }
     const body = JSON.parse(init?.body ?? "{}") as {
@@ -364,7 +371,16 @@ function perReport(
       if (fail.channels === "cut") return answer({ ...CHANNEL_FULL, rowCount: 999 });
       return fail.channels ? answer({}, 500) : answer(CHANNEL_FULL);
     }
-    if (dims === "date,sessionCampaignName") return answer(GA4_ADS);
+    if (dims === "date,sessionCampaignName") {
+      if (fail.ga4Ads === "empty") return answer({ rowCount: 0 });
+      if (fail.ga4Ads === "no 26th")
+        return answer({
+          ...GA4_ADS,
+          rows: GA4_ADS.rows.filter((r) => r.dimensionValues[0]!.value !== "20260826"),
+          rowCount: GA4_ADS.rows.length - 1,
+        });
+      return answer(GA4_ADS);
+    }
     return answer({}, 400);
   };
 }
@@ -527,11 +543,13 @@ describe("the day chunk's breakdowns for the admin's Google tables", () => {
     expect(day("2026-08-27").meta).not.toHaveProperty("ads_campaigns");
     // An Ads day without a GA4 day is not made into a chunk.
     expect(writtenRows().some((r) => r.source_id === "daily:2026-08-23")).toBe(false);
-    // Both breakdowns read: nothing stored is read back to keep.
+    // Every answer holds every day: the stored copy, read on every run, keeps nothing.
     const { supabaseFetch } = await import("@features/admin/server/supabase");
     expect(
-      vi.mocked(supabaseFetch).mock.calls.some(([p]) => String(p).includes("meta->channels"))
-    ).toBe(false);
+      vi.mocked(supabaseFetch).mock.calls.filter(([p]) => String(p).includes("meta->channels"))
+    ).toHaveLength(1);
+    const logger = vi.mocked((await import("@shared/observability/logger")).default);
+    expect(logger.warn.mock.calls.some(([, m]) => String(m).includes("left out days"))).toBe(false);
     // Weekly and monthly rows gain nothing.
     for (const r of writtenRows().filter((w) => !w.source_id.startsWith("daily:")))
       expect(Object.keys(r.meta).sort()).toEqual(
@@ -606,13 +624,13 @@ describe("the day chunk's breakdowns for the admin's Google tables", () => {
     // A day that held none still has none: nothing is made up.
     expect(day("2026-08-26").meta).not.toHaveProperty("channels");
     expect(day("2026-08-26").meta).not.toHaveProperty("ads_campaigns");
-    // Read once, from the run's first day on.
+    // Read once, from the window's first day on.
     const reads = vi
       .mocked(supabaseFetch)
       .mock.calls.map(([p]) => String(p))
       .filter((p) => p.includes("channels:meta->channels"));
     expect(reads).toHaveLength(1);
-    expect(reads[0]).toContain("period_end=gte.2026-08-24");
+    expect(reads[0]).toContain("period_end=gte.2026-08-01");
   });
 
   it("Google Ads failing or not set up costs the campaigns only: ad_cost and the body stay", async () => {
@@ -639,5 +657,71 @@ describe("the day chunk's breakdowns for the admin's Google tables", () => {
       });
       expect(bodies(), broken).toEqual(before);
     }
+  });
+  /** The day chunks a run wrote, as the stored copy the next run reads back. */
+  const storedCopy = () =>
+    writtenRows()
+      .filter((r) => r.source_id.startsWith("daily:"))
+      .map(({ meta }) => ({
+        day: meta.day,
+        channels: meta.channels,
+        ads_campaigns: meta.ads_campaigns,
+        ad_cost: meta.ad_cost,
+        ad_clicks: meta.ad_clicks,
+        ad_impressions: meta.ad_impressions,
+      }));
+  const readsBack = async (stored: Array<Record<string, unknown>>) => {
+    const { supabaseFetch } = await import("@features/admin/server/supabase");
+    vi.mocked(supabaseFetch).mockImplementation((async (path: string) =>
+      path.includes("channels:meta->channels") ? answer(stored) : answer([])) as never);
+  };
+  const keptWarning = async () =>
+    vi
+      .mocked((await import("@shared/observability/logger")).default)
+      .warn.mock.calls.find(([, m]) => String(m).includes("left out days"))?.[0];
+
+  // 13 Dec 2026, 17:22 UTC: every day's ad spend left the brain's copy for one 15-minute cycle and
+  // the run logged a success. An answer that comes back empty or short is no failed read.
+  it("keeps every day's spend and campaigns when Google answers without them, and says so", async () => {
+    await ingestGa4(STAMP);
+    const stored = storedCopy();
+    const week = writtenRows().find((r) => r.source_id === "weekly:2026-W35")!.meta.ad_cost;
+    vi.clearAllMocks();
+    await readsBack(stored);
+    const { fetchWithTimeout } = await import("@shared/http/fetch-with-timeout");
+    vi.mocked(fetchWithTimeout).mockImplementation(
+      perReport({ ga4Ads: "empty", ads: "empty" }) as never
+    );
+    await ingestGa4(STAMP);
+    for (const d of ["2026-08-24", "2026-08-25", "2026-08-26"]) {
+      const was = stored.find((s) => s.day === d)!;
+      expect(day(d).meta, d).toMatchObject({
+        ad_cost: was.ad_cost,
+        ad_clicks: was.ad_clicks,
+        ad_impressions: was.ad_impressions,
+        ads_campaigns: was.ads_campaigns,
+        ad_window_to: "2026-08-27",
+      });
+    }
+    // The week's spend is the same euros, never EUR 0 for days the copy knew.
+    expect(writtenRows().find((r) => r.source_id === "weekly:2026-W35")!.meta.ad_cost).toBe(week);
+    expect(await keptWarning()).toMatchObject({
+      ad_cost: ["2026-08-24", "2026-08-25", "2026-08-26"],
+      ads_campaigns: ["2026-08-24", "2026-08-25", "2026-08-26"],
+    });
+  });
+
+  it("keeps only the day a short answer leaves out; Google's figures win where it gives them", async () => {
+    await ingestGa4(STAMP);
+    // A stale stored figure for the 25th: the answer has the 25th, so the answer's figure wins.
+    const stored = storedCopy().map((s) => (s.day === "2026-08-25" ? { ...s, ad_cost: 99 } : s));
+    vi.clearAllMocks();
+    await readsBack(stored);
+    const { fetchWithTimeout } = await import("@shared/http/fetch-with-timeout");
+    vi.mocked(fetchWithTimeout).mockImplementation(perReport({ ga4Ads: "no 26th" }) as never);
+    await ingestGa4(STAMP);
+    expect(day("2026-08-26").meta).toMatchObject({ ad_cost: 8, ad_clicks: 2, ad_impressions: 80 });
+    expect(day("2026-08-25").meta).toMatchObject({ ad_cost: 12.845, ad_clicks: 4 });
+    expect(await keptWarning()).toMatchObject({ ad_cost: ["2026-08-26"], ads_campaigns: [] });
   });
 });

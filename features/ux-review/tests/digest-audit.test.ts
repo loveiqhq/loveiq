@@ -7,6 +7,7 @@ import {
   LABEL_GRACE_MS,
   type PrState,
 } from "@features/ux-review/server/digest-audit";
+import { buildDigestMessage } from "@features/ux-review/server/review";
 
 /**
  * Each check must be able to say no. The four false claims that motivated this
@@ -100,6 +101,67 @@ describe("the digest audit", () => {
     expect(run({ delivered: false }, true)).toBe(1); // "no survey entry", but there is one
     expect(run({ heldForAPerson: true, delivered: true }, true)).toBe(1); // held, yet posted
     expect(run({ heldForAPerson: true, delivered: false }, true)).toBe(0);
+  });
+
+  /**
+   * The audit re-asks what the digest SAID. Reworded on one side only, it would audit a
+   * sentence nobody received while the one people read went unchecked. One problem per
+   * digest, capitals kept: the digest's footer also says "posted in #prod-alerts", so a
+   * lower-case check over the whole message passed whatever each problem's line said.
+   */
+  const digestSays = (verification: DigestFacts["verification"]) => {
+    const { text, blocks } = buildDigestMessage(
+      [{ scanner: "LoveIQ report UX", observed: 9, yes: 3 }],
+      verification,
+      facts().coverage
+    );
+    return `${text} ${JSON.stringify(blocks)}`;
+  };
+  const quoted = (claim: string) => /"([^"]+)"/.exec(claim)?.[1] ?? claim;
+
+  it.each([
+    { name: "posted", items: [item({ sessionId: "a", delivered: true })] },
+    { name: "not posted, no survey entry", items: [item({ sessionId: "b", delivered: false })] },
+    {
+      name: "posted for one reader, not for the other",
+      items: [
+        item({ sessionId: "c", delivered: true }),
+        item({ sessionId: "d", delivered: false }),
+      ],
+    },
+    {
+      name: "held for a person",
+      items: [item({ sessionId: "e", delivered: false, heldForAPerson: true })],
+    },
+  ])("quotes the digest's own words for a confirmed problem: $name", ({ items }) => {
+    const verification = {
+      ...facts().verification,
+      reproduced: items.length,
+      reproducedItems: items,
+      total: items.length,
+    };
+    const said = digestSays(verification);
+    const quotes = checkDigest(facts({ verification }))
+      .filter((c) => c.claim.startsWith("Confirmed for"))
+      .map((c) => quoted(c.claim));
+    expect(quotes).toHaveLength(items.length);
+    for (const q of quotes) expect(said, q).toContain(q);
+  });
+
+  it("quotes the digest's own words for verdicts whose readers had no survey entry", () => {
+    // `undelivered` counts only what was going to be posted: a "could not check" and a
+    // named gap, here one each.
+    const verification = {
+      ...facts().verification,
+      inconclusive: 1,
+      gap: 1,
+      undelivered: 2,
+      undeliveredSessions: ["d", "e"],
+      total: 2,
+    };
+    const claim = checkDigest(facts({ verification }))[0]!.claim;
+    expect(claim).toMatch(/no survey entry/);
+    expect(digestSays(verification)).toContain(quoted(claim));
   });
 
   it("will not let a closed-as-wrong pull request count as confirmed", () => {

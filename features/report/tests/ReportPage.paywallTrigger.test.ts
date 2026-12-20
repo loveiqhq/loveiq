@@ -76,15 +76,15 @@ describe("plans pop-up trigger", () => {
   it("opens nothing at Challenges in Partnerships on a V4 desktop, but still reports the paywall", () => {
     // Desktop review 01.10 (Fatih: desktop only, from 700px). The arrival is still
     // reported first, so the Slack journey's "Paywall hit" stays; then a V4 desktop
-    // stops before the experiment exposure and the modal timer.
+    // stops before the once-per-session claim and the modal timer.
     const fn = SOURCE.slice(SOURCE.indexOf("function openPlans()"));
     const body = fn.slice(0, fn.indexOf("\n    }\n"));
     const notify = body.indexOf("notifyPaywallReached();");
     const desktop = body.indexOf('matchMedia("(min-width: 700px)")');
-    const exposure = body.indexOf("trackExperimentExposure(");
+    const claim = body.indexOf("claimPlansOffer(");
     expect(notify).toBeGreaterThan(-1);
     expect(desktop).toBeGreaterThan(notify);
-    expect(exposure).toBeGreaterThan(desktop);
+    expect(claim).toBeGreaterThan(desktop);
     expect(body.slice(desktop - 120, desktop + 80)).toMatch(/isV4/);
   });
 
@@ -166,29 +166,6 @@ describe("plans pop-up trigger", () => {
     const timerIdx = openPlans.indexOf("scrollTeaserTimerRef.current = setTimeout");
     expect(notifyIdx, "openPlans no longer reports the paywall").toBeGreaterThan(-1);
     expect(notifyIdx).toBeLessThan(timerIdx);
-  });
-
-  it("runs the pop-up test on V4 only", () => {
-    // Marcus's 50/50 (2026-09-29). V1 and V2 readers are never bucketed.
-    expect(SOURCE).toMatch(
-      /const popupArm = isV4\s*\?\s*\(resolvePopupArmOverride\(searchParams\.get\("popup"\)\) \?\? assignPopupArm\(data\?\.submissionId\)\)\s*:\s*null;/
-    );
-  });
-
-  it("marks the pop-up point in both arms, then stops before the pop-up in no_popup", () => {
-    // The exposure is the like-for-like denominator: in `no_popup` it is where the
-    // pop-up would have opened. It must fire before the early return, and the
-    // return must come before the timer, or `no_popup` still gets the pop-up.
-    const openPlans = SOURCE.slice(SOURCE.indexOf("function openPlans()"));
-    const exposureIdx = openPlans.indexOf("trackExperimentExposure(");
-    const returnIdx = openPlans.indexOf('if (popupArm === "no_popup") return;');
-    const timerIdx = openPlans.indexOf("scrollTeaserTimerRef.current = setTimeout");
-    expect(exposureIdx, "openPlans no longer marks the pop-up point").toBeGreaterThan(-1);
-    expect(returnIdx, "no_popup no longer skips the pop-up").toBeGreaterThan(exposureIdx);
-    expect(timerIdx).toBeGreaterThan(returnIdx);
-    // The reach ping still goes out for both arms: the no-pop-up reader reached
-    // the paywall's cards all the same.
-    expect(openPlans.indexOf("notifyPaywallReached()")).toBeLessThan(returnIdx);
   });
 
   it("also reports it for every other route to the paywall", () => {

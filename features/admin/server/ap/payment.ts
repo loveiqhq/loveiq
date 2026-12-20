@@ -1,14 +1,22 @@
 /**
  * Assessment A · Payment (Marcus's artboard "Payment copy", 24 Nov 2026): who pays, how and at
- * what price. Nine headline figures, the payment types, the pre-unlock price test (EUR 1.99
- * against choose your price), paid sales over time by unlock type, who pays by segment, and
- * checkout success and payment methods. The pricing tests, the personal price factors, the
- * price-elasticity model and the paygate exits left the page with that board.
+ * what price. Nine headline figures, the payment types (the body confidence guide's too), the
+ * Choose your price test (#1015) and the price test it replaced (#13, ended), paid sales over time
+ * by unlock type, who pays by segment, and checkout success and payment methods. The pricing
+ * tests, the personal price factors, the price-elasticity model and the paygate exits left the
+ * page with that board.
  *
- * Money is the payment ledger (succeeded, not a test, staff out), by payment day; "who pays" and
+ * Money is the payment ledger (succeeded, not a test, staff out) and the guide's purchases
+ * (guide-sales.ts), by payment day; "who pays" and
  * the payment CVR are cohort figures (the range's finishers and what they bought so far), with
  * each person counted once (the design's "each person counted once").
  */
+import {
+  GUIDE_JOURNEY,
+  GUIDE_PRICE_CENTS,
+  GUIDE_PRODUCT_NAME,
+  guideEuros,
+} from "@features/guide-purchase/logic/journey";
 import { isPayToStartTracker, PAY_TO_START_JOURNEY } from "@features/pay-to-start/logic/journey";
 
 import {
@@ -41,7 +49,6 @@ import {
   inScope,
   launched,
   peopleBlocked,
-  QUOTED_FROM,
   ratio,
   salesIn,
   STEP_DEVICE_FROM,
@@ -50,6 +57,7 @@ import {
   type Scope,
 } from "./metrics";
 import { genderShort, relationshipShort } from "./traffic";
+import { GUIDE_ON_SALE_FROM, type GuideSales } from "./guide-sales";
 import {
   buildPriceTest,
   GATE_PICKER_FROM,
@@ -223,7 +231,7 @@ export const CHECKOUT_FROM = "2026-05-01";
  * docs/runbooks/PRE_UNLOCK.md): only surveys submitted after it ever met the page, so the fixed
  * pre-unlock's base counts from then.
  */
-const FREE_GATE_ON_MS = Date.parse("2026-10-27T14:38:00Z");
+export const FREE_GATE_ON_MS = Date.parse("2026-10-27T14:38:00Z");
 export const FREE_GATE_ON_DAY = "2026-10-27";
 
 /**
@@ -247,20 +255,44 @@ const fullPeople = (ps: SubFact[][]) => ps.filter((p) => p.some((s) => s.full)).
 /** The notes of head() that concern other pages: nothing here reads visits or unfinished starts. */
 const OTHER_PAGES = [/^The visit log counts every visitor/, /^Unfinished survey starts older than/];
 
-const METHOD_NAMES: Record<string, string> = {
-  link: "Stripe Link",
-  visa: "Visa",
-  mastercard: "Mastercard",
-  amex: "Amex",
-  discover: "Discover",
-  diners: "Diners",
-  jcb: "JCB",
-  unionpay: "UnionPay",
-  card: "Card",
-  paypal: "PayPal",
-  apple_pay: "Apple Pay",
-  google_pay: "Google Pay",
+/** Each method's name and kind: Stripe Link, a card's brand (or "card"), or another way to pay. */
+const METHODS: Record<string, [name: string, kind: string]> = {
+  link: ["Stripe Link", "saved details"],
+  visa: ["Visa", "card"],
+  mastercard: ["Mastercard", "card"],
+  amex: ["Amex", "card"],
+  discover: ["Discover", "card"],
+  diners: ["Diners", "card"],
+  jcb: ["JCB", "card"],
+  unionpay: ["UnionPay", "card"],
+  card: ["Card", "card"],
+  paypal: ["PayPal", "wallet"],
+  apple_pay: ["Apple Pay", "wallet"],
+  google_pay: ["Google Pay", "wallet"],
+  amazon_pay: ["Amazon Pay", "wallet"],
+  klarna: ["Klarna", "pay later"],
 };
+
+/** A body confidence guide sale as a payment: no survey, report, visit or method behind it. */
+const GUIDE_SALE: Omit<MoneyFact, "day" | "amount"> = {
+  sid: 0,
+  plan: null,
+  arm: null,
+  device: null,
+  tier: null,
+  ph: null,
+  uid: null,
+  method: null,
+  net: null,
+  priceArm: null,
+  journey: GUIDE_JOURNEY,
+  src: null,
+  med: null,
+  ads: false,
+  camp: null,
+  term: null,
+};
+const GUIDE_UNREAD = "Its sales could not be read just now";
 
 export function buildPayment(input: {
   facts: Facts;
@@ -273,6 +305,8 @@ export function buildPayment(input: {
   priceOn?: boolean | null;
   /** The surveys whose report saw the EUR 1.99 page (readGateSeen); null when unreadable. */
   gateSeen?: ReadonlySet<number> | null;
+  /** The body confidence guide's sales (readGuideSales); null when they couldn't be read. */
+  guide?: GuideSales | null;
   /** The price test's surveys with their tracker (readPriceTestRows); null when unreadable. */
   priceRows?: PriceTestRow[] | null;
   /** Each survey's first pick and when it was taken (readPriceTestChoices); null when unreadable. */
@@ -284,7 +318,23 @@ export function buildPayment(input: {
   // A filter the records can't follow over this range: every figure about people is blank.
   const tablet = peopleBlocked(scope, facts.from);
   const subs = tablet ? [] : subsIn(facts, scope);
-  const sales = tablet ? [] : salesIn(facts, scope);
+  // The body confidence guide (from 11 Dec 2026): its buyers take no survey, so it counts only
+  // where the page counts every payment, as payments with no survey behind them; its row says
+  // why where it doesn't.
+  const guideWhy =
+    facts.to < GUIDE_ON_SALE_FROM
+      ? `On sale from ${rangeLabel(GUIDE_ON_SALE_FROM, GUIDE_ON_SALE_FROM)}`
+      : scope.funnel === "free"
+        ? "Not the free survey's: its buyers take no survey"
+        : activeNarrowing(f).length
+          ? "Its buyers take no survey, so a source, device, tier or visitor filter leaves it out"
+          : !input.guide
+            ? GUIDE_UNREAD
+            : null;
+  const guide = guideWhy === null && on ? input.guide! : null;
+  const sales = tablet
+    ? []
+    : [...salesIn(facts, scope), ...(guide?.sales ?? []).map((g) => ({ ...GUIDE_SALE, ...g }))];
   const gifts = tablet
     ? []
     : facts.money.filter((m) => m.amount <= 0 && inScope(m, scope) && classifySource(m) !== "test");
@@ -347,6 +397,23 @@ export function buildPayment(input: {
       ? freePreBlocked(input.gateOn, pre.length > 0 || preSubs(subs) > 0)
       : null;
   const preLive = preOnSale && preWhy === null;
+  // The €0 unlocks beside the paid sales: E07's gift (the Initial plan, no pick), a €0 chosen on
+  // the Choose your price page (its pick, from 26 Nov 2026) and any other (a full report at €0).
+  // Without the picks, a range that reaches the price tests can't tell the first two apart.
+  const chose0 = (m: MoneyFact) => input.priceChoices?.get(m.sid)?.option === "free";
+  const freeKinds: Array<[n: number, one: string, many: string]> = [
+    [gifts.filter((m) => isPre(m) && !chose0(m)).length, "E07 gift", "E07 gifts"],
+    [gifts.filter(chose0).length, "chose €0", "chose €0"],
+    [gifts.filter((m) => !isPre(m)).length, "other free unlock", "other free unlocks"],
+  ];
+  const freeNote = !gifts.length
+    ? "no free unlocks"
+    : !input.priceChoices && facts.to >= GATE_PRICE_FROM
+      ? `+ ${count(gifts.length)} free unlock${gifts.length === 1 ? "" : "s"}`
+      : `+ ${freeKinds
+          .filter(([n]) => n > 0)
+          .map(([n, one, many]) => `${count(n)} ${n === 1 ? one : many}`)
+          .join(", ")}`;
   const tiles: Tile[] = [
     tile(
       "revenue",
@@ -361,9 +428,7 @@ export function buildPayment(input: {
       "Paid sales",
       "count",
       sales.length,
-      gifts.length
-        ? `+ ${count(gifts.length)} free unlock${gifts.length === 1 ? "" : "s"}`
-        : "no free unlocks",
+      freeNote,
       sparkOf((a, b) => salesBetween(a, b).length)
     ),
     tile(
@@ -436,7 +501,7 @@ export function buildPayment(input: {
       "Payment CVR",
       "pct",
       ratio(payers, persons.length),
-      `${count(payers)} of ${count(persons.length)} finishers`,
+      `${count(payers)} of ${count(persons.length)} people who finished`,
       sparkOf((a, b) => {
         const ps = people(subsBetween(a, b));
         return ratio(payingPeople(ps), ps.length);
@@ -509,8 +574,10 @@ export function buildPayment(input: {
   const methods: MethodRow[] = [...byMethod.entries()]
     .map(([key, ms]) => ({
       key,
-      name: METHOD_NAMES[key] ?? (key === "unknown" ? "Not recorded" : key),
-      kind: key === "link" ? "saved details" : key === "unknown" ? "" : "card",
+      // eslint-disable-next-line security/detect-object-injection -- a read of a constant table.
+      name: METHODS[key]?.[0] ?? (key === "unknown" ? "Not recorded" : key),
+      // eslint-disable-next-line security/detect-object-injection -- a read of a constant table.
+      kind: METHODS[key]?.[1] ?? "",
       sales: ms.length,
       revenue: sum(ms),
     }))
@@ -594,10 +661,12 @@ export function buildPayment(input: {
     segment("country", "Country", (s) => s.country ?? "Not stated"),
     // By paid sales, as drawn (iOS, Desktop, Android); Not recorded last.
     segment("device", "Device / OS", deviceOf, "sales"),
+    // facts.ts gives a finisher with no price quote their country's tier: only one with neither
+    // is left without.
     segment(
       "tier",
       "Country price tier",
-      (s) => TIERS.find((t) => t.value === s.tier)?.label ?? "No price quote",
+      (s) => TIERS.find((t) => t.value === s.tier)?.label ?? "Country not stated",
       TIERS.filter((t) => t.value !== "all").map((t) => t.label)
     ),
     segment(
@@ -613,8 +682,8 @@ export function buildPayment(input: {
     age: `${each} by their age band (question 15003), and what they bought so far.`,
     relationship: `${each} by their relationship answer, and what they bought so far.`,
     country: `${each} by the country they gave in the survey, and what they bought so far.`,
-    device: `${each} by the device of their own price quotes (made when the report first loads), else the one the survey's steps recorded (from ${rangeLabel(STEP_DEVICE_FROM, STEP_DEVICE_FROM)}). Not recorded: neither saw one.`,
-    tier: `${each} by the price tier of their price quote. Every finisher from ${rangeLabel(QUOTED_FROM, QUOTED_FROM)} has one; earlier ones without are "No price quote".`,
+    device: `${each} by the device of their own price quotes (made when the report first loads), else the one the survey's steps recorded (from ${rangeLabel(STEP_DEVICE_FROM, STEP_DEVICE_FROM)}). From 13 Dec 2026 a quote Google's ad crawler made isn't theirs: it opens report links as a computer. Not recorded: neither saw one.`,
+    tier: `${each} by the price tier of their price quote, else of the country they gave in the survey, as the pricing code sets it (a reader the pre-unlock page stops, from 27 Oct 2026, gets no quote). Country not stated: neither.`,
     source: `${each} by where their first page came from (the survey's tracker). Not recorded: before 19 Jul 2026 an untagged visit's source wasn't kept.${
       f.from < SURVEY_TRACKING_FROM
         ? ` Until ${rangeLabel(SURVEY_TRACKING_FROM, SURVEY_TRACKING_FROM)} it kept no referring site either, so an untagged visitor from a search engine, an email, a social site, an AI assistant or another site is under Direct / untagged.`
@@ -647,7 +716,18 @@ export function buildPayment(input: {
   const refunds = refundsWhy
     ? null
     : on
-      ? (facts.refunds ?? []).filter((r) => !(free && r.pts))
+      ? [
+          ...(facts.refunds ?? []).filter((r) => !(free && r.pts)),
+          // A guide refund is in full: the purchase turns to refunded.
+          ...(guide?.refunds ?? []).map((g) => ({
+            ...g,
+            sid: 0,
+            plan: null,
+            refund: g.amount,
+            full: true,
+            journey: GUIDE_JOURNEY,
+          })),
+        ]
       : [];
   type Sold = {
     sid: number;
@@ -695,6 +775,7 @@ export function buildPayment(input: {
   // it all belongs to the retired funnel's row.
   const later = (m: Sold) => !bought(m) && m.pts === true;
   const retiredPts = (m: Sold) => bought(m) || later(m);
+  const isGuide = (m: Sold) => m.journey === GUIDE_JOURNEY;
   const beforeTest = facts.to < GATE_PRICE_FROM;
   // The page that sold a pre-unlock decides its row: only the "Choose your price" page's
   // checkout names a pick (metadata.priceOption, readPriceTestChoices). A reader who finished
@@ -740,7 +821,7 @@ export function buildPayment(input: {
   const gateDay = rangeLabel(FREE_GATE_ON_DAY, FREE_GATE_ON_DAY);
   const beforeGate = facts.to < FREE_GATE_ON_DAY;
   const otherPlans = [
-    ...new Set([...sales.map((m) => m.plan), ...(refunds ?? []).map((r) => r.plan)]),
+    ...new Set([...sales, ...(refunds ?? [])].filter((m) => !isGuide(m)).map((m) => m.plan)),
   ].filter((p) => !isFull({ plan: p }) && !isPre({ plan: p }));
   const isPreHere = (m: Sold) => isPre(m) && !retiredPts(m);
   // The route reads who saw the page only over a range that reaches its switch-on: null there
@@ -799,10 +880,12 @@ export function buildPayment(input: {
             reachOf(chooseFinishers)
           ),
         ]),
+    // An upgrade needs a paid pre-unlock before it: a full report bought after a €0 choice or
+    // E07's gift is bought on the report, and its line says so from the gate's first day.
     typeRow(
       "full",
       "Full report on the report",
-      "",
+      beforeGate ? "" : "Also bought after a €0 choice or E07's gift",
       true,
       (m) => isFull(m) && !retiredPts(m) && !m.upgrade,
       {
@@ -823,13 +906,39 @@ export function buildPayment(input: {
         baseOf: noun(preBuyers, "pre-unlock buyer", "pre-unlock buyers"),
       }
     ),
+    // From its first day on sale. Its funnel is its checkouts, opened then paid: a view of its
+    // paywall isn't recorded.
+    ...(facts.to < GUIDE_ON_SALE_FROM
+      ? []
+      : [
+          typeRow(
+            "guide",
+            GUIDE_PRODUCT_NAME,
+            guideWhy ??
+              `${guideEuros(GUIDE_PRICE_CENTS)}, on sale from ${rangeLabel(GUIDE_ON_SALE_FROM, GUIDE_ON_SALE_FROM)}${
+                // Where its sales came from, by each purchase's own tracker (guideSource).
+                guide?.sources.length
+                  ? `. From: ${guide.sources.map((s) => `${s.source} (${s.sales})`).join(", ")}`
+                  : ""
+              }`,
+            guideWhy === null,
+            isGuide,
+            guide
+              ? {
+                  shown: null,
+                  base: guide.checkouts,
+                  baseOf: noun(guide.checkouts, "checkout opened", "checkouts opened"),
+                }
+              : NO_REACH
+          ),
+        ]),
     ...otherPlans.map((p) =>
       typeRow(
         `plan-${p ?? "none"}`,
         p === "essentials" ? "Essentials (retired)" : (p ?? "Plan not recorded"),
         "",
         true,
-        (x) => x.plan === p && !retiredPts(x)
+        (x) => x.plan === p && !retiredPts(x) && !isGuide(x)
       )
     ),
     // Retired: only where the range has its sales or refunds.
@@ -865,6 +974,11 @@ export function buildPayment(input: {
     ...pageHead,
     notes: [
       ...pageHead.notes.filter((n) => !OTHER_PAGES.some((re) => re.test(n))),
+      ...(guideWhy === GUIDE_UNREAD
+        ? [
+            `The ${GUIDE_PRODUCT_NAME.toLowerCase()}'s sales could not be read just now: Revenue, Paid sales and Avg. order value leave them out.`,
+          ]
+        : []),
       ...(unseenCheckouts
         ? [
             `${unseenCheckouts === 1 ? "One checkout" : `${count(unseenCheckouts)} checkouts`} in this range ${unseenCheckouts === 1 ? "is" : "are"} by people whose visit PostHog didn't see, so neither new nor returning counts ${unseenCheckouts === 1 ? "it" : "them"}.`,

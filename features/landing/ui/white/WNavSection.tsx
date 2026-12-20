@@ -260,8 +260,10 @@ const WNavSection: FC<WNavSectionProps> = ({
               }}
             >
               <LoveIQMark className="h-7 w-8 shrink-0" width={32} height={28} priority />
+              {/* Below 360px the default bar has no room for the word beside its button and menu
+                  (they overlapped, and the menu was squeezed): the mark alone shows. */}
               <LoveIQWordmark
-                className="text-xl"
+                className={painpoint ? "text-xl" : "text-xl max-[360px]:sr-only"}
                 loveClassName={painpoint ? "text-[#161021]" : "text-gray-900"}
               />
             </Link>

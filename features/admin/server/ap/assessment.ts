@@ -5,8 +5,9 @@
  */
 import type { AdCost } from "@features/brain/server/ingest/analytics";
 import { askedQuestions } from "@features/admin/server/dropoff-weekly";
+import { SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 
-import { classifySource, deviceClass, type Facts } from "./facts";
+import { classifySource, deviceClass, preBuysOf, type Facts } from "./facts";
 import {
   beforeData,
   bucketCaption,
@@ -51,6 +52,7 @@ import {
   type Table,
   type Tile,
 } from "./common";
+import { FREE_GATE_ON_DAY } from "./payment";
 import type { NewReturning, PostHogResult, SessionTags } from "./posthog";
 
 /** A figure's parts as the page prints them, for its info card ("502 ÷ 12,608 = 4.0%"). */
@@ -176,6 +178,8 @@ export function buildDashboard(input: {
   sessions?: PostHogResult<SessionTags[]> | null;
   /** fetchVisitorGroups for the range's payments: whose visitors each payment counts with. */
   visitorGroups?: PostHogResult<Map<string, "new" | "returning">> | null;
+  /** The surveys whose report saw the pre-unlock page (readGateSeen); null: unreadable. */
+  gateSeen?: ReadonlySet<number> | null;
 }): DashboardPayload {
   const { facts, previous, ad, filters: f, today, now } = input;
   const scope = assessmentScope(f);
@@ -185,7 +189,7 @@ export function buildDashboard(input: {
   // their visit): every figure about people is blank with the reason rather than a false zero,
   // and such a period is not compared.
   const tablet = peopleBlocked(scope, facts.from);
-  const known = (v: number) => (tablet ? null : v);
+  const known = (v: number | null) => (tablet ? null : v);
   // The earlier period at the same age as this one, so "so far" rates compare like with like.
   const prevAged =
     previous && !peopleBlocked(scope, previous.from)
@@ -577,14 +581,26 @@ export function buildDashboard(input: {
   // left blank rather than read high or low, and the note says why.
   const paywallOk = facts.from >= PAYWALL_SEEN_FROM;
   const share = (a: number | null, b: number | null) => (tablet ? null : ratio(a, b));
+  // From 27 Oct 2026 the pre-unlock page meets a finisher before their report: its view is no
+  // report open, and most payments are made on it, before the report opens. Its viewers are a
+  // share of the finishers since that day; a pre-unlock bought on pay to start's page, before
+  // the survey, is not one made on it.
+  const gateOn = facts.to >= FREE_GATE_ON_DAY;
+  const gateDay = rangeLabel(FREE_GATE_ON_DAY, FREE_GATE_ON_DAY);
+  const gated = subs.filter((s) => s.day >= FREE_GATE_ON_DAY);
+  const seen = input.gateSeen ?? null;
+  const sawGate = gateOn && seen ? gated.filter((s) => seen.has(s.id)).length : null;
+  const paidGate = subs.filter((s) => !s.pts && preBuysOf(s).length > 0).length;
+  const boughtFull = subs.filter((s) => s.full).length;
+  const ptsOnly = subs.filter((s) => s.pts && preBuysOf(s).length > 0 && !s.full).length;
   const steps: Array<Omit<JourneyStep, "worked">> = [
     {
       n: 1,
-      label: "Landing page",
+      label: "Site visits",
       value: t.visits,
-      step: "entry · visits",
-      href: "landing",
-      info: "assessment.step-landing",
+      step: "every page · each browser once a day",
+      href: "traffic",
+      info: "assessment.step-visits",
     },
     {
       n: 2,
@@ -612,6 +628,28 @@ export function buildDashboard(input: {
     },
     {
       n: 5,
+      label: "Saw the pre-unlock page",
+      value: known(sawGate),
+      step: !gateOn
+        ? `on from ${gateDay}`
+        : seen === null
+          ? "couldn't be read just now"
+          : `${fmt("pct", share(sawGate, gated.length))} of submits${facts.from < FREE_GATE_ON_DAY ? ` from ${shortDate(FREE_GATE_ON_DAY)}` : ""}`,
+      href: "payment#payment-types",
+      info: "assessment.step-gate",
+    },
+    {
+      n: 6,
+      label: "Paid on the pre-unlock page",
+      value: gateOn ? known(paidGate) : null,
+      step: gateOn
+        ? `${fmt("pct", share(paidGate, sawGate))} of those who saw it`
+        : `on from ${gateDay}`,
+      href: "payment#payment-types",
+      info: "assessment.step-paid-gate",
+    },
+    {
+      n: 7,
       label: "Report opened",
       value: known(t.opened),
       step: `${fmt("pct", share(t.opened, t.subs))} of submits`,
@@ -619,7 +657,7 @@ export function buildDashboard(input: {
       info: "assessment.step-opened",
     },
     {
-      n: 6,
+      n: 8,
       label: "Paywall reached",
       value: paywallOk ? known(t.paywall) : null,
       step: paywallOk
@@ -629,12 +667,12 @@ export function buildDashboard(input: {
       info: "assessment.step-paywall",
     },
     {
-      n: 7,
-      label: "Paid",
-      value: known(t.paidCohort),
-      step: `${fmt("pct", paywallOk ? share(t.paidCohort, t.paywall) : null)} of paywall`,
-      href: "#payment",
-      info: "assessment.step-paid",
+      n: 9,
+      label: "Bought the full report",
+      value: known(boughtFull),
+      step: `${fmt("pct", paywallOk ? share(boughtFull, t.paywall) : null)} of paywall`,
+      href: "payment#payment-types",
+      info: "assessment.step-full",
     },
   ];
   // Each step's figure is a count: its card shows it as the page does.
@@ -649,7 +687,10 @@ export function buildDashboard(input: {
       startsOk ? null : `Step 3 is blank and steps 3 and 4 have no share: ${STARTS_LOW}.`,
       paywallOk
         ? null
-        : "Step 6 is blank: the report records that its paywall was seen from 6 Sep 2026, so earlier readers who only looked are missing.",
+        : "Step 8 is blank: the report records that its paywall was seen from 6 Sep 2026, so earlier readers who only looked are missing.",
+      ptsOnly && !tablet
+        ? `${ptsOnly === 1 ? "One finisher" : `${count(ptsOnly)} finishers`} paid only on Pay to start's page (retired 27 Nov 2026), before the survey, so neither step 6 nor step 9 counts them.`
+        : null,
     ]
       .filter(Boolean)
       .join(" ") || null;
@@ -766,7 +807,8 @@ export function buildDashboard(input: {
   return {
     ...pageHead,
     launched: launched(scope),
-    questions: askedQuestions(80).length,
+    // Everyone's survey since 17 Dec 2026, when Survey 2.0 won its test (#14).
+    questions: askedQuestions(80, SURVEY_2_ARM).length,
     rangeText: rangeText(f, pageHead.compare),
     tiles,
     scorecard,

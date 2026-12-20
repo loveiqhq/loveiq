@@ -295,6 +295,14 @@ describe("the compact incoming-survey layout", () => {
     (blocks as Array<{ type: string; text?: { text?: string } }>).find((b) => b.type === "section")
       ?.text?.text ?? "";
 
+  it("counts a Survey 2.0 run out of its own 61 questions in the notification line", () => {
+    const message = buildJourneyMessage(journey({ survey2: true }), {
+      kind: "survey_completed",
+      questionCount: 59,
+    });
+    expect(message.text).toContain("59 of 61 questions");
+  });
+
   it("renders one section, with Marcus's lines in his order", () => {
     const message = buildJourneyMessage(
       journey({

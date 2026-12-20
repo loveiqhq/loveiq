@@ -11,7 +11,7 @@ import {
   type SetStateAction,
 } from "react";
 
-import { type Grain } from "@features/admin/server/ap/filters";
+import { rangeLabel, type Grain } from "@features/admin/server/ap/filters";
 import { EMPTY, fmt, lowerFirst, tenths } from "@features/admin/server/ap/format";
 import type {
   AdSeenRow,
@@ -32,11 +32,12 @@ import {
   type Assumptions,
 } from "@features/admin/server/ap/traffic-math";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
-import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import { GATE_PICKER_COUNT_FROM_AT } from "@shared/experiments/gatePriceArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 import ApFilterBar from "./ApFilterBar";
 import { ASSESSMENT_A } from "./nav";
+import { SURVEY_2_DAY, SURVEY_2_LAST_DAY } from "./surveyOrders";
 import { exportTables } from "./csv";
 import { Info } from "./field-info";
 import { bucketTitles, IndexHover, periodTitle, PointHover, ROW_HOVER, type TipRow } from "./hover";
@@ -45,6 +46,7 @@ import {
   BlackButton,
   Busy,
   Card,
+  DataTable,
   Eyebrow,
   Failed,
   headWidth,
@@ -100,16 +102,21 @@ import {
 } from "./traffic-view";
 import { useApFilters } from "./useApFilters";
 
-/** The Berlin day the Survey 2.0 test went on: a range ending earlier has no readout to link to. */
-const SURVEY_2_DAY = reportingDay(new Date(SURVEY_2_TEST_START));
+/** The Berlin day the picker test's readout counts from (#1015), as the Payment page reads it. */
+const PICKER_DAY = reportingDay(new Date(GATE_PICKER_COUNT_FROM_AT));
 
 /** In the order the design draws the sections: Cost vs quality last. */
 const SECTIONS = [
   { id: "scorecard", label: "Scorecard" },
+  { id: "channel-trend", label: "Channel trend" },
   { id: "performance", label: "Performance" },
   { id: "leakage", label: "Funnel leakage" },
   { id: "intent", label: "Creatives & intent" },
   { id: "ads-seen", label: "Ads as seen" },
+  { id: "influencers", label: "AI influencers" },
+  { id: "search-ai", label: "Search & AI" },
+  { id: "glossary", label: "Glossary" },
+  { id: "networks", label: "Networks" },
   { id: "cohorts", label: "Cohorts" },
   { id: "experiments", label: "Experiments" },
   { id: "audience", label: "Audience" },
@@ -151,12 +158,17 @@ export default function ApTraffic() {
   const a = useMemo(() => assumptionsOf(inputs), [inputs]);
   const [bd, setBd] = useState<BreakdownKey>("channel");
   const tiles = data ? trafficTiles(data.tiles, a) : [];
-  // The Survey 2.0 test's readout lives on the Survey page, beside its question funnel, for a
-  // range that reaches its switch-on day.
+  // The ended Survey 2.0 test's readout lives on the Survey page, under its question funnel, for
+  // a range that reaches its days.
   const range = new URLSearchParams(params).toString();
   const survey2Href =
-    data && data.range.to >= SURVEY_2_DAY
+    data && data.range.to >= SURVEY_2_DAY && data.range.from <= SURVEY_2_LAST_DAY
       ? `${ASSESSMENT_A}/survey${range ? `?${range}` : ""}#survey2-test`
+      : null;
+  // The Choose your price picker test's readout (#1015) is on the Payment page.
+  const pickerHref =
+    data && data.range.to >= PICKER_DAY
+      ? `${ASSESSMENT_A}/payment${range ? `?${range}` : ""}#picker-test`
       : null;
 
   return (
@@ -178,6 +190,15 @@ export default function ApTraffic() {
                       name: `Performance by ${data.breakdowns[bd].label.toLowerCase()}`,
                       table: perfCsv(data.breakdowns[bd], a),
                     },
+                    ...(data.influencers.blocked || data.influencers.empty
+                      ? []
+                      : [
+                          { name: "AI influencers", table: data.influencers.byInfluencer },
+                          {
+                            name: "AI influencers by platform and placement",
+                            table: data.influencers.byPlacement,
+                          },
+                        ]),
                   ],
                   tiles.map((t) => t.tile)
                 )
@@ -231,8 +252,16 @@ export default function ApTraffic() {
           <Leakage table={data.breakdowns[bd]} a={a} />
           <Intent intent={data.intent} />
           <AdsSeen ads={data.adsSeen} />
+          <Influencers data={data.influencers} />
+          <SearchAi data={data.searchAi} />
+          <Glossary data={data.glossary} />
+          <Networks data={data.networks} />
           <Cohorts cohorts={data.cohorts} />
-          <Experiments experiments={data.experiments} survey2Href={survey2Href} />
+          <Experiments
+            experiments={data.experiments}
+            survey2Href={survey2Href}
+            pickerHref={pickerHref}
+          />
           <Audience dims={data.audience.dims} />
           {/* Last, as the design draws it. */}
           <Quality quality={data.quality} />
@@ -372,8 +401,8 @@ function Attribution({ attr }: { attr: TrafficPayload["attribution"] }) {
           Attribution coverage
         </span>
         <span className="text-[13px] leading-normal text-ap-muted">
-          Share of visitors and purchases we can tie to a source. Paid clicks that arrive without
-          UTM or gclid land in Direct, so every number below depends on this.
+          Share of visitors we can tie to a source. Paid clicks that arrive without UTM or gclid
+          land in Direct, so every number below depends on this.
         </span>
       </div>
       <dl className="m-0 flex flex-wrap gap-6">
@@ -628,6 +657,7 @@ function ChannelTrendSection({ trend }: { trend: ChannelTrend }) {
             />
           </span>
         )}
+        {trend.caption && <span className="text-[11px] text-ap-muted">{trend.caption}</span>}
       </div>
       <div className="flex flex-col gap-9">
         {trend.visitors ? (
@@ -1696,6 +1726,199 @@ function AdsSeen({ ads }: { ads: TrafficPayload["adsSeen"] }) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The AI influencer pilot (Seedlane): its KPI table
+
+function Influencers({ data }: { data: TrafficPayload["influencers"] }) {
+  const [by, setBy] = useState<"influencer" | "placement">("influencer");
+  const table = by === "influencer" ? data.byInfluencer : data.byPlacement;
+  const shown = !data.blocked && !data.empty;
+  return (
+    <Card id="influencers" labelledBy="h-influencers">
+      <SectionHead
+        id="h-influencers"
+        title="AI influencers"
+        description="What each of Seedlane's AI influencers brought, from a click on their link to a payment."
+        right={
+          shown ? (
+            <Pills
+              label="Influencer table view"
+              value={by}
+              onChange={setBy}
+              options={[
+                { value: "influencer", label: "By influencer" },
+                { value: "placement", label: "By platform and placement" },
+              ]}
+            />
+          ) : undefined
+        }
+      />
+      {data.blocked ? (
+        <Why>{data.blocked}</Why>
+      ) : data.empty ? (
+        <Why>
+          No AI influencer traffic yet. Rows appear once people click an influencer&apos;s link.
+        </Why>
+      ) : (
+        <>
+          {table.sample && <NotTracked>Sample split · totals are live</NotTracked>}
+          <DataTable table={table} minWidth={760} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Search & AI, and the glossary
+
+/** A table of a section, or why there is none. */
+function PartTable({
+  title,
+  part,
+  info,
+  minWidth = 460,
+}: {
+  title: string;
+  part: TrafficPayload["searchAi"]["visits"];
+  info?: string;
+  minWidth?: number;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="m-0 text-sm font-bold text-ap-ink">
+        <InfoLabel label={title} info={info ? { k: info } : undefined} />
+      </h3>
+      {part.table ? (
+        part.table.rows.length ? (
+          <DataTable table={part.table} minWidth={minWidth} />
+        ) : (
+          <Why>Nothing to show in this range.</Why>
+        )
+      ) : (
+        <Why>{part.why}</Why>
+      )}
+    </div>
+  );
+}
+
+const perWeek = (n: number | null) =>
+  n === null ? EMPTY : n.toLocaleString("en-US", { maximumFractionDigits: 1 });
+
+function SearchAi({ data }: { data: TrafficPayload["searchAi"] }) {
+  return (
+    <Card id="search-ai" labelledBy="h-search-ai">
+      <SectionHead
+        id="h-search-ai"
+        title="Search & AI"
+        info="traffic.searchAi"
+        description="Where search engines and AI assistants send people, which pages they land on, and which pages AI robots read."
+      />
+      {data.blocked ? (
+        <Why>{data.blocked}</Why>
+      ) : (
+        <>
+          <dl className="m-0 flex flex-wrap gap-x-10 gap-y-3">
+            {[
+              ["AI visits per week", "traffic.aiVisitsWeek", data.kpis.aiVisitsPerWeek],
+              [
+                "AI-robot fetches per week",
+                "traffic.robotFetchesWeek",
+                data.kpis.robotFetchesPerWeek,
+              ],
+            ].map(([label, k, value]) => (
+              <div key={String(k)} className="flex flex-col gap-1">
+                <dt className="text-xs font-bold text-ap-muted">
+                  <InfoLabel label={String(label)} info={{ k: String(k) }} />
+                </dt>
+                <dd className="m-0 text-2xl font-bold text-ap-ink">
+                  {perWeek(value as number | null)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <Note>{data.kpiNote}</Note>
+          <PartTable title="Visits by where they came from" part={data.visits} />
+          <PartTable title="AI visits: landing pages" part={data.landingsAi} />
+          <PartTable title="Search visits: landing pages" part={data.landingsSearch} />
+          <PartTable title="AI-robot fetches per page" part={data.robotPages} minWidth={700} />
+          <PartTable title="AI-robot fetches per robot" part={data.robots} minWidth={700} />
+          <PartTable title="Google searches (Search Console)" part={data.queries} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+function Glossary({ data }: { data: TrafficPayload["glossary"] }) {
+  const shown = !data.blocked && !data.why;
+  return (
+    <Card id="glossary" labelledBy="h-glossary">
+      <SectionHead
+        id="h-glossary"
+        title="Glossary"
+        info="traffic.glossary"
+        description="Visits to the glossary's term pages, and how many of the people who began there started the survey."
+      />
+      {data.blocked || data.why ? (
+        <Why>{data.blocked ?? data.why}</Why>
+      ) : (
+        shown && (
+          <>
+            <PartTable title="By day" part={{ table: data.byDay, why: null }} />
+            <PartTable title="By term" part={{ table: data.byTerm, why: null }} />
+          </>
+        )
+      )}
+    </Card>
+  );
+}
+
+const count = (n: number | null) => (n === null ? EMPTY : n.toLocaleString("en-US"));
+
+function Networks({ data }: { data: TrafficPayload["networks"] }) {
+  const { visits, sessions, perSession } = data.kpis;
+  const figures: Array<[label: string, k: string, value: string]> = [
+    ["Visits (visit log)", "traffic.netVisits", count(visits)],
+    ["Visits (PostHog)", "traffic.netPosthog", count(sessions)],
+    [
+      "Visits per PostHog visit",
+      "traffic.netPosthog",
+      perSession === null
+        ? EMPTY
+        : perSession.toLocaleString("en-US", { maximumFractionDigits: 2 }),
+    ],
+  ];
+  return (
+    <Card id="networks" labelledBy="h-networks">
+      <SectionHead
+        id="h-networks"
+        title="Networks"
+        info="traffic.networks"
+        description="Which networks the visits come from, so cloud servers sending scrapers stand out from people's own internet providers."
+      />
+      {data.blocked ? (
+        <Why>{data.blocked}</Why>
+      ) : (
+        <>
+          <dl className="m-0 flex flex-wrap gap-x-10 gap-y-3">
+            {figures.map(([label, k, value]) => (
+              <div key={label} className="flex flex-col gap-1">
+                <dt className="text-xs font-bold text-ap-muted">
+                  <InfoLabel label={label} info={{ k }} />
+                </dt>
+                <dd className="m-0 text-2xl font-bold text-ap-ink">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {data.note && <Note>{data.note}</Note>}
+          <PartTable title="Visits by network" part={data.byNetwork} minWidth={560} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // Cohorts by acquisition source
 
 const COH_HEADS: Array<{ label: string; info?: string }> = [
@@ -1710,10 +1933,8 @@ const COH_HEADS: Array<{ label: string; info?: string }> = [
   { label: "Refund rate", info: "traffic.cohortRefund" },
 ];
 // As the experiments' columns: room for each heading with its icon ("Repeat assessment").
-const COH_GTC = [
-  "minmax(180px, 1.6fr)",
-  ...COH_HEADS.slice(1).map((h) => `minmax(${Math.max(90, headWidth(h.label, 2))}px, 1fr)`),
-].join(" ");
+const COH_W = COH_HEADS.slice(1).map((h) => Math.max(90, headWidth(h.label, 2)));
+const COH_GTC = ["minmax(180px, 1.6fr)", ...COH_W.map((w) => `minmax(${w}px, 1fr)`)].join(" ");
 
 function Cohorts({ cohorts }: { cohorts: TrafficPayload["cohorts"] }) {
   const rows = cohorts.rows;
@@ -1733,7 +1954,7 @@ function Cohorts({ cohorts }: { cohorts: TrafficPayload["cohorts"] }) {
       ) : rows.length === 0 ? (
         <Why>No new users in this range.</Why>
       ) : (
-        <Wide label="Cohorts by acquisition source" min={980}>
+        <Wide label="Cohorts by acquisition source" min={COH_W.reduce((a, w) => a + w, 180)}>
           <HeadRow gtc={COH_GTC} labels={COH_HEADS} />
           {rows.map((r) => (
             <div
@@ -1783,28 +2004,34 @@ const EXP_HEADS: Array<{ label: string; info?: string }> = [
   { label: "Visitors", info: "traffic.expVisitors" },
   { label: "Start CVR", info: "traffic.expStartCvr" },
   { label: "Submissions", info: "traffic.expSubmissions" },
-  { label: "Payment CVR", info: "traffic.expPaymentCvr" },
-  { label: "Rev. / submission", info: "traffic.expRevPerSub" },
-  { label: "Rev. / visitor", info: "traffic.expRevPerVisitor" },
+  // The verdict before the money, so a narrower screen shows it without scrolling sideways.
   { label: "Lift vs control", info: "traffic.lift" },
   { label: "Chance to beat", info: "traffic.chance" },
   { label: "Confidence", info: "traffic.confidence" },
+  { label: "Payment CVR", info: "traffic.expPaymentCvr" },
+  { label: "Rev. / submission", info: "traffic.expRevPerSub" },
+  { label: "Rev. / visitor", info: "traffic.expRevPerVisitor" },
 ];
 // Each figure column wide enough for its heading with its info icon (two buttons' room), so the
-// icon never slides under the next heading; the test and arm keep the design's widths.
+// icon never slides under the next heading; the test and arm keep the design's widths. The box
+// scrolls sideways from their least widths together, so no column runs past its rows' lines.
+const EXP_W = EXP_HEADS.slice(2).map((h) => Math.max(86, headWidth(h.label, 2)));
 const EXP_GTC = [
   "minmax(190px, 1.7fr)",
   "minmax(130px, 1.2fr)",
-  ...EXP_HEADS.slice(2).map((h) => `minmax(${Math.max(86, headWidth(h.label, 2))}px, 1fr)`),
+  ...EXP_W.map((w) => `minmax(${w}px, 1fr)`),
 ].join(" ");
 
 function Experiments({
   experiments,
   survey2Href,
+  pickerHref,
 }: {
   experiments: TrafficPayload["experiments"];
-  /** The Survey 2.0 test's readout (registry #14), on the Survey page; null before it began. */
+  /** The ended Survey 2.0 test's readout (registry #14), on the Survey page; null outside its days. */
   survey2Href: string | null;
+  /** The picker test's readout (registry #1015), on the Payment page; null before it counts. */
+  pickerHref: string | null;
 }) {
   const arms = experiments.arms;
   return (
@@ -1817,7 +2044,7 @@ function Experiments({
       {arms.length === 0 ? (
         <Why>{experiments.why ?? "No test ran in this range."}</Why>
       ) : (
-        <Wide label="Experiments" min={1260}>
+        <Wide label="Experiments" min={EXP_W.reduce((a, w) => a + w, 190 + 130)}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: EXP_GTC }}>
             {EXP_HEADS.map((h, i) => (
               <span
@@ -1852,9 +2079,6 @@ function Experiments({
                 <Cell text={fmt("count", x.visitors)} />
                 <Cell text={fmt("pct", x.startCvr)} />
                 <Cell text={fmt("count", x.submissions)} />
-                <Cell text={fmt("pct", x.paymentCvr)} />
-                <Cell text={fmt("eur", x.revPerSub, 2)} />
-                <Cell text={fmt("eur", x.revPerVisitor, 4)} />
                 <Cell
                   bold
                   text={
@@ -1880,6 +2104,9 @@ function Experiments({
                   }
                   shade={conf === null ? PLAIN : conf >= 0.95 ? GOOD : conf >= 0.8 ? PLAIN : BAD}
                 />
+                <Cell text={fmt("pct", x.paymentCvr)} />
+                <Cell text={fmt("eur", x.revPerSub, 2)} />
+                <Cell text={fmt("eur", x.revPerVisitor, 4)} />
               </div>
             );
           })}
@@ -1888,15 +2115,29 @@ function Experiments({
       <Note>{experiments.note}</Note>
       {survey2Href && (
         <p className="m-0 text-[13px] leading-relaxed text-ap-body">
-          The Survey 2.0 test (#14) is read on the{" "}
+          The Survey 2.0 test (#14, ended {rangeLabel(SURVEY_2_LAST_DAY, SURVEY_2_LAST_DAY)}) is
+          read on the{" "}
           <a
             href={survey2Href}
             className="font-semibold text-ap-violet underline-offset-2 hover:underline"
           >
             Survey page
           </a>
-          , beside its question funnel: its halves are told apart by the questions each run was
+          , under its question funnel: its halves are told apart by the questions each run was
           asked.
+        </p>
+      )}
+      {pickerHref && (
+        <p className="m-0 text-[13px] leading-relaxed text-ap-body">
+          The Choose your price test (#1015) is read on the{" "}
+          <a
+            href={pickerHref}
+            className="font-semibold text-ap-violet underline-offset-2 hover:underline"
+          >
+            Payment page
+          </a>
+          , beside the pre-unlock figures: its halves are the two pickers readers meet after the
+          survey.
         </p>
       )}
     </Card>

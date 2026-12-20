@@ -8,7 +8,7 @@ Never paste a token into Slack, Notion or a ticket: it opens the guide for whoev
 
 ## Pause it, or switch it on
 
-The `guide_paywall` system flag. Off (production's default): the guide is free and whole, and the
+The `guide_paywall` system flag. Off (also what a missing row reads as): the guide is free and whole, and the
 paywall sends readers to it. On: only buyers read it; anyone else who opens `/mira/guide` is
 sent to its landing page (`/guides/body-confidence`), which sells it (Mark, 8 Dec 2026).
 Non-production deploys always sell it.
@@ -20,11 +20,13 @@ PATCH /api/admin/system-flags   {"key": "guide_paywall", "enabled": true}
 (`docs/runbooks/DISASTER_RECOVERY.md` §3 has the call with its auth.) Buyers keep their access
 either way: the email link and the status page don't read the flag.
 
-Before the first switch on in production: the migration `20261204180000_guide_purchase.sql` is
-applied, and the Stripe webhook endpoint sends `checkout.session.completed`,
-`checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
-`checkout.session.expired`, `charge.refunded` and the `charge.dispute.*` events (pay to start's
-endpoint already does).
+Before the deploy that ships the guide to production: the migrations
+`20261204180000_guide_purchase.sql` and `20261210200000_guide_paywall_flag.sql` are applied, in
+that order. The second seeds the switch ON, so the guide is sold from the deploy's first request
+(without the row, production reads OFF: the guide free and whole). The Stripe webhook endpoint
+sends `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded` and the
+`charge.dispute.*` events (pay to start's endpoint already does).
 
 ## Change the price
 

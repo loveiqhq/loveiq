@@ -14,8 +14,9 @@ export const maxDuration = 75;
 
 /**
  * Coach studio, "Test in chat" (board 09): one reply from the settings on screen, saved or not,
- * for editors. POST { config, turns: [{ role, content }] } → { reply }. Nothing is stored or
- * counted: it is the team trying settings out, never a person's chat.
+ * for editors. POST { config, turns: [{ role, content }] } → { reply }. Nothing is stored: it is
+ * the team trying settings out, never a person's chat. Its tokens still count toward Mira's
+ * monthly AI spend, as every reply's do.
  */
 const BODY = z.object({
   config: CoachConfigSchema,

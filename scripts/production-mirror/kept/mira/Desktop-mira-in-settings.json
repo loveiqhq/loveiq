@@ -1,0 +1,32 @@
+{
+  "id": "mira-in-settings",
+  "device": "desktop",
+  "canvas": "mira",
+  "group": "Signed in · copied from staging (same code as live)",
+  "title": "Mira · Signed in · Settings",
+  "note": "",
+  "order": 421,
+  "path": "/mira/settings",
+  "mode": "page",
+  "capturedAt": "2026-12-12T22:18:05.561Z",
+  "release": "e6c8a7c6e",
+  "width": 1440,
+  "viewportHeight": 900,
+  "fullHeight": 4413,
+  "scrollY": 0,
+  "dpr": 1,
+  "parts": [
+    {
+      "file": "Desktop-mira-in-settings.dc.html",
+      "offset": 0,
+      "height": 4413,
+      "title": "Mira · Signed in · Settings · Desktop"
+    }
+  ],
+  "css": ["aff5fd734bbccc75.css", "08e7fffbff7b1835.css"],
+  "warnings": ["shadow root in <next-route-announcer> (light DOM kept)"],
+  "writesStubbed": [],
+  "escaped": [],
+  "aborted": [],
+  "apiGets": ["/api/mira/me", "/api/mira/reviews/mine", "/api/mira/security"]
+}

@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type MouseEvent,
@@ -14,6 +15,7 @@ import {
   useGuideCheckout,
   type GuideCheckoutState,
 } from "@features/guide-purchase/ui/useGuideCheckout";
+import { trackGuide } from "@features/guides/ui/track";
 
 /** A buy button on this page: the offer card's, or a link above or below the offer. */
 export type BuyButton = "card" | "link";
@@ -42,11 +44,13 @@ export function LandingCheckoutProvider({
 }) {
   const { start, state } = useGuideCheckout({ guide: BODY_CONFIDENCE_GUIDE, priceCents });
   const [from, setFrom] = useState<BuyButton | null>(null);
+  // The landing page shown, once a load (features/guides/events.ts).
+  useEffect(() => trackGuide("landing_view"), []);
   const open = useCallback(
     (button: BuyButton) => {
       setFrom(button);
       // The hook's places are the paywall's; on this page every failure shows at the card.
-      void start("card");
+      void start("card", `landing-${button}`);
     },
     [start]
   );

@@ -196,8 +196,10 @@ const UpsellScreen: FC<UpsellScreenProps> = ({
       suspended={paused}
     >
       {/* The question page's top row, where a phone has it: 12px down, 18.4px in. The band is
-          the board's 56px, so the heading starts on its 76px line. */}
-      <div className="h-14 flex-none px-[18.4px] pt-3 sm:px-[60px]">
+          the board's 56px, so the heading starts on its 76px line. At least 56px: on a 320px
+          phone the pills wrap onto two lines, as on question 31, and the band grows with them
+          rather than putting Pause over the heading. */}
+      <div className="min-h-14 flex-none px-[18.4px] pt-3 sm:px-[60px]">
         <SurveyControls
           onPause={onPause}
           autoAdvance={autoAdvance}

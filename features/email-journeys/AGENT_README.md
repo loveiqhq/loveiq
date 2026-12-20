@@ -1,8 +1,8 @@
 # features/email-journeys/
 
 The reworked emails, phase 1 (Mark's "Email overview" canvas; the plan agreed in #all-loveiq on
-6 Nov 2026). Every email has its own switch in `system_flags`, all off until its trial send is
-approved: off, today's email goes out (or none, for a new one).
+6 Nov 2026). Every email has its own switch in `system_flags`, each off until its trial send was
+approved; all thirteen are on since 18 Nov 2026. Off, today's email goes out (or none, for a new one).
 
 | Code | Email                                    | Sent by                                       | Switch                |
 | ---- | ---------------------------------------- | --------------------------------------------- | --------------------- |
@@ -72,8 +72,10 @@ switches off until their trials are approved. All five are sent by `app/api/cron
   readers it would go to, so a reader held out of one still gets the others. Their row reads
   `held`, nothing is sent, and it stays that way. I3 You choose the price has none ("no gift, no
   holdout"). The readout, per email: readers with a `held` row against those with a `sent` one,
-  on the Core Archetype bought (I4) or the full report (U2, U3, U5), counted from `claimed_at`.
-- **The I3 gift test (80/20) is untouched**: the holdout never gets I4, and I2 goes to both arms.
+  on the Core Archetype bought (I4) or the full report (U2, U3, U5), counted from `claimed_at`:
+  AP › Emails › "Sent vs. kept back" (`features/admin/server/ap/email-holdout.ts`).
+- **The I3 gift test (80/20) was left as it was** until it ended on 7 Dec 2026: its holdout never got
+  I4, and I2 went to both arms. Since then every reader the gate stopped gets the gift.
 - Each email's links carry `utm_campaign` = its stage (or its existing tag for a redesign), so
   #incoming-surveys names it under "Came back by email"; its `template` tag (the stage) counts it
   on AP-Analytics' All emails by template; `stage` + `sub` tags keep its send,
@@ -94,8 +96,8 @@ switches off until their trials are approved. All five are sent by `app/api/cron
 3. The 14-day "every cent back" line (I1, I2, U1, I3) agrees with section 5 of the terms (Fatih
    flagged the clash on 5 Nov).
 4. Its KPI shows on AP-Analytics (the Emails page from Marcus's design).
-5. I4, U2, U3 and U5: the holdout's readout (held against sent) shows on AP-Analytics too, and
-   the test has its row in the Test Repository.
+5. I4, U2, U3 and U5: the holdout has its row in the Test Repository. Its readout is on
+   AP-Analytics already (Emails › "Sent vs. kept back"), empty until the email's first send.
 
 Tests: `tests/emails.test.ts` (every email), `tests/journeys.test.ts` (eight days, hour by hour),
 `tests/holdout.test.ts` (the holdout's draw).

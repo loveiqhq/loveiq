@@ -19,7 +19,7 @@ export type NewsletterKey = (typeof NEWSLETTERS)[number]["key"];
 export type SeriesStep = 1 | 2 | 3 | 4 | 5 | 6;
 
 /** What an email is sent for, read the way AP-Analytics reads every email's goal. */
-export type SeriesGoal = "open_report" | "buy_full" | null;
+export type SeriesGoal = "open_report" | "buy_full" | "buy_guide" | null;
 
 export interface SeriesEmail {
   step: SeriesStep;
@@ -57,7 +57,7 @@ export const SERIES: readonly SeriesEmail[] = [
     stage: "nl_loveiq_4",
     flag: "email_nl_4",
     name: "Email 4 · Body Confidence Guide",
-    goal: null,
+    goal: "buy_guide",
     oneOff: true,
   },
   {

@@ -2,6 +2,7 @@
  * Survey 2.0's expert question (17004; Mark's board "Q-new-expert", placed on 24 Nov 2026 right
  * after the price question): would the reader like a free talk with one of our experts? On a Yes
  * the board asks for the phone number the expert calls (Marcus): a country code and the number.
+ * Retired at the sync of 16 Dec 2026 (HIDDEN_QIDS): only a run that had answered it still shows it.
  *
  * The number travels as the question's text box, the way an "Other" box's words do: under
  * `17004_other`, which submit_survey files as the Yes answer's answer_text. The server keeps it

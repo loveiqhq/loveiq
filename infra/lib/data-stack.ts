@@ -129,12 +129,15 @@ export class DataStack extends Stack {
       lt,
       "under 4 GiB of storage left (autoscaling should have grown it)"
     );
+    // A 1 GiB instance (staging's t4g.micro) keeps ~100 MiB free in normal use: at 10% it flapped 40 times on
+    // 4-5 Dec 2026 with swap steady. 5% (51 MiB) still catches a real squeeze there; bigger instances keep 10%.
+    const lowMemoryShare = memoryMiB <= 1024 ? 0.05 : 0.1;
     alarm(
       "LowMemory",
       this.db.metricFreeableMemory({ period: Duration.minutes(5) }),
-      memoryMiB * 0.1 * 1024 ** 2,
+      memoryMiB * lowMemoryShare * 1024 ** 2,
       lt,
-      "under 10% of memory free"
+      `under ${lowMemoryShare * 100}% of memory free`
     );
     alarm(
       "CpuHigh",

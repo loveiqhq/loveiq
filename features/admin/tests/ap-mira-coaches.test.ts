@@ -22,7 +22,7 @@ import {
 } from "@features/admin/server/ap/mira";
 import { __resetStaffEmailRegexForTests } from "@shared/env/staff-email";
 
-/** AP › Mira's "Coaches & picks" card (22 Nov 2026): demand per coach, the finder, picks, the guide. */
+/** AP › Mira's "Coaches & picks" card (22 Nov 2026): demand per coach, the finder and picks. */
 
 const TODAY = "2026-12-20";
 type Who = { anon?: string; user?: string };
@@ -63,7 +63,6 @@ const card = (d: MiraData, from = "2026-11-22", to = "2026-11-30") =>
 
 const lea = { user: "u1" };
 const max = { user: "u2" };
-const visitor = { anon: "visitor-browser-1234" };
 const sam = { user: "t1" };
 
 beforeEach(() => {
@@ -94,12 +93,6 @@ describe("Coaches & picks on AP › Mira", () => {
     ev("picks_shown", lea, "2026-11-26T08:00:00Z", { detail: "chats" }),
     ev("picks_shown", max, "2026-11-26T09:00:00Z", { detail: "start" }),
     ev("pick_clicked", lea, "2026-11-26T08:01:00Z", { detail: "practice-3" }),
-    // The guide, anonymous: opened from practice 3, then a chat started 2 minutes later.
-    ev("guide_ask", visitor, "2026-11-27T20:00:00Z", { detail: "3" }),
-    ev("chat_started", visitor, "2026-11-27T20:02:00Z", { detail: "-1" }),
-    ev("guide_ask", max, "2026-11-27T21:00:00Z", { detail: "3" }),
-    ev("guide_ask", lea, "2026-11-28T09:00:00Z", { detail: "6" }),
-    ev("chat_started", lea, "2026-11-28T10:30:00Z", { detail: "-1" }),
     ev("search_empty", lea, "2026-11-28T09:30:00Z", { detail: "home" }),
     ev("search_empty", max, "2026-11-28T09:40:00Z", { detail: "roster" }),
     // The team: a staff address and a team browser, left out like everywhere on the page.
@@ -138,12 +131,10 @@ describe("Coaches & picks on AP › Mira", () => {
     expect(k.emptySearches).toEqual({ home: 1, roster: 1 });
   });
 
-  it("counts “Ask Mira about this” per practice, and the chats it started within 30 minutes", () => {
-    const k = card(data(USERS, EVENTS));
-    const p = (n: number) => k.guide.find((g) => g.practice === n);
-    expect(k.guide).toHaveLength(7);
-    expect(p(3)).toMatchObject({ name: "What my body does for me", opened: 2, started: 1 });
-    expect(p(6)).toMatchObject({ opened: 1, started: 0 });
+  // The guide rebuilt on 2 Dec 2026 has no "Ask Mira about this" link, and production never
+  // logged one: the card has no row for it, and the page doesn't ask for it.
+  it("has no “Ask Mira about this” per practice any more", () => {
+    expect(card(data(USERS, EVENTS))).not.toHaveProperty("guide");
   });
 
   it("asks mira_ap_events for the card's events", async () => {
@@ -158,10 +149,10 @@ describe("Coaches & picks on AP › Mira", () => {
       "finder_done",
       "picks_shown",
       "pick_clicked",
-      "guide_ask",
       "search_empty",
     ]) {
       expect(names).toContain(n);
     }
+    expect(names).not.toContain("guide_ask");
   });
 });

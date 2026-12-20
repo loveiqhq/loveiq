@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { gtagQueueSettled, trackReportPurchase } from "@features/analytics/client";
+import { trackGuide } from "@features/guides/ui/track";
 import { GUIDE_STATUS_API, type GuideStatusResponse } from "@features/guide-purchase/logic/api";
 import {
   GUIDE_JOURNEY,
@@ -128,6 +129,7 @@ export function GuideCheckoutStatus() {
       if (!ok || !body || !("state" in body)) {
         errors += 1;
         if (errors < MAX_ERRORS) return again();
+        trackGuide("checkout_status", "error");
         return setView(message(STATUS_COPY.error, false));
       }
 
@@ -135,6 +137,7 @@ export function GuideCheckoutStatus() {
         case "paid":
           if (reportedPurchase.current !== body.purchase.transaction_id) {
             reportedPurchase.current = body.purchase.transaction_id;
+            trackGuide("checkout_status", "paid");
             trackReportPurchase({ ...body.purchase, journey: GUIDE_JOURNEY });
           }
           setView({ kind: "complete" });
@@ -151,6 +154,7 @@ export function GuideCheckoutStatus() {
           polls += 1;
           if (body.state === "processing") setView({ kind: "received" });
           if (polls < MAX_POLLS) return again();
+          trackGuide("checkout_status", body.state === "processing" ? "slow" : "failed");
           return setView(
             body.state === "processing"
               ? message(STATUS_COPY.slow, false)
@@ -158,12 +162,16 @@ export function GuideCheckoutStatus() {
           );
         case "expired":
         case "failed":
+          trackGuide("checkout_status", body.state);
           return setView(message(STATUS_COPY.failed));
         case "refunded":
+          trackGuide("checkout_status", "refunded");
           return setView(message(STATUS_COPY.refunded));
         case "unavailable":
+          trackGuide("checkout_status", "unavailable");
           return setView(message(body.message));
         default:
+          trackGuide("checkout_status", "unknown");
           return setView(message(STATUS_COPY.unknown));
       }
     }

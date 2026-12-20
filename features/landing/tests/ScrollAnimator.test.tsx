@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ScrollAnimator from "@features/landing/ui/ScrollAnimator";
@@ -96,5 +98,24 @@ describe("ScrollAnimator", () => {
     page();
     expect(screen.getByTestId("first").classList.contains("animate")).toBe(true);
     expect(screen.getByTestId("second").classList.contains("animate")).toBe(true);
+  });
+
+  // Where no script runs at all (a browser with JavaScript off), ScrollAnimator never adds
+  // `.animate`. The stylesheet shows every reveal then, on every page (e2e/home-no-js.spec.ts
+  // checks it in browsers with JavaScript off).
+  it("leaves nothing hidden where no script runs", () => {
+    const css = readFileSync(join(process.cwd(), "app/globals.css"), "utf8");
+    expect(css).toMatch(
+      /@media \(scripting: none\) \{\s*\.animate-on-scroll \{\s*opacity: 1;\s*transform: none;/
+    );
+  });
+
+  // The white page's arousal curve (WFindOut) draws itself once its card has `.animate`. Where
+  // no script runs, it shows its end state, as under reduced motion, not an empty chart.
+  it("draws the arousal curve where no script runs", () => {
+    const css = readFileSync(join(process.cwd(), "app/globals.css"), "utf8");
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\), \(scripting: none\) \{\s*\.w-draw-line \{\s*stroke-dashoffset: 0;/
+    );
   });
 });

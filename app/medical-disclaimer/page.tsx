@@ -1,17 +1,14 @@
 import type { Metadata } from "next";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
+import { pageMetadata } from "@shared/seo/page-metadata";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
-
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/medical-disclaimer",
   title: "Medical & Psychological Disclaimer | LoveIQ",
   description:
     "LoveIQ Medical and Psychological Disclaimer - Important information about our services.",
-  alternates: {
-    canonical: `${siteUrl}/medical-disclaimer`,
-  },
-};
+});
 
 export default function MedicalDisclaimerPage() {
   return (

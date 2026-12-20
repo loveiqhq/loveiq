@@ -299,7 +299,8 @@ describe("the Home card", () => {
     render(<JournalCard />);
     const remind = await screen.findByRole("switch", { name: /Remind me daily/ });
     fireEvent.click(remind);
-    await waitFor(() => expect(remind).toHaveAttribute("aria-checked", "true"));
+    // Up to 5 s: under the full suite's load the switch has taken past waitFor's default 1 s.
+    await waitFor(() => expect(remind).toHaveAttribute("aria-checked", "true"), { timeout: 5000 });
     expect(sent("PATCH").map((p) => p.body)).toEqual([{ reminderTime: "20:00" }]);
     expect(await screen.findByText(/Daily reminder on, at 20:00 your time/)).toBeInTheDocument();
 

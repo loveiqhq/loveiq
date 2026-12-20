@@ -25,7 +25,7 @@ import {
   guideCompareRange,
   type Benchmark,
 } from "@features/admin/server/ap/survey-page";
-import { readSurvey2 } from "@features/admin/server/ap/survey2-test";
+import { readSurvey2Test } from "@features/admin/server/ap/survey2-test";
 import { addDays } from "@features/admin/server/dropoff-weekly";
 import { enabledSurveySheets } from "@features/survey/server/sheetSwitches";
 import { reportingDay } from "@shared/time/reporting-day";
@@ -90,18 +90,22 @@ export async function GET(request: Request) {
       fetchGuideFacts(filters.from, filters.to),
       cmp && !beforeData(cmp) ? fetchGuideFacts(cmp.from, cmp.to) : Promise.resolve(null),
       fetchGuideAllSince(),
-      // The Survey 2.0 test's finishers: their version, opt-in, price-test half and expert answer.
-      readSurvey2(filters.from, filters.to),
+      // The Survey 2.0 test from its switch-on to its end, or the range's when that is sooner,
+      // whatever the range's start: its runs, its finishers (their version, opt-in, price-test
+      // half and expert answer).
+      readSurvey2Test(filters, scope),
     ]);
     // Once the range reaches the day every run began to see the guide, its tiles read the intro
     // wizard's figures from as many days just before that day (null: not needed, or unreadable).
     const compare = guideCompareRange(filters, guideAllSince);
     const beforeAll = compare
       ? await Promise.all([
-          fetchFactsFor(compare.from, compare.to, filters),
+          fetchFacts(compare.from, compare.to),
           fetchGuideFacts(compare.from, compare.to),
         ]).then(
-          ([f, g]) => ({ intro: f.intro, guide: g }),
+          // Unread guide records (null) would leave the guide's visitors in the intro's rows, so
+          // no figures then rather than wrong ones.
+          ([f, g]) => (g === null ? null : { intro: f.intro, guide: g }),
           (err: unknown) => {
             logger.warn({ err }, "AP survey: the intro wizard's days before the guide's switch-on");
             return null;

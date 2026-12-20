@@ -36,6 +36,7 @@ import {
   type SurveySheetId,
 } from "@features/survey/surveySheets";
 import { sheetTipRows, timeDropChart } from "@features/admin/ui/ap/SurveyTimeDrop";
+import { SURVEY_2_TEST_END } from "@shared/experiments/questionOrderArm";
 
 const TEAM_VISIT = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 
@@ -119,7 +120,8 @@ describe("what PostHog saw of the sheets", () => {
     expect(Object.keys(r.value.survey.bySheet)).toEqual(["halfway"]);
     expect(r.value.test.all.saw).toBe(54);
     expect(r.value.survey.all.saw).toBe(29);
-    const [query, cap] = mockHogql.mock.calls[0]!;
+    // The first read of a run also asks which visits opened AP-Analytics (the team): skip it.
+    const [query, cap] = mockHogql.mock.calls.find(([q]) => !String(q).includes("/admin/ap%"))!;
     // Runs begun in the range (a person's first survey event, 30 days back), Berlin days; the
     // sheets' closes read a day past it; the team's people left out of both.
     expect(query).toContain("toDateTime('2026-11-16 23:00:00', 'UTC') - INTERVAL 30 DAY");
@@ -392,7 +394,7 @@ describe("the sheets in Survey 2.0's runs", () => {
     expect(query.indexOf("'survey2'")).toBeLessThan(query.indexOf("'test'"));
   });
 
-  it("reads the Survey 2.0 test's Control apart: the new order's runs begun from its switch-on", async () => {
+  it("reads the Survey 2.0 test's Control apart: the new order's runs begun from its switch-on to its end", async () => {
     mockHogql.mockResolvedValue({
       ok: true,
       cut: false,
@@ -410,7 +412,7 @@ describe("the sheets in Survey 2.0's runs", () => {
     expect(r.value.test.bySheet.halfway?.saw).toBe(34);
     const [query] = mockHogql.mock.calls[0]!;
     expect(query.replace(/\s+/g, " ")).toContain(
-      "FROM seen WHERE run_order = 'test' AND began >= toDateTime('2026-11-28 17:01:45', 'UTC')"
+      `FROM seen WHERE run_order = 'test' AND began >= toDateTime('2026-11-28 17:01:45', 'UTC') AND began < toDateTime('${SURVEY_2_TEST_END.slice(0, 19).replace("T", " ")}', 'UTC')`
     );
     // HogQL reads a SELECT alias in WHERE before the column: `'control2' AS run_order` made
     // `run_order = 'test'` false for every row, so the Control's sheets read 0 (live, 28 Nov 2026).

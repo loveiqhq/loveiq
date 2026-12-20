@@ -104,9 +104,11 @@ interface GateChoosePriceCardProps {
  * picker's (logic/choosePrice.ts): today's EUR 1.99 if money is tight, 6.99 recommended, 19.99,
  * or Marcus's EUR 6.99 most fair, 3.99 if the money is tight, 19.99, EUR 6.99 picked as the page
  * opens on both. The fourth is the reader's own amount, drawn as a price tile since 9 Dec 2026
- * (boards "copy 3" and "copy 4"): a field that reads "€ 0.00" over "Or set your own", the round
- * mark top right. The tiles are radios, so arrows move between them as in any radio group; the
- * own amount's field picks its tile as it is focused. An own amount of EUR 0 is no error: its
+ * (boards "copy 3" and "copy 4"): a field that reads "€ –.––" over "Or set your own", the round
+ * mark top right, and under the four "€0 is a valid price too." (Fatih's hotfix of 19 Dec 2026,
+ * which also put the dashes where "0.00" stood), which the field also says to a screen reader.
+ * The tiles are radios, so arrows move between them as in any radio group; the own amount's
+ * field picks its tile as it is focused. An own amount of EUR 0 is no error: its
  * button opens the "Are you sure?" sheet (GateZeroConfirm).
  */
 export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
@@ -120,6 +122,7 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
 }) => {
   const name = useId();
   const hintId = useId();
+  const zeroNoteId = useId();
   const busy = state.status === "redirecting";
   const failed = state.status === "error" && state.place === "card" ? state.message : null;
   const custom = choice.option === "custom";
@@ -206,7 +209,7 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
               placeholder={copy.ownPlaceholder}
               aria-label={copy.ownAria}
               aria-invalid={outOfRange || undefined}
-              aria-describedby={outOfRange ? hintId : undefined}
+              aria-describedby={outOfRange ? `${hintId} ${zeroNoteId}` : zeroNoteId}
               value={choice.amountText}
               onFocus={() => {
                 if (!custom) pick("custom");
@@ -237,6 +240,9 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
           {copy.ownRange(CHOOSE_PRICE_CUSTOM_MIN_CENTS, CHOOSE_PRICE_CUSTOM_MAX_CENTS)}
         </p>
       ) : null}
+      <p id={zeroNoteId} className="iug-choose__zero-note">
+        {copy.zeroNote}
+      </p>
 
       <button
         type="button"

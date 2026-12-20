@@ -228,7 +228,7 @@ const runsText = (runs: readonly Report3Run[]) => runs.map((r) => r.text).join("
 /** The two cards' colours, flattened from the report's tints for mail apps without rgba. */
 const CARD_TONES = {
   brakes: {
-    label: "WHAT BRAKES YOU",
+    label: "What brakes you",
     mark: "&minus;",
     noun: ["brake", "brakes"],
     ink: "#c2542f",
@@ -241,7 +241,7 @@ const CARD_TONES = {
     rowRule: "#f6e7e2",
   },
   accelerators: {
-    label: "WHAT ACCELERATES YOU",
+    label: "What accelerates you",
     mark: "+",
     noun: ["accelerator", "accelerators"],
     ink: "#2e7d5b",
@@ -274,7 +274,7 @@ function triggerCard(kind: keyof typeof CARD_TONES, card: TeaserCard, lock: stri
   <tr><td bgcolor="${t.headBg}" style="background-color:${t.headBg}; border-bottom:1px solid ${t.headRule}; border-radius:20px 20px 0 0; padding:14px 16px;">
     <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
       <td width="26" height="26" align="center" valign="middle" style="width:26px; height:26px; background-color:${t.markBg}; border:1px solid ${t.markBorder}; border-radius:9px; font-family:${SANS}; font-size:16px; line-height:16px; font-weight:700; color:${t.ink};">${t.mark}</td>
-      <td style="padding-left:11px; font-family:${SANS}; font-size:12px; line-height:19px; font-weight:800; letter-spacing:1.56px; color:${t.ink};">${t.label}</td>
+      <td style="padding-left:11px; font-family:${SANS}; font-size:12px; line-height:19px; font-weight:800; color:${t.ink};">${t.label}</td>
     </tr></table>
   </td></tr>
   <tr><td style="padding:2px 16px 14px;">
@@ -292,14 +292,14 @@ function triggerCard(kind: keyof typeof CARD_TONES, card: TeaserCard, lock: stri
 function excerpt(teaser: ChapterTeaser, link: string, siteUrl: string): string {
   const number = teaser.part.replace(/^Part\s*/i, "");
   const minutes = teaser.readingMinutes
-    ? `<div style="font-family:${SANS}; font-size:11px; line-height:14px; font-weight:300; color:#2e7d5b;">Reading time: <span style="font-weight:700; text-transform:uppercase;">~${teaser.readingMinutes} min.</span></div>
+    ? `<div style="font-family:${SANS}; font-size:11px; line-height:14px; font-weight:300; color:#2e7d5b;">Reading time: <span style="font-weight:700;">~${teaser.readingMinutes} min.</span></div>
 <div style="height:8px; line-height:8px; font-size:0;">&nbsp;</div>`
     : "";
   const gap = (px: number) =>
     `<div style="height:${px}px; line-height:${px}px; font-size:0;">&nbsp;</div>`;
   return row(`
 <div style="text-align:center; padding:6px 0 26px;">
-  <div style="font-family:${SANS}; font-size:14px; line-height:19px; font-weight:600; letter-spacing:1.85px; text-transform:uppercase; color:${C.linkViolet};">Part&nbsp;<span style="font-family:${SERIF}; font-size:15px; font-weight:700; letter-spacing:0; ${gradientTextStyle("#e88c8c", "linear-gradient(160deg,#fb683e 0%,#e88c8c 30%,#ac88ed 100%)")}">${e(number)}</span></div>
+  <div style="font-family:${SANS}; font-size:14px; line-height:19px; font-weight:600; color:${C.linkViolet};">Part&nbsp;<span style="font-family:${SERIF}; font-size:15px; font-weight:700; letter-spacing:0; ${gradientTextStyle("#e88c8c", "linear-gradient(160deg,#fb683e 0%,#e88c8c 30%,#ac88ed 100%)")}">${e(number)}</span></div>
   ${gap(10)}
   <div style="font-family:${SERIF}; font-size:30px; line-height:34px; font-weight:400; letter-spacing:-0.47px; color:#191a1b;">${e(teaser.partLabel)}</div>
 </div>

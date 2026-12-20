@@ -126,7 +126,10 @@ export function GuideHeader({
               <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
             </svg>
             <span className="max-[640px]:hidden">{copy.contents}</span>
-            <span className="hidden max-[640px]:inline">{copy.contentsShort}</span>
+            {/* Under 360px (an iPhone SE, 200% zoom) the bar has room for the icon only. */}
+            <span className="hidden max-[640px]:inline max-[360px]:sr-only">
+              {copy.contentsShort}
+            </span>
             <svg
               aria-hidden="true"
               width="14"

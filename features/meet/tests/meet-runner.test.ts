@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import type { Meeting } from "@features/meet/server/calendar";
+import { toJoin, selfTestStatus } from "@features/meet/server/runner";
+
+const meeting = (o: Partial<Meeting> = {}): Meeting => ({
+  uid: "u1",
+  start: new Date("2026-12-15T09:00:00Z"),
+  end: new Date("2026-12-15T09:30:00Z"),
+  summary: "Pricing sync",
+  description: "",
+  meetUrl: "https://meet.google.com/abc-defg-hij",
+  organizer: "host@loveiq.org",
+  attendees: [
+    { email: "host@loveiq.org", status: "ACCEPTED" },
+    { email: "teamwork@loveiq.org", status: "ACCEPTED" },
+  ],
+  ...o,
+});
+const CFG = {
+  organizers: ["host@loveiq.org"],
+  companyDomains: ["loveiq.org", "appliedpsychometrics.org"],
+};
+const at = (iso: string) => new Date(iso);
+
+describe("meet runner: which calendar meetings to join", () => {
+  it("joins from a minute before the start until the end, once, with the title as the topic", () => {
+    expect(toJoin([meeting()], at("2026-12-15T08:58:00Z"), new Set(), CFG)).toEqual([]);
+    const [j] = toJoin([meeting()], at("2026-12-15T08:59:30Z"), new Set(), CFG);
+    expect(j!.args).toEqual([
+      "https://meet.google.com/abc-defg-hij",
+      "--topic",
+      "Pricing sync",
+      "--ends-at",
+      "2026-12-15T09:30:00.000Z",
+    ]);
+    expect(toJoin([meeting()], at("2026-12-15T09:10:00Z"), new Set([j!.key]), CFG)).toEqual([]);
+    expect(toJoin([meeting()], at("2026-12-15T09:30:00Z"), new Set(), CFG)).toEqual([]);
+  });
+
+  it("only joins meetings an allowed organiser set up", () => {
+    const now = at("2026-12-15T09:00:00Z");
+    expect(toJoin([meeting({ organizer: "colleague@loveiq.org" })], now, new Set(), CFG)).toEqual(
+      []
+    );
+    expect(
+      toJoin([meeting({ organizer: "colleague@loveiq.org" })], now, new Set(), {
+        ...CFG,
+        organizers: [],
+      })
+    ).toHaveLength(1);
+  });
+
+  it("follows the invite: 'jarvis: off' keeps it out, 'jarvis: quiet' sets the mode", () => {
+    const now = at("2026-12-15T09:00:00Z");
+    expect(toJoin([meeting({ description: "Agenda\njarvis: off" })], now, new Set(), CFG)).toEqual(
+      []
+    );
+    expect(
+      toJoin([meeting({ description: "Jarvis: quiet" })], now, new Set(), CFG)[0]!.args
+    ).toContain("quiet");
+  });
+
+  it("marks a call with anyone outside the company, but not room calendars", () => {
+    const now = at("2026-12-15T09:00:00Z");
+    const room = { email: "c_123@resource.calendar.google.com", status: "ACCEPTED" };
+    const guest = { email: "guest@example.com", status: "ACCEPTED" };
+    expect(
+      toJoin([meeting({ attendees: [...meeting().attendees, room] })], now, new Set(), CFG)[0]!.args
+    ).not.toContain("--outsiders");
+    expect(
+      toJoin([meeting({ attendees: [...meeting().attendees, guest] })], now, new Set(), CFG)[0]!
+        .args
+    ).toContain("--outsiders");
+  });
+});
+
+describe("meet runner: pull requests from calls", () => {
+  it("passes --work when it is on, but never on a call with guests", () => {
+    const now = new Date("2026-12-15T09:00:00Z");
+    const on = { ...CFG, work: true };
+    expect(toJoin([meeting()], now, new Set(), on)[0]!.args).toContain("--work");
+    const guest = { email: "guest@example.com", status: "ACCEPTED" };
+    expect(
+      toJoin([meeting({ attendees: [...meeting().attendees, guest] })], now, new Set(), on)[0]!.args
+    ).not.toContain("--work");
+    expect(toJoin([meeting()], now, new Set(), CFG)[0]!.args).not.toContain("--work");
+  });
+});
+
+describe("meet runner: write-back", () => {
+  it("passes --write-back when it is on, but never on a call with guests", () => {
+    const now = new Date("2026-12-15T09:00:00Z");
+    const on = { ...CFG, writeback: true };
+    expect(toJoin([meeting()], now, new Set(), on)[0]!.args).toContain("--write-back");
+    const guest = { email: "guest@example.com", status: "ACCEPTED" };
+    expect(
+      toJoin([meeting({ attendees: [...meeting().attendees, guest] })], now, new Set(), on)[0]!.args
+    ).not.toContain("--write-back");
+    expect(toJoin([meeting()], now, new Set(), CFG)[0]!.args).not.toContain("--write-back");
+  });
+});
+
+describe("meet runner: the self-tests' results in AP", () => {
+  const run = (
+    suite: "daily" | "full",
+    pass: boolean,
+    at: string,
+    result = pass ? "pass" : "fail: it answered twice"
+  ) => ({ suite, pass, at, result });
+  const now = new Date("2026-12-20T06:30:00Z"); // 07:30 in Berlin
+
+  it("is idle with no results", () => {
+    expect(selfTestStatus([], now)).toEqual({ state: "idle" });
+  });
+
+  it("is stuck for two hours after a failed daily test, which alerts the team once", () => {
+    const s = selfTestStatus([run("daily", false, "2026-12-20T06:00:00Z")], now);
+    expect(s.state).toBe("stuck");
+    expect(s.detail).toBe("Daily self-test failed at 07:00: it answered twice");
+  });
+
+  it("keeps a failed daily test in the detail after that, idle", () => {
+    const later = new Date("2026-12-20T09:30:00Z");
+    expect(selfTestStatus([run("daily", false, "2026-12-20T06:00:00Z")], later)).toEqual({
+      state: "idle",
+      detail: "Daily self-test failed at 07:00: it answered twice",
+    });
+  });
+
+  it("shows a failed nightly full test without calling the bot stuck", () => {
+    const s = selfTestStatus(
+      [
+        run(
+          "full",
+          false,
+          "2026-12-20T02:30:00Z",
+          "fail: full suite (it stopped when talked over)"
+        ),
+        run("daily", true, "2026-12-20T06:00:00Z"),
+      ],
+      now
+    );
+    expect(s).toEqual({
+      state: "idle",
+      detail: "Nightly full self-test failed at 03:30: full suite (it stopped when talked over)",
+    });
+  });
+
+  it("forgets a failure after a day, or once the same test passes again", () => {
+    expect(selfTestStatus([run("daily", false, "2026-12-18T06:00:00Z")], now)).toEqual({
+      state: "idle",
+    });
+    expect(
+      selfTestStatus(
+        [run("daily", false, "2026-12-19T06:00:00Z"), run("daily", true, "2026-12-20T06:00:00Z")],
+        now
+      )
+    ).toEqual({ state: "idle" });
+  });
+});

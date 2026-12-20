@@ -141,7 +141,7 @@
 | Task                   | Files                                          |
 | ---------------------- | ---------------------------------------------- |
 | About page composition | `features/about/ui/AboutPage.tsx`              |
-| About navigation       | `features/about/ui/AboutNavSection.tsx`        |
+| About navigation       | `features/landing/ui/white/WNavSection.tsx`    |
 | About hero             | `features/about/ui/HeroSection.tsx`            |
 | Challenge & Vision     | `features/about/ui/ChallengeVisionSection.tsx` |
 | Solution               | `features/about/ui/SolutionSection.tsx`        |
@@ -293,7 +293,7 @@
 | Staging login gate     | `features/staging/ui/StagingLoginForm.tsx`, `app/api/staging-login/route.ts`        |
 | 404 page               | `features/not-found/ui/NotFoundPage.tsx`                                            |
 | Trust Zone page        | `features/trust-zone/ui/TrustZonePage.tsx`                                          |
-| Legal page navigation  | `features/legal/ui/LegalNavSection.tsx`                                             |
+| Legal page navigation  | `features/landing/ui/white/WNavSection.tsx`                                         |
 | Analytics helpers      | `features/analytics/client.ts`                                                      |
 | Structured logging     | `shared/observability/logger.ts`                                                    |
 | Circuit breaker        | `shared/http/circuit-breaker.ts`                                                    |

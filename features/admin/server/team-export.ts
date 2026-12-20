@@ -136,6 +136,8 @@ const PERSONAL_IN: Record<string, string[]> = {
   // Seedlane's own notes on a short link, keyed as it likes: they can name the person a DM
   // went to, and their keys are not ours to list.
   short_link: ["meta"],
+  // A guide buyer's bearer token (gde_…), the key to their paid guide.
+  guide_purchase: ["token"],
 };
 /**
  * Keys inside JSON values that hold a credential, an address, a name or an answer, written
@@ -252,8 +254,10 @@ const PERSONAL_PATHS = new Set(["analytics_event.metadata.answer_text"]);
 const NOT_PERSONAL_PATHS = new Set([
   // The page an automated persona walk was on: the walks are our own tests, not people.
   "ux_walk_record.events.props.location",
+  // The Funding Radar's own lines of business ("Mira AI coach"), in a scout run's write-up.
+  "funding_run.counts.writeup.lines.name",
 ]);
-/** A column that names a thing in these tables and nothing personal. */
+/** A column in these tables that holds nothing personal: a thing's name, a public page, a place. */
 const NOT_PERSONAL_IN: Record<string, string[]> = {
   admin_experiment: ["name"],
   admin_export_preset: ["name"],
@@ -263,6 +267,16 @@ const NOT_PERSONAL_IN: Record<string, string[]> = {
   digest_recommendation_history: ["message", "fingerprint"],
   // The country someone lives in (82 values), as the country answer the copy keeps.
   user_profile: ["location_primary"],
+  // Which journey email (what_199_opens…), and the email service's id for one message.
+  email_journey_send: ["email_key"],
+  resend_webhook_event: ["message_id"],
+  // The Funding Radar's programmes, their public pages and the places they fund (checked
+  // against the data on 2026-12-12).
+  funding_cell: ["geo"],
+  funding_manual: ["url"],
+  funding_opportunity: ["name", "apply_url"],
+  funding_source: ["url", "geo"],
+  funding_watch: ["url"],
 };
 
 /**

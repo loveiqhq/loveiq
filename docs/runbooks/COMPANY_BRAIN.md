@@ -72,8 +72,9 @@ Skills teach Claude how LoveIQ does a job, step by step, with Jarvis's tools.
   skills, Add, Upload a skill, which installs it for every member. `PROJECT_INSTRUCTIONS.md`
   beside them is the text of the claude.ai Project LoveIQ, shared with the organization.
 - **In Claude Code** (for engineers, in this repo): `/copy-gate`, `/report-chapter`,
-  `/assessment-factory` and `/jarvis-brief`, in `.claude/skills/`, with the five review
-  agents in `.claude/agents/`.
+  `/assessment-factory`, `/jarvis-brief` and `/building-pages-for-search` (the search basics
+  for every new or changed page), in `.claude/skills/`, with the six review agents in
+  `.claude/agents/`.
 
 A test fails when a skill names a Jarvis tool or prompt that does not exist, when a claude.ai
 skill has front matter claude.ai would refuse, or when an agent lacks the front matter
@@ -569,7 +570,8 @@ When registering any callback — Resend, Stripe, Slack — paste the `www`
 host, then confirm rows actually arrive. An endpoint that returns 401 to an
 unsigned probe proves it is deployed, not that it is reachable by the sender.
 
-**Forty-four tools, in three groups.** Thirty-four read, ten write. The write ones act
+**Forty-seven tools, in three groups.** Thirty-five read, twelve write. Three of them belong to the
+Meet bot (`meet_bot_switch`, `record_meet_call`, `report_meet_status`; see `features/meet/AGENT_README.md`). The write ones act
 immediately and are described at the bottom of this section — a teammate who reads
 only the first table will not know the brain can send an email.
 
