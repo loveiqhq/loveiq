@@ -347,3 +347,79 @@ describe("glossary myths and realities", () => {
     expect(cutOff).toEqual([]);
   });
 });
+
+// The notes paragraph under each definition came with the same sheet. On 20 Dec 2026, 142 pages
+// carried sentences meant for our report writers ("Reports should…"), product framing ("Within a
+// relationship assessment platform, … is inferred from…") or one sentence repeated across dozens
+// of pages ("The concept helps explain compatibility dynamics by…").
+describe("glossary notes", () => {
+  const words = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/’/g, "'")
+      .match(/[a-z0-9']+/g) ?? [];
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const withoutName = (text: string, term: string) =>
+    [term, term.replace(/\s*\(.*?\)\s*/g, " ").trim()]
+      .sort((a, b) => b.length - a.length)
+      .reduce((out, name) => out.replace(new RegExp(escape(name), "gi"), " TERM "), text);
+
+  it("keeps text written for our team off the page", () => {
+    const forTheTeam =
+      /(?<!self-)(?<!you )(?<!your )(?<!people )(?<!they )(?<!we )\b(reports?|reporting)\b|assessment platform|\bgeo\b|geo-|\bseo\b|\bllms?\b|copywriting|should be framed|compatibility dynamics/i;
+    const leaks = glossaryTerms
+      .filter(({ extendedNotes }) => forTheTeam.test(extendedNotes))
+      .map(({ slug, extendedNotes }) => `${slug}: …${extendedNotes.match(forTheTeam)?.[0]}…`);
+    expect(leaks).toEqual([]);
+  });
+
+  // The sheet's filler sentences, some broken ("It often improves when responsiveness, conflict
+  // repair, and daily habits.") and some on pages they don't fit (a privacy term "changes how it
+  // feels"). On 20 Dec 2026 they were on 46 pages.
+  it("keeps the sheet's template sentences out of the notes", () => {
+    const stock = [
+      "changes how it feels",
+      "it often improves when",
+      "it tends to shift with",
+      "relationship insights",
+      "supports understanding relationship patterns",
+      "tailor recommendations",
+      "medically neutral language",
+      "consent-relevant",
+    ];
+    const templated = glossaryTerms.flatMap(({ slug, extendedNotes }) => {
+      const notes = extendedNotes.toLowerCase().replace(/’/g, "'");
+      return stock.filter((phrase) => notes.includes(phrase)).map((phrase) => `${slug}: ${phrase}`);
+    });
+    expect(templated).toEqual([]);
+  });
+
+  it("writes each page's notes for that page, not one paragraph with the name swapped", () => {
+    const runsOf = ({ term, extendedNotes }: (typeof glossaryTerms)[number]) => {
+      const list = words(withoutName(extendedNotes, term));
+      return new Set(
+        list.slice(0, Math.max(0, list.length - 6)).map((_, at) => list.slice(at, at + 7).join(" "))
+      );
+    };
+    const pagesByRun = new Map<string, Set<string>>();
+    for (const term of glossaryTerms) {
+      for (const run of runsOf(term))
+        pagesByRun.set(run, (pagesByRun.get(run) ?? new Set()).add(term.slug));
+    }
+    const templated = glossaryTerms
+      .filter((term) => [...runsOf(term)].some((run) => (pagesByRun.get(run)?.size ?? 0) >= 6))
+      .map(({ slug }) => slug);
+    expect(templated).toEqual([]);
+  });
+});
+
+describe("glossary examples", () => {
+  // On 20 Dec 2026, 61 pages had an example about our product ("A relationship report highlights…").
+  it("shows moments from life, not our product", () => {
+    const product = /relationship report|^(a|an) (report|assessment)\b|\ba user\b/i;
+    const fromProduct = glossaryTerms.flatMap(({ slug, examples }) =>
+      examples.filter((example) => product.test(example)).map((example) => `${slug}: ${example}`)
+    );
+    expect(fromProduct).toEqual([]);
+  });
+});
