@@ -336,6 +336,8 @@ const ALL_FILLERS = new Set<string>([...FILLERS, ...Object.values(FILLERS_BY_LAN
 const isFiller = (s: string) => ALL_FILLERS.has(s);
 /** Its face nods along to someone's longer point at most this often (visi, 20 Dec). */
 const NOD_GAP_MS = 12_000;
+/** Words still this long get an end-of-turn score. */
+const EOT_STILL_MS = 100;
 /** The same words, ignoring case and punctuation. */
 const sameWords = (a: string, b: string) => squashWords(a) === squashWords(b);
 const squashWords = (s: string) =>
@@ -453,7 +455,14 @@ export function createAgent(o: AgentOptions) {
   const now = o.now ?? Date.now;
   const today = o.today ?? (() => new Date().toISOString().slice(0, 10));
   const log = o.log ?? (() => {});
-  const transcript = createTranscript({ settleMs: o.settleMs ?? 900, questionSettleMs: 450 });
+  /** The end-of-turn model's scores, by the words scored; English only, the language it learned on. */
+  const eotScores = new Map<string, number>();
+  let scoring = false;
+  const transcript = createTranscript({
+    settleMs: o.settleMs ?? 900,
+    questionSettleMs: 450,
+    endOfTurn: (text) => (lang === "en" ? eotScores.get(text) : undefined),
+  });
   const policy = createPolicy({ mode: o.mode });
   const lastText = new Map<string, string>();
   /** Who just joined (Meet's own notice): greeted together at the next pause, each once a call. */
@@ -857,7 +866,8 @@ export function createAgent(o: AgentOptions) {
       voiced() && !muted && !viaChat && !smallTalk
         ? setTimeout(
             () => !started_talking && speak((lastFiller = freshLine(fillers(), lastFiller))),
-            o.fillerAfterMs ?? 450
+            // a question for our records takes a few seconds: its filler at once (20 Dec)
+            o.fillerAfterMs ?? (NUMBER_QUESTION.test(request) || COMPANY.test(request) ? 0 : 450)
           )
         : null;
     try {
@@ -1559,9 +1569,17 @@ export function createAgent(o: AgentOptions) {
     if (isSelf(u.speaker)) return;
     seen.add(u.speaker.toLowerCase());
     policy.heard(u);
-    // the end-of-turn model, in shadow: its score for each finished turn, so its thresholds can be
-    // set on our own calls before it decides anything (19 Dec)
-    if (o.eot) {
+    // the end-of-turn model's score for each finished turn, for its thresholds (19 Dec): it decides
+    // since 20 Dec, scoring words that stopped for a moment (`tick`); a turn it didn't score is scored now
+    const known = eotScores.get(u.text);
+    if (o.eot && known !== undefined)
+      log({
+        type: "eot",
+        score: Math.round(known * 1000) / 1000,
+        text: u.text.slice(0, 160),
+        decided: true,
+      });
+    else if (o.eot) {
       const before = transcript
         .history()
         .slice(-5, -1)
@@ -1909,6 +1927,37 @@ export function createAgent(o: AgentOptions) {
       try {
         const t = now();
         const voice = (await o.io.othersVoice?.().catch(() => null)) ?? null;
+        // the end-of-turn model scores what someone is saying once their words stop for a moment
+        if (o.eot && lang === "en" && !scoring) {
+          const l = transcript
+            .live()
+            .find(
+              (x) =>
+                !isSelf(x.speaker) &&
+                x.text.trim() &&
+                t - x.changedAt >= EOT_STILL_MS &&
+                !eotScores.has(x.text)
+            );
+          if (l) {
+            scoring = true;
+            const before = transcript
+              .history()
+              .slice(-4)
+              .map((x): ["a" | "u", string] => [isSelf(x.speaker) ? "a" : "u", x.text]);
+            void o
+              .eot(l.text, before)
+              .then(
+                (s) => {
+                  eotScores.set(l.text, s);
+                  if (eotScores.size > 50) eotScores.delete(eotScores.keys().next().value!);
+                },
+                () => {}
+              )
+              .finally(() => {
+                scoring = false;
+              });
+          }
+        }
         for (const u of transcript.tick(t, voice?.quietMs)) handle(u, voice);
         // a moment after the last arrival, so people who join together get one hello
         if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)

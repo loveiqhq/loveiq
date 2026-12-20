@@ -37,8 +37,11 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   while the call's audio says someone is still talking (`__jm.voice()`, WebRTC levels, when Meet
   sends them), and 1.6 s when it stops on a word nobody ends on ("the", "to", "How's").
 - `server/eot.ts`: the end-of-turn model, anyreach-ai/semantic-turn-taking at `e3a3738` (Apache-2.0,
-  int8 ONNX), in shadow: each finished turn's score goes to the call's log as `eot`, so its thresholds
-  can be set on our own calls before it decides anything. It runs only on the Studio, which needs
+  int8 ONNX). Since 20 Dec it decides, in English calls only: words that stop for 0.1 s get a score; at
+  0.9 or more the turn ends 0.2 s after the last word, at 0.15 or less it waits 1.6 s, and a word nobody
+  ends on still wins (it scored Meet's mid-sentence "how many?" 0.99). Each turn's score goes to the
+  call's log as `eot`, for tuning the thresholds on our own calls. A question for our records gets its
+  filler ("One sec.") at once instead of after 0.45 s. It runs only on the Studio, which needs
   `npm install onnxruntime-node @huggingface/transformers` in `~/jarvis-meet` and the model's files in
   `~/.cache/jarvis-meet/eot/anyreach`. About 2 s to load, 0.1 to 0.3 s a turn.
 - `server/face.ts`: its face on the camera tile, a visi figure (github.com/joshkim456/visi, MIT, pinned

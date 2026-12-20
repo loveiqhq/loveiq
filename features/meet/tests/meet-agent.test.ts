@@ -1,4 +1,4 @@
-import { followUpPrompt } from "@features/meet/server/prompts";
+import { FILLERS, followUpPrompt } from "@features/meet/server/prompts";
 import { describe, expect, it, vi } from "vitest";
 import { BOARD, createAgent } from "@features/meet/server/agent";
 import type { Mode } from "@features/meet/server/addressing";
@@ -31,6 +31,8 @@ function harness(
     answerError?: string;
     onFeedback?: (kind: string, score: number) => void;
     captionLanguage?: boolean;
+    /** Real milliseconds before the answer's first words, as a model takes. */
+    answerDelayMs?: number;
   } = {}
 ) {
   let t = 0;
@@ -85,6 +87,7 @@ function harness(
   const answerer = {
     ask: vi.fn(async (_prompt: string, onText?: (t: string) => void) => {
       if (o.answerError) return { text: o.answerError, isError: true, ms: 10, firstTextMs: 0 };
+      if (o.answerDelayMs) await new Promise((r) => setTimeout(r, o.answerDelayMs));
       const a = o.answer ?? "We sold 29 reports in November. Most were the €1.99 start.";
       onText?.(a);
       return { text: a, isError: false, ms: 10, firstTextMs: 5 };
@@ -1039,8 +1042,8 @@ describe("meet agent: what's said becomes a pull request, after a yes", () => {
   });
 });
 
-describe("meet agent: the end-of-turn model, in shadow", () => {
-  it("scores each finished turn with the turns before it, logs the score, and changes nothing", async () => {
+describe("meet agent: the end-of-turn model", () => {
+  it("scores each turn with the turns before it and logs the score", async () => {
     const eot = vi.fn(async () => 0.93);
     const h = harness({ eot });
     h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
@@ -1092,6 +1095,37 @@ describe("meet agent: its face follows the call (visi, 20 Dec)", () => {
     await h.advance(2500);
     expect(h.said.join(" ")).toContain("I couldn't find");
     expect(h.events).toContain("feel unsure");
+  });
+});
+
+describe("meet agent: sooner (20 Dec)", () => {
+  it("lets the end-of-turn model end a sure turn sooner", async () => {
+    const h = harness({ eot: async () => 0.97 });
+    h.caption("b1", "Mark", "Jarvis, tell me about our November sales.");
+    await h.advance(500);
+    expect(h.answerer.ask).toHaveBeenCalled();
+  });
+
+  it("waits the usual time without it", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, tell me about our November sales.");
+    await h.advance(500);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+  });
+
+  it("says a filler at once for a question that needs our records", async () => {
+    const h = harness({ answerDelayMs: 40 });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(1500);
+    expect(FILLERS).toContain(h.said[0]);
+    expect(h.said).toContain("We sold 29 reports in November.");
+  });
+
+  it("gives small talk no filler", async () => {
+    const h = harness({ answerDelayMs: 40, answer: "Doing well, thanks!" });
+    h.caption("b1", "Mark", "Jarvis, how are you?");
+    await h.advance(1500);
+    expect(h.said).toEqual(["Doing well, thanks!"]);
   });
 });
 

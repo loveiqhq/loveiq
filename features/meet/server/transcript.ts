@@ -147,7 +147,21 @@ const ENDS_SENTENCE = /[.?!…]["')\]]*\s*$/;
 /**
  * @param settleMs how long a statement's text must be still before it counts as finished
  * @param questionSettleMs a shorter wait for text ending in "?" (Meet adds it to questions), so an answer can start sooner */
-export function createTranscript(opts: { settleMs: number; questionSettleMs?: number }) {
+/**
+ * The end-of-turn model's say (eot.ts), when it has scored a turn's words: sure it is finished, the
+ * turn ends after a short moment; sure it is not, it waits as for a dangling word (20 Dec). A word
+ * nobody ends on still wins: the model scored Meet's mid-sentence "how many?" 0.99.
+ */
+const EOT_DONE = 0.9;
+const EOT_OPEN = 0.15;
+const EOT_FAST_MS = 200;
+
+export function createTranscript(opts: {
+  settleMs: number;
+  questionSettleMs?: number;
+  /** The end-of-turn model's score for exactly these words, once it has one. */
+  endOfTurn?: (text: string) => number | undefined;
+}) {
   const blocks = new Map<string, Block>();
   const done: Utterance[] = [];
   /** `next` carries on the sentence `first` left unfinished. */
@@ -237,12 +251,17 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
           if (now - b.changedAt > FORGET_AFTER_MS) blocks.delete(id);
           continue;
         }
-        const settle =
-          OPEN_END.test(b.text) || OPEN_END_DE_BS.test(b.text)
-            ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
-            : opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
-              ? opts.questionSettleMs
-              : opts.settleMs;
+        const openEnd = OPEN_END.test(b.text) || OPEN_END_DE_BS.test(b.text);
+        const eot = openEnd ? undefined : opts.endOfTurn?.(newWords(b.emitted, b.text));
+        const settle = openEnd
+          ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
+          : eot !== undefined && eot >= EOT_DONE
+            ? EOT_FAST_MS
+            : eot !== undefined && eot <= EOT_OPEN
+              ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
+              : opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
+                ? opts.questionSettleMs
+                : opts.settleMs;
         if (now - b.changedAt < settle) continue;
         // still making a sound: not finished, however still the words on screen (Meet's captions
         // stalled on "How many?" mid-question, 19 Dec self-test); in a noisy room, words that have

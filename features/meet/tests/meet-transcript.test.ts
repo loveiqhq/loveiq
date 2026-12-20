@@ -27,6 +27,27 @@ describe("meet transcript: caption snapshots become finished utterances", () => 
     expect(t.tick(1600).map((u) => u.text)).toEqual(["We sold 29 reports."]);
   });
 
+  it("lets the end-of-turn model end a sure turn sooner and hold an unsure one (20 Dec)", () => {
+    const scores: Record<string, number> = {
+      "Tell me about the pricing test.": 0.97,
+      "So the price": 0.02,
+      "Jarvis, how many?": 0.99,
+    };
+    const t = createTranscript({
+      settleMs: 900,
+      questionSettleMs: 450,
+      endOfTurn: (text) => scores[text],
+    });
+    t.push(snap("b1", "Mark", "Tell me about the pricing test.", 0));
+    expect(t.tick(250).map((u) => u.text)).toEqual(["Tell me about the pricing test."]);
+    t.push(snap("b2", "Eman", "So the price", 1000));
+    expect(t.tick(2000)).toEqual([]);
+    expect(t.tick(2700).map((u) => u.text)).toEqual(["So the price"]);
+    // a question mark after "many" is Meet's guess mid-sentence: a sure score does not end it
+    t.push(snap("b3", "Mark", "Jarvis, how many?", 3000));
+    expect(t.tick(3500)).toEqual([]);
+  });
+
   it("waits for the rest of a German or Bosnian sentence left on a joining word (20 Dec)", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Marcus", "Wir haben die Preise geändert und die", 0));
