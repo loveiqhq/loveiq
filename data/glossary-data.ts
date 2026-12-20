@@ -226,7 +226,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A signal describing the lived quality of pleasure during real intimacy—physical comfort, enjoyment, emotional connection, and satisfaction in the moment.",
     extendedNotes:
-      "Actual pleasure can be affected by pain, stress, shame scripts, mismatched pacing, or communication gaps. It’s useful because it points to actionable improvements (slowing down, changing context, better consent check-ins) rather than chasing abstract “scores.” Reports should encourage medical support for persistent pain or dysfunction.",
+      "Actual pleasure can be affected by pain, stress, shame scripts, mismatched pacing, or communication gaps. It’s useful because it points to actionable improvements (slowing down, changing context, better consent check-ins) rather than chasing abstract “scores.” Pain during or after sex is worth getting checked by a doctor, and a sex therapist can help with other problems that keep coming back.",
     examples: [
       "Enjoyment increases with slower pacing",
       "Pleasure drops when anxious or rushed",
@@ -270,7 +270,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A hormone (epinephrine) linked to activation and excitement that can sometimes amplify arousal—but can also increase anxiety depending on context.",
     extendedNotes:
-      "Adrenaline can feel like “spark” in flirting or novelty, but if the nervous system reads a situation as unsafe, the same activation can become anxiety and shut down desire. Reporting should emphasize consent and safety: excitement works best when it’s chosen and contained.",
+      "Adrenaline can feel like “spark” in flirting or novelty, but if the nervous system reads a situation as unsafe, the same activation can become anxiety and shut down desire. Excitement tends to feel best when it’s freely chosen and stays within limits that feel safe.",
     examples: [
       "Feeling turned on by thrill and anticipation",
       "Novelty makes arousal spike",
@@ -308,10 +308,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Affection Gap refers to a mismatch between how much affection one person expects or prefers and how much is expressed or perceived within a relationship.",
     extendedNotes:
-      "Affection Gap describes a relational mismatch rather than a lack of care or commitment. It is closely related to Emotional Intimacy and Communication Patterns in Relationships, as differences often emerge from how affection is expressed, interpreted, or prioritized. Within a relationship assessment platform, an affection gap is identified by comparing expressed behaviors with perceived emotional needs over time. The concept helps explain compatibility dynamics by separating intent from experience in affectionate exchanges.",
+      "Affection Gap describes a relational mismatch rather than a lack of care or commitment. It is closely related to Emotional Intimacy and Communication Patterns in Relationships, as differences often emerge from how affection is expressed, interpreted, or prioritized. In daily life, it can look like one person wanting more hugs, kind words or attention than they feel they receive.",
     examples: [
       "One partner prefers frequent physical affection while the other expresses care verbally",
-      "A relationship report highlights unequal satisfaction with day-to-day affection",
+      "One partner hopes for a long hug after a hard day and gets a quick pat on the shoulder",
       "Partners describe feeling loved but not always shown affection in expected ways",
     ],
     domain: "Relationship Dynamics & Intimacy",
@@ -350,10 +350,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Affection Preferences refer to the ways individuals differ in how they like affection to be expressed, received, and interpreted within a relationship.",
     extendedNotes:
-      "Affection Preferences describe patterns in how care, warmth, and closeness are communicated rather than how much affection exists. They are closely related to Affection Gap and Emotional Intimacy, as mismatches often arise between intent and perception. Within a relationship assessment platform, affection preferences are identified through communication patterns in relationships and reported emotional responses. The concept helps clarify compatibility dynamics by separating expression style from emotional commitment.",
+      "Affection Preferences describe patterns in how care, warmth, and closeness are communicated rather than how much affection exists. They are closely related to Affection Gap and Emotional Intimacy, as mismatches often arise between intent and perception. Some people feel most loved through touch, others through words, time together or practical help. A partner who shows love in a different way doesn’t necessarily care any less.",
     examples: [
       "One partner values verbal affirmation while the other prefers physical closeness",
-      "A relationship report highlights differing satisfaction with everyday expressions of affection",
+      "One partner feels most loved by a forehead kiss; the other, by dishes done without asking",
       "Affection feels present but is expressed in unexpected ways",
     ],
     domain: "Relationship Dynamics & Intimacy",
@@ -422,7 +422,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A pattern where emotional safety and satisfaction depend strongly on aftercare (reassurance, cuddling, debriefing) following intimacy—especially after intense or vulnerable experiences.",
     extendedNotes:
-      "Needing aftercare is normal; calling it “dependency” in reports should be handled gently to avoid shame. The goal is clarity: what aftercare helps someone feel safe, and how to negotiate it as a shared ritual. This is especially relevant in exploration/power-play contexts and for people with abandonment or trust insecurities.",
+      "Needing aftercare is normal. The word “dependency” describes a pattern, not a flaw. The goal is clarity: what aftercare helps someone feel safe, and how to negotiate it as a shared ritual. This is especially relevant in exploration/power-play contexts and for people with abandonment or trust insecurities.",
     examples: [
       "Needs cuddling and reassurance after sex",
       "Feels anxious if partners separate immediately",
@@ -727,7 +727,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A simplified shape of how arousal typically rises and falls over time for a person, including warm-up, peak, and recovery phases.",
     extendedNotes:
-      "Arousal curves help people communicate what “too fast” or “too slow” feels like. Curves can change with stress, health, relationship safety, and life stage. Reports should encourage curiosity and experimentation without turning the curve into a rigid rule, and reinforce consent at each phase.",
+      "Arousal curves help people communicate what “too fast” or “too slow” feels like. Curves can change with stress, health, relationship safety, and life stage. A curve is a loose guide to explore with curiosity, not a fixed rule. Checking in at each phase matters, since a yes can change along the way.",
     examples: [
       "Gradual build with a long plateau",
       "Quick rise and fast drop if interrupted",
@@ -772,11 +772,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Arousal Map refers to a structured representation of the emotional, relational, and situational factors that influence how sexual or intimate arousal emerges for a person",
     extendedNotes:
-      "Arousal Map describes how different conditions interact to support or inhibit arousal across contexts. It integrates elements such as Arousal Brake, Arousal Accelerator, and Emotional Intimacy to show patterns rather than single triggers. Within a relationship assessment platform, an arousal map is inferred from recurring responses to stress, connection, and stimulation. The concept helps explain compatibility dynamics by visualizing when arousal is most accessible and when it is constrained.",
+      "Arousal Map describes how different conditions interact to support or inhibit arousal across contexts. It integrates elements such as Arousal Brake, Arousal Accelerator, and Emotional Intimacy to show patterns rather than single triggers. For example, stress might act as a brake for someone, while feeling close and relaxed works as an accelerator.",
     examples: [
-      "A relationship report visualizes stress as an inhibitor and emotional closeness as a facilitator of arousal",
+      "Someone notices that candlelight helps arousal build, while a cluttered bedroom gets in the way",
       "Patterns show arousal emerging mainly during relaxed, connected moments",
-      "An assessment highlights different arousal maps between partners",
+      "Dancing together gets one partner in the mood; the other needs a hot shower and some quiet first",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -809,7 +809,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A common mismatch where genital response and subjective (felt) arousal do not align (the body reacts without desire, or desire exists without strong genital response).",
     extendedNotes:
-      "Non-concordance is normal and especially important for consent clarity: genital response is not the same as wanting, agreeing, or feeling safe. Stress, medication, trauma history, context, and meaning can all affect alignment. Reports should use non-shaming language and encourage explicit check-ins rather than assumptions.",
+      "Non-concordance is normal and especially important for consent clarity: genital response is not the same as wanting, agreeing, or feeling safe. Stress, medication, trauma history, context, and meaning can all affect alignment. Arousal isn’t consent, so don’t assume a yes: ask for a clear, freely given one.",
     examples: [
       "Lubrication/erection without feeling turned on",
       "Feeling mentally aroused while the body is slow to respond",
@@ -880,11 +880,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Arousal Window refers to the range of emotional, mental, and physical conditions in which sexual or intimate arousal is most accessible for a person.",
     extendedNotes:
-      "Arousal Window describes when arousal is most likely to emerge rather than how strong desire is overall. It is closely related to Arousal Brake and Arousal Accelerator, as both influence whether conditions fall inside or outside this window. Within a relationship assessment platform, the arousal window is identified by patterns showing optimal timing, emotional state, and context for arousal. The concept helps explain compatibility dynamics by clarifying why arousal may feel available in some situations and blocked in others.",
+      "Arousal Window describes when arousal is most likely to emerge rather than how strong desire is overall. It is closely related to Arousal Brake and Arousal Accelerator, as both influence whether conditions fall inside or outside this window. Timing, mood and setting all matter: someone might feel open on a slow morning and shut off after a draining day. That is why the same touch can feel exciting one day and flat the next.",
     examples: [
       "Arousal is more accessible during relaxed, emotionally connected moments",
       "Stress narrows the arousal window despite underlying attraction",
-      "A relationship report highlights different arousal windows between partners",
+      "One partner can get aroused after a busy workday; the other needs a rested, unhurried evening",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -990,7 +990,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Where attention naturally goes during intimacy (body sensations, partner cues, thoughts, worries, fantasy), shaping arousal and pleasure.",
     extendedNotes:
-      "Attention is a key lever: self-monitoring and worry can activate arousal brakes, while present-moment attention supports pleasure and consent clarity. Reports should keep this practical (reduce distractions, slow down, check-in) and avoid implying people can “force” attention. Cultural factors like privacy and stress exposure affect focus.",
+      "Attention is a key lever: self-monitoring and worry can activate arousal brakes, while present-moment attention supports pleasure and consent clarity. Small changes can help, like fewer distractions, a slower pace and checking in with each other. Cultural factors like privacy and stress exposure affect focus.",
     examples: [
       "Getting distracted by performance thoughts",
       "Feeling most aroused when focused on touch",
@@ -1035,11 +1035,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Attraction Spectrum refers to the range and variability of how attraction is experienced, expressed, and felt across different emotional, physical, or situational contexts.",
     extendedNotes:
-      "Attraction Spectrum describes attraction as a continuum rather than a fixed or binary state. It is closely related to Sexual Desire and Emotional Intimacy, as attraction can shift in intensity, focus, or expression over time. Within a relationship assessment platform, the attraction spectrum is inferred from patterns of interest, engagement, and responsiveness across contexts. The concept helps explain compatibility dynamics by distinguishing attraction variability from attraction absence or certainty.",
+      "Attraction Spectrum describes attraction as a continuum rather than a fixed or binary state. It is closely related to Sexual Desire and Emotional Intimacy, as attraction can shift in intensity, focus, or expression over time. Some people feel attraction mostly as a physical pull, some mostly as an emotional one, and some feel little or none. When attraction fades for a while, it does not necessarily mean it is gone for good.",
     examples: [
       "Attraction feels stronger during periods of emotional closeness",
       "Interest fluctuates depending on context rather than disappearing",
-      "A relationship report highlights different attraction patterns between partners",
+      "Watching a partner laugh with old friends brings a fresh surge of attraction",
     ],
     domain: "Identity & Attraction",
     sensitivityLevel: "General",
@@ -1077,7 +1077,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The part of the nervous system that automatically regulates arousal states such as fight/flight, rest/digest, and physiological readiness for intimacy.",
     extendedNotes:
-      "The ANS influences sexual response through stress hormones, muscle tone, breathing, and blood flow. When the system reads “unsafe,” inhibition rises; when it reads “safe,” connection and arousal are easier. Understanding the ANS supports practical interventions like reducing stress, improving privacy, and building emotional safety.",
+      "The ANS influences sexual response through stress hormones, muscle tone, breathing, and blood flow. When the system reads “unsafe,” inhibition rises; when it reads “safe,” connection and arousal are easier. Less stress, some privacy and a sense of trust can help the body move into that “safe” state.",
     examples: [
       "A person’s desire increases when they feel relaxed and unhurried",
       "Conflict triggers a stress response that makes arousal difficult",
@@ -1122,10 +1122,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Autonomy Need refers to the degree to which a person requires independence, personal space, and self-direction within a relationship.",
     extendedNotes:
-      "Autonomy Need reflects how individuals balance closeness with independence in relational dynamics. It is closely connected to Attachment Style and Emotional Intimacy, as differing autonomy preferences influence comfort with proximity, decision-making, and emotional reliance. Within a relationship assessment platform, autonomy need is inferred from patterns around boundaries, responsiveness, and time spent apart. Understanding this need supports relationship insights by clarifying compatibility dynamics without framing independence as emotional distance.",
+      "Autonomy Need reflects how individuals balance closeness with independence in relational dynamics. It is closely connected to Attachment Style and Emotional Intimacy, as differing autonomy preferences influence comfort with proximity, decision-making, and emotional reliance. It often shows in how much time apart someone needs and how they set boundaries. Needing time and space alone isn’t the same as being emotionally distant.",
     examples: [
       "One partner feels recharged by time alone while remaining emotionally connected",
-      "A relationship report highlights mismatched needs for personal space",
+      "One partner wants a night alone every week; the other would spend every free evening together",
       "Communication patterns show tension around availability and independence",
     ],
     domain: "Relationship Dynamics & Intimacy",
@@ -1164,7 +1164,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A pattern marked by stronger need for independence and privacy, sometimes withdrawing under pressure or emotional intensity.",
     extendedNotes:
-      "This pattern often benefits from low-pressure invitations, predictable routines, and respect for space. It does not mean low love or low sexuality; it often means safety increases when autonomy is honored. Reporting should offer consent-friendly reconnection steps and avoid blame.",
+      "This pattern often benefits from low-pressure invitations, predictable routines, and respect for space. It does not mean low love or low sexuality; it often means safety increases when autonomy is honored. Reconnecting tends to go better without blame and in small steps, like an invitation that is easy to turn down.",
     examples: [
       "Needing time alone after conflict",
       "Discomfort with intense emotional conversations during initiation",
@@ -1339,10 +1339,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Body Image Impact refers to the ways perceptions and feelings about one’s body influence comfort, confidence, and engagement in intimate or relational experiences.",
     extendedNotes:
-      "Body Image Impact describes how self-perception shapes emotional presence and responsiveness rather than physical appearance itself. It is closely related to Emotional Safety and Performance Anxiety, as self-consciousness can affect arousal, desire, and openness. Within a relationship assessment platform, body image impact is inferred from patterns where self-awareness or comparison coincides with reduced comfort or enjoyment. The concept helps explain compatibility dynamics by separating internal experience from partner attraction or relational quality.",
+      "Body Image Impact describes how self-perception shapes emotional presence and responsiveness rather than physical appearance itself. It is closely related to Emotional Safety and Performance Anxiety, as self-consciousness can affect arousal, desire, and openness. It can show up as wanting the lights off, or as worrying about how one looks instead of enjoying the moment. Such worries do not necessarily reflect how attracted a partner is or how good the relationship is.",
     examples: [
       "Intimacy feels less accessible during periods of heightened self-consciousness",
-      "A relationship report links body-related concerns to reduced initiation comfort",
+      "A partner asks to keep the lights off on days they feel unhappy with their body",
       "Emotional closeness increases when focus shifts away from appearance",
     ],
     domain: "Emotional & Attachment Patterns",
@@ -1438,11 +1438,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Boundary Setting refers to the process of defining and communicating personal limits around emotional, physical, or relational engagement.",
     extendedNotes:
-      "Boundary Setting describes how limits are established to protect comfort, safety, and autonomy within relationships. It is closely connected to Emotional Safety and Communication Patterns in Relationships, as clear boundaries shape trust and mutual understanding. Within a relationship assessment platform, boundary setting is inferred from patterns of consent, responsiveness, and respect for limits over time. The concept helps explain compatibility dynamics by distinguishing healthy limits from avoidance or disengagement.",
+      "Boundary Setting describes how limits are established to protect comfort, safety, and autonomy within relationships. It is closely connected to Emotional Safety and Communication Patterns in Relationships, as clear boundaries shape trust and mutual understanding. In practice, it can be as simple as saying “not tonight” or “I need an hour to myself” and having that respected. A healthy limit is not the same as shutting someone out.",
     examples: [
       "A partner communicates a need for personal space during stressful periods",
       "Physical boundaries are clearly stated and consistently respected",
-      "A relationship report highlights aligned expectations around emotional availability",
+      "A partner says “I can’t take on a big talk tonight; can we do it tomorrow?”",
     ],
     domain: "Consent & Boundaries",
     sensitivityLevel: "General",
@@ -1637,7 +1637,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A dimension describing how someone naturally communicates needs, boundaries, and intimacy preferences (direct, expressive, reflective, analytical, reserved, persuasive).",
     extendedNotes:
-      "Communication style influences consent clarity, conflict repair, and initiation success. Styles are shaped by culture and family norms; none are inherently better. Geo-ready reporting should offer “translation bridges” between styles (e.g., how a reserved person can still give clear consent, how a direct person can soften tone).",
+      "Communication style influences consent clarity, conflict repair, and initiation success. Styles are shaped by culture and family norms; none are inherently better. People with different styles can learn to meet in the middle. A reserved person can still give a clear yes or no, and a direct person can soften their tone.",
     examples: [
       "One partner prefers clear verbal asks",
       "Another communicates through tone and mood",
@@ -1675,7 +1675,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A desire pattern where interest in sex depends strongly on specific conditions (safety, privacy, time, mood, health, emotional connection) rather than appearing “spontaneously.”",
     extendedNotes:
-      "Conditional desire is often misread as rejection when it’s actually context-dependent arousal. It’s especially common when stress is high or privacy is limited. Reports should translate conditions into practical plans (timing, rituals, decompression) and reinforce that consent is easier when conditions are respected—not negotiated through pressure.",
+      "Conditional desire is often misread as rejection when it’s actually context-dependent arousal. It’s especially common when stress is high or privacy is limited. Simple plans can help, like setting aside time to unwind or keeping a small ritual. A yes only counts when it’s freely given, not when it comes from pressure.",
     examples: [
       "Desire appears on weekends but not weekdays",
       "Needs repair conversation before intimacy",
@@ -1820,11 +1820,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A multi-archetype view showing that a person’s sexuality is often best described by a blend of patterns rather than a single label.",
     extendedNotes:
-      "A constellation approach supports nuance: people may be a “Sensual Connector” in long-term relationships but show “Explorer” traits in fantasy, or shift across life stages. This is especially geo-friendly because it avoids rigid identity claims and allows culturally shaped expression of the same core needs.",
+      "A constellation approach supports nuance: people may be a “Sensual Connector” in long-term relationships but show “Explorer” traits in fantasy, or shift across life stages. It avoids boxing someone into one label. It also leaves room for the same core needs to look different across cultures.",
     examples: [
       "Top 3 archetypes shown with probabilities",
-      "A user identifies with two archetypes depending on context",
-      "A report highlights “secondary archetype” to guide next steps",
+      "Someone is bold and flirty at parties but tender and unhurried once alone with a partner",
+      "A person who mostly wants tenderness also has a playful, adventurous streak",
     ],
     domain: "Product & Assessment",
     sensitivityLevel: "Sensitive",
@@ -1889,11 +1889,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Contextual Desire refers to sexual or intimate desire that emerges primarily in response to specific emotional, relational, or situational conditions rather than being constant.",
     extendedNotes:
-      "Contextual Desire describes how desire is activated by circumstances such as emotional connection, safety, timing, or environment. It is closely related to Desire Trigger and Emotional Intimacy, as desire often arises when certain relational conditions are met. Within a relationship assessment platform, contextual desire is identified through patterns showing desire variability across contexts rather than overall intensity. The concept helps explain compatibility dynamics by separating situational activation from baseline sexual desire.",
+      "Contextual Desire describes how desire is activated by circumstances such as emotional connection, safety, timing, or environment. It is closely related to Desire Trigger and Emotional Intimacy, as desire often arises when certain relational conditions are met. Someone might feel little desire during a busy week at home, then feel it return on a relaxed weekend away. Low desire in one setting says little about someone’s desire overall.",
     examples: [
       "Desire increases during emotionally connected conversations",
       "Intimacy feels more accessible during low-stress periods",
-      "A relationship report highlights desire emerging mainly in specific contexts",
+      "Desire shows up mostly in hotel rooms, away from everyday chores",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -2047,7 +2047,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A stress hormone that rises during chronic pressure and can reduce sexual desire, arousal, and pleasure by activating the body’s “survival mode.”",
     extendedNotes:
-      "Cortisol is a useful report concept because it connects libido changes to life context (workload, sleep, conflict, uncertainty). Lowering chronic stress, improving recovery, and increasing safety cues often reduces inhibition and supports desire—without forcing outcomes.",
+      "Heavy workloads, poor sleep, conflict and uncertainty can all raise cortisol and wear desire down. Lowering chronic stress, improving recovery, and increasing safety cues often reduces inhibition and supports desire—without forcing outcomes.",
     examples: [
       "Desire drops during burnout",
       "Arousal is easier on vacation than during deadlines",
@@ -2170,10 +2170,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Curiosity Gap refers to a difference between partners in levels of interest, openness, or motivation to explore emotional, relational, or intimate topics.",
     extendedNotes:
-      "Curiosity Gap describes variation in exploratory interest rather than lack of care or connection. It is closely related to Interest Mismatch and Erotic Curiosity, as differences often appear around which topics feel engaging or worthwhile to explore. Within a relationship assessment platform, a curiosity gap is inferred from recurring patterns of engagement, questioning, or avoidance across conversations. The concept helps explain compatibility dynamics by separating curiosity levels from emotional investment or commitment.",
+      "Curiosity Gap describes variation in exploratory interest rather than lack of care or connection. It is closely related to Interest Mismatch and Erotic Curiosity, as differences often appear around which topics feel engaging or worthwhile to explore. It might look like one partner often raising new ideas while another tends to change the subject.",
     examples: [
       "One partner enjoys exploring emotional topics while the other prefers familiar ground",
-      "A relationship report highlights uneven engagement in intimacy-related discussions",
+      "One partner suggests reading a book about sex together; the other would rather not",
       "Conversations stall when exploration interests are not shared",
     ],
     domain: "Emotional & Attachment Patterns",
@@ -2313,11 +2313,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Desire Cues refer to the verbal, nonverbal, or contextual signals through which sexual or intimate interest is expressed or perceived within a relationship.",
     extendedNotes:
-      "Desire Cues describe how interest is communicated rather than how much desire exists. They are closely linked to Desire Initiation and Communication Patterns in Relationships, as cues often rely on timing, tone, and subtle behavior. Within a relationship assessment platform, desire cues are inferred from repeated interaction patterns rather than isolated actions. The concept helps explain compatibility dynamics by highlighting differences between how desire is signaled and how it is interpreted.",
+      "Desire Cues describe how interest is communicated rather than how much desire exists. They are closely linked to Desire Initiation and Communication Patterns in Relationships, as cues often rely on timing, tone, and subtle behavior. Cues are often small and repeated, like a lingering touch, a certain look or a playful message. A signal that feels obvious to one person can be easy for a partner to miss or misread.",
     examples: [
       "Sustained eye contact or affectionate humor signals interest",
       "A partner relies on indirect cues rather than explicit initiation",
-      "A relationship report highlights mismatched interpretation of desire signals",
+      "A long back rub meant as an invitation is taken as a cue to fall asleep",
     ],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "Sensitive",
@@ -2393,10 +2393,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Desire Fluctuation refers to natural changes in levels of sexual or intimate desire over time or across different emotional and situational contexts.",
     extendedNotes:
-      "Desire Fluctuation describes variability in desire rather than a fixed baseline or permanent shift. It is influenced by Emotional Intimacy and Communication Patterns in Relationships, as emotional connection and stress shape how desire is experienced. Within a relationship assessment platform, desire fluctuation is identified through patterns across time rather than isolated moments. The concept helps explain compatibility dynamics by separating temporary change from overall desire levels.",
+      "Desire Fluctuation describes variability in desire rather than a fixed baseline or permanent shift. It is influenced by Emotional Intimacy and Communication Patterns in Relationships, as emotional connection and stress shape how desire is experienced. Desire might dip for a while during illness, grief, a new baby or a demanding job, then rise again.",
     examples: [
       "Desire increases during periods of emotional closeness and decreases during stress",
-      "A relationship report highlights differing interpretations of fluctuating desire",
+      "When one partner’s desire dips, they see it as stress; the other takes it personally",
       "Desire varies depending on context rather than remaining constant",
     ],
     domain: "Desire & Arousal",
@@ -2435,11 +2435,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Desire Inhibition refers to internal or relational factors that reduce, suppress, or block the experience or expression of sexual or intimate desire.",
     extendedNotes:
-      "Desire Inhibition describes constraints on desire rather than absence of desire itself. It is closely linked to Emotional Safety and Desire Fluctuation, as stress, pressure, or emotional disconnection can dampen desire in specific contexts. Within a relationship assessment platform, desire inhibition is inferred from patterns where desire decreases despite underlying attraction or interest. The concept helps explain compatibility dynamics by separating inhibition from lack of desire or relational dissatisfaction.",
+      "Desire Inhibition describes constraints on desire rather than absence of desire itself. It is closely linked to Emotional Safety and Desire Fluctuation, as stress, pressure, or emotional disconnection can dampen desire in specific contexts. Someone can still feel drawn to a partner and yet find that worry, tiredness or old shame keeps desire from showing up. This kind of block does not have to mean someone is unhappy in the relationship.",
     examples: [
       "Desire decreases during periods of unresolved conflict",
       "Intimacy feels mentally blocked despite emotional connection",
-      "A relationship report highlights contextual factors associated with reduced desire",
+      "Desire fades as soon as a mental to-do list starts running",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -2472,10 +2472,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Desire Initiation refers to how sexual or intimate desire is first expressed, signaled, or activated between people in a relationship.",
     extendedNotes:
-      "Desire Initiation focuses on the expression of interest rather than the intensity of desire itself. It is shaped by Emotional Intimacy and Initiation Pattern, as comfort with vulnerability and responsiveness influences how desire is communicated. Within a relationship assessment platform, desire initiation is inferred from timing, signals, and emotional context rather than explicit actions alone. The concept helps clarify compatibility dynamics by separating felt desire from how it is shown or received.",
+      "Desire Initiation focuses on the expression of interest rather than the intensity of desire itself. It is shaped by Emotional Intimacy and Initiation Pattern, as comfort with vulnerability and responsiveness influences how desire is communicated. Some people start things with a direct question, while others hint through touch, timing or mood. Someone who rarely makes the first move may still feel plenty of desire.",
     examples: [
       "Desire is signaled through subtle touch or sustained attention",
-      "A relationship report highlights differing expectations around who initiates desire",
+      "Each partner waits for the other to make the first move, and the moment passes",
       "Desire initiation occurs more often during emotionally connected moments",
     ],
     domain: "Sexual Communication & Initiation",
@@ -2514,7 +2514,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A strong reduction or “switch-off” in desire and arousal, often triggered by stress, pressure, conflict, fear, shame, or lack of safety.",
     extendedNotes:
-      "Shutdown is often a protective nervous-system response, not a moral choice. It can be temporary (a stressful season) or persistent (chronic conflict, unresolved pain, coercive dynamics). Reports should emphasize non-harm principles, consent, and repair; if coercion, trauma symptoms, or pain are present, qualified support is more important than optimization tips.",
+      "Shutdown is often a protective nervous-system response, not a moral choice. It can be temporary (a stressful season) or persistent (chronic conflict, unresolved pain, coercive dynamics). Desire has more room to come back when there’s no pressure, saying no is safe and any broken trust is repaired. If coercion, trauma symptoms or pain are involved, help from a doctor, therapist or support service matters more than self-help tips.",
     examples: [
       "Desire disappears when conflict is unresolved",
       "Pressure to perform leads to numbness",
@@ -2559,11 +2559,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Desire Trigger refers to a specific emotional, relational, or situational cue that activates or increases sexual or intimate desire.",
     extendedNotes:
-      "Desire Trigger describes what tends to initiate desire rather than how strong desire is overall. It is closely related to Desire Initiation and Emotional Intimacy, as desire often emerges in response to feeling connected, relaxed, or emotionally seen. Within a relationship assessment platform, desire triggers are identified by recurring contexts or interactions associated with increased desire. The concept helps clarify compatibility dynamics by distinguishing activation conditions from baseline desire levels.",
+      "Desire Trigger describes what tends to initiate desire rather than how strong desire is overall. It is closely related to Desire Initiation and Emotional Intimacy, as desire often emerges in response to feeling connected, relaxed, or emotionally seen. Examples might include a long hug, a real conversation, laughing together or seeing a partner do something they love. Someone whose everyday interest in sex is low can still feel strong desire when the right cue comes along.",
     examples: [
       "Desire increases after emotionally meaningful conversations",
       "Feeling appreciated acts as a consistent trigger for intimacy",
-      "A relationship report highlights differing desire triggers between partners",
+      "Seeing a partner dressed up sparks desire for one; watching them cook does it for the other",
     ],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "Sensitive",
@@ -2670,7 +2670,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A pattern where closeness and safety signals feel inconsistent, leading to mixed approach–avoid behaviors under stress.",
     extendedNotes:
-      "This pattern can be linked to confusing relational learning histories and may show up as sudden shifts in desire, trust, or communication. Reports should be especially careful: non-shaming language, strong consent framing, and encouragement to seek qualified support if distress is high.",
+      "This pattern can be linked to confusing relational learning histories and may show up as sudden shifts in desire, trust, or communication. These shifts are not a personal failing. Slowing down and checking for a clear yes can make closeness feel safer. When distress runs high, it is worth reaching out to a therapist who understands attachment or trauma.",
     examples: [
       "Inconsistent responses to intimacy",
       "Alternating pursuit and withdrawal",
@@ -2712,7 +2712,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An open-relationship style where outside connections are permitted but details are intentionally not shared between primary partners.",
     extendedNotes:
-      "DADT can reduce triggers for some people, but it can also create ambiguity if “privacy” becomes “secrecy.” It works best with clear rules: what must be disclosed (health/safety), what stays private, and how consent is maintained. In geo-diverse contexts, DADT sometimes overlaps with discretion needs; the key is that both partners freely agree.",
+      "DADT can reduce triggers for some people, but it can also create ambiguity if “privacy” becomes “secrecy.” It works best with clear rules: what must be disclosed (health/safety), what stays private, and how consent is maintained. Some people choose DADT because their situation calls for discretion. What matters most is that each partner freely agrees and can ask to change the deal at any time.",
     examples: [
       "Partners allow outside sex but don’t share details",
       "Disclosure only for safer-sex updates",
@@ -2750,7 +2750,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A neurotransmitter strongly linked to motivation, anticipation, novelty, and “wanting,” which can influence sexual desire and pursuit.",
     extendedNotes:
-      "Dopamine often drives pursuit energy (flirting, chasing novelty, anticipation) more than long-term contentment. In reports, it’s best framed as one ingredient: context, safety, and values still shape choices. Overstimulating novelty (including digital novelty) can make slower rewards feel less compelling for some people.",
+      "Dopamine often drives pursuit energy (flirting, chasing novelty, anticipation) more than long-term contentment. It’s only one ingredient, though: context, safety and values still shape what people choose. Overstimulating novelty (including digital novelty) can make slower rewards feel less compelling for some people.",
     examples: [
       "Feeling excited by anticipation before a date",
       "Desire rises with novelty or playful uncertainty",
@@ -2972,7 +2972,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A dimension describing how a person connects to their body in intimacy (sensation-led vs mind-led, soft vs intense, grounded vs dissociated).",
     extendedNotes:
-      "Embodiment style shapes pacing, arousal curves, and what helps presence. It can shift with stress, trauma history, body image, health, and relationship safety. Reports should be trauma-aware and non-shaming: the goal is more choice and comfort, not forcing a “right” embodiment.",
+      "Embodiment style shapes pacing, arousal curves, and what helps presence. It can shift with stress, trauma history, body image, health, and relationship safety. No style is the “right” one, but feeling numb or far away during intimacy is a reason to pause and check in. What helps is more choice and comfort, at a pace that feels safe.",
     examples: [
       "Feels most present with slow touch and breath",
       "Gets stuck in thoughts and loses sensation",
@@ -3055,10 +3055,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Emotional Intimacy refers to the degree of mutual openness, trust, and emotional connection experienced between people in a relationship.",
     extendedNotes:
-      "Emotional Intimacy reflects how consistently individuals feel seen, understood, and emotionally connected over time. It is shaped by Communication Patterns in Relationships and Attachment Style, which influence how emotions are expressed and received. Within a relationship assessment platform, emotional intimacy is inferred from patterns of disclosure, responsiveness, and emotional repair. The concept supports understanding relationship patterns by distinguishing emotional closeness from physical intimacy or frequency of interaction.",
+      "Emotional Intimacy reflects how consistently individuals feel seen, understood, and emotionally connected over time. It is shaped by Communication Patterns in Relationships and Attachment Style, which influence how emotions are expressed and received. It shows in small moments, like sharing a worry, being listened to and making up after a disagreement. It isn’t the same as physical closeness or how much time people spend together. People can share a home and still feel emotionally far apart.",
     examples: [
       "Partners share personal concerns and feel emotionally understood",
-      "A relationship report highlights strong emotional intimacy but low conflict tolerance",
+      "Partners can sit in comfortable silence on a long drive and still feel close",
       "Ongoing conversations reflect mutual emotional responsiveness",
     ],
     domain: "Relationship Dynamics & Intimacy",
@@ -3097,11 +3097,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Emotional Needs refer to the core psychological and relational requirements that support a person’s sense of safety, connection, and emotional well-being within relationships.",
     extendedNotes:
-      "Emotional Needs describe underlying requirements such as feeling understood, valued, secure, or supported rather than momentary wants. They are closely connected to Emotional Intimacy and Attachment Style, as repeated relational experiences shape how needs are formed and expressed. Within a relationship assessment platform, emotional needs are inferred from patterns in communication, responsiveness, and emotional reactions over time. The concept supports understanding relationship patterns by distinguishing unmet needs from surface-level conflict or behavior.",
+      "Emotional Needs describe underlying requirements such as feeling understood, valued, secure, or supported rather than momentary wants. They are closely connected to Emotional Intimacy and Attachment Style, as repeated relational experiences shape how needs are formed and expressed. An argument about chores, for example, can really be about wanting to feel valued or supported. Naming the need underneath, like “I want to feel appreciated,” can help settle a fight that keeps coming back.",
     examples: [
       "A partner needs reassurance during periods of uncertainty",
       "Emotional closeness increases when needs for validation are met",
-      "A relationship report highlights differing emotional needs between partners",
+      "A person feels seen when their partner remembers the name of a difficult coworker",
     ],
     domain: "Emotional & Attachment Patterns",
     sensitivityLevel: "General",
@@ -3139,11 +3139,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Emotional Safety refers to the felt sense of being able to express thoughts, emotions, and needs within a relationship without fear of dismissal, punishment, or emotional harm.",
     extendedNotes:
-      "Emotional Safety describes a relational condition where vulnerability is met with consistency, respect, and emotional responsiveness. It is closely linked to Emotional Intimacy and Communication Patterns in Relationships, as repeated interactions shape whether openness feels supported or risky. Within a relationship assessment platform, emotional safety is often inferred from patterns of listening, repair, and emotional validation. The concept supports understanding relationship patterns by highlighting how trust and emotional regulation develop over time.",
+      "Emotional Safety describes a relational condition where vulnerability is met with consistency, respect, and emotional responsiveness. It is closely linked to Emotional Intimacy and Communication Patterns in Relationships, as repeated interactions shape whether openness feels supported or risky. It shows when someone can bring up a hurt and be heard, without mockery, yelling or the silent treatment. It tends to grow slowly, through many moments when honesty is met with care rather than criticism.",
     examples: [
       "Partners discuss difficult topics without escalating into blame",
       "One person shares uncertainty and receives acknowledgment rather than withdrawal",
-      "A relationship report identifies high emotional safety during conflict resolution",
+      "A partner says “that hurt me” mid-argument and hears “tell me more” in return",
     ],
     domain: "Emotional & Attachment Patterns",
     sensitivityLevel: "General",
@@ -3181,10 +3181,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Emotional Satisfaction refers to the degree to which a person feels emotionally fulfilled, supported, and understood within a relationship.",
     extendedNotes:
-      "Emotional Satisfaction reflects how well emotional needs are met over time rather than momentary emotional states. It is closely connected to Emotional Intimacy and Satisfaction Baseline, as ongoing responsiveness and understanding shape sustained fulfillment. Within a relationship assessment platform, emotional satisfaction is inferred from patterns of connection, validation, and emotional repair. The concept helps explain compatibility dynamics by distinguishing emotional fulfillment from situational happiness or conflict levels.",
+      "Emotional Satisfaction reflects how well emotional needs are met over time rather than momentary emotional states. It is closely connected to Emotional Intimacy and Satisfaction Baseline, as ongoing responsiveness and understanding shape sustained fulfillment. It often shows in feeling supported on ordinary days and trusting that hurts can be talked through. Partners can still argue at times and feel fulfilled overall.",
     examples: [
       "A partner feels emotionally supported even during challenging conversations",
-      "A relationship report highlights steady emotional fulfillment despite external stress",
+      "A long talk at the end of a draining week leaves a partner feeling fully heard",
       "Emotional connection feels consistent across daily interactions",
     ],
     domain: "Emotional & Attachment Patterns",
@@ -3367,10 +3367,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Erotic Curiosity refers to an interest in exploring, understanding, or learning about sources of sexual or intimate pleasure within oneself or a relationship.",
     extendedNotes:
-      "Erotic Curiosity describes openness to discovery rather than a preference for specific activities or intensity. It is closely related to Novelty Seeking and Emotional Intimacy, as curiosity often emerges when safety and connection are present. Within a relationship assessment platform, erotic curiosity is inferred from patterns of interest, questions, and responsiveness to new experiences. The concept helps explain compatibility dynamics by distinguishing curiosity from experience level or desire frequency.",
+      "Erotic Curiosity describes openness to discovery rather than a preference for specific activities or intensity. It is closely related to Novelty Seeking and Emotional Intimacy, as curiosity often emerges when safety and connection are present. It might look like reading about sex, asking a partner what they enjoy, or wanting to try a new kind of touch. Someone can be very curious with little experience, or want sex often with little interest in new things.",
     examples: [
       "Partners express interest in learning what feels pleasurable to each other",
-      "A relationship report highlights differing levels of openness to exploration",
+      "Reading an erotic novel raises questions about what might feel good in real life",
       "Curiosity increases during periods of emotional closeness",
     ],
     domain: "Fantasy, Kink & Exploration",
@@ -3404,7 +3404,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The personal “meaning map” that makes certain themes erotic (e.g., devotion, power, novelty, being seen, being safe), shaping desire and satisfaction.",
     extendedNotes:
-      "Meaning systems are culturally and personally shaped: what feels erotic in one community may feel neutral or taboo in another. Reports should treat this as identity-adjacent but flexible—people can expand meaning over time. The practical use is translating meaning into consent-friendly requests and compatible rituals, not insisting on one script.",
+      "Meaning systems are culturally and personally shaped: what feels erotic in one community may feel neutral or taboo in another. These meanings can feel close to who someone is, yet they can still grow and change over time. The practical use is translating meaning into consent-friendly requests and compatible rituals, not insisting on one script.",
     examples: [
       "Finding devotion erotic (rituals, commitment)",
       "Feeling turned on by being admired",
@@ -3481,7 +3481,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Explicit rules and limits that ensure guidance and recommendations prioritize consent, privacy, and wellbeing over engagement or novelty.",
     extendedNotes:
-      "Ethical constraints define what a system will not do (e.g., encourage coercion, violate confidentiality, or normalize harm). They protect users by shaping both scoring and language generation. In geo-distributed products, constraints should be consistent on core safety while allowing culturally sensitive phrasing and support pathways.",
+      "Ethical constraints define what a system will not do (e.g., encourage coercion, violate confidentiality, or normalize harm). They protect users by shaping both scoring and language generation. Good constraints keep the same core safety rules everywhere while letting the wording and sources of help fit local cultures.",
     examples: [
       "Preventing suggestions that pressure a partner",
       "Requiring clear consent language for exploration content",
@@ -3726,7 +3726,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An erotic interest in being seen, watched, or desired—ethical when it’s consensual and privacy-safe (often expressed privately rather than publicly).",
     extendedNotes:
-      "Consensual exhibitionism can include compliments, mirrors, outfits, role play, or agreed sharing between partners. Reports should emphasize consent and digital privacy: no sharing images without explicit permission, and consider local cultural/legal risks. Many people prefer “private exhibitionism” within a relationship.",
+      "Consensual exhibitionism can include compliments, mirrors, outfits, role play, or agreed sharing between partners. Photos or videos should only be shared when every person in them is an adult who clearly agrees, and only with people who’ve said they want to see them. Laws on nudity and sharing images differ from place to place, so it helps to know the local rules. Many people prefer “private exhibitionism” within a relationship.",
     examples: [
       "Enjoying being watched by a consenting partner",
       "Using mirrors or lighting to feel seen",
@@ -3758,7 +3758,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A stage where someone actively broadens their intimacy range—trying new activities, dynamics, or communication skills with consent and aftercare.",
     extendedNotes:
-      "Experimenting works best when it’s paced, optional, and clearly negotiated. For geo-ready guidance, offer multiple “intensity levels” and emphasize privacy, consent, and cultural fit. This stage can include non-sexual experiments too (rituals, communication, play).",
+      "Experimenting works best when it’s paced, optional, and clearly negotiated. Starting gently and stepping up slowly can help, but each step still needs a clear yes, and anyone can stop at any time. This stage can include non-sexual experiments too (rituals, communication, play).",
     examples: [
       "Trying a new touch style and debriefing what worked",
       "Testing a playful role dynamic with a safe word",
@@ -3790,10 +3790,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Exploration Pace refers to the speed and rhythm at which a person feels comfortable engaging in new emotional, relational, or intimate experiences.",
     extendedNotes:
-      "Exploration Pace describes timing preferences rather than willingness to explore. It is closely related to Erotic Curiosity and Boundary Setting, as comfort with novelty depends on perceived safety and control. Within a relationship assessment platform, exploration pace is inferred from patterns of readiness, hesitation, and responsiveness to new experiences. The concept helps explain compatibility dynamics by distinguishing differences in timing from lack of interest or openness.",
+      "Exploration Pace describes timing preferences rather than willingness to explore. It is closely related to Erotic Curiosity and Boundary Setting, as comfort with novelty depends on perceived safety and control. One person may want to try something new soon after talking about it, while another needs weeks to warm up to the idea.",
     examples: [
       "One partner prefers gradual exploration while the other moves quickly toward novelty",
-      "A relationship report highlights tension caused by mismatched exploration timing",
+      "One partner happily waits a few weeks to try a new toy, until the other feels ready",
       "Engagement increases when new experiences unfold at a comfortable pace",
     ],
     domain: "Fantasy, Kink & Exploration",
@@ -3894,10 +3894,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Fantasy Boundaries refer to the personal or relational limits that define how sexual or intimate fantasies are held, shared, or separated from real-world behavior.",
     extendedNotes:
-      "Fantasy Boundaries describe how individuals distinguish imagination from expectation or action. They are closely related to Fantasy Disclosure and Emotional Safety, as boundaries help maintain trust and comfort around sensitive topics. Within a relationship assessment platform, fantasy boundaries are inferred from patterns of openness, hesitation, and clarity about limits. The concept helps explain compatibility dynamics by separating respect for limits from curiosity or desire.",
+      "Fantasy Boundaries describe how individuals distinguish imagination from expectation or action. They are closely related to Fantasy Disclosure and Emotional Safety, as boundaries help maintain trust and comfort around sensitive topics. Someone might keep a fantasy private, share it with a partner only as a story, or be clear that it stays imagination. Holding a firm limit does not mean someone lacks curiosity or desire.",
     examples: [
       "A partner is comfortable discussing fantasies while clearly separating them from action",
-      "A relationship report highlights aligned boundaries around fantasy sharing",
+      "Partners keep fantasies about people they both know to themselves, by agreement",
       "Clear limits reduce anxiety during conversations about imagination",
     ],
     domain: "Consent & Boundaries",
@@ -3931,10 +3931,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Fantasy Comfort refers to the level of ease a person feels engaging with, thinking about, or acknowledging sexual or intimate fantasies.",
     extendedNotes:
-      "Fantasy Comfort describes emotional and psychological safety around imagination rather than the content of fantasies themselves. It is closely related to Emotional Safety and Erotic Curiosity, as comfort increases when curiosity is not met with judgment or pressure. Within a relationship assessment platform, fantasy comfort is inferred from patterns of openness, hesitation, or avoidance around imagined scenarios. The concept helps explain compatibility dynamics by separating comfort with fantasy from desire, behavior, or intent.",
+      "Fantasy Comfort describes emotional and psychological safety around imagination rather than the content of fantasies themselves. It is closely related to Emotional Safety and Erotic Curiosity, as comfort increases when curiosity is not met with judgment or pressure. Someone with low comfort might feel guilty about a passing thought or push it away quickly. Feeling at ease with a fantasy does not mean wanting it to happen in real life.",
     examples: [
       "A partner feels relaxed acknowledging fantasies without needing to act on them",
-      "A relationship report highlights differing comfort levels around imaginative intimacy",
+      "Someone enjoys a sexy daydream on the train without any guilt afterward",
       "Openness to fantasy increases during periods of emotional safety",
     ],
     domain: "Fantasy, Kink & Exploration",
@@ -3968,10 +3968,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Fantasy Disclosure refers to the act or comfort level of sharing sexual or intimate fantasies within a relational context.",
     extendedNotes:
-      "Fantasy Disclosure describes how imagined desires are communicated rather than whether they are acted upon. It is closely linked to Fantasy Comfort and Emotional Safety, as disclosure depends on trust, nonjudgment, and perceived acceptance. Within a relationship assessment platform, fantasy disclosure is inferred from patterns of openness, hesitation, or indirect signaling around fantasy topics. The concept helps explain compatibility dynamics by separating communication readiness from desire intensity or behavior.",
+      "Fantasy Disclosure describes how imagined desires are communicated rather than whether they are acted upon. It is closely linked to Fantasy Comfort and Emotional Safety, as disclosure depends on trust, nonjudgment, and perceived acceptance. Some people share a fantasy directly, some test the waters with a joke or a question, and some keep it to themselves. Keeping a fantasy unspoken does not mean it matters less.",
     examples: [
       "A partner feels able to name fantasies without expectation of action",
-      "A relationship report highlights asymmetry in fantasy disclosure comfort",
+      "One partner texts a fantasy because saying it face to face feels too exposing",
       "Disclosure increases during periods of emotional closeness and trust",
     ],
     domain: "Fantasy, Kink & Exploration",
@@ -4005,7 +4005,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A signal describing how strongly fantasies and imagination trigger arousal and desire for a person.",
     extendedNotes:
-      "Fantasy pull can be high or low and may change with stress, privacy, novelty, and life stage. High fantasy pull does not mean someone wants to act everything out; it often means mental imagery is a key accelerator. Reports should normalize private fantasy and reinforce the fantasy–practice distinction.",
+      "Fantasy pull can be high or low and may change with stress, privacy, novelty, and life stage. High fantasy pull does not mean someone wants to act everything out; it often means mental imagery is a key accelerator. Private fantasies are common, and it is fine to keep them to oneself.",
     examples: [
       "Fantasies reliably spark desire even when tired",
       "Imagination boosts arousal before touch",
@@ -4087,7 +4087,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The degree to which a person’s fantasies align with what they actually want (and is ethical) to do in real life.",
     extendedNotes:
-      "Low congruence is normal: many fantasies are symbolic, taboo, or narrative-driven without being desired in practice. High congrruence can support exploration when consent, safety, and boundaries are clear. Reports should avoid shame and clearly separate arousal (fantasy) from intention (practice).",
+      "Low congruence is normal: many fantasies are symbolic, taboo, or narrative-driven without being desired in practice. High congrruence can support exploration when consent, safety, and boundaries are clear. Being aroused by a fantasy is not a plan to act on it, so there is no need for shame.",
     examples: [
       "Enjoying a fantasy theme but not wanting to enact it",
       "Wanting to try a mild version of a fantasy with clear limits",
@@ -4131,11 +4131,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Fatigue and Libido refers to the relationship between physical or mental exhaustion and changes in sexual desire or interest.",
     extendedNotes:
-      "Fatigue and Libido describes how low energy levels influence desire, arousal, and responsiveness rather than attraction or emotional connection. It is closely related to Desire Fluctuation and Arousal Brake, as fatigue often limits the conditions in which desire feels accessible. Within a relationship assessment platform, this pattern is identified through recurring links between tiredness and reduced desire or initiation. The concept helps explain compatibility dynamics by separating energy-related changes from relationship satisfaction or sexual needs.",
+      "Fatigue and Libido describes how low energy levels influence desire, arousal, and responsiveness rather than attraction or emotional connection. It is closely related to Desire Fluctuation and Arousal Brake, as fatigue often limits the conditions in which desire feels accessible. It often looks like wanting closeness but having no energy for sex after long days, poor sleep or caring for others. A tired stretch does not have to mean someone’s needs or feelings for a partner have changed.",
     examples: [
       "Desire decreases during periods of prolonged physical exhaustion",
       "Intimacy feels less accessible after mentally demanding days",
-      "A relationship report links chronic fatigue to lower libido expression",
+      "A week of night shifts leaves no energy for sex, though cuddling still feels good",
     ],
     domain: "Pleasure & Sexual Wellbeing",
     sensitivityLevel: "Sensitive",
@@ -4168,11 +4168,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Feedback Comfort refers to the level of ease a person experiences when giving, receiving, or processing feedback within a relationship.",
     extendedNotes:
-      "Feedback Comfort describes how emotionally safe feedback feels rather than how often it occurs. It is closely related to Emotional Safety and Communication Patterns in Relationships, as tone, timing, and trust shape whether feedback is experienced as supportive or threatening. Within a relationship assessment platform, feedback comfort is inferred from reactions to input, repair attempts, and emotional regulation during discussion. The concept helps explain compatibility dynamics by separating openness to feedback from agreement or compliance.",
+      "Feedback Comfort describes how emotionally safe feedback feels rather than how often it occurs. It is closely related to Emotional Safety and Communication Patterns in Relationships, as tone, timing, and trust shape whether feedback is experienced as supportive or threatening. Someone with high comfort can hear “that didn’t feel good” and stay calm enough to talk it through. Being open to feedback doesn’t mean agreeing with every point, but what someone says about their own body or limits isn’t up for debate.",
     examples: [
       "A partner receives constructive feedback without becoming defensive",
       "Feedback is shared calmly during emotionally neutral moments",
-      "A relationship report highlights differing comfort levels with direct feedback",
+      "One partner says “softer, please” in the moment; the other waits until the next morning to bring it up",
     ],
     domain: "Emotional & Attachment Patterns",
     sensitivityLevel: "General",
@@ -4248,7 +4248,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A specific, widely known model that groups affection into five categories: Words of Affirmation, Acts of Service, Receiving Gifts, Quality Time, and Physical Touch.",
     extendedNotes:
-      "This framework is popular for couples because it’s memorable and practical, but it can oversimplify if treated as fixed identity labels. Strong reporting frames it as a communication tool: experiment, ask, and adapt—especially across cultures where touch, gifts, and service have different meanings.",
+      "This framework is popular for couples because it’s memorable and practical, but it can oversimplify if treated as fixed identity labels. It’s most helpful as a conversation starter: try small things, ask what feels loving, and adjust. Touch, gifts, and acts of service can also mean different things in different cultures and families.",
     examples: [
       "Partners compare their top two love languages",
       "A couple uses the model to plan date nights and daily affection",
@@ -4290,10 +4290,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Flirtation Style refers to the characteristic ways a person signals interest, attraction, or playfulness within romantic or intimate interactions.",
     extendedNotes:
-      "Flirtation Style describes how attraction is expressed through tone, timing, humor, attention, or physical cues rather than through explicit intent. It overlaps with Play Style and Communication Patterns in Relationships, shaping how signals are sent and interpreted between partners. Within a relationship assessment platform, flirtation style is inferred from patterns of engagement, responsiveness, and comfort with ambiguity. The concept helps explain compatibility dynamics by distinguishing expression preferences from desire or commitment levels.",
+      "Flirtation Style describes how attraction is expressed through tone, timing, humor, attention, or physical cues rather than through explicit intent. It overlaps with Play Style and Communication Patterns in Relationships, shaping how signals are sent and interpreted between partners. Day to day, it shows in how someone keeps a conversation going, how they respond, and how comfortable they are leaving things unsaid. A playful or subtle style says how interest is expressed, not how much desire or commitment lies behind it.",
     examples: [
       "One partner uses humor and teasing to signal interest",
-      "A relationship report highlights mismatched comfort with direct versus subtle flirting",
+      "A partner flirts openly, saying “I can’t stop looking at you” across the dinner table",
       "Signals of attraction appear through sustained attention rather than verbal cues",
     ],
     domain: "Sexual Communication & Initiation",
@@ -4365,10 +4365,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Foreplay Expectations refer to the assumptions or preferences individuals hold about the role, timing, and importance of preparatory intimacy within sexual or intimate interactions.",
     extendedNotes:
-      "Foreplay Expectations describe how people differ in what helps them feel mentally and physically ready for intimacy. They are shaped by Emotional Intimacy and Communication Patterns in Relationships, as expectations often emerge from unspoken norms rather than explicit discussion. Within a relationship assessment platform, foreplay expectations are inferred from patterns of comfort, satisfaction, and emotional response. The concept helps explain compatibility dynamics by separating readiness and connection from desire intensity.",
+      "Foreplay Expectations describe how people differ in what helps them feel mentally and physically ready for intimacy. They are shaped by Emotional Intimacy and Communication Patterns in Relationships, as expectations often emerge from unspoken norms rather than explicit discussion. Talking about what helps, such as more time, slower touch, or a calmer setting, can bring these expectations into the open. Needing a longer warm-up is often about readiness and connection, not a lack of desire.",
     examples: [
       "One partner expects extended emotional buildup before physical intimacy",
-      "A relationship report highlights mismatched assumptions about timing and pacing",
+      "One partner thinks foreplay starts in the bedroom; the other thinks it starts with a flirty text at lunch",
       "Intimacy feels disconnected when expectations around preparation differ",
     ],
     domain: "Sexual Communication & Initiation",
@@ -4489,7 +4489,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Genital (physiological) arousal signals such as erection, lubrication, swelling, sensitivity, and changes in genital blood flow.",
     extendedNotes:
-      "Genital signals are bodily responses that can be influenced by friction, hormones, nervous-system state, and context. They may not match subjective desire, so reports should avoid using genital cues as proof of consent. In many cultures, discussing genital response may be sensitive—use respectful, medically neutral language.",
+      "Genital signals are bodily responses that can be influenced by friction, hormones, nervous-system state, and context. They may not match what a person wants, and a body’s response is not consent. Consent is a clear, freely given yes, and it can change at any time. Talking about genital response can feel awkward, and plain, neutral words often help.",
     examples: [
       "Erection without desire",
       "Lubrication increases during foreplay",
@@ -4569,7 +4569,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A structured process of learning your own desires, boundaries, values, and arousal patterns using reflection, education, and safe communication.",
     extendedNotes:
-      "Guided self-understanding can be solo (journaling, education) or relational (check-ins, therapy, coaching). It supports geo-diverse users by offering multiple culturally respectful pathways: private reflection, values-aligned language, and consent-centered negotiation rather than one “standard” intimacy script.",
+      "Guided self-understanding can be solo (journaling, education) or relational (check-ins, therapy, coaching). It can follow many paths, not one standard script: private reflection, words that fit a person’s values, and open talks about consent.",
     examples: [
       "Using reflective prompts to name turn-ons and turn-offs",
       "Learning your arousal brakes/accelerators and sharing them with a partner",
@@ -4738,7 +4738,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A curiosity subtype where a person is energized by exploration, variety, and learning new dynamics, ideally within clear consent and safety guardrails.",
     extendedNotes:
-      "High curiosity often pairs with novelty preference and experimentation, but it can be practiced gently and privately. Reports should offer “intensity ladders” (mild → moderate → advanced) so users can explore in culturally appropriate and consent-centered ways.",
+      "High curiosity often pairs with novelty preference and experimentation, but it can be practiced gently and privately. Moving in small steps, from mild to more intense, lets each person check in and agree before going further.",
     examples: [
       "Enjoys trying new scenarios or role ideas",
       "Seeks new knowledge and tools",
@@ -4776,7 +4776,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A sub-type indicating preference for higher novelty, faster escalation, and comfort with uncertainty—ideally with strong consent practices and safety planning.",
     extendedNotes:
-      "High-risk orientation can be playful and exciting when paired with explicit consent and aftercare, but it can create friction with low-risk partners if pacing isn’t negotiated. Geo-ready reporting should emphasize ethical constraints and non-pressure language.",
+      "High-risk orientation can be playful and exciting when paired with explicit consent and aftercare, but it can create friction with low-risk partners if pacing isn’t negotiated. Wanting more intensity is fine, but it shouldn’t turn into pressure. Each new step needs a clear yes, and that yes can change at any time.",
     examples: [
       "Enjoys spontaneous escalation",
       "Likes intense novelty contexts",
@@ -4813,7 +4813,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Sex that is not intended to form a romantic relationship, often occurring as a one-time or occasional encounter.",
     extendedNotes:
-      "Hookups can be ethical and positive when consent is clear, safer-sex is practiced, and expectations are aligned. Risk increases when alcohol, pressure, or vague “maybe” signals are involved. Geo-friendly language should avoid shame while emphasizing consent, safety, and privacy.",
+      "Hookups can be ethical and positive when consent is clear, safer-sex is practiced, and expectations are aligned. Risk increases when alcohol, pressure, or vague “maybe” signals are involved. Casual sex is not something to be ashamed of. Respecting each other’s privacy afterward is part of treating people with care.",
     examples: [
       "One-time consensual encounter",
       "Occasional sex without dating",
@@ -4930,7 +4930,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An initiation subtype where someone starts intimacy through cues (flirtation, closeness, touch hints) that invite a response rather than a direct verbal ask.",
     extendedNotes:
-      "Indirect initiation can be culturally normal and can feel playful. The risk is signal mismatch, especially across cultures or neurodiversity differences. Reports should encourage “cue + check” (a playful cue paired with a simple consent check-in) to stay clear and respectful.",
+      "Indirect initiation can be culturally normal and can feel playful. The risk is signal mismatch, especially across cultures or neurodiversity differences. Pairing a playful hint with a simple check-in, such as “Would you like to?”, keeps things clear and respectful.",
     examples: [
       "Leaning in for a kiss and pausing to check",
       "Playful teasing that invites closeness",
@@ -4962,11 +4962,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Initiation Anxiety refers to discomfort, hesitation, or emotional stress associated with starting intimacy, affection, or sexual connection in a relationship.",
     extendedNotes:
-      "Initiation Anxiety describes how emotional risk, uncertainty, or fear of rejection influences whether and how intimacy is initiated. It often overlaps with Rejection Sensitivity and Communication Patterns in Relationships, where unclear signals heighten hesitation. Within a relationship assessment platform, initiation anxiety is inferred from avoidance patterns, delayed initiation, or reliance on indirect cues. The concept helps explain compatibility dynamics by distinguishing desire from comfort with initiating connection.",
+      "Initiation Anxiety describes how emotional risk, uncertainty, or fear of rejection influences whether and how intimacy is initiated. It often overlaps with Rejection Sensitivity and Communication Patterns in Relationships, where unclear signals heighten hesitation. In daily life, it can look like waiting for a partner to make the first move, putting things off, or hinting instead of asking. This hesitation often reflects discomfort with starting, not a lack of desire.",
     examples: [
       "A partner waits for clear signals before initiating intimacy",
       "Initiation decreases after experiences of perceived rejection",
-      "A relationship report highlights anxiety-driven imbalance in initiation roles",
+      "Someone rehearses how to suggest sex all evening, then says nothing at bedtime",
     ],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "Sensitive",
@@ -5004,11 +5004,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Initiation Comfort refers to the level of ease and confidence a person experiences when starting intimacy, affection, or sexual connection within a relationship.",
     extendedNotes:
-      "Initiation Comfort reflects how emotionally safe and regulated initiation feels rather than how often it occurs. It is closely connected to Emotional Intimacy and Initiation Pattern, as repeated responses shape whether initiating feels welcomed or risky. Within a relationship assessment platform, initiation comfort is inferred from consistency, timing, and emotional tone surrounding initiation attempts. The concept helps explain compatibility dynamics by separating desire from comfort with taking the first step.",
+      "Initiation Comfort reflects how emotionally safe and regulated initiation feels rather than how often it occurs. It is closely connected to Emotional Intimacy and Initiation Pattern, as repeated responses shape whether initiating feels welcomed or risky. This comfort shows in how relaxed someone feels reaching out first and how they handle a gentle “not now.” Someone can want closeness and still find the first step hard.",
     examples: [
       "A partner initiates affection without hesitation or overthinking",
       "Initiation feels easier during periods of emotional closeness",
-      "A relationship report highlights high comfort but low frequency of initiation",
+      "Someone asks “Want to go to bed early?” with a smile and is fine with a no",
     ],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "Sensitive",
@@ -5046,10 +5046,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Initiation Pattern refers to the recurring ways intimacy, affection, or sexual connection is typically initiated within a relationship.",
     extendedNotes:
-      "Initiation Pattern describes how timing, signals, and roles around starting intimacy tend to repeat over time. It is closely linked to Communication Patterns in Relationships and Emotional Intimacy, as initiation often reflects comfort with vulnerability and responsiveness. Within a relationship assessment platform, initiation patterns are identified by observing who initiates, how often, and under what emotional conditions. The concept helps explain compatibility dynamics by separating desire from expression and expectation.",
+      "Initiation Pattern describes how timing, signals, and roles around starting intimacy tend to repeat over time. It is closely linked to Communication Patterns in Relationships and Emotional Intimacy, as initiation often reflects comfort with vulnerability and responsiveness. Noticing who usually starts, how often, and in what mood can reveal a pattern worth talking about. A partner who starts less often does not necessarily want less closeness.",
     examples: [
       "One partner usually initiates physical closeness while the other responds",
-      "A relationship report highlights imbalance in initiation frequency",
+      "Sex usually starts with a cuddle on the sofa that slowly turns into more",
       "Initiation occurs mainly during periods of emotional closeness rather than routine moments",
     ],
     domain: "Sexual Communication & Initiation",
@@ -5088,10 +5088,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Interest Mismatch refers to differences between partners in levels of curiosity, engagement, or enthusiasm toward specific relational, emotional, or intimate topics.",
     extendedNotes:
-      "Interest Mismatch describes variation in what captures attention or motivation rather than lack of care or connection. It is closely related to Mismatch Tolerance and Communication Patterns in Relationships, as differences become more or less impactful depending on how they are acknowledged and navigated. Within a relationship assessment platform, interest mismatch is inferred from recurring gaps in engagement, curiosity, or responsiveness across topics. The concept helps explain compatibility dynamics by separating difference in interest from rejection or incompatibility.",
+      "Interest Mismatch describes variation in what captures attention or motivation rather than lack of care or connection. It is closely related to Mismatch Tolerance and Communication Patterns in Relationships, as differences become more or less impactful depending on how they are acknowledged and navigated. A common example is one partner lighting up about a topic while another feels lukewarm. A gap on one topic does not, by itself, mean partners are a poor match.",
     examples: [
       "One partner shows curiosity about emotional discussions while the other prefers practical topics",
-      "A relationship report highlights differing levels of interest in exploring intimacy themes",
+      "An excited message about a tantra workshop gets a thumbs-up emoji in reply",
       "Engagement drops when conversations focus on misaligned interests",
     ],
     domain: "Emotional & Attachment Patterns",
@@ -5130,10 +5130,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Intimacy Frequency Expectations refer to beliefs or assumptions about how often emotional, physical, or relational closeness should occur within a relationship.",
     extendedNotes:
-      "Intimacy Frequency Expectations describe perceived norms rather than actual levels of connection or satisfaction. They are closely related to Emotional Intimacy and Routine Comfort, as expectations are shaped by habit, comparison, and relational rhythm. Within a relationship assessment platform, these expectations are inferred from patterns of fulfillment, pressure, or mismatch over time. The concept helps explain compatibility dynamics by separating desired frequency from emotional availability or capacity.",
+      "Intimacy Frequency Expectations describe perceived norms rather than actual levels of connection or satisfaction. They are closely related to Emotional Intimacy and Routine Comfort, as expectations are shaped by habit, comparison, and relational rhythm. These expectations often surface as a sense that closeness happens too often, too rarely, or out of duty. How often someone wants closeness can differ from how much time and energy they have for it.",
     examples: [
       "One partner expects frequent emotional check-ins while the other prefers periodic connection",
-      "A relationship report highlights tension around differing intimacy rhythms",
+      "A partner misses the long nightly calls of early dating, now down to a quick goodnight text",
       "Feelings of closeness change when expectations shift during busy periods",
     ],
     domain: "Relationship Dynamics & Intimacy",
@@ -5240,10 +5240,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Kink Curiosity refers to interest in learning about, thinking about, or exploring non-mainstream sexual interests without implying desire to act on them.",
     extendedNotes:
-      "Kink Curiosity describes curiosity about variation and boundaries rather than commitment to specific practices. It is closely related to Erotic Curiosity and Fantasy Comfort, as safety and nonjudgment shape how curiosity is experienced. Within a relationship assessment platform, kink curiosity is inferred from patterns of interest, questions, or reflection rather than behavior. The concept helps explain compatibility dynamics by separating curiosity, imagination, and values from action or identity.",
+      "Kink Curiosity describes curiosity about variation and boundaries rather than commitment to specific practices. It is closely related to Erotic Curiosity and Fantasy Comfort, as safety and nonjudgment shape how curiosity is experienced. Often it looks like reading, asking questions, or wondering about an idea without trying it. Being curious does not mean taking on a new label or identity.",
     examples: [
       "A partner feels curious about unfamiliar sexual themes without wanting to try them",
-      "A relationship report highlights different comfort levels with kink-related topics",
+      "Someone watches a documentary about kink communities out of pure curiosity",
       "Curiosity emerges during conversations framed as exploratory rather than expectational",
     ],
     domain: "Fantasy, Kink & Exploration",
@@ -5277,10 +5277,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Kink Disclosure refers to the act or comfort level of sharing interest or curiosity about kink-related themes within a relational or intimate context.",
     extendedNotes:
-      "Kink Disclosure describes communication about interests rather than intention to act on them. It is closely connected to Kink Curiosity and Emotional Safety, as disclosure depends on trust, consent, and perceived nonjudgment. Within a relationship assessment platform, kink disclosure is inferred from patterns of openness, indirect signaling, or avoidance around kink-related topics. The concept helps explain compatibility dynamics by separating communication readiness from behavior, identity, or desire intensity.",
+      "Kink Disclosure describes communication about interests rather than intention to act on them. It is closely connected to Kink Curiosity and Emotional Safety, as disclosure depends on trust, consent, and perceived nonjudgment. Some people share openly, some drop hints to test the reaction, and some avoid the topic. How easily someone talks about a kink is not a measure of how strong the interest is.",
     examples: [
       "A partner names a curiosity without expectation of participation",
-      "A relationship report highlights differing comfort levels with kink-related disclosure",
+      "Over coffee, one partner mentions an interest in light bondage and gives the other time to think",
       "Disclosure occurs through indirect language before explicit conversation",
     ],
     domain: "Fantasy, Kink & Exploration",
@@ -5314,10 +5314,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Kissing Preferences refer to the ways individuals differ in how they experience, interpret, and enjoy kissing within romantic or intimate relationships.",
     extendedNotes:
-      "Kissing Preferences describe variation in style, frequency, intensity, and emotional meaning rather than level of attraction. They are closely linked to Physical Touch Comfort and Emotional Intimacy, as kissing can function as both physical expression and emotional signal. Within a relationship assessment platform, these preferences are inferred from comfort patterns and emotional responses across intimate moments. The concept helps clarify compatibility dynamics by separating personal expression from desire or relational commitment.",
+      "Kissing Preferences describe variation in style, frequency, intensity, and emotional meaning rather than level of attraction. They are closely linked to Physical Touch Comfort and Emotional Intimacy, as kissing can function as both physical expression and emotional signal. Comfort with a kiss can change from one moment to the next, so check in, and stop if a partner pulls back or goes still. A different taste in kissing doesn’t by itself mean less attraction or commitment.",
     examples: [
       "One partner prefers slow, affectionate kissing while the other favors brief, playful contact",
-      "A relationship report highlights mismatched expectations around kissing frequency",
+      "One partner hopes for kisses throughout the day; the other mostly kisses at bedtime",
       "Kissing feels emotionally bonding in some contexts but overstimulating in others",
     ],
     domain: "Sexual Communication & Initiation",
@@ -5419,7 +5419,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Ongoing difficulties with desire level, frequency alignment, or sustaining interest in sex, often influenced by stress, health, relationship context, or beliefs.",
     extendedNotes:
-      "Libido challenges are common and rarely have one cause. Reports should normalize variability, avoid shame, and focus on actionable levers: energy, privacy, repair, communication, and medical support when relevant (pain, hormonal issues, medication side effects). For geo-ready guidance, consider living arrangements and cultural tabooization that limit privacy and conversation.",
+      "Libido challenges are common and rarely have one cause. Desire often rises and falls over time, and a dip is no reason for shame. Rest, privacy, making up after conflict, and honest talk can all make a difference. If pain, hormone changes or medication side effects might play a part, see a doctor first, and don’t stop a medication without their advice. Daily life matters too: shared homes and cultural taboos can limit privacy and make it harder to talk.",
     examples: [
       "Desire drops during burnout or conflict",
       "Partners mismatch on frequency expectations",
@@ -5604,7 +5604,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A popular way to describe how people prefer to give and receive affection (e.g., words, time, touch, help, gifts).",
     extendedNotes:
-      "Love language concepts can improve communication by turning vague needs into clear requests (“I need more touch” or “more quality time”). It’s not a clinical model and shouldn’t be used to stereotype or excuse unmet needs. Geo-friendly use means adapting examples to local norms (public affection, family roles, gift customs).",
+      "Love language concepts can improve communication by turning vague needs into clear requests (“I need more touch” or “more quality time”). It’s not a clinical model and shouldn’t be used to stereotype or excuse unmet needs. What feels loving also depends on culture and family, from public affection to gift customs.",
     examples: [
       "One partner feels loved through acts of service",
       "Another needs regular verbal appreciation",
@@ -5715,10 +5715,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Mismatch Tolerance refers to the capacity to remain emotionally regulated and connected when differences in needs, preferences, or rhythms exist within a relationship.",
     extendedNotes:
-      "Mismatch Tolerance describes how individuals experience and manage relational differences rather than whether mismatches occur. It is closely connected to Emotional Safety and Communication Patterns in Relationships, as tolerance is shaped by trust, flexibility, and repair. Within a relationship assessment platform, mismatch tolerance is inferred from reactions to unmet expectations, negotiation, and ongoing responsiveness. The concept helps explain compatibility dynamics by separating difference itself from distress or disconnection.",
+      "Mismatch Tolerance describes how individuals experience and manage relational differences rather than whether mismatches occur. It is closely connected to Emotional Safety and Communication Patterns in Relationships, as tolerance is shaped by trust, flexibility, and repair. It shows most when a need goes unmet: staying calm enough to talk it through and look for a middle ground. Partners can differ in many ways and still feel close.",
     examples: [
       "Partners stay emotionally connected despite differing intimacy needs",
-      "A relationship report highlights calm responses to recurring preference gaps",
+      "A night owl and an early bird joke about their clashing bedtimes and still curl up together",
       "Disagreements do not escalate into withdrawal or blame",
     ],
     domain: "Emotional & Attachment Patterns",
@@ -6195,7 +6195,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A signal describing how important orgasm is to someone’s sense of sexual satisfaction, completion, and reward.",
     extendedNotes:
-      "For some people orgasm is central; for others it’s optional or variable. Over-focusing on orgasm can increase performance pressure, while under-valuing it can ignore legitimate needs. Reporting should emphasize consent, pleasure diversity, and communication, and avoid making orgasm a “scorecard.”",
+      "For some people orgasm is central; for others it’s optional or variable. Over-focusing on orgasm can increase performance pressure, while under-valuing it can ignore legitimate needs. Orgasm doesn’t have to be a scorecard. Talking about what feels good leaves room for each person’s needs.",
     examples: [
       "Sex feels incomplete without orgasm",
       "Satisfaction comes from closeness even without orgasm",
@@ -6260,7 +6260,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A pleasure orientation where satisfaction depends strongly on results (orgasm, performance goals, “success markers,” intensity peaks).",
     extendedNotes:
-      "Outcome focus can be motivating, but it often increases performance anxiety and reduces presence. Reports should offer balancing strategies: widen the definition of success, add process rewards, and use consent check-ins so goals never become pressure. This is especially important when stress or health changes make outcomes variable.",
+      "Outcome focus can be motivating, but it often increases performance anxiety and reduces presence. Widening what counts as a good experience, and checking in along the way, can keep goals from turning into pressure. This is especially important when stress or health changes make outcomes variable.",
     examples: [
       "Sex feels incomplete without orgasm",
       "Tracking performance milestones",
@@ -6303,7 +6303,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A hormone and neuropeptide associated with bonding, trust cues, and social connection, which can support closeness and post-intimacy warmth.",
     extendedNotes:
-      "Oxytocin effects vary by context: it often amplifies existing social cues rather than guaranteeing trust. In intimacy reporting, it’s best described as a “bonding signal” that can increase feelings of closeness when the relationship context is safe and consensual.",
+      "Oxytocin effects vary by context: it often amplifies existing social cues rather than guaranteeing trust. It can add to a sense of closeness, especially when touch is wanted and people feel safe together.",
     examples: [
       "Cuddling increases a sense of connection",
       "Aftercare deepens emotional bonding",
@@ -6347,7 +6347,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A concept describing how speed, timing, and escalation shape arousal—how quickly it builds, peaks, and settles for a person or couple.",
     extendedNotes:
-      "Pacing is a major compatibility factor: some people like a slow build, others prefer quick escalation. Differences can be negotiated by creating “pacing agreements” (slow/fast lanes) and using consent check-ins at key moments. Geo factors like privacy and time constraints strongly affect pacing.",
+      "Pacing is a major compatibility factor: some people like a slow build, others prefer quick escalation. Differences can be negotiated by creating “pacing agreements” (slow/fast lanes) and using consent check-ins at key moments. Everyday limits, like little privacy or not much time, can also rush the pace.",
     examples: [
       "One partner needs a long warm-up",
       "A couple agrees on “slow start, then decide”",
@@ -6385,7 +6385,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A relational subtype where arousal and satisfaction increase when attention is on a partner’s cues, pleasure, and emotional experience.",
     extendedNotes:
-      "Partner-focused orientation can support attunement and generosity, but it can also slide into people-pleasing if boundaries are weak. Reports should encourage mutuality: partner-focus plus self-advocacy and consent clarity (“I want to give, and I also want…”).",
+      "Partner-focused orientation can support attunement and generosity, but it can also slide into people-pleasing if boundaries are weak. A healthy balance pairs that generosity with saying clearly what feels good and what does not.",
     examples: [
       "Most turned on by giving pleasure",
       "Reads partner cues closely",
@@ -6417,7 +6417,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An initiation subtype where someone rarely initiates and may withdraw when intimacy feels pressured, unsafe, or overwhelming.",
     extendedNotes:
-      "This can be driven by low energy, anxiety, shame scripts, fear of rejection, trauma history, or relationship conflict. Reports should avoid blame and focus on safety, repair, and low-pressure reconnection. If coercion or distress is present, non-harm principles and professional support are more important than “tips.”",
+      "This can be driven by low energy, anxiety, shame scripts, fear of rejection, trauma history, or relationship conflict. Safety, repair after conflict, and closeness without pressure tend to help more than blame. If there’s coercion or ongoing distress, safety comes before any advice. A counselor, sex therapist or support service can help.",
     examples: [
       "Avoids initiating due to fear of rejection",
       "Pulls back when a partner escalates quickly",
@@ -6500,7 +6500,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A confidence pattern where feeling “good at sex” depends heavily on outcomes, evaluation, or hitting performance goals (orgasm, erection, technique).",
     extendedNotes:
-      "This pattern can boost motivation but also increases performance anxiety and event-based reward pressure. Reports should offer balancing strategies: broaden rewards, emphasize connection and consent, and normalize variability across stress and life stages.",
+      "This pattern can boost motivation but also increases performance anxiety and event-based reward pressure. Enjoying closeness and play as much as the result can ease that pressure. Bodies also change with stress and age, which is common, but a new or lasting change is worth checking with a doctor.",
     examples: [
       "Feels confident only if orgasm happens",
       "Worries about “doing it right”",
@@ -6537,10 +6537,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Play Style refers to the characteristic ways a person engages in playfulness, humor, creativity, or lighthearted interaction within a relationship.",
     extendedNotes:
-      "Play Style describes how playfulness is expressed and received in relational interactions, shaping connection, bonding, and emotional tone. It often intersects with Novelty Seeking and Routine Comfort, influencing whether play shows up as spontaneity, humor, rituals, or shared activities. Within a relationship assessment platform, play style is inferred from communication patterns in relationships, including teasing, curiosity, and shared enjoyment. The concept helps clarify compatibility dynamics by distinguishing playful expression from seriousness or emotional depth.",
+      "Play Style describes how playfulness is expressed and received in relational interactions, shaping connection, bonding, and emotional tone. It often intersects with Novelty Seeking and Routine Comfort, influencing whether play shows up as spontaneity, humor, rituals, or shared activities. Everyday signs include gentle teasing, curiosity, and laughing together. Someone who jokes a lot isn’t necessarily taking the relationship lightly.",
     examples: [
       "Partners bond through inside jokes and shared humor",
-      "A relationship report highlights mismatched preferences for spontaneous versus structured play",
+      "One partner starts pillow fights out of nowhere; the other loves a planned board game night",
       "Light teasing appears during moments of emotional closeness",
     ],
     domain: "Relationship Dynamics & Intimacy",
@@ -6579,10 +6579,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Pleasure Needs refer to the conditions, experiences, and forms of engagement that support a person’s ability to experience enjoyment and satisfaction in intimate or sexual contexts.",
     extendedNotes:
-      "Pleasure Needs describe what allows pleasure to emerge rather than how pleasure should look or how often it occurs. They are closely related to Sexual Needs and Emotional Safety, as comfort, agency, and emotional presence shape pleasurable experience. Within a relationship assessment platform, pleasure needs are inferred from patterns where enjoyment increases or decreases across different contexts. The concept helps explain compatibility dynamics by separating pleasure capacity from performance, desire level, or expectation.",
+      "Pleasure Needs describe what allows pleasure to emerge rather than how pleasure should look or how often it occurs. They are closely related to Sexual Needs and Emotional Safety, as comfort, agency, and emotional presence shape pleasurable experience. Noticing when enjoyment grows or fades, and what was different each time, can make these needs clearer. Needing certain conditions to enjoy intimacy is not a sign of low desire or a lack of skill.",
     examples: [
       "Pleasure increases when interactions feel unpressured and emotionally connected",
-      "A relationship report highlights differing conditions that support enjoyment",
+      "Pleasure comes most easily in a warm room with no clock to watch",
       "Enjoyment decreases when focus shifts to outcomes rather than experience",
     ],
     domain: "Pleasure & Sexual Wellbeing",
@@ -6616,11 +6616,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Pleasure Pressure refers to the emotional or psychological strain that arises when feeling expected to experience, express, or prioritize pleasure during intimate interactions.",
     extendedNotes:
-      "Pleasure Pressure describes how expectations around enjoyment can interfere with natural desire or presence. It is closely related to Desire Inhibition and Emotional Safety, as pressure often reduces relaxation and responsiveness. Within a relationship assessment platform, pleasure pressure is inferred from patterns where obligation or performance concerns coincide with reduced satisfaction. The concept helps explain compatibility dynamics by separating genuine pleasure from expectation-driven behavior.",
+      "Pleasure Pressure describes how expectations around enjoyment can interfere with natural desire or presence. It is closely related to Desire Inhibition and Emotional Safety, as pressure often reduces relaxation and responsiveness. In the moment, it can feel like a duty to seem excited, show enjoyment, or reach orgasm for a partner’s sake. Acting out enjoyment to meet expectations is not the same as feeling it.",
     examples: [
       "Enjoyment decreases when one partner feels responsible for maintaining excitement",
       "Intimacy feels tense when pleasure is treated as a requirement",
-      "A relationship report highlights pressure-related drops in satisfaction",
+      "Hearing “Was that good for you?” every single time starts to feel like being graded",
     ],
     domain: "Pleasure & Sexual Wellbeing",
     sensitivityLevel: "Sensitive",
@@ -6653,10 +6653,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Pleasure Priorities refer to the aspects of pleasure a person values most within intimate or sexual experiences, such as emotional connection, physical sensation, or relaxation.",
     extendedNotes:
-      "Pleasure Priorities describe how individuals differ in what makes intimacy feel most fulfilling. They are closely connected to Pleasure Needs and Sexual Needs, as priorities shape which conditions matter most for enjoyment. Within a relationship assessment platform, pleasure priorities are inferred from patterns of satisfaction, engagement, and preference across experiences. The concept helps explain compatibility dynamics by distinguishing value alignment from frequency or intensity of desire.",
+      "Pleasure Priorities describe how individuals differ in what makes intimacy feel most fulfilling. They are closely connected to Pleasure Needs and Sexual Needs, as priorities shape which conditions matter most for enjoyment. Looking back at which moments felt most satisfying, and why, can bring these priorities into focus. Partners can want intimacy just as often and still value different things in it.",
     examples: [
       "One partner prioritizes emotional closeness over physical intensity",
-      "A relationship report highlights differing pleasure priorities between partners",
+      "For one partner the best part is the long kiss beforehand; for the other, falling asleep tangled up afterward",
       "Enjoyment increases when shared experiences align with core pleasure values",
     ],
     domain: "Pleasure & Sexual Wellbeing",
@@ -6690,11 +6690,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Pleasure Self-Efficacy refers to a person’s confidence in recognizing, communicating, and supporting their own capacity for pleasure within intimate experiences.",
     extendedNotes:
-      "Pleasure Self-Efficacy describes perceived agency around pleasure rather than outcomes or performance. It is closely related to Pleasure Needs and Emotional Safety, as confidence grows when comfort, consent, and self-awareness are present. Within a relationship assessment platform, pleasure self-efficacy is inferred from patterns of clarity, responsiveness, and reduced pressure around enjoyment. The concept helps explain compatibility dynamics by separating confidence in pleasure from frequency, intensity, or external validation.",
+      "Pleasure Self-Efficacy describes perceived agency around pleasure rather than outcomes or performance. It is closely related to Pleasure Needs and Emotional Safety, as confidence grows when comfort, consent, and self-awareness are present. In practice, it looks like knowing what feels good, being able to ask for it, and feeling less pressure about how things go. This confidence does not depend on how often intimacy happens or on praise from a partner.",
     examples: [
       "A partner names what supports enjoyment without hesitation",
       "Pleasure feels accessible without pressure to perform",
-      "A relationship report highlights strong confidence around pleasure awareness",
+      "Someone guides a partner’s hand to show exactly where it feels good",
     ],
     domain: "Pleasure & Sexual Wellbeing",
     sensitivityLevel: "Sensitive",
@@ -6891,7 +6891,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An arousal pattern where desire increases through consensual power dynamics (leading/following, control/surrender, authority/play).",
     extendedNotes:
-      "Power-based arousal can be subtle (who initiates, who “guides” pacing) or explicit (BDSM-style roles). It is healthiest when negotiated, reversible, and supported by boundaries, safewords, and aftercare. Cultural norms may influence how openly power themes are discussed, so reports should offer private, low-intensity options too.",
+      "Power-based arousal can be subtle (who initiates, who “guides” pacing) or explicit (BDSM-style roles). It is healthiest when negotiated, reversible, and supported by boundaries, safewords, and aftercare. Culture can shape how openly people talk about power in intimacy. Mild, private ways of exploring it are just as valid.",
     examples: [
       "Arousal increases when one partner confidently leads",
       "Desire rises with consensual dominance/submission play",
@@ -7012,11 +7012,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Privacy Boundary refers to the limits a person sets around what personal, relational, or intimate information is kept private versus shared within or outside a relationship.",
     extendedNotes:
-      "Privacy Boundary describes how information control supports safety, autonomy, and trust rather than secrecy or withdrawal. It is closely related to Boundary Setting and Emotional Safety, as clarity about privacy reduces anxiety and misinterpretation. Within a relationship assessment platform, privacy boundaries are inferred from patterns around disclosure, comfort with sharing, and reactions to overexposure. The concept helps explain compatibility dynamics by separating healthy privacy from emotional distance or lack of trust.",
+      "Privacy Boundary describes how information control supports safety, autonomy, and trust rather than secrecy or withdrawal. It is closely related to Boundary Setting and Emotional Safety, as clarity about privacy reduces anxiety and misinterpretation. This boundary shows in what someone shares, what they keep to themselves, and how they react when private details are passed on.",
     examples: [
       "A partner prefers not to share relationship details with friends or family",
       "Personal thoughts are shared selectively rather than immediately",
-      "A relationship report highlights aligned expectations around privacy",
+      "Neither partner posts photos together online without asking the other first",
     ],
     domain: "Consent & Boundaries",
     sensitivityLevel: "General",
@@ -7049,7 +7049,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A pleasure orientation where satisfaction comes mainly from the experience itself—connection, sensation, play, and closeness—rather than specific outcomes.",
     extendedNotes:
-      "Process-focused people often benefit from state-based rewards and may feel turned off by pressure or scorekeeping. This orientation is highly geo-friendly because it supports intimacy even when privacy, time, or life stress limits “full sessions.” It pairs well with consent-centered pacing and aftercare.",
+      "Process-focused people often benefit from state-based rewards and may feel turned off by pressure or scorekeeping. This orientation still allows closeness when privacy, time, or energy run short, because small moments count. It pairs well with consent-centered pacing and aftercare.",
     examples: [
       "Feeling satisfied from kissing and touch",
       "Enjoying slow build without needing a specific end point",
@@ -7091,7 +7091,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Pseudonymization replaces identifying information with substitutes while still allowing data to be re-linked if needed. This makes it useful for analysis while offering less protection than full anonymization.",
     examples: [
       "Separating identifying data from response data",
-      "Allowing access to past results without exposing identities",
+      "Labeling sexual health test samples with codes, then matching each result back to the right person",
     ],
     domain: "Data, Privacy & Measurement",
     sensitivityLevel: "General",
@@ -7162,11 +7162,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A measurement approach where report scores estimate complex traits from survey answers—useful, but never perfectly precise.",
     extendedNotes:
-      "Psychometric approximations translate self-report into structured dimensions with known limits (noise, bias, context effects). Good reporting emphasizes “approximate and actionable,” includes reliability/validity notes, and avoids clinical-sounding certainty. This is especially important for geo-ready products where translation and cultural norms can shift item meaning.",
+      "Psychometric approximations translate self-report into structured dimensions with known limits (noise, bias, context effects). An approximation like this can guide reflection, but it is not a diagnosis or a fixed label. Translation and culture can also change how a question is understood.",
     examples: [
       "A libido-related score changes after a stressful month",
       "Two close archetypes appear because answers are mixed",
-      "A report flags low certainty when responses are inconsistent",
+      "Someone picks “often” over “sometimes” on a questionnaire when the truth lies in between",
     ],
     domain: "Data, Privacy & Measurement",
     sensitivityLevel: "General",
@@ -7301,7 +7301,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Rejection Sensitivity describes a heightened tendency to anticipate, perceive, and react strongly to signs of rejection or emotional dismissal in relationships.",
     extendedNotes:
-      "Rejection Sensitivity reflects how emotional cues are interpreted, particularly in situations involving closeness, feedback, or uncertainty. It often overlaps with Attachment Style and Communication Patterns in Relationships, where ambiguous signals can trigger disproportionate emotional responses. Within a relationship assessment platform, this pattern is identified through recurring reactions rather than isolated moments. Understanding rejection sensitivity supports self-awareness in relationships by clarifying how emotional expectations shape intimacy and conflict.",
+      "Rejection Sensitivity reflects how emotional cues are interpreted, particularly in situations involving closeness, feedback, or uncertainty. It often overlaps with Attachment Style and Communication Patterns in Relationships, where ambiguous signals can trigger disproportionate emotional responses. It is a pattern that repeats over time, not one moment of feeling hurt. Expecting rejection can make a neutral moment, such as a slow reply, feel like proof that a partner is pulling away. Checking what a partner meant before reacting can keep a small worry from turning into a fight.",
     examples: [
       "A neutral message delay is interpreted as loss of interest",
       "Feedback during a disagreement feels like personal rejection",
@@ -7343,7 +7343,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Relational Attunement refers to the ability to notice, interpret, and respond appropriately to another person’s emotional signals within a relationship.",
     extendedNotes:
-      "Relational Attunement describes how emotional awareness and responsiveness operate moment to moment between partners. It is closely linked to Emotional Intimacy and Communication Patterns in Relationships, as attuned interactions support emotional connection and repair. Within a relationship assessment platform, attunement is reflected in patterns of responsiveness, emotional timing, and sensitivity to shifts in mood or needs. The concept helps explain how emotional alignment develops beyond verbal communication alone.",
+      "Relational Attunement describes how emotional awareness and responsiveness operate moment to moment between partners. It is closely linked to Emotional Intimacy and Communication Patterns in Relationships, as attuned interactions support emotional connection and repair. Attunement shows in small moments, like noticing when a partner’s mood shifts and offering comfort at the right time. The concept helps explain how emotional alignment develops beyond verbal communication alone.",
     examples: [
       "One partner adjusts their tone after sensing emotional discomfort",
       "A relationship insight highlights mismatched attunement during stressful conversations",
@@ -7460,7 +7460,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A relationship philosophy that rejects ranking relationships by default and instead builds agreements based on autonomy, consent, and personal values.",
     extendedNotes:
-      "Relationship anarchy (RA) treats different bonds (romantic, sexual, friendship) as customizable rather than automatically hierarchical. RA does not mean “no commitment”—it means commitment is chosen and negotiated rather than assumed. Geo-friendly reporting should highlight that RA can be practiced privately and respectfully in cultures where social norms are stricter.",
+      "Relationship anarchy (RA) treats different bonds (romantic, sexual, friendship) as customizable rather than automatically hierarchical. RA does not mean “no commitment”—it means commitment is chosen and negotiated rather than assumed. In places with stricter social norms, RA can still be practiced privately, through agreements between those involved.",
     examples: [
       "Not assuming romance is more important than friendship",
       "Negotiating each relationship on its own terms",
@@ -7543,10 +7543,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Relationship Satisfaction refers to a person’s overall sense of fulfillment, contentment, and well-being within a relationship over time.",
     extendedNotes:
-      "Relationship Satisfaction reflects how emotional needs, expectations, and lived experiences align rather than momentary happiness or absence of conflict. It is closely related to Emotional Intimacy and Satisfaction Baseline, as ongoing patterns shape how the relationship is experienced overall. Within a relationship assessment platform, relationship satisfaction is inferred from long-term trends in connection, communication, and emotional stability. The concept helps explain compatibility dynamics by distinguishing temporary challenges from sustained relational fulfillment.",
+      "Relationship Satisfaction reflects how emotional needs, expectations, and lived experiences align rather than momentary happiness or absence of conflict. It is closely related to Emotional Intimacy and Satisfaction Baseline, as ongoing patterns shape how the relationship is experienced overall. Over time, it shows in feeling connected, talking openly, and feeling steady together, more than in any one hard week.",
     examples: [
       "A partner feels generally content despite occasional disagreements",
-      "A relationship report shows stable satisfaction across changing life stages",
+      "Partners still enjoy each other’s company years later, through new jobs and a move abroad",
       "Emotional connection remains strong even during stressful periods",
     ],
     domain: "Relationship Dynamics & Intimacy",
@@ -7614,7 +7614,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A stage focused on rebuilding trust, closeness, and safety after conflict, distance, or a difficult intimacy experience.",
     extendedNotes:
-      "Repairing often emphasizes emotional attunement, accountability, and gentle re-entry into touch with clear consent. In geo-diverse contexts, “repair” can be framed through values like respect, dignity, and care—without forcing explicit sexual talk if that feels culturally unsafe.",
+      "Repairing often emphasizes emotional attunement, accountability, and gentle re-entry into touch with clear consent. Where talking about sex feels awkward or taboo, repair can still start with respect, care, and small acts of kindness.",
     examples: [
       "The couple uses a weekly check-in to reduce tension",
       "Partners restart intimacy with slow, consented touch",
@@ -7657,7 +7657,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A communication style where someone shares less verbally, prefers privacy, and may pull back under pressure—often needing time and safety to speak openly.",
     extendedNotes:
-      "This style can be culturally shaped (modesty norms) or nervous-system shaped (stress responses). It can be healthy when partners respect pacing and create low-pressure invitations. Reporting should emphasize that “reserved” still needs clear consent signals and boundaries—just expressed gently.",
+      "This style can be culturally shaped (modesty norms) or nervous-system shaped (stress responses). It can be healthy when partners respect pacing and create low-pressure invitations. A no said softly still counts, and going ahead still needs a clear yes, even a quiet one. Silence is not a yes.",
     examples: [
       "Short answers instead of long talks",
       "Prefers nonverbal affection",
@@ -7689,11 +7689,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Responsive Arousal refers to sexual or intimate arousal that emerges in response to connection, stimulation, or context rather than appearing spontaneously.",
     extendedNotes:
-      "Responsive Arousal describes a pattern where arousal follows emotional, relational, or physical cues instead of preceding them. It is closely related to Contextual Desire and Desire Trigger, as arousal often develops after feeling safe, connected, or engaged. Within a relationship assessment platform, responsive arousal is identified through patterns showing arousal increasing after interaction rather than initiating it. The concept helps explain compatibility dynamics by separating arousal timing from overall desire levels.",
+      "Responsive Arousal describes a pattern where arousal follows emotional, relational, or physical cues instead of preceding them. It is closely related to Contextual Desire and Desire Trigger, as arousal often develops after feeling safe, connected, or engaged. Someone with this pattern may not feel aroused at first but warm up once they choose to start with closeness or touch. Arousal that arrives later is not a sign of low desire.",
     examples: [
       "Arousal increases after affectionate touch or emotional closeness",
       "Desire builds during intimacy rather than beforehand",
-      "A relationship report highlights differing arousal activation patterns between partners",
+      "One partner feels ready before any touch; the other warms up only once kissing begins",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -7881,10 +7881,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Ritual Intimacy refers to repeated, intentional practices or shared moments that foster emotional or relational closeness within a relationship.",
     extendedNotes:
-      "Ritual Intimacy describes how consistency and meaning combine to create a sense of connection over time. It is closely linked to Emotional Intimacy and Routine Comfort, as predictable rituals can support emotional safety and bonding. Within a relationship assessment platform, ritual intimacy is inferred from recurring shared behaviors that carry emotional significance. The concept helps explain compatibility dynamics by distinguishing intentional connection from spontaneity or intensity.",
+      "Ritual Intimacy describes how consistency and meaning combine to create a sense of connection over time. It is closely linked to Emotional Intimacy and Routine Comfort, as predictable rituals can support emotional safety and bonding. Examples include a shared morning coffee, a goodnight message, or a weekly walk. A ritual does not need to be exciting to matter, because its meaning comes from repetition and care.",
     examples: [
       "Partners share a nightly check-in conversation",
-      "A relationship report highlights weekly rituals that support closeness",
+      "Partners make pancakes together every Saturday, phones left in another room",
       "Small repeated gestures create a sense of emotional continuity",
     ],
     domain: "Relationship Dynamics & Intimacy",
@@ -7923,10 +7923,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Role Play refers to the use of imagined roles or scenarios to explore intimacy, desire, or connection within a consensual relational context.",
     extendedNotes:
-      "Role Play describes a form of imaginative engagement rather than a specific behavior or outcome. It is closely related to Erotic Curiosity and Fantasy Comfort, as comfort with imagination and exploration shapes how role play is experienced. Within a relationship assessment platform, role play is reflected in patterns of openness to imaginative scenarios and boundaries around them. The concept helps explain compatibility dynamics by separating curiosity and expression from desire intensity or real-world identity.",
+      "Role Play describes a form of imaginative engagement rather than a specific behavior or outcome. It is closely related to Erotic Curiosity and Fantasy Comfort, as comfort with imagination and exploration shapes how role play is experienced. Agreeing on the scene, its limits, and a stop word beforehand helps keep it playful. Playing a role does not define who someone is or what they want outside the scene.",
     examples: [
       "Partners discuss imagined scenarios as a form of playful connection",
-      "A relationship report highlights differing comfort levels with role-based imagination",
+      "Partners meet at a bar and pretend to be strangers for the evening",
       "Role play is used to explore novelty within established boundaries",
     ],
     domain: "Fantasy, Kink & Exploration",
@@ -7960,7 +7960,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A confidence pattern where comfort and desire increase when roles are clear (leader/follower, initiator/receiver, caregiver/cherished), with consent and boundaries.",
     extendedNotes:
-      "Roles can be cultural (who initiates) or erotic (power orientation). This can reduce uncertainty and increase arousal, but it becomes risky if roles become rigid or override consent. Reports should encourage flexibility and explicit agreements.",
+      "Roles can be cultural (who initiates) or erotic (power orientation). This can reduce uncertainty and increase arousal, but it becomes risky if roles become rigid or override consent. They tend to work best when they are agreed openly and each person can change or step out of them at any time.",
     examples: [
       "Feels relaxed when they lead initiation",
       "Enjoys being guided with clear consent",
@@ -7992,10 +7992,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Roleplay Boundaries refer to the personal or shared limits that define how imagined roles or scenarios are explored within intimate or relational contexts.",
     extendedNotes:
-      "Roleplay Boundaries describe how individuals separate imagination from comfort, consent, and expectation. They are closely connected to Fantasy Boundaries and Emotional Safety, as clear limits support trust during imaginative exploration. Within a relationship assessment platform, roleplay boundaries are inferred from patterns of openness, hesitation, and clarity around acceptable scenarios. The concept helps explain compatibility dynamics by distinguishing curiosity and play from pressure or obligation.",
+      "Roleplay Boundaries describe how individuals separate imagination from comfort, consent, and expectation. They are closely connected to Fantasy Boundaries and Emotional Safety, as clear limits support trust during imaginative exploration. A simple list of yes, maybe, and no scenes can make these limits easier to share. Curiosity about a scene is not a promise to play it, and a yes can change at any point.",
     examples: [
       "Partners agree on which imagined scenarios feel comfortable to discuss",
-      "A relationship report highlights aligned boundaries around role-based exploration",
+      "Before a scene, partners agree either one can step out of character at any moment",
       "Clear limits reduce anxiety during playful or imaginative conversations",
     ],
     domain: "Fantasy, Kink & Exploration",
@@ -8029,10 +8029,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Routine Comfort refers to the sense of emotional ease and stability that comes from predictable patterns, habits, and rhythms within a relationship.",
     extendedNotes:
-      "Routine Comfort describes how familiarity and consistency contribute to emotional regulation and relational security. It is connected to Emotional Safety and Attachment Style, as repeated, reliable interactions shape expectations of stability. Within a relationship assessment platform, routine comfort is reflected in preferences for structure, predictability, and shared habits. The concept helps explain compatibility dynamics by distinguishing comfort from excitement or novelty.",
+      "Routine Comfort describes how familiarity and consistency contribute to emotional regulation and relational security. It is connected to Emotional Safety and Attachment Style, as repeated, reliable interactions shape expectations of stability. Day to day, this can look like regular meals together or a familiar way to wind down at night. Liking routine does not rule out enjoying new things or excitement.",
     examples: [
       "Partners feel relaxed following established daily routines",
-      "A relationship report highlights differing comfort levels with routine versus spontaneity",
+      "One partner loves the same Friday takeout and movie; the other gets restless and suggests something new",
       "Shared rituals create a sense of stability during stressful periods",
     ],
     domain: "Relationship Dynamics & Intimacy",
@@ -8100,10 +8100,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Satisfaction Baseline refers to a person’s typical or reference level of contentment in a relationship, against which changes or fluctuations are experienced.",
     extendedNotes:
-      "Satisfaction Baseline describes an internal benchmark rather than momentary happiness or dissatisfaction. It is closely connected to Emotional Needs and Desire Fluctuation, as ongoing fulfillment shapes how changes are perceived. Within a relationship assessment platform, satisfaction baseline is inferred from long-term patterns rather than isolated events. The concept helps explain compatibility dynamics by distinguishing temporary dips from underlying relational satisfaction.",
+      "Satisfaction Baseline describes an internal benchmark rather than momentary happiness or dissatisfaction. It is closely connected to Emotional Needs and Desire Fluctuation, as ongoing fulfillment shapes how changes are perceived. A hard week can lower contentment for a while without changing the baseline itself.",
     examples: [
       "Short-term stress does not significantly alter overall relationship contentment",
-      "A relationship report shows stable satisfaction despite periodic conflict",
+      "A partner calls the relationship “pretty good” whether it’s a great week or a rough one",
       "Satisfaction returns to a familiar level after emotional repairs",
     ],
     domain: "Emotional & Attachment Patterns",
@@ -8146,7 +8146,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     examples: [
       "A “communication comfort” score with a typical range",
       "A percentile showing how common a preference is in a region",
-      "A benchmark comparing a user to an archetype prototype profile",
+      "A desire score close to the average, easing a worry about wanting sex “too little”",
     ],
     domain: "Data, Privacy & Measurement",
     sensitivityLevel: "General",
@@ -8174,7 +8174,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A pattern indicating comfort with closeness and independence, with relatively stable trust and lower fear-driven reactivity in relationships.",
     extendedNotes:
-      "Secure attachment in reports is a self-report pattern, not a diagnosis. It often predicts easier repair, clearer consent communication, and less escalation during conflict. Cultural norms influence how security is expressed (direct reassurance vs quiet reliability).",
+      "Secure attachment is a way of relating that can grow over time, not a fixed label. It often predicts easier repair, clearer consent communication, and less escalation during conflict. Cultural norms influence how security is expressed (direct reassurance vs quiet reliability).",
     examples: [
       "Can say no without panic",
       "Handles conflict with repair",
@@ -8285,7 +8285,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A neurotransmitter involved in mood regulation, satisfaction, and emotional stability, which can influence sexual interest indirectly through wellbeing.",
     extendedNotes:
-      "Serotonin is often discussed in relation to mood and stress balance; changes in serotonin systems (including via some medications) can affect desire, arousal, and orgasm for some people. Reports should keep it practical: mood, sleep, and stress management matter, and medical questions belong with clinicians.",
+      "Serotonin is often discussed in relation to mood and stress balance; changes in serotonin systems (including via some medications) can affect desire, arousal, and orgasm for some people. Sleep and stress matter too, and a doctor can help if a medication seems to change desire.",
     examples: [
       "Desire improves as mood stabilizes",
       "Low mood reduces interest in intimacy",
@@ -8322,7 +8322,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A structured view of sexuality that maps how biology, learning, emotions, values, and context interact to shape desire, arousal, and intimacy choices.",
     extendedNotes:
-      "This “architecture” framing helps people troubleshoot without blame: a challenge might be hardware (sleep, pain), software (scripts, shame), relational (trust, conflict), or cultural (norms, taboo). It supports clearer, geo-friendly education because it’s adaptable across cultures and life stages while keeping consent and wellbeing central.",
+      "This “architecture” framing helps people troubleshoot without blame: a challenge might be hardware (sleep, pain), software (scripts, shame), relational (trust, conflict), or cultural (norms, taboo). Naming the type of challenge can point to a next step, like more rest, an honest talk, or seeing a doctor about pain.",
     examples: [
       "Identifying that stress (state) is the main brake, not attraction",
       "Separating cultural scripts from personal preferences",
@@ -8494,10 +8494,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Sexual Frequency Expectations refer to beliefs or assumptions about how often sexual or intimate activity should occur within a relationship.",
     extendedNotes:
-      "Sexual Frequency Expectations describe perceived norms rather than actual desire or satisfaction levels. They are closely related to Sexual Needs and Desire Fluctuation, as expectations are often shaped by comparison, habit, or unspoken assumptions. Within a relationship assessment platform, these expectations are inferred from patterns of satisfaction, pressure, or mismatch over time. The concept helps explain compatibility dynamics by separating expectation from desire, availability, or emotional connection.",
+      "Sexual Frequency Expectations describe perceived norms rather than actual desire or satisfaction levels. They are closely related to Sexual Needs and Desire Fluctuation, as expectations are often shaped by comparison, habit, or unspoken assumptions. When partners expect different things, it can show up as pressure, guilt, or a sense of being out of sync. An open talk about what each person hopes for can ease that pressure.",
     examples: [
       "One partner expects regular intimacy while the other prefers variability",
-      "A relationship report highlights tension linked to mismatched frequency expectations",
+      "After a few quiet weeks, one partner asks “Is it normal that we’ve slowed down?”",
       "Satisfaction changes when expectations shift during stressful periods",
     ],
     domain: "Sexual Communication & Initiation",
@@ -8607,11 +8607,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Sexual Needs refer to the physical, emotional, and psychological conditions that support a person’s sense of comfort, desire, and satisfaction within intimate experiences.",
     extendedNotes:
-      "Sexual Needs describe underlying requirements that shape how intimacy feels rather than specific behaviors or frequency. They are closely connected to Emotional Intimacy and Sexual Desire, as emotional connection, safety, and context influence how needs are experienced. Within a relationship assessment platform, sexual needs are inferred from patterns related to desire fluctuation, comfort, and responsiveness. The concept helps explain compatibility dynamics by separating needs from expectations, performance, or comparison.",
+      "Sexual Needs describe underlying requirements that shape how intimacy feels rather than specific behaviors or frequency. They are closely connected to Emotional Intimacy and Sexual Desire, as emotional connection, safety, and context influence how needs are experienced. A need is about what helps someone feel safe and satisfied, not about meeting a standard or keeping up with others.",
     examples: [
       "A partner needs emotional closeness to feel sexually engaged",
       "Sexual satisfaction increases when pacing aligns with comfort",
-      "A relationship report highlights differing sexual needs between partners",
+      "A partner keeps lubricant by the bed because sex feels better with it",
     ],
     domain: "Pleasure & Sexual Wellbeing",
     sensitivityLevel: "Sensitive",
@@ -8649,10 +8649,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Sexual Satisfaction refers to a person’s overall sense of fulfillment and contentment with their sexual or intimate experiences within a relationship.",
     extendedNotes:
-      "Sexual Satisfaction reflects how experiences align with needs, comfort, and expectations rather than frequency or performance alone. It is closely related to Sexual Needs and Emotional Intimacy, as emotional connection, safety, and communication shape satisfaction over time. Within a relationship assessment platform, sexual satisfaction is inferred from patterns of enjoyment, ease, and emotional response rather than isolated encounters. The concept helps explain compatibility dynamics by separating satisfaction from desire level or comparison to external norms.",
+      "Sexual Satisfaction reflects how experiences align with needs, comfort, and expectations rather than frequency or performance alone. It is closely related to Sexual Needs and Emotional Intimacy, as emotional connection, safety, and communication shape satisfaction over time. One disappointing encounter does not define it. Someone can feel satisfied even when desire is low, and comparing with others is a poor guide.",
     examples: [
       "A partner feels generally fulfilled despite natural fluctuations in desire",
-      "A relationship report highlights satisfaction driven by emotional connection rather than frequency",
+      "Partners feel fulfilled after a playful night where they laughed as much as they touched",
       "Satisfaction increases when communication feels aligned and unpressured",
     ],
     domain: "Pleasure & Sexual Wellbeing",
@@ -8761,11 +8761,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Sexual Self-Efficacy refers to a person’s confidence in understanding, expressing, and navigating their sexual needs, boundaries, and preferences.",
     extendedNotes:
-      "Sexual Self-Efficacy describes perceived capability rather than experience level or performance outcomes. It is closely related to Emotional Safety and Boundary Setting, as confidence increases when communication and consent feel supported. Within a relationship assessment platform, sexual self-efficacy is inferred from patterns of initiation comfort, clarity, and responsiveness over time. The concept helps explain compatibility dynamics by separating confidence and agency from desire intensity or frequency.",
+      "Sexual Self-Efficacy describes perceived capability rather than experience level or performance outcomes. It is closely related to Emotional Safety and Boundary Setting, as confidence increases when communication and consent feel supported. In daily life, it shows in how easily someone starts intimacy, says what they like, or says no. This confidence can grow with practice and with a partner who responds with care.",
     examples: [
       "A partner clearly communicates comfort levels without hesitation",
       "Intimacy feels easier when expectations are named and understood",
-      "A relationship report highlights strong confidence around expressing needs",
+      "Someone brings up safer sex before things heat up, calmly and without embarrassment",
     ],
     domain: "Pleasure & Sexual Wellbeing",
     sensitivityLevel: "Sensitive",
@@ -8881,11 +8881,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A concept that describes where someone currently is in their intimacy journey (e.g., paused, repairing, exploring, integrating), based on context and readiness.",
     extendedNotes:
-      "Sexual stages are meant to be temporary and compassionate—reflecting energy, safety, stress, and relationship context rather than “progress level.” Stages help tailor recommendations: someone in repair may need reconnection tools, while someone exploring may need consent frameworks and boundaries. Geo-friendly design avoids moral hierarchy and respects local values around privacy and sexuality.",
+      "Sexual stages are meant to be temporary and compassionate—reflecting energy, safety, stress, and relationship context rather than “progress level.” Someone in a repair stage might focus on feeling close again, while someone exploring might focus on clear limits and checking in. No stage is better than another, and each person’s values about privacy and sex deserve respect.",
     examples: [
       "A person in a high-stress season shows “Recharging / Pausing”",
       "After conflict, a couple shows “Repairing / Reconnecting”",
-      "A user with stable routines shows “Grounded / Integrated”",
+      "Someone with settled routines who talks about sex with ease is in a “Grounded / Integrated” stage",
     ],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "Sensitive",
@@ -9310,11 +9310,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Spontaneous Arousal refers to sexual or intimate arousal that arises internally and without an obvious external trigger or prior stimulation.",
     extendedNotes:
-      "Spontaneous Arousal describes arousal that appears before interaction or context rather than in response to it. It is often discussed alongside Responsive Arousal and Sexual Desire to explain differences in how arousal timing is experienced. Within a relationship assessment platform, spontaneous arousal is identified through patterns where desire or arousal precedes emotional or physical engagement. The concept helps explain compatibility dynamics by distinguishing internal arousal patterns from relational responsiveness.",
+      "Spontaneous Arousal describes arousal that appears before interaction or context rather than in response to it. It is often discussed alongside Responsive Arousal and Sexual Desire to explain differences in how arousal timing is experienced. Someone might feel turned on out of the blue, at work or on a walk, before any touch or flirting. Spontaneous and responsive arousal are both normal, and partners who differ can still find a rhythm that suits them.",
     examples: [
       "Arousal emerges without direct physical or emotional cues",
       "Desire appears before intimacy is initiated",
-      "A relationship report highlights differences in arousal timing between partners",
+      "Someone feels turned on out of nowhere while waiting for the bus",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -9460,7 +9460,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A communication style that uses reasoning, negotiation, and influence to shape outcomes, often emphasizing arguments, framing, or “selling” ideas.",
     extendedNotes:
-      "This can be positive in collaborative planning (e.g., proposing date night), but it can become unsafe if it turns into pressure around consent or boundaries. Geo-ready reporting should distinguish healthy persuasion (options + respect) from coercion (guilt, persistence after a no).",
+      "This can be positive in collaborative planning (e.g., proposing date night), but it can become unsafe if it turns into pressure around consent or boundaries. Healthy persuasion offers choices and takes no for an answer, while using guilt or pressure to get a yes is coercion.",
     examples: [
       "Proposing a plan with benefits and compromises",
       "Negotiating frequency expectations respectfully",
@@ -9498,11 +9498,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Stress and Desire refers to the relationship between psychological or emotional stress and changes in sexual or intimate desire.",
     extendedNotes:
-      "Stress and Desire describes how stress can either dampen or reshape desire depending on emotional safety, context, and regulation. It is closely related to Desire Fluctuation and Arousal Brake, as stress often narrows the conditions in which desire feels accessible. Within a relationship assessment platform, this pattern is identified through recurring links between stress levels and changes in desire or responsiveness. The concept helps explain compatibility dynamics by separating stress-driven shifts from attraction or relational commitment.",
+      "Stress and Desire describes how stress can either dampen or reshape desire depending on emotional safety, context, and regulation. It is closely related to Desire Fluctuation and Arousal Brake, as stress often narrows the conditions in which desire feels accessible. Desire may dip during a busy or worrying stretch and return as things calm down. A stress-related drop does not, on its own, mean that attraction or commitment has faded.",
     examples: [
       "Desire decreases during prolonged work-related stress",
       "Intimacy becomes more accessible after stress is reduced",
-      "A relationship report links high stress periods to lower desire expression",
+      "Money worries at the end of the month push sex far down the list",
     ],
     domain: "Pleasure & Sexual Wellbeing",
     sensitivityLevel: "Sensitive",
@@ -9572,7 +9572,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The felt, mental-emotional experience of arousal (interest, desire, excitement, safety, and “I want this”), which may or may not match genital response.",
     extendedNotes:
-      "Subjective arousal depends heavily on meaning, safety, relationship context, and mood. It’s often the most consent-relevant signal because it reflects willingness and comfort. Reports should encourage users to name subjective cues clearly (yes/maybe/no) and not to overinterpret silence or politeness.",
+      "Subjective arousal depends heavily on meaning, safety, relationship context, and mood. The mind can feel turned on while the body stays quiet, or the other way around. What someone feels tells you more about what they want than their body’s reflexes do. Even so, arousal isn’t consent: consent is a clear, freely given yes, and silence or politeness doesn’t count as one. A yes can also change at any point, so it’s worth checking in along the way.",
     examples: [
       "Feeling turned on without strong genital response",
       "Feeling “not into it” even if the body reacts",
@@ -9700,10 +9700,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Taboo Curiosity refers to interest in ideas, themes, or scenarios that feel culturally, socially, or personally restricted within intimate or sexual contexts",
     extendedNotes:
-      "Taboo Curiosity describes curiosity about boundaries rather than intent to act on them. It is closely related to Erotic Curiosity and Fantasy Comfort, as feelings of safety and nonjudgment shape how curiosity is experienced. Within a relationship assessment platform, taboo curiosity is inferred from patterns of interest, hesitation, or intrigue around sensitive topics. The concept helps explain compatibility dynamics by separating curiosity, imagination, and values from behavior or consent.",
+      "Taboo Curiosity describes curiosity about boundaries rather than intent to act on them. It is closely related to Erotic Curiosity and Fantasy Comfort, as feelings of safety and nonjudgment shape how curiosity is experienced. It can show up as a mix of interest and hesitation when a sensitive theme comes up. Being curious is okay, and acting on an idea still needs a clear yes from each person involved.",
     examples: [
       "A partner feels intrigued by culturally restricted themes without wanting real-world enactment",
-      "A relationship report highlights differing comfort levels with taboo topics",
+      "Someone quietly searches online about a sexual topic that was never mentioned at home growing up",
       "Curiosity increases when discussions feel emotionally safe and nonjudgmental",
     ],
     domain: "Fantasy, Kink & Exploration",
@@ -9737,10 +9737,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Touch Preferences refer to the ways individuals vary in their comfort with, desire for, and interpretation of physical touch within a relationship.",
     extendedNotes:
-      "Touch Preferences describe how physical contact functions as communication rather than as a fixed indicator of intimacy. They are closely connected to Emotional Intimacy and Affection Gap, as differences often arise between intended and perceived meaning of touch. Within a relationship assessment platform, touch preferences are inferred from patterns of comfort, frequency, and context rather than isolated behaviors. The concept helps explain compatibility dynamics by separating physical expression from emotional closeness or sexual desire.",
+      "Touch Preferences describe how physical contact functions as communication rather than as a fixed indicator of intimacy. They are closely connected to Emotional Intimacy and Affection Gap, as differences often arise between intended and perceived meaning of touch. One person may love hugs in public, while another likes touch only at home. Asking what a touch means can help, since a hug may be about comfort, not sex.",
     examples: [
       "One partner prefers frequent casual touch while the other prefers occasional intentional contact",
-      "A relationship report highlights mismatched comfort with public versus private touch",
+      "One partner loves holding hands in public; the other saves touch for private moments",
       "Physical closeness feels reassuring in some contexts but overwhelming in others",
     ],
     domain: "Sexual Communication & Initiation",
@@ -9817,7 +9817,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A fear that people aren’t reliable or safe, which can create hypervigilance, jealousy, and difficulty relaxing into intimacy.",
     extendedNotes:
-      "This insecurity may come from past betrayal, inconsistent care, or cultural environments where trust feels risky. In reports, the emphasis should be on building safety cues: clear agreements, repair after ruptures, transparency aligned with privacy, and consent-first communication.",
+      "This insecurity may come from past betrayal, inconsistent care, or cultural environments where trust feels risky. Steady signs of safety can help, like doing what was agreed, making up after a hurt, being honest, and asking first.",
     examples: [
       "Suspicion when a partner is private with their phone",
       "Difficulty relaxing during sex",
@@ -9860,11 +9860,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Turn Off Cues refer to emotional, relational, or situational signals that reduce interest, comfort, or arousal within intimate interactions.",
     extendedNotes:
-      "Turn Off Cues describe how certain behaviors or conditions decrease desire or engagement in specific moments. They are closely related to Arousal Brake and Emotional Safety, as feelings of pressure, disconnection, or stress can activate disengagement. Within a relationship assessment platform, turn off cues are identified through recurring contexts where intimacy reliably diminishes. The concept helps explain compatibility dynamics by separating moment-based inhibition from overall attraction or desire.",
+      "Turn Off Cues describe how certain behaviors or conditions decrease desire or engagement in specific moments. They are closely related to Arousal Brake and Emotional Safety, as feelings of pressure, disconnection, or stress can activate disengagement. Examples might be a recent fight, feeling rushed, a buzzing phone, or worry about being overheard. A turn-off can say more about the moment than about attraction to a partner.",
     examples: [
       "Desire decreases when conversations feel rushed or dismissive",
       "Emotional tension consistently reduces interest in physical closeness",
-      "A relationship report highlights stress-related cues that interrupt arousal",
+      "The mood fades the moment a partner glances at their phone during a kiss",
     ],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "Sensitive",
@@ -9897,11 +9897,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Turn On Cues refer to emotional, relational, or situational signals that increase interest, comfort, or arousal within intimate interactions.",
     extendedNotes:
-      "Turn On Cues describe conditions or behaviors that support engagement and desire in specific moments. They are closely connected to Arousal Accelerator and Emotional Intimacy, as feelings of connection, safety, or appreciation often enhance responsiveness. Within a relationship assessment platform, turn on cues are identified through recurring patterns where intimacy reliably becomes more accessible. The concept helps explain compatibility dynamics by distinguishing situational activation from baseline attraction or desire.",
+      "Turn On Cues describe conditions or behaviors that support engagement and desire in specific moments. They are closely connected to Arousal Accelerator and Emotional Intimacy, as feelings of connection, safety, or appreciation often enhance responsiveness. These can be small things, like a sincere compliment, a long kiss, a favorite scent, or an evening without phones. Sharing them with a partner can make it easier to set up moments where desire has room to grow.",
     examples: [
       "Desire increases after emotionally affirming conversations",
       "Feeling relaxed and understood enhances openness to intimacy",
-      "A relationship report highlights specific cues that consistently support arousal",
+      "A low voice and a hand on the small of the back reliably spark interest",
     ],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "Sensitive",
@@ -9934,7 +9934,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A dimension describing common beliefs and assumptions someone holds about sex, desire, roles, and what a “good relationship” should look like.",
     extendedNotes:
-      "Typical beliefs often come from culture, religion, family messaging, and past relationships. They shape consent language, initiation expectations, shame levels, and what feels “allowed.” In geo-diverse reporting, beliefs should be discussed respectfully and with options: keep values while updating unhelpful myths.",
+      "Typical beliefs often come from culture, religion, family messaging, and past relationships. They shape consent language, initiation expectations, shame levels, and what feels “allowed.” People can keep the values that matter to them while letting go of myths that cause shame or pressure.",
     examples: [
       "Belief that sex should be spontaneous and “natural”",
       "Belief that saying no is disrespectful",
@@ -10087,10 +10087,10 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Validation Need refers to the degree to which a person relies on acknowledgment, reassurance, or emotional confirmation from others to feel understood and secure in a relationship.",
     extendedNotes:
-      "Validation Need describes how emotional reassurance functions within ongoing relationship dynamics rather than as a fixed personality trait. It is closely connected to Emotional Intimacy and Attachment Style, as patterns of closeness and responsiveness shape how much validation feels necessary. Within a relationship assessment platform, validation need is inferred from communication patterns in relationships, such as reassurance-seeking or sensitivity to feedback. Understanding this pattern supports personalized relationship insights by clarifying how emotional needs are expressed and received.",
+      "Validation Need describes how emotional reassurance functions within ongoing relationship dynamics rather than as a fixed personality trait. It is closely connected to Emotional Intimacy and Attachment Style, as patterns of closeness and responsiveness shape how much validation feels necessary. It may show up as often asking “Are we okay?” or feeling hurt by a small comment. Needing reassurance isn’t a flaw. Saying what helps most, like a quick text or a few warm words, can make it easier for a partner to offer.",
     examples: [
       "A partner frequently seeks verbal reassurance after minor disagreements",
-      "A relationship report highlights differing validation needs between partners",
+      "After a big presentation, one partner wants to hear “you did great”; the other prefers no fuss",
       "Communication insights show increased validation-seeking during periods of stress",
     ],
     domain: "Emotional & Attachment Patterns",
@@ -10196,7 +10196,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An erotic interest in watching others in sexual or intimate contexts—ethical only when everyone involved consents and privacy is protected.",
     extendedNotes:
-      "Reports must distinguish consensual voyeurism (e.g., watching a partner, consensual adult content, agreed-upon situations) from non-consensual spying, which is harmful and illegal. Healthy practice includes explicit permission, clear boundaries, and strong privacy/digital safety practices, especially across regions with different legal norms.",
+      "Watching a partner who has said yes is very different from spying, which causes harm and is a crime in many places. Healthy practice includes explicit permission, clear boundaries, and strong privacy/digital safety practices, especially across regions with different legal norms.",
     examples: [
       "Enjoying consensual watching with a partner",
       "Watching consensual adult content as fantasy",
@@ -10234,7 +10234,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Vulnerability Tolerance refers to the capacity to remain emotionally present and regulated when sharing or receiving personal thoughts, feelings, or uncertainties within a relationship.",
     extendedNotes:
-      "Vulnerability Tolerance describes how comfortable emotional openness feels during moments of uncertainty, disclosure, or emotional risk. It is closely related to Emotional Intimacy and Emotional Safety, as repeated interactions shape whether vulnerability is experienced as connecting or threatening. Within a relationship assessment platform, this pattern is inferred from communication patterns in relationships, such as responses to disclosure or emotional repair. Understanding vulnerability tolerance supports self-awareness in relationships by clarifying how openness and emotional regulation interact over time.",
+      "Vulnerability Tolerance describes how comfortable emotional openness feels during moments of uncertainty, disclosure, or emotional risk. It is closely related to Emotional Intimacy and Emotional Safety, as repeated interactions shape whether vulnerability is experienced as connecting or threatening. It can show in whether someone stays present after sharing a worry, or pulls away and changes the subject. It can grow with practice, often by sharing small things first and finding they’re met with care.",
     examples: [
       "A partner shares fears without withdrawing or becoming defensive",
       "Emotional disclosures are met with steady engagement rather than avoidance",
@@ -10276,7 +10276,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An arousal pattern where desire builds and ebbs in waves, often needing sustained safety, time, and attunement rather than quick triggers.",
     extendedNotes:
-      "Wave-based arousal often benefits from slow pacing, emotional safety, and reduced performance pressure. It can be especially common in long-term partnerships and during life stages with high stress or low privacy. Reports should highlight that waves are normal and can be very pleasurable—without needing a single “peak.”",
+      "Wave-based arousal often benefits from slow pacing, emotional safety, and reduced performance pressure. It can be especially common in long-term partnerships and during life stages with high stress or low privacy. Waves of arousal that rise and fall are normal, and they can feel very good without one big peak.",
     examples: [
       "Arousal builds gradually during extended touch",
       "Desire returns in cycles during intimacy",
@@ -10320,7 +10320,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Privacy techniques that summarize data (aggregation) or reduce precision (coarsening) to lower re-identification risk.",
     extendedNotes:
-      "Often shows up as deciding what information is shared and how it’s protected. It’s shaped by sensitivity of the topic, audience, and consent.",
+      "Aggregation shares data as group totals or averages, such as how many people chose an answer, instead of showing what each person said. Coarsening makes details less exact, like an age range instead of a birth date. Both have limits: a very small group can still point to one person, so small counts are often hidden or merged. Comparing several summaries of the same data can also reveal details that none of them shows alone.",
     examples: [],
     domain: "Data, Privacy & Measurement",
     sensitivityLevel: "General",
@@ -10344,7 +10344,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Techniques that remove or obscure identifying details so individuals can’t be easily linked to sensitive data.",
     extendedNotes:
-      "Commonly described as deciding what information is shared and how it’s protected. It tends to shift with sensitivity of the topic, audience, and consent.",
+      "Anonymization aims to let data about people be studied or shared without anyone being able to tell who is who. In practice, it means removing or changing details that could identify someone, such as names, email addresses, phone numbers or photos. Taking out names often isn’t enough, since a mix of details like postal code, birth date and job can still single someone out. Swapping names for codes is called pseudonymization. It protects less than anonymization, because anyone with the key can turn the codes back into names.",
     examples: [
       "Removing names and contact details from notes",
       "Summarizing responses so individuals can’t be singled out",
@@ -10371,7 +10371,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Feeling intentionally prioritized and desired—through actions, attention, and follow-through.",
     extendedNotes:
-      "In everyday relationships, this can look like feeling close, understood, and emotionally connected. Context like responsiveness, conflict repair, and daily habits changes how it feels.",
+      "Being chosen often comes through in small acts, like a partner who makes time, keeps promises, and remembers the little things. Doing them steadily tends to count for more than one big gesture. Feeling like an afterthought, on the other hand, can slowly wear down closeness. What makes someone feel chosen differs from person to person, so it can help to say which acts matter most to you.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
@@ -10401,7 +10401,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A felt sense that vulnerability won’t be punished—often supported by gentleness, consent, and reliable repair.",
     extendedNotes:
-      "Often shows up as feeling close, understood, and emotionally connected. It’s shaped by responsiveness, conflict repair, and daily habits.",
+      "Being safe often means someone can say no, admit a mistake, or share a worry without fear of anger or being mocked. It’s shaped by responsiveness, conflict repair, and daily habits.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
@@ -10431,7 +10431,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Feeling understood and valued for your inner experience (needs, feelings, identity), not just behavior.",
     extendedNotes:
-      "In everyday relationships, this can look like feeling close, understood, and emotionally connected. Context like responsiveness, conflict repair, and daily habits changes how it feels.",
+      "Being seen can be as simple as a partner noticing a change in mood and gently asking what is going on. It doesn’t require agreement, since you can feel seen by someone who disagrees but clearly understands what you mean. Feeling unseen can be lonely, even with a partner in the same room. Curious questions, and repeating back what you heard, can help someone feel seen.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
@@ -10461,7 +10461,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Arousal that starts as bodily sensation (touch, breath, nervous-system shift) and then becomes mental desire.",
     extendedNotes:
-      "In everyday relationships, this can look like interest rising or fading based on context and cues. Context like sleep, stress, novelty, and emotional safety changes how it feels.",
+      "Someone with body-first arousal may not feel in the mood at first, then warm up once a welcome touch or kiss begins. This is a normal way to come into desire, not a problem to fix. It’s close to what’s often called responsive desire, where wanting follows arousal instead of leading it. Being open to starting isn’t a promise to keep going. Stress, tiredness or feeling unsafe can slow the body’s response.",
     examples: [],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -10495,7 +10495,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Implicit rules someone carries about what commitment ‘should’ look like (timelines, exclusivity, rituals, roles).",
     extendedNotes:
-      "In everyday relationships, this can look like feeling close, understood, and emotionally connected. Context like responsiveness, conflict repair, and daily habits changes how it feels.",
+      "Commitment scripts are often unspoken timelines, like when to say “I love you” or move in. People pick them up from family, friends, culture, faith and the media, often without noticing. Trouble can start when partners follow different scripts without knowing it, and someone may feel rushed while a partner feels held back. Talking about expectations early lets partners choose a shared plan instead of guessing. There’s no single right timeline.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
@@ -10528,7 +10528,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The ways partners share information, feelings, needs, and boundaries—through words, tone, timing, and behavior.",
     extendedNotes:
-      "You might notice it as tone, timing, and clarity in conversations. It often improves when stress, conflict, and how safe it feels to be honest.",
+      "It covers more than words: a sigh, a late reply or a hand on the shoulder can say a lot. It’s usually easier when people feel safe being honest, and harder when they’re stressed or already upset. Listening well, like summing up what a partner said before replying, matters as much as talking. Describing your own feelings, as in “I felt left out last night,” tends to land better than blame. In a sexual relationship, it also covers what you like, what you don’t and how to check in.",
     examples: [],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "General",
@@ -10562,7 +10562,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Recurring interaction loops between partners (e.g., pursue–withdraw, criticism–defensiveness) that shape connection and conflict over time.",
     extendedNotes:
-      "You might notice it as tone, timing, and clarity in conversations. It often improves when stress, conflict, and how safe it feels to be honest. Often discussed as “relationship communication cycles” or “pursue–withdraw patterns.”",
+      "These patterns are the moves partners repeat each time a tense topic comes up, often without noticing. In one common loop, the more someone pushes to talk, the more a partner pulls away, which can make the pushing stronger. Stress can make these loops kick in faster, while feeling safe to speak up can calm them. Seeing the loop as the shared problem, rather than blaming each other, can make it easier to break, but abuse or control is never a shared fault. You may also see them called “relationship communication cycles,” and pursue-withdraw is one well-known type.",
     examples: [
       "One partner pursues answers while the other shuts down",
       "Conflict repeats around the same topic with escalating tone",
@@ -10601,7 +10601,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "How two partners’ needs, styles, and contexts interact—creating ease, friction, or growth opportunities.",
     extendedNotes:
-      "Often shows up as feeling close, understood, and emotionally connected. It’s shaped by responsiveness, conflict repair, and daily habits.",
+      "How partners fit together often shows in small moments, like planning a weekend or getting past a fight. It’s shaped by responsiveness, conflict repair, and daily habits.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
@@ -10632,7 +10632,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Skill at noticing consent cues, checking assumptions, and ensuring participation is enthusiastic and ongoing.",
     extendedNotes:
-      "Commonly described as clear check-ins, pausing, and respecting ‘no’ or ‘not yet’. It tends to shift with trust, power dynamics, and the situation.",
+      "In practice, it looks like checking in, pausing when unsure, and taking “no” or “not yet” at face value. It means asking instead of assuming, and watching for signs like going quiet, tensing up or pulling away. Silence, freezing or going along to keep the peace don’t count as a yes. It takes extra care when one person has more power, because saying no can feel riskier. Someone who is asleep, passed out, or too drunk or high to make a clear choice can’t give consent.",
     examples: [
       "Noticing hesitation and checking in",
       "Asking ‘Do you want to keep going?’ during a makeout session",
@@ -10666,7 +10666,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     category: "frameworks",
     definition: "How safe and willing someone feels sharing personal or sexual information.",
     extendedNotes:
-      "Often shows up as a recognizable pattern in thoughts, feelings, or behavior. It’s shaped by context, communication, and personal history.",
+      "Disclosure comfort can show in how freely someone talks about past partners, sexual health, or what they like in bed. It’s shaped by context, communication, and personal history.",
     examples: [],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "General",
@@ -10700,7 +10700,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The ability to notice, tolerate, and recover from emotional activation without escalating or shutting down.",
     extendedNotes:
-      "Commonly described as seeking reassurance, pulling away, or reacting strongly to distance. It tends to shift with past experiences, current stress, and relationship reliability.",
+      "When it’s hard, people may chase reassurance, pull away or react strongly to small signs of distance, often because feelings feel too big in the moment. Regulation means feeling upset without lashing out or shutting down, then calming enough to talk. Stress, poor sleep and old hurts can make it harder, while a steady, reliable partner can make it easier. Slow breathing or a short break before going back to a hard talk can help.",
     examples: [
       "Seeking reassurance after a delayed reply",
       "Feeling safer after consistent follow-through",
@@ -10736,7 +10736,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The principles that guide what’s appropriate, respectful, and non-harmful—especially around consent, privacy, and power.",
     extendedNotes:
-      "You might notice it as a recognizable pattern in thoughts, feelings, or behavior. It often improves when context, communication, and personal history.",
+      "Ethics shows up in small choices, like asking before sharing a private text and taking no for an answer. It’s about how your actions affect other people, not only what the rules allow. Being honest about things that shape a partner’s choices, like other partners or your sexual health, is part of it. Whoever has more power, through age, money or status, carries more of the responsibility to act with care.",
     examples: [],
     domain: "Consent & Boundaries",
     sensitivityLevel: "General",
@@ -10770,7 +10770,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "An umbrella for how someone experiences identity and attraction (e.g., gender identity, sexual orientation, romantic orientation).",
     extendedNotes:
-      "Commonly described as feeling close, understood, and emotionally connected. It tends to shift with responsiveness, conflict repair, and daily habits.",
+      "Gender identity, sexual orientation and romantic orientation are separate parts of who someone is. Romantic and sexual attraction can differ, and some people feel little or no sexual attraction. Labels are personal, and using one is optional. How open someone can be about who they are and who they are drawn to often depends on how safe they feel. It’s each person’s choice who to tell and when.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
@@ -10796,7 +10796,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "How someone tends to start intimacy and how they communicate interest, consent, and preferences.",
     extendedNotes:
-      "In everyday relationships, this can look like tone, timing, and clarity in conversations. Context like stress, conflict, and how safe it feels to be honest changes how it feels.",
+      "Some people ask directly while others start with a playful text or a touch, and either way, nothing goes further without a clear yes. A quiet hint can go unnoticed, which may feel like rejection to the person who tried. Talking at a calm moment about how you each like to be approached, and how to say “not now” kindly, can help. Stress or an unresolved fight can make anyone less likely to start things or to respond warmly.",
     examples: ["Naming a boundary before things escalate"],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "General",
@@ -10830,7 +10830,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The typical way someone starts sexual or intimate connection (e.g., direct, indirect, playful, slow-build).",
     extendedNotes:
-      "Often shows up as a recognizable pattern in thoughts, feelings, or behavior. It’s shaped by context, communication, and personal history.",
+      "Making the first move can be direct, like just asking, or slow, like flirting over a whole evening. It’s shaped by context, communication, and personal history.",
     examples: [],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "General",
@@ -10862,7 +10862,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A felt sense of closeness and mutual knowing—often involving emotional safety, responsiveness, and (sometimes) physical or sexual connection.",
     extendedNotes:
-      "You might notice it as feeling close, understood, and emotionally connected. It often improves when responsiveness, conflict repair, and daily habits.",
+      "Intimacy can grow from small moments, like sharing a worry, laughing at the same joke, or lying close without talking. It comes in more than one form, such as emotional, physical, sexual and intellectual, and one can be present without the others. Responding with interest when a partner opens up, and talking hurts through instead of burying them, help keep it alive. It can fade during stressful stretches and come back when there’s room for it again.",
     examples: [
       "Feeling emotionally close after a vulnerable conversation",
       "Feeling distant despite being physically affectionate",
@@ -10898,7 +10898,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Skills and agreements that reduce jealousy escalation and build security (e.g., reassurance, boundaries, repair).",
     extendedNotes:
-      "You might notice it as feeling close, understood, and emotionally connected. It often improves when responsiveness, conflict repair, and daily habits.",
+      "Feeling jealous is human, and it often points to a fear of losing someone or being left out. Handling jealousy can mean saying what hurts, asking for comfort, and agreeing on what is okay. The goal isn’t to stop feeling it, but to keep it from turning into blame or control. Checking a partner’s phone or limiting who they see tends to wear down trust rather than build it. Steady reassurance and kept agreements can help it settle over time.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
@@ -10929,7 +10929,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Newness or variety that can increase interest and arousal, especially when paired with safety and connection.",
     extendedNotes:
-      "In everyday relationships, this can look like interest rising or fading based on context and cues. Context like sleep, stress, novelty, and emotional safety changes how it feels.",
+      "Novelty can be as small as a new place, a new time of day, or a fresh idea agreed on together. New experiences tend to grab attention, which can make interest and arousal easier to feel. It works best with a sense of safety, since something new that feels pushed or scary can switch desire off. Newness doesn’t have to be sexual, and trying something new together outside the bedroom can bring a spark too.",
     examples: [
       "Trying a new date activity and feeling more spark",
       "Changing setting or pacing and noticing increased arousal",
@@ -10960,7 +10960,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A preference for variety and new experiences, which can affect long-term desire and relationship routines.",
     extendedNotes:
-      "Often shows up as interest rising or fading based on context and cues. It’s shaped by sleep, stress, novelty, and emotional safety.",
+      "Some people get a real lift from new places, activities and ideas, while others feel more at ease with routine. The pull toward newness can be stronger at some times than at others. Boredom or a big life change can make it stronger for a while. Craving variety isn’t a sign that something is wrong with a partner or the relationship. When partners differ, small new things that each person is happy to try can help.",
     examples: [],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -10988,7 +10988,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "How comfortable someone feels with touch (frequency, intensity, context), including non-sexual affection and sexual contact.",
     extendedNotes:
-      "In everyday relationships, this can look like feeling close, understood, and emotionally connected. Context like responsiveness, conflict repair, and daily habits changes how it feels.",
+      "Comfort with touch can shift with mood or energy, so a hug that feels good one day may feel like too much the next. How much touch feels good varies from person to person, and wanting more space isn’t necessarily a rejection. If every hug seems to lead toward sex, someone may start avoiding touch, so affection that stays just affection can help. After a fight, touch may feel unwelcome until things have been talked through.",
     examples: [
       "Enjoying frequent hugs but not surprise touch",
       "Preferring slow build-up before sexual contact",
@@ -11024,7 +11024,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Practices and expectations about what personal or sexual information is shared, with whom, and under what conditions.",
     extendedNotes:
-      "Commonly described as deciding what information is shared and how it’s protected. It tends to shift with sensitivity of the topic, audience, and consent.",
+      "In relationships, privacy means each person decides what to share about themselves and with whom, though a partner has a right to know about anything that affects their sexual health. Online, privacy also depends on what an app or site collects, who it passes that data to and how long it’s kept. A sent message or photo can be saved or passed on. Deleting it may not remove every copy. Sharing someone’s intimate images without their permission is a serious harm and is against the law in many places.",
     examples: [],
     domain: "Data, Privacy & Measurement",
     sensitivityLevel: "General",
@@ -11052,7 +11052,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The possibility that supposedly de-identified data could still be linked back to an individual.",
     extendedNotes:
-      "In everyday relationships, this can look like deciding what information is shared and how it’s protected. Context like sensitivity of the topic, audience, and consent changes how it feels.",
+      "Even without a name, a few details, like age, town, and job, can sometimes point back to one person. This often happens when a data set is matched with another one that includes names, like public profiles. The risk grows when details are rare or very exact. Removing exact dates and places can lower the risk, but it’s hard to rule it out completely. The harm is greater when the data is sensitive, such as sexual health or orientation.",
     examples: [],
     domain: "Data, Privacy & Measurement",
     sensitivityLevel: "General",
@@ -11078,7 +11078,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The likelihood a relationship remains steady over time, influenced by trust, conflict repair, alignment, and life context.",
     extendedNotes:
-      "You might notice it as feeling close, understood, and emotionally connected. It often improves when responsiveness, conflict repair, and daily habits.",
+      "Stability has less to do with arguments and more to do with how partners make up after them. It also rests on everyday reliability, like keeping plans and showing up when it counts. Outside pressures, such as money worries, illness or a move, can test it, especially when they pile up. Facing those pressures as a team, rather than against each other, tends to help. A stable relationship isn’t necessarily a happy or healthy one.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
@@ -11102,7 +11102,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Partner agreements that reduce STI risk (e.g., testing cadence, condom use, boundaries with outside partners).",
     extendedNotes:
-      "In everyday relationships, this can look like a recognizable pattern in thoughts, feelings, or behavior. Context like context, communication, and personal history changes how it feels.",
+      "Safer-sex agreements can cover testing, condoms or dental dams, and when to check in again. They’re easier to make before sex than in the heat of the moment. An agreement needs updating when something changes, like a new partner or a test result. If a condom breaks, call a clinic or doctor right away, since some treatments work best when started quickly. Telling partners quickly when an agreement slips lets them protect their own health. Condoms, testing and vaccines each help in different ways, and none of them removes all risk.",
     examples: [],
     domain: "Consent & Boundaries",
     sensitivityLevel: "Sensitive",
@@ -11134,7 +11134,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Erotic play centered on sensations (temperature, texture, pressure, restraint) with clear consent and boundaries.",
     extendedNotes:
-      "Commonly described as curiosity, imagination, and play with themes or sensations. It tends to shift with consent, boundaries, and emotional safety.",
+      "The focus is on how things feel on the skin rather than on any goal. It can be as gentle as a feather, an ice cube or warm massage oil. A blindfold can make each touch feel stronger by taking away sight. Agreeing on limits and a stop word beforehand matters, especially with restraint, when someone can’t move or see freely. Testing heat or cold on your own skin first, and keeping restraints quick to undo, helps prevent injury.",
     examples: [],
     domain: "Fantasy, Kink & Exploration",
     sensitivityLevel: "Sensitive",
@@ -11166,7 +11166,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Touch focused on relaxation, presence, and sensory pleasure—sometimes sexual, often about pacing and safety.",
     extendedNotes:
-      "Often shows up as a recognizable pattern in thoughts, feelings, or behavior. It’s shaped by context, communication, and personal history.",
+      "Sensual massage can be slow and calm, with a quick check on pressure and no need for it to lead to sex. It’s shaped by context, communication, and personal history.",
     examples: [],
     domain: "Pleasure & Sexual Wellbeing",
     sensitivityLevel: "Sensitive",
@@ -11196,7 +11196,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Sexually explicit or suggestive messaging (text, audio, images) that can build anticipation and connection when consensual and secure.",
     extendedNotes:
-      "Commonly described as a recognizable pattern in thoughts, feelings, or behavior. It tends to shift with context, communication, and personal history.",
+      "Sexting can feel playful and close when each person wants it and agrees on what can be saved or shared. Ask before sending anything explicit, since unwanted sexual images count as harassment. Even messages that disappear can be saved with a screenshot. Leaving out your face and other identifying details can limit the harm if a photo ever spreads.",
     examples: [],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "General",
@@ -11228,7 +11228,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The motivation or interest to engage in sexual connection. Desire can fluctuate and can be spontaneous, responsive, or context-driven.",
     extendedNotes:
-      "You might notice it as interest rising or fading based on context and cues. It often improves when sleep, stress, novelty, and emotional safety. Sometimes searched as “libido” or “sex drive,” though those can mean slightly different things.",
+      "Many people notice it rise and fall over weeks, months and years. Rest and feeling safe can help it along, while stress and exhaustion can dampen it. Some people feel desire out of the blue, while for others it shows up after touch or closeness begins. There’s no right amount, and partners often want sex at different times or levels. Sometimes searched as “libido” or “sex drive,” though those can mean slightly different things.",
     examples: [
       "Wanting sex more when rested and relaxed",
       "Feeling desire grow after flirting and touch",
@@ -11257,7 +11257,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A state where the body and mind feel open to sexual connection—often requiring safety, low stress, and sufficient arousal conditions.",
     extendedNotes:
-      "Often shows up as interest rising or fading based on context and cues. It’s shaped by sleep, stress, novelty, and emotional safety.",
+      "In practice, being ready can mean feeling relaxed, aroused enough, free of pain and not distracted. Sleep, stress and how safe you feel with a partner can all make it easier or harder. Going ahead before the body is ready can make sex uncomfortable or even painful. More time, lubricant or slowing down can help the body catch up. If sex keeps hurting, or the pain is strong, see a doctor to check for a physical cause, and a sex therapist can help as well. Readiness also isn’t the same as consent, which is a clear and freely given yes.",
     examples: [],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -11291,7 +11291,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A monogamy default assumed without explicit discussion—often leading to mismatched expectations or boundary confusion.",
     extendedNotes:
-      "You might notice it as clear check-ins, pausing, and respecting ‘no’ or ‘not yet’. It often improves when trust, power dynamics, and the situation.",
+      "Partners can assume they’re exclusive without ever saying so, because it feels like the default. Problems can surface when each person pictures something different, such as whether flirting, dating apps or staying close to an ex is okay. Saying what exclusive means to each of you, and coming back to it over time, can prevent painful surprises.",
     examples: [],
     domain: "Consent & Boundaries",
     sensitivityLevel: "Sensitive",
@@ -11325,7 +11325,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Confidence that a partner will act with care, reliability, and respect for boundaries—especially when vulnerability is involved.",
     extendedNotes:
-      "Commonly described as feeling close, understood, and emotionally connected. It tends to shift with responsiveness, conflict repair, and daily habits.",
+      "Trust often grows through small promises kept, like calling when running late or keeping private things private. It covers more than faithfulness, including honesty, reliability and care with what a partner shares. It usually builds slowly and can be shaken much faster. Showing up when a partner needs help or comfort adds to it over time. Past betrayals, even from earlier relationships, can make trusting someone new harder.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
@@ -11357,7 +11357,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Actions and habits that increase reliability and emotional safety over time (e.g., consistency, follow-through, transparency).",
     extendedNotes:
-      "Often shows up as feeling close, understood, and emotionally connected. It’s shaped by responsiveness, conflict repair, and daily habits.",
+      "Trust building is often slow and quiet: showing up on time, being open about plans, and owning mistakes. It’s shaped by responsiveness, conflict repair, and daily habits.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
@@ -11391,7 +11391,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "Steps to restore trust after a rupture (e.g., accountability, changed behavior, and supportive conversations).",
     extendedNotes:
-      "Commonly described as feeling close, understood, and emotionally connected. It tends to shift with responsiveness, conflict repair, and daily habits.",
+      "Trust repair often takes time, with a real apology, changed behavior, and room for the hurt partner to heal. A real apology names what happened and how it hurt, without excuses or blame. Answering questions openly, even the same ones again, can help rebuild a sense of safety. Trust can’t be rushed or demanded, so the person who was hurt sets the pace. Not every breach can or should be repaired, and where there’s abuse, safety comes first.",
     examples: [],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "General",
