@@ -152,6 +152,10 @@ const TESTER_VOICE = TESTER_VOICES[Math.floor(Date.now() / 86_400_000) % TESTER_
 const PROBE = process.argv.includes("--script")
   ? process.argv[process.argv.indexOf("--script") + 1]
   : undefined;
+/** `--minutes N`: how long a probe's speaker may take (the night soak: 70). */
+const PROBE_MINUTES = process.argv.includes("--minutes")
+  ? Number(process.argv[process.argv.indexOf("--minutes") + 1]) || undefined
+  : undefined;
 
 const log = (m: string) => {
   mkdirSync(LOG_DIR, { recursive: true });
@@ -290,7 +294,7 @@ async function main() {
         ],
         "speaker"
       );
-      await ended(tester, (FULL ? 16 : 6) * 60_000);
+      await ended(tester, (PROBE_MINUTES ?? (FULL ? 16 : 6)) * 60_000);
       const text = tester.out.join("\n");
       const seen = text.split("CAPTIONS SEEN:")[1]?.split("\n").filter(Boolean) ?? [];
       // what it did, from its own log of the call; that it was heard, from the captions (Meet merges

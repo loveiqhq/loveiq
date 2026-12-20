@@ -382,7 +382,7 @@ export async function openMeet(o: MeetPageOptions) {
           els
             .filter((e) => (e as HTMLElement).offsetParent !== null)
             .map((e) => ((e as HTMLElement).innerText || "").trim().split("\n")[0]!.slice(0, 80))
-            .filter((t) => t && !/^settings$/i.test(t))
+            .filter((t) => t && !/^settings$/i.test(t) && !/^[a-z_]+$/.test(t))
         )
         .catch(() => []);
     },
