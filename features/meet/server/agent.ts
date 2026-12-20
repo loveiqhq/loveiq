@@ -3,7 +3,7 @@ import { isName, nameOnly, parseAddress, type Command, type Mode } from "./addre
 import { snippetsForPrompt, type BrainClient, type BrainSource } from "./brain";
 import type { Answer } from "./claude";
 import type { CaptionBlock } from "./meet-page";
-import { parsePeriod } from "./period";
+import { parsePeriod, periodBefore } from "./period";
 import { createPolicy, type Delivery } from "./policy";
 import {
   whatIfPrompt,
@@ -557,6 +557,8 @@ export function createAgent(o: AgentOptions) {
   let agendaList: string[] = [];
   const noted: string[] = [];
   let decisionAt = -Infinity;
+  /** The period of the last number question, for "and the month before?" (20 Dec bench). */
+  let lastPeriod: { since: string; until: string } | null = null;
   /** When the look for a decision is due, after its cue (0: none). */
   let decisionDue = 0;
   /** "Jarvis, off the record": no notes from this call. */
@@ -761,7 +763,9 @@ export function createAgent(o: AgentOptions) {
 
   /** The dashboard's own figures for the period a question names (default: last 30 days). */
   async function numbers(text: string): Promise<BrainSource[]> {
-    const p = parsePeriod(text, today());
+    // "and the month before?": the period before the one asked about last (20 Dec bench)
+    const p = periodBefore(text, lastPeriod) ?? parsePeriod(text, today());
+    if (p) lastPeriod = p;
     try {
       const out = await o.brain.call(
         "get_business_numbers",
@@ -794,7 +798,9 @@ export function createAgent(o: AgentOptions) {
   async function gather(text: string): Promise<BrainSource[]> {
     const [found, nums] = await Promise.all([
       search(text),
-      NUMBER_QUESTION.test(text) ? numbers(text) : Promise.resolve([]),
+      NUMBER_QUESTION.test(text) || periodBefore(text, lastPeriod)
+        ? numbers(text)
+        : Promise.resolve([]),
     ]);
     const all = [...found, ...nums];
     seenText = (
@@ -1364,6 +1370,8 @@ export function createAgent(o: AgentOptions) {
     if (!text || /^NONE\b/i.test(text)) return;
     if (await o.io.hasOutsiders?.().catch(() => true)) return;
     for (const chunk of chatChunks(`${LABELS[lang].why}: ${text}`)) await o.io.chat(chunk);
+    // its figures come from the stronger model's lookups: a later answer may repeat them (20 Dec bench)
+    seenText = (seenText + " " + text).slice(-200_000);
     log({ type: "reason", chars: text.length });
   }
 
@@ -1767,6 +1775,7 @@ export function createAgent(o: AgentOptions) {
     if (await o.io.hasOutsiders?.().catch(() => true)) return;
     for (const chunk of chatChunks(`More on ${speaker.split(" ")[0]}'s question: ${text}`))
       await o.io.chat(chunk);
+    seenText = (seenText + " " + text).slice(-200_000);
     log({ type: "deeper", speaker, request });
   }
 

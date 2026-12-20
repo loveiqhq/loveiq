@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePeriod } from "@features/meet/server/period";
+import { parsePeriod, periodBefore } from "@features/meet/server/period";
 
 const TODAY = "2026-12-15"; // a Tuesday
 
@@ -88,5 +88,30 @@ describe("meet period: the dates a spoken question is about", () => {
       until: "2026-12-19",
     });
     expect(parsePeriod("Martin said hello", today)).toBeNull();
+  });
+});
+
+describe("meet period: the one before the period asked about last (20 Dec bench)", () => {
+  const nov = { since: "2026-11-01", until: "2026-11-30" };
+  it("takes the month before, in English, German and Bosnian", () => {
+    const oct = { since: "2026-10-01", until: "2026-10-31" };
+    expect(periodBefore("And the month before?", nov)).toEqual(oct);
+    expect(periodBefore("What about the previous month?", nov)).toEqual(oct);
+    expect(periodBefore("Und der Monat davor?", nov)).toEqual(oct);
+    expect(periodBefore("A mjesec prije?", nov)).toEqual(oct);
+  });
+
+  it("takes the week before a week", () => {
+    expect(
+      periodBefore("And the week before?", { since: "2026-12-07", until: "2026-12-13" })
+    ).toEqual({
+      since: "2026-11-30",
+      until: "2026-12-06",
+    });
+  });
+
+  it("needs a period asked about before, and words that ask for the one before it", () => {
+    expect(periodBefore("And the month before?", null)).toBeNull();
+    expect(periodBefore("How many reports did we sell?", nov)).toBeNull();
   });
 });

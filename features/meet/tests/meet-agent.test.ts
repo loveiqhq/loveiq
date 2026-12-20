@@ -1891,3 +1891,18 @@ describe("meet agent: a decision said over two lines (20 Dec full suite)", () =>
     expect(h.chats).toContain("Decision noted: The pricing test moves to January.");
   });
 });
+
+describe("meet agent: the period before the one just asked about (20 Dec bench)", () => {
+  it("asks the dashboard for the month before last month", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell last month?");
+    await h.advance(2500);
+    h.stopTalking();
+    h.caption("b2", "Mark", "And the month before?");
+    await h.advance(2500);
+    const asked = h.brain.call.mock.calls
+      .filter((c: unknown[]) => c[0] === "get_business_numbers")
+      .map((c: unknown[]) => c[1]);
+    expect(asked.at(-1)).toEqual({ since: "2026-10-01", until: "2026-10-31" });
+  });
+});

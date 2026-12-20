@@ -72,3 +72,26 @@ export function parsePeriod(text: string, today: string): { since: string; until
   const end = iso(new Date(Date.UTC(year, m + 1, 0)));
   return { since: iso(new Date(Date.UTC(year, m, 1))), until: end > today ? today : end };
 }
+
+/** "And the month before?", "der Monat davor", "mjesec prije": the period just before `prev`. */
+const BEFORE =
+  /\b(?:the )?(month|week) before\b|\bprevious (month|week)\b|\b(monat|woche) davor\b|\b(vormonat|vorwoche)\b|\b(mjesec|sedmic)\w* prije\b|\bprethodn\w* (mjesec|sedmic)/i;
+
+/** The period before the one asked about last, when the question asks for it; else null (20 Dec). */
+export function periodBefore(
+  text: string,
+  prev: { since: string; until: string } | null
+): { since: string; until: string } | null {
+  const m = BEFORE.exec(text);
+  if (!m || !prev) return null;
+  const unit = m.slice(1).find(Boolean)!.toLowerCase();
+  const iso = (x: Date) => x.toISOString().slice(0, 10);
+  const at = (s: string) => new Date(s + "T12:00:00Z");
+  if (/^(week|woche|vorwoche|sedmic)/.test(unit)) {
+    const back = (s: string) => iso(new Date(at(s).getTime() - 7 * 86_400_000));
+    return { since: back(prev.since), until: back(prev.until) };
+  }
+  const y = at(prev.since).getUTCFullYear();
+  const mo = at(prev.since).getUTCMonth();
+  return { since: iso(new Date(Date.UTC(y, mo - 1, 1))), until: iso(new Date(Date.UTC(y, mo, 0))) };
+}

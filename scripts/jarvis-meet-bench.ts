@@ -7,7 +7,7 @@
  * compared with the last one; answers never go in the repo.
  *
  *   npx tsx scripts/jarvis-meet-bench.ts            the built-in cases
- *   ~/.config/jarvis-meet/bench.json                ["question", ...] to use others instead
+ *   ~/.config/jarvis-meet/bench.json                ["question", ["question", "follow-up"], ...] instead
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -79,9 +79,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
   const cases: Case[] = existsSync(join(DIR, "bench.json"))
-    ? (JSON.parse(readFileSync(join(DIR, "bench.json"), "utf8")) as string[]).map((q) => ({
-        turns: [q],
-      }))
+    ? // a question, or a list of turns (a follow-up after its question)
+      (JSON.parse(readFileSync(join(DIR, "bench.json"), "utf8")) as (string | string[])[]).map(
+        (q) => ({ turns: Array.isArray(q) ? q : [q] })
+      )
     : CASES;
   const env = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") };
   const today = new Date().toISOString().slice(0, 10);
