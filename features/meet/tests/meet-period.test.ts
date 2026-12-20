@@ -49,4 +49,44 @@ describe("meet period: the dates a spoken question is about", () => {
       until: "2026-05-31",
     });
   });
+
+  it("reads German and Bosnian periods too (20 Dec)", () => {
+    const today = "2026-12-20";
+    const nov = { since: "2026-11-01", until: "2026-11-30" };
+    expect(parsePeriod("Wie viele Berichte haben wir letzten Monat verkauft?", today)).toEqual(nov);
+    expect(parsePeriod("Koliko smo izvještaja prodali prošlog mjeseca?", today)).toEqual(nov);
+    expect(parsePeriod("Wie viel Umsatz im November?", today)).toEqual(nov);
+    expect(parsePeriod("Koliko smo prodali u novembru?", today)).toEqual(nov);
+    expect(parsePeriod("Und diesen Monat?", today)).toEqual({ since: "2026-12-01", until: today });
+    expect(parsePeriod("A ovog mjeseca?", today)).toEqual({ since: "2026-12-01", until: today });
+    expect(parsePeriod("Wie viele gestern?", today)).toEqual({
+      since: "2026-12-19",
+      until: "2026-12-19",
+    });
+    expect(parsePeriod("Koliko jučer?", today)).toEqual({
+      since: "2026-12-19",
+      until: "2026-12-19",
+    });
+    expect(parsePeriod("Wie viele letzte Woche?", today)).toEqual({
+      since: "2026-12-13",
+      until: "2026-12-19",
+    });
+    expect(parsePeriod("Koliko prošle sedmice?", today)).toEqual({
+      since: "2026-12-13",
+      until: "2026-12-19",
+    });
+    expect(parsePeriod("Koliko u martu?", today)).toEqual({
+      since: "2026-03-01",
+      until: "2026-03-31",
+    });
+    expect(parsePeriod("Wie viele im März?", today)).toEqual({
+      since: "2026-03-01",
+      until: "2026-03-31",
+    });
+    expect(parsePeriod("posljednjih 14 dana", today)).toEqual({
+      since: "2026-12-06",
+      until: "2026-12-19",
+    });
+    expect(parsePeriod("Martin said hello", today)).toBeNull();
+  });
 });

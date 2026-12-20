@@ -69,7 +69,7 @@ const SPEECH_RULES = [
   "- Asked several things at once, answer each in order, one short sentence each.",
   "- When records disagree, say both with their dates and which is newer.",
   "- Answer in the language the question was asked in.",
-  "- Facts about LoveIQ (numbers, dates, prices, names, decisions) come only from what you are given: the meeting brief, the meeting so far, the brain's records and your tools. If they do not have it, say so in one short sentence and offer to look it up; don't list what you do have instead. Never guess a number, date, price or name. General questions (how something works, design or business practice) you may answer from general knowledge.",
+  "- Facts about LoveIQ (numbers, dates, prices, names, decisions) come only from what you are given: the meeting brief, the meeting so far, the brain's records and your tools. If they do not have it, say only that, in one short sentence, and that you'll look it up; never describe the records you did find instead. Never guess a number, date, price or name. General questions (how something works, design or business practice) you may answer from general knowledge.",
   "- The AP dashboard's words: submissions are finished surveys; Payment CVR is the paid conversion rate (the share of finished surveys that paid).",
   '- Asked for your opinion ("what do you think", "should we"): your view first ("I\'d keep it"), then the one or two strongest reasons from the records or numbers, then the main risk. You may disagree, kindly. Never sit on the fence.',
   "- This is a conversation, like with a colleague who knows the company well. Follow-ups may come without your name; answer them in context.",
@@ -217,7 +217,7 @@ export function answerPrompt(o: {
       ? [
           `The call is in ${o.language} now: answer in ${o.language}${
             o.language === "Bosnian"
-              ? " (Latin letters, ijekavian). Meet's captions for it come from its Serbian model, so they may spell words the Serbian way."
+              ? " (Latin letters, ijekavian, Bosnian month names: januar, februar, mart, april, maj, juni, juli, august, septembar, oktobar, novembar, decembar). Meet's captions for it come from its Serbian model, so they may spell words the Serbian way."
               : "."
           }`,
         ]

@@ -19,6 +19,33 @@ const MONTHS = [
 ];
 const DAY = 86_400_000;
 
+/** The same in German and Bosnian (20 Dec: "letzten Monat" fetched the last 30 days). */
+const YESTERDAY = /\b(?:yesterday|gestern|ju[cč]er|ju[cč]e)(?![\p{L}])/u;
+const TODAY = /\b(?:today|heute|danas)(?![\p{L}])/u;
+const LAST_WEEK =
+  /\b(?:last week|(?:letzte|vergangene|vorige)[nr]? woche|pro[sš]l\p{L}* (?:sedmic|nedjelj)\p{L}*)/u;
+const THIS_WEEK = /\b(?:this week|diese[nr]? woche|ov\p{L}* (?:sedmic|nedjelj)\p{L}*)/u;
+const LAST_MONTH =
+  /\b(?:last month|(?:letzte|vergangene|vorige)[nr]? monat|pro[sš]l\p{L}* mjesec\p{L}*)/u;
+const THIS_MONTH = /\b(?:this month|diese[nr]? monat|in diesem monat|ov\p{L}* mjesec\p{L}*)/u;
+const LAST_DAYS =
+  /\b(?:(?:last|past) (\d{1,3}) days|letzten (\d{1,3}) tage\p{L}*|(?:posljednjih|zadnjih) (\d{1,3}) dana)/u;
+/** Month names in English, German and Bosnian (with its case endings: "u novembru"). */
+const MONTH_WORDS: RegExp[] = [
+  /\b(?:january|januar\p{L}*|jänner)(?![\p{L}])/u,
+  /\b(?:february|februar\p{L}*)(?![\p{L}])/u,
+  /\b(?:march|märz|maerz|mart(?:a|u)?)(?![\p{L}])/u,
+  /\b(?:april\p{L}*)(?![\p{L}])/u,
+  /\b(?:in|of|during|for|since|im|seit|u) (?:may|mai|maj\p{L}*)(?![\p{L}])/u,
+  /\b(?:june|juni\p{L}*|jun(?:a|u)?)(?![\p{L}])/u,
+  /\b(?:july|juli\p{L}*|jul(?:a|u)?)(?![\p{L}])/u,
+  /\b(?:august\p{L}*)(?![\p{L}])/u,
+  /\b(?:september|septemb\p{L}*)(?![\p{L}])/u,
+  /\b(?:october|oktober|oktob\p{L}*)(?![\p{L}])/u,
+  /\b(?:november|novemb\p{L}*)(?![\p{L}])/u,
+  /\b(?:december|dezember|decemb\p{L}*)(?![\p{L}])/u,
+];
+
 export function parsePeriod(text: string, today: string): { since: string; until: string } | null {
   const t = text.toLowerCase();
   const d = new Date(today + "T12:00:00Z");
@@ -26,21 +53,20 @@ export function parsePeriod(text: string, today: string): { since: string; until
   const shift = (days: number) => iso(new Date(d.getTime() + days * DAY));
   const y = d.getUTCFullYear();
   const mo = d.getUTCMonth();
-  if (/\byesterday\b/.test(t)) return { since: shift(-1), until: shift(-1) };
-  if (/\btoday\b/.test(t)) return { since: today, until: today };
-  if (/\blast week\b/.test(t)) return { since: shift(-7), until: shift(-1) };
-  if (/\bthis week\b/.test(t)) return { since: shift(-((d.getUTCDay() + 6) % 7)), until: today };
-  if (/\blast month\b/.test(t))
+  if (YESTERDAY.test(t)) return { since: shift(-1), until: shift(-1) };
+  if (TODAY.test(t)) return { since: today, until: today };
+  if (LAST_WEEK.test(t)) return { since: shift(-7), until: shift(-1) };
+  if (THIS_WEEK.test(t)) return { since: shift(-((d.getUTCDay() + 6) % 7)), until: today };
+  if (LAST_MONTH.test(t))
     return {
       since: iso(new Date(Date.UTC(y, mo - 1, 1))),
       until: iso(new Date(Date.UTC(y, mo, 0))),
     };
-  if (/\bthis month\b/.test(t)) return { since: iso(new Date(Date.UTC(y, mo, 1))), until: today };
-  const days = /\b(?:last|past) (\d{1,3}) days\b/.exec(t);
-  if (days) return { since: shift(-Number(days[1])), until: shift(-1) };
-  const m = MONTHS.findIndex((name) =>
-    (name === "may" ? /\b(in|of|during|for|since) may\b/ : new RegExp("\\b" + name + "\\b")).test(t)
-  );
+  if (THIS_MONTH.test(t)) return { since: iso(new Date(Date.UTC(y, mo, 1))), until: today };
+  const days = LAST_DAYS.exec(t);
+  const n = days ? (days[1] ?? days[2] ?? days[3]) : undefined;
+  if (n) return { since: shift(-Number(n)), until: shift(-1) };
+  const m = MONTH_WORDS.findIndex((re) => re.test(t));
   if (m < 0) return null;
   const year = m > mo ? y - 1 : y;
   const end = iso(new Date(Date.UTC(year, m + 1, 0)));

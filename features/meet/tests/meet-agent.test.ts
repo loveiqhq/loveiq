@@ -123,7 +123,11 @@ function harness(
       o.think === undefined
         ? undefined
         : {
-            ask: vi.fn(async () => ({ text: o.think!, isError: false, ms: 10, firstTextMs: 5 })),
+            // streams like the real session: the spoken answer is read from what it streams
+            ask: vi.fn(async (_p: string, onText?: (t: string) => void) => {
+              onText?.(o.think!);
+              return { text: o.think!, isError: false, ms: 10, firstTextMs: 5 };
+            }),
           },
     today: () => "2026-12-15",
     mode: o.mode ?? "answer",
@@ -1580,6 +1584,32 @@ describe("meet agent: audit of answers in a call (20 Dec)", () => {
     expect(h.answerer.ask.mock.calls.map((c: unknown[]) => String(c[0])).join("\n")).not.toContain(
       "Sign off the AP homepage"
     );
+  });
+
+  it("does not cite a record for a year or a small number it happens to share", async () => {
+    const h = harness({ answer: "October, the month before, we sold 4 reports in 2026." });
+    h.brain.search.mockResolvedValue([
+      {
+        n: 1,
+        kind: "gsc",
+        title: "Google Search Console — December 2026 (monthly total)",
+        id: "gsc/monthly:2026-12",
+        body: "4 clicks, 2026 impressions.",
+      },
+    ]);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in October?");
+    await h.advance(2500);
+    expect(h.chats.join("\n")).not.toContain("Search Console");
+  });
+
+  it("sends 'why did sales change' to the stronger model, which can look the reason up", async () => {
+    const h = harness({
+      think: "Sales rose from 4 to 29, likely because the €1.99 gate went live on 27 Oct.",
+    });
+    h.caption("b1", "Mark", "Jarvis, why did sales change after October?");
+    await h.advance(3000);
+    expect(h.said.join(" ")).toContain("likely because the €1.99 gate went live");
+    expect(h.chats.join("\n")).not.toContain("Why:");
   });
 
   it("labels the sources in the call's language", async () => {

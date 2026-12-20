@@ -396,7 +396,16 @@ function sourceLink(s: BrainSource): string | null {
 /** A record the answer drew on: it holds one of the answer's figures, or two of its longer words. */
 function usedBy(s: BrainSource, answer: string): boolean {
   const text = " " + squash(`${s.title} ${s.body}`) + " ";
-  const figures = [...answer.matchAll(/\d[\d.,]*\d|\d/g)].map((m) => squash(m[0]));
+  // telling figures only: a decimal, a percent, money, or three digits or more that aren't a year;
+  // small numbers and years are in every record (20 Dec: "4" and "2026" cited a Search Console record)
+  const figures = [...answer.matchAll(/€?\d[\d.,]*\d%?|€?\d%?/g)]
+    .map((m) => m[0])
+    .filter(
+      (f) =>
+        /[.,]\d|%|€/.test(f) ||
+        (/^\d{3,}$/.test(f.replace(/[.,]/g, "")) && !/^(?:19|20)\d\d$/.test(f))
+    )
+    .map(squash);
   if (figures.some((f) => text.includes(" " + f + " "))) return true;
   const words = [
     ...new Set(
@@ -405,7 +414,7 @@ function usedBy(s: BrainSource, answer: string): boolean {
         .filter((w) => w.length >= 6)
     ),
   ];
-  return words.filter((w) => text.includes(" " + w)).length >= 2;
+  return words.filter((w) => text.includes(" " + w)).length >= 3;
 }
 /** A record as the chat names it: its title and link, or its kind and date when it has no link. */
 function sourceLine(s: BrainSource): string {
@@ -996,6 +1005,9 @@ export function createAgent(o: AgentOptions) {
       const usable = pre && started - pre.at < PREFETCH_FRESH_MS && sameWords(pre.request, request);
       const whatIf = !guests && WHAT_IF.test(request);
       const effect = !guests && !smallTalk && EFFECT.test(request);
+      // "why did sales change": the reason needs a look with tools, so the stronger model answers
+      const whyNumber =
+        !smallTalk && /\b(?:why|warum|za[sš]to)\b/i.test(request) && NUMBER_QUESTION.test(request);
       const base =
         guests || smallTalk ? [] : await (usable ? pre.sources : gather(withContext(request)));
       // a what-if also reads past experiments and decisions
@@ -1032,7 +1044,7 @@ export function createAgent(o: AgentOptions) {
         !written &&
         !smallTalk &&
         !!o.thinker &&
-        (opinion || long || effect || !!shot || !!sharing);
+        (opinion || long || effect || whyNumber || !!shot || !!sharing);
       const asker = deepThink ? o.thinker! : o.answerer;
       if (deepThink && voiced() && !muted)
         filler2 = setTimeout(() => {
@@ -1121,7 +1133,10 @@ export function createAgent(o: AgentOptions) {
         ...sources.filter((s) => s.id === NUMBERS_ID),
         ...sources.filter((s) => s.id !== NUMBERS_ID),
       ]
-        .filter((s) => s.id && s.title && usedBy(s, a.text))
+        // the dashboard is the record of a number it gave; others must share something telling
+        .filter(
+          (s) => s.id && s.title && (s.id === NUMBERS_ID ? /\d/.test(a.text) : usedBy(s, a.text))
+        )
         .slice(0, 2);
       if (!smallTalk)
         await o.io
@@ -1147,7 +1162,7 @@ export function createAgent(o: AgentOptions) {
         // from the stronger model with the brain's tools, in the chat only (20 Dec)
         if (!deepThink && thin(sources, a.text, request))
           background(digDeeper(speaker, request, a.text));
-        else if (NUMBER_QUESTION.test(request) && o.thinker)
+        else if (!deepThink && NUMBER_QUESTION.test(request) && o.thinker)
           background(explainNumber(request, a.text));
       }
       if (sharing) sharing.lastAt = now();
