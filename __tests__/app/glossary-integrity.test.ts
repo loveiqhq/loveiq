@@ -194,3 +194,156 @@ describe("glossary data integrity", () => {
     expect(badDays).toEqual([]);
   });
 });
+
+// "Common Misunderstandings" pairs each myth with a "Reality" line. The lines that came with the
+// glossary sheet in February 2026 were made from templates: the definition pasted in (often cut
+// off mid-sentence), the myth repeated back, or one filler sentence with only the term's name
+// swapped ("…, and context still matters"). On 20 Dec 2026 that was 1,031 of the 1,076 lines.
+// These checks keep every answer written for its own myth and its own page.
+describe("glossary myths and realities", () => {
+  const words = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/’/g, "'")
+      .match(/[a-z0-9']+/g) ?? [];
+  const runs = (list: readonly string[], size: number) =>
+    Array.from({ length: Math.max(0, list.length - size + 1) }, (_, at) =>
+      list.slice(at, at + size).join(" ")
+    );
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // The term's name, and the name without its brackets ("Autonomic Nervous System (ANS)").
+  const withoutName = (text: string, term: string) =>
+    [term, term.replace(/\s*\(.*?\)\s*/g, " ").trim()]
+      .sort((a, b) => b.length - a.length)
+      .reduce((out, name) => out.replace(new RegExp(escape(name), "gi"), " TERM "), text);
+  const pairs = glossaryTerms.flatMap(({ slug, term, definition, misinterpretations, reality }) =>
+    reality.map((answer, at) => ({ slug, term, definition, myth: misinterpretations[at], answer }))
+  );
+
+  it("pairs every myth with exactly one reality", () => {
+    const uneven = glossaryTerms
+      .filter(({ misinterpretations, reality }) => misinterpretations.length !== reality.length)
+      .map(({ slug }) => slug);
+    expect(uneven).toEqual([]);
+  });
+
+  it("answers a myth in its own words, never with the definition pasted in", () => {
+    const pasted = pairs
+      .filter(({ definition, answer }) => {
+        const fromDefinition = new Set(runs(words(definition), 7));
+        return runs(words(answer), 7).some((run) => fromDefinition.has(run));
+      })
+      .map(({ slug, answer }) => `${slug}: ${answer}`);
+    expect(pasted).toEqual([]);
+  });
+
+  it("never answers a myth by repeating it back", () => {
+    const echoed = pairs
+      .filter(({ myth, answer }) => {
+        const fromMyth = new Set(runs(words(myth), 5));
+        return runs(words(answer), 5).some((run) => fromMyth.has(run));
+      })
+      .map(({ slug, answer }) => `${slug}: ${answer}`);
+    expect(echoed).toEqual([]);
+  });
+
+  it("writes each answer for its own page, not one sentence with the name swapped", () => {
+    const pagesByRun = new Map<string, Set<string>>();
+    for (const { slug, term, answer } of pairs) {
+      for (const run of new Set(runs(words(withoutName(answer, term)), 6))) {
+        pagesByRun.set(run, (pagesByRun.get(run) ?? new Set()).add(slug));
+      }
+    }
+    const shared = pairs
+      .filter(({ term, answer }) =>
+        runs(words(withoutName(answer, term)), 6).some(
+          (run) => (pagesByRun.get(run)?.size ?? 0) >= 3
+        )
+      )
+      .map(({ slug, answer }) => `${slug}: ${answer}`);
+    expect(shared).toEqual([]);
+  });
+
+  it("keeps the templates' stock phrases out", () => {
+    // Each filled hundreds of lines in February 2026 with only the name or the myth changed.
+    const stock = [
+      "more accurately,",
+      "doesn't follow from that",
+      "is a misunderstanding",
+      "it doesn't imply that",
+      "context still matters",
+      "with context and timing",
+      "all-the-time rule",
+      "won't look the same every time",
+      "conditions like safety and stress",
+      "when those are respected",
+      "safety stays the priority",
+      "is secondary to that",
+      "claims don't hold up",
+      "is in the picture",
+      "clear boundaries still apply",
+      "limits should be respected",
+      "guarantee outcomes like that",
+      "doesn't prove that result",
+      "can influence experiences, but",
+    ];
+    const stale = pairs
+      .filter(({ answer }) => {
+        const text = answer.toLowerCase().replace(/’/g, "'");
+        return stock.some((phrase) => text.includes(phrase));
+      })
+      .map(({ slug, answer }) => `${slug}: ${answer}`);
+    expect(stale).toEqual([]);
+  });
+
+  // The page prints each myth after "Myth:" and each example on its own card, like list items,
+  // so all of them read the same way.
+  const listItems = glossaryTerms.flatMap(({ slug, misinterpretations, examples }) =>
+    [...misinterpretations, ...examples].map((text) => ({ slug, text }))
+  );
+
+  it("starts every myth and example with a capital letter", () => {
+    const lower = listItems.filter(({ text }) => /^[a-z]/.test(text));
+    expect(lower.map(({ slug, text }) => `${slug}: ${text}`)).toEqual([]);
+  });
+
+  it("ends no myth or example with a full stop", () => {
+    const stopped = listItems.filter(({ text }) => /\.["”’']?$/.test(text.trim()));
+    expect(stopped.map(({ slug, text }) => `${slug}: ${text}`)).toEqual([]);
+  });
+
+  it("uses curly quotes and apostrophes in every myth, answer and example", () => {
+    const straight = glossaryTerms.flatMap(({ slug, misinterpretations, reality, examples }) =>
+      [...misinterpretations, ...reality, ...examples]
+        .filter((text) => /["']/.test(text))
+        .map((text) => `${slug}: ${text}`)
+    );
+    expect(straight).toEqual([]);
+  });
+
+  // The sheet pasted the same few myths onto unrelated pages ("It can’t change" on 12 of them).
+  it("keeps each myth to two pages at most", () => {
+    const pagesByMyth = new Map<string, string[]>();
+    for (const { slug, misinterpretations } of glossaryTerms) {
+      for (const myth of misinterpretations) {
+        const key = myth.toLowerCase();
+        pagesByMyth.set(key, [...(pagesByMyth.get(key) ?? []), slug]);
+      }
+    }
+    const copied = [...pagesByMyth]
+      .filter(([, slugs]) => slugs.length > 2)
+      .map(([myth, slugs]) => `${myth}: ${slugs.join(", ")}`);
+    expect(copied).toEqual([]);
+  });
+
+  it("ends every answer as a whole sentence", () => {
+    const cutOff = pairs
+      .filter(
+        ({ answer }) =>
+          !/[.!?]["”’)]?$/.test(answer.trim()) ||
+          /\b(such as|for|and|or|the|of|to|with|in|a|an)[.!?]$/i.test(answer.trim())
+      )
+      .map(({ slug, answer }) => `${slug}: ${answer}`);
+    expect(cutOff).toEqual([]);
+  });
+});
