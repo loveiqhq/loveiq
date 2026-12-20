@@ -1903,6 +1903,30 @@ describe("meet agent: the period before the one just asked about (20 Dec bench)"
     const asked = h.brain.call.mock.calls
       .filter((c: unknown[]) => c[0] === "get_business_numbers")
       .map((c: unknown[]) => c[1]);
-    expect(asked.at(-1)).toEqual({ since: "2026-10-01", until: "2026-10-31" });
+    expect(asked).toContainEqual({ since: "2026-10-01", until: "2026-10-31" });
+    // a follow-up to a question about sales gets the sales by plan too
+    expect(asked).toContainEqual({ since: "2026-10-01", until: "2026-10-31", group_by: ["plan"] });
+  });
+});
+
+describe("meet agent: sales by plan for a question about what was sold (20 Dec)", () => {
+  it("asks the dashboard for the sales by plan too, for the same period", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell last month?");
+    await h.advance(2500);
+    const asked = h.brain.call.mock.calls
+      .filter((c: unknown[]) => c[0] === "get_business_numbers")
+      .map((c: unknown[]) => c[1]);
+    expect(asked).toContainEqual({ since: "2026-11-01", until: "2026-11-30", group_by: ["plan"] });
+  });
+
+  it("leaves a question about visitors without it", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many visitors did we have last month?");
+    await h.advance(2500);
+    const asked = h.brain.call.mock.calls
+      .filter((c: unknown[]) => c[0] === "get_business_numbers")
+      .map((c: unknown[]) => c[1]);
+    expect(asked.some((a) => "group_by" in (a as object))).toBe(false);
   });
 });

@@ -176,6 +176,9 @@ const CHECKABLE =
   /\d|€|\$|%|\b(january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|yesterday|last week|decided|decision|launched|released|price|priced|revenue|sold|sales|users|sign-?ups|conversion|budget|deadline|owns|owner|responsible)\b/i;
 const PROPOSAL =
   /\b(we should|we shouldn'?t|let'?s|i think we|i'?d suggest|i suggest|my idea|what if we|the plan is|we could|we need to|i propose|why don'?t we|how about we|i want us to|we'?re going to|my proposal|i'?d rather)\b/i;
+/** A question about what was sold: its answer also gets the sales by plan (20 Dec). */
+const SALES_WORDS =
+  /\b(?:sales|sold|sell|selling|reports?|purchases?|bought|buy|verkauf\w*|berichte?|prodali|prodaj\w*|izvje\w*)\b/i;
 const NUMBER_QUESTION =
   /\b(how many|how much|revenue|sales|sold|visitors|visits|conversion|sign-?ups|users|spend|spent|costs?|percent|numbers|wie viele?|wieviel|umsatz|verkauft|besucher|koliko|prodali|prodaja|prihod|posjet\w*)\b/i;
 const REVIEW_EVERY_MS = 6_000;
@@ -559,6 +562,7 @@ export function createAgent(o: AgentOptions) {
   let decisionAt = -Infinity;
   /** The period of the last number question, for "and the month before?" (20 Dec bench). */
   let lastPeriod: { since: string; until: string } | null = null;
+  let lastSales = false;
   /** When the look for a decision is due, after its cue (0: none). */
   let decisionDue = 0;
   /** "Jarvis, off the record": no notes from this call. */
@@ -764,19 +768,35 @@ export function createAgent(o: AgentOptions) {
   /** The dashboard's own figures for the period a question names (default: last 30 days). */
   async function numbers(text: string): Promise<BrainSource[]> {
     // "and the month before?": the period before the one asked about last (20 Dec bench)
-    const p = periodBefore(text, lastPeriod) ?? parsePeriod(text, today());
-    if (p) lastPeriod = p;
+    const before = periodBefore(text, lastPeriod);
+    const p = before ?? parsePeriod(text, today());
+    // "and the month before?" after a question about sales is about sales too
+    const sales = SALES_WORDS.test(text) || (!!before && lastSales);
+    if (p) {
+      lastPeriod = p;
+      lastSales = sales;
+    }
+    const period = p ? { since: p.since, until: p.until } : { days: 30 };
     try {
-      const out = await o.brain.call(
-        "get_business_numbers",
-        p ? { since: p.since, until: p.until } : { days: 30 }
-      );
+      // a question about sales also gets them by plan: the journey line counts people, not sales,
+      // and split from it, October's 4 sales became "1 full report and 3 unlocks" (20 Dec)
+      const [out, byPlan] = await Promise.all([
+        o.brain.call("get_business_numbers", period),
+        sales
+          ? o.brain.call("get_business_numbers", { ...period, group_by: ["plan"] }).catch(() => "")
+          : Promise.resolve(""),
+      ]);
       // the summary the dashboard shows, with what its words mean; the raw rows after "Row keys" only
       // crowd it out (20 Dec: "81 submissions" was there, and the fast model said it had no count)
       const summary = out
         .replace(/\s+/g, " ")
         .split(/ Row keys\b/)[0]!
         .slice(0, 2_400);
+      const plans = String(byPlan)
+        .split("\n")
+        .filter((l) => /^- \w+: \d+ sales?\b/.test(l))
+        .map((l) => l.slice(2))
+        .join("; ");
       return [
         {
           n: 0,
@@ -785,7 +805,10 @@ export function createAgent(o: AgentOptions) {
           id: NUMBERS_ID,
           body:
             summary +
-            " (In the team's words: submissions are finished surveys; Survey submission CVR is finished surveys per visit; Payment CVR is the paid conversion rate, the share of finished surveys that paid; sales count every payment, the EUR 1.99 unlock on the pre-unlock page as well as the full report, and 'Bought the full report' counts full reports alone.)",
+            (plans
+              ? ` Sales by plan (initial is the EUR 1.99 unlock, full_report the full report, all_reports the bundle of full reports): ${plans}.`
+              : "") +
+            " (In the team's words: submissions are finished surveys; Survey submission CVR is finished surveys per visit; Payment CVR is the paid conversion rate, the share of finished surveys that paid; sales count every payment, the EUR 1.99 unlock as well as full reports. The journey line counts people, not sales: never split sales from it.)",
         },
       ];
     } catch (err) {
