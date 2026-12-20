@@ -29,11 +29,12 @@ const day = (iso: string) =>
 export function healthReport(calls: CallStats[], week: string): string | null {
   if (!calls.length) return null;
   const sum = (f: (c: CallStats) => number) => calls.reduce((t, c) => t + f(c), 0);
-  const words: Record<string, number> = {};
+  // a Map: the names come from Meet, and one could be "constructor"
+  const words = new Map<string, number>();
   for (const c of calls)
-    for (const [k, v] of Object.entries(c.words)) words[k] = (words[k] ?? 0) + v;
-  const total = Object.values(words).reduce((t, v) => t + v, 0);
-  const ranked = Object.entries(words).sort((a, b) => b[1] - a[1]);
+    for (const [k, v] of Object.entries(c.words)) words.set(k, (words.get(k) ?? 0) + v);
+  const total = [...words.values()].reduce((t, v) => t + v, 0);
+  const ranked = [...words.entries()].sort((a, b) => b[1] - a[1]);
   const share = (v: number) => Math.round((100 * v) / total);
   const gaps = calls.flatMap((c) => (c.medianGapMs === null ? [] : [c.medianGapMs]));
   const long = calls.filter((c) => c.minutes > 60).length;

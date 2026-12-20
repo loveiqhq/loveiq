@@ -21,7 +21,12 @@ export type Command =
   | { kind: "recap" }
   | { kind: "language"; lang: Lang }
   | { kind: "no-notes" }
-  | { kind: "park"; topic?: string };
+  | { kind: "park"; topic?: string }
+  | { kind: "standup" }
+  | { kind: "next" }
+  | { kind: "standup-end" }
+  | { kind: "translate" }
+  | { kind: "translate-off" };
 export type Address =
   { addressed: false } | { addressed: true; request: string; command?: Command };
 
@@ -141,6 +146,26 @@ const COMMANDS: [RegExp, Command][] = [
   [
     /^(park (it|that|this)( for later)?|let s park (it|that|this)|put (it|that|this) in the parking lot|park das|parken|parkiraj( to| ovo)?|ostavi (to )?za kasnije)$/,
     { kind: "park" },
+  ],
+  [
+    /^(run the stand ?up|start the stand ?up|do the stand ?up|let s do the stand ?up|let s start the stand ?up|stand ?up|stand ?up time|starte das stand ?up|stand ?up starten|pocni stand ?up|pokreni stand ?up|zapocni stand ?up)$/,
+    { kind: "standup" },
+  ],
+  [
+    /^(next|next person|skip|skip me|you re next|naechste|nachste|sljedeci|dalje|preskoci)$/,
+    { kind: "next" },
+  ],
+  [
+    /^(end the stand ?up|stop the stand ?up|finish the stand ?up|that s the stand ?up|stand ?up beenden|zavrsi stand ?up|kraj stand ?upa)$/,
+    { kind: "standup-end" },
+  ],
+  [
+    /^(translate|translate (it|this|that )?(in)?to english|start translating|translate for us|ubersetze|ubersetzen|ubersetze ins englische|prevodi|prevedi|prevodi na engleski)$/,
+    { kind: "translate" },
+  ],
+  [
+    /^(stop translating|no more translating|no more translation|translation off|hor auf zu ubersetzen|nicht mehr ubersetzen|ne prevodi|prestani prevoditi)$/,
+    { kind: "translate-off" },
   ],
   [
     /^(recap|a recap|give us a recap|sum (it |this |that )?up|summari[sz]e( (this|the) (meeting|call))?|what did we decide|zusammenfassung|fass zusammen|fasse zusammen|rezime|sazmi|rezimiraj)$/,

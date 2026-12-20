@@ -9,6 +9,8 @@ import { createPolicy, type Delivery } from "./policy";
 import {
   catchUpPrompt,
   followUpPrompt,
+  standupPrompt,
+  translatePrompt,
   whatIfPrompt,
   deeperPrompt,
   missingFigures,
@@ -229,6 +231,42 @@ const CATCH_UP_MS = 10 * 60_000;
 const NUMBERS_FRESH_MS = 60_000;
 const CATCH_UP =
   /\b(?:what did i miss|what have i missed|catch me up|fill me in|was hab(?:e)? ich verpasst|[sš]ta sam propustio|sto sam propustio)\b/i;
+/** A standup turn is over this long after the person's last words (20 Dec). */
+const STANDUP_DONE_MS = 5_000;
+/** Nothing from them this long: asked once, then the next person after as long again. */
+const STANDUP_WAIT_MS = 30_000;
+/** What Jarvis says running a standup, in the call's language. */
+const STANDUP: Record<
+  Lang,
+  {
+    intro: (n: string) => string;
+    next: (n: string) => string;
+    nudge: (n: string) => string;
+    end: string;
+  }
+> = {
+  en: {
+    intro: (n) =>
+      `Standup time. Each of you: what you did since last time, what's next, and anything blocking you. ${n}, you start.`,
+    next: (n) => `Thanks. ${n}, you're next.`,
+    nudge: (n) => `${n}, are you there? Your update, please.`,
+    end: "Thanks, everyone. The summary goes in the chat.",
+  },
+  de: {
+    intro: (n) =>
+      `Zeit für das Standup. Jeder kurz: was seit dem letzten Mal erledigt ist, was als Nächstes kommt und was blockiert. ${n}, du fängst an.`,
+    next: (n) => `Danke. ${n}, du bist dran.`,
+    nudge: (n) => `${n}, bist du da? Dein Update, bitte.`,
+    end: "Danke euch allen. Die Zusammenfassung kommt in den Chat.",
+  },
+  bs: {
+    intro: (n) =>
+      `Vrijeme je za standup. Svako ukratko: šta je urađeno od prošlog puta, šta je sljedeće i šta vas blokira. ${n}, ti počinješ.`,
+    next: (n) => `Hvala. ${n}, na redu si.`,
+    nudge: (n) => `${n}, jesi li tu? Tvoj update, molim.`,
+    end: "Hvala svima. Sažetak stavljam u chat.",
+  },
+};
 /** The rest of a question Meet cut in two comes this soon after its first half (2.6 s seen, 20 Dec). */
 const CONTINUE_MS = 4_000;
 const MIN_REVIEW_WORDS = 5;
@@ -648,6 +686,23 @@ export function createAgent(o: AgentOptions) {
   };
   /** Teammates seen this call (joined or spoke): two or more and a quiet room = people gathering. */
   const seen = new Set<string>();
+  /** The people of this call by their names as Meet shows them, in the order they came. */
+  const people = new Map<string, string>();
+  /** The standup Jarvis runs when asked (20 Dec): each person in turn, then a summary. */
+  let standup: {
+    order: string[];
+    i: number;
+    turnAt: number;
+    lastAt: number | null;
+    nudged: boolean;
+    said: Map<string, string[]>;
+  } | null = null;
+  const firstName = (n: string) => n.split(" ")[0]!;
+  /** "Jarvis, translate": German or Bosnian lines, in English in the chat every 15 s (20 Dec). */
+  let translating = false;
+  const toTranslate: { speaker: string; text: string }[] = [];
+  let translatedAt = 0;
+  let queuedAt = 0;
   let gathered = false;
   /** The search started while someone is still asking; "earlier" holds the last one that came back. */
   type Prefetch = {
@@ -1055,6 +1110,82 @@ export function createAgent(o: AgentOptions) {
     for (const c of picked) reminded.add(c.key);
     await o.io.chat(["Open from earlier meetings:", ...picked.map(promiseLine)].join("\n"));
     log({ type: "check_in", items: picked.length });
+  }
+
+  async function translate(lines: { speaker: string; text: string }[]) {
+    const a = await (o.checker ?? o.answerer).ask(translatePrompt(lines)).catch(() => null);
+    const text = a && !a.isError ? a.text.trim() : "";
+    if (!text || !translating) return;
+    for (const chunk of chatChunks(text)) await o.io.chat(chunk);
+    log({ type: "translated", lines: lines.length });
+  }
+
+  async function startStandup() {
+    if (standup) return;
+    const order = [...people.values()].filter((n) => !isSelf(n));
+    if (!order.length) return void (await o.io.chat("I don't see anyone here for a standup yet."));
+    standup = { order, i: 0, turnAt: now(), lastAt: null, nudged: false, said: new Map() };
+    log({ type: "standup_start", people: order.length });
+    await sayAll(STANDUP[lang].intro(firstName(order[0]!)));
+    standup.turnAt = now();
+  }
+
+  /** Each tick of a standup: the next person once this one is done, or a nudge when they're quiet. */
+  async function standupTick(t: number) {
+    const s = standup!;
+    if (transcript.live().some((l) => !isSelf(l.speaker) && t - l.changedAt < 1_500)) return;
+    if ((await o.io.speakingFor()) > 0) return;
+    if (s.lastAt !== null) {
+      if (t - s.lastAt >= STANDUP_DONE_MS) await nextInStandup();
+    } else if (t - s.turnAt >= STANDUP_WAIT_MS) {
+      if (s.nudged) return void (await nextInStandup());
+      s.nudged = true;
+      await sayAll(STANDUP[lang].nudge(firstName(s.order[s.i]!)));
+      s.turnAt = now();
+    }
+  }
+
+  async function nextInStandup() {
+    const s = standup!;
+    s.i++;
+    s.lastAt = null;
+    s.nudged = false;
+    if (s.i >= s.order.length) return endStandup();
+    await sayAll(STANDUP[lang].next(firstName(s.order[s.i]!)));
+    s.turnAt = now();
+  }
+
+  /** The round is over: a summary in the chat, and in Notion for a team call. */
+  async function endStandup() {
+    const s = standup!;
+    standup = null;
+    const updates = s.order
+      .map((name) => ({ name, text: (s.said.get(name) ?? []).join(" ") }))
+      .filter((u) => u.text);
+    await sayAll(STANDUP[lang].end);
+    log({ type: "standup_end", people: s.order.length, updates: updates.length });
+    if (!updates.length) return;
+    const a = await (o.deep ?? o.answerer).ask(standupPrompt(updates)).catch(() => null);
+    const text = a && !a.isError ? a.text.trim() : "";
+    if (!text) return;
+    for (const chunk of chatChunks("Standup:\n" + text)) await o.io.chat(chunk);
+    log({ type: "standup_summary", lines: text.split("\n").length });
+    if (
+      o.writeback &&
+      !guestsSeen &&
+      !offRecord &&
+      !(await o.io.hasOutsiders?.().catch(() => true))
+    )
+      await o.brain
+        .call("write_to_notion", {
+          parent: NOTES_PAGE,
+          title: `Standup, ${today()}`,
+          content: text,
+        })
+        .then(
+          () => log({ type: "standup_filed" }),
+          (err: unknown) => log({ type: "standup_file_failed", error: String(err).slice(0, 200) })
+        );
   }
 
   /** "What moved" at a scheduled call's check-in: the last 7 days against the 7 before (20 Dec). */
@@ -1623,6 +1754,28 @@ export function createAgent(o: AgentOptions) {
       else await o.io.chat(a.text);
     } else if (c.kind === "recap") {
       await recap("asked");
+    } else if (c.kind === "translate") {
+      if (lang === "en")
+        return void (await o.io.chat(
+          'The call is in English already. Say "Jarvis, German" or "Jarvis, Bosnian" first, then "Jarvis, translate".'
+        ));
+      translating = true;
+      translatedAt = now();
+      await o.io.chat(
+        `I'll put what's said in English here every few seconds. Say "Jarvis, stop translating" to end it.`
+      );
+      log({ type: "translate", on: true });
+    } else if (c.kind === "translate-off") {
+      translating = false;
+      toTranslate.length = 0;
+      await o.io.chat("Translation off.");
+      log({ type: "translate", on: false });
+    } else if (c.kind === "standup") {
+      await startStandup();
+    } else if (c.kind === "next") {
+      if (standup) await nextInStandup();
+    } else if (c.kind === "standup-end") {
+      if (standup) await endStandup();
     } else if (c.kind === "language") {
       chosenLanguage = true;
       await setLanguage(c.lang);
@@ -2168,6 +2321,7 @@ export function createAgent(o: AgentOptions) {
       });
     if (isSelf(u.speaker)) return;
     seen.add(u.speaker.toLowerCase());
+    if (!people.has(u.speaker.toLowerCase())) people.set(u.speaker.toLowerCase(), u.speaker);
     policy.heard(u);
     // the end-of-turn model's score for each finished turn, for its thresholds (19 Dec): it decides
     // since 20 Dec, scoring words that stopped for a moment (`tick`); a turn it didn't score is scored now
@@ -2206,6 +2360,17 @@ export function createAgent(o: AgentOptions) {
     }
     const addr = parseAddress(u.text, o.names);
     const t = now();
+    if (translating && lang !== "en" && !(addr.addressed && addr.command) && !pausedAt(u))
+      queuedAt = toTranslate.push({ speaker: u.speaker, text: u.text }) && t;
+    // a standup: the person whose turn it is gives their update; nobody is corrected meanwhile
+    if (standup && !addr.addressed) {
+      const who = standup.order[standup.i];
+      if (who && u.speaker.toLowerCase() === who.toLowerCase() && !pausedAt(u)) {
+        standup.said.set(who, [...(standup.said.get(who) ?? []), u.text]);
+        standup.lastAt = t;
+      }
+      return;
+    }
     if (
       floor &&
       addr.addressed &&
@@ -2537,11 +2702,15 @@ export function createAgent(o: AgentOptions) {
 
     /** Counts for the Monday meeting-health report, nothing said: words per person, decisions, parked topics. */
     talk() {
-      const words: Record<string, number> = {};
+      // a Map: the names come from Meet, and one could be "constructor"
+      const words = new Map<string, number>();
       if (!offRecord)
         for (const u of transcript.history().filter((x) => !pausedAt(x) && !isSelf(x.speaker)))
-          words[u.speaker] = (words[u.speaker] ?? 0) + u.text.split(/\s+/).filter(Boolean).length;
-      return { words, decisions: noted.length, parked: parked.length };
+          words.set(
+            u.speaker,
+            (words.get(u.speaker) ?? 0) + u.text.split(/\s+/).filter(Boolean).length
+          );
+      return { words: Object.fromEntries(words), decisions: noted.length, parked: parked.length };
     },
 
     /**
@@ -2576,6 +2745,7 @@ export function createAgent(o: AgentOptions) {
       if (!n || gone || isSelf(n)) return;
       if (!joinedAt.has(n.toLowerCase())) joinedAt.set(n.toLowerCase(), at);
       seen.add(n.toLowerCase());
+      if (!people.has(n.toLowerCase())) people.set(n.toLowerCase(), n);
       if (greeted.has(n.toLowerCase())) return;
       arrivals.push({ name: n, at });
     },
@@ -2686,6 +2856,16 @@ export function createAgent(o: AgentOptions) {
           }
         }
         for (const u of transcript.tick(t, voice?.quietMs)) handle(u, voice);
+        if (standup && !paused) await standupTick(t);
+        // every 15 s, once they pause, so a sentence Meet split goes out whole (live, 20 Dec)
+        if (
+          toTranslate.length &&
+          ((t - translatedAt >= 15_000 && t - queuedAt >= 2_000) || toTranslate.length >= 6)
+        ) {
+          translatedAt = t;
+          const lines = toTranslate.splice(0);
+          later(() => translate(lines));
+        }
         // a moment after the last arrival, so people who join together get one hello
         if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)
           await greetArrivals(t);

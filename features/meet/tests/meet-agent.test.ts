@@ -2275,6 +2275,13 @@ describe("meet agent: counts for the meeting-health report (20 Dec)", () => {
     expect(h.talk().words).toEqual({ Mark: 6, Eman: 1 });
   });
 
+  it("counts a person called constructor like anyone else", async () => {
+    const h = harness();
+    h.caption("a", "constructor", "We ship the banner on Friday.");
+    await h.advance(1500);
+    expect(h.talk().words).toEqual({ constructor: 6 });
+  });
+
   it("counts nobody's words off the record", async () => {
     const h = harness();
     h.caption("o", "Eman", "Jarvis, off the record.");
@@ -2313,5 +2320,94 @@ describe("meet agent: what moved, at a scheduled call's check-in (20 Dec)", () =
     h.caption("a", "Mark", "Morning everyone, let's start.");
     await h.advance(95_000);
     expect(h.chats.filter((c) => c.startsWith("What moved"))).toEqual([]);
+  });
+});
+
+describe("meet agent: a standup when asked (20 Dec, for January)", () => {
+  it("goes round the people in turn, then sums up in the chat", async () => {
+    const h = harness({
+      deep: "Mark: done the banner; next the pricing email; nothing blocking\nEman: done the bot; next the tests; blocked by the database",
+    });
+    h.join("Mark");
+    h.join("Eman");
+    h.caption("s", "Mark", "Jarvis, run the standup.");
+    await h.advance(3000);
+    expect(h.said.join(" ")).toContain("Mark, you start.");
+    h.stopTalking();
+    h.caption("m1", "Mark", "Yesterday I finished the banner. Today the pricing email.");
+    await h.advance(7000);
+    expect(h.said.join(" ")).toContain("Eman, you're next.");
+    h.stopTalking();
+    h.caption("e1", "Eman", "I worked on the bot. Next the tests, and the database blocks me.");
+    await h.advance(7000);
+    expect(h.said.join(" ")).toContain("Thanks, everyone.");
+    expect(h.deep.ask.mock.calls.at(-1)![0]).toContain(
+      "Mark: Yesterday I finished the banner. Today the pricing email."
+    );
+    expect(h.chats.at(-1)).toMatch(/^Standup:\nMark: done the banner/);
+  });
+
+  it("asks a quiet person once, then moves on", async () => {
+    const h = harness();
+    h.join("Mark");
+    h.join("Eman");
+    h.caption("s", "Eman", "Jarvis, start the standup.");
+    await h.advance(3000);
+    h.stopTalking();
+    await h.advance(31_000);
+    expect(h.said.join(" ")).toContain("Mark, are you there?");
+    h.stopTalking();
+    await h.advance(31_000);
+    expect(h.said.join(" ")).toContain("Eman, you're next.");
+  });
+
+  it("moves on when someone says next", async () => {
+    const h = harness();
+    h.join("Mark");
+    h.join("Eman");
+    h.caption("s", "Eman", "Jarvis, run the standup.");
+    await h.advance(3000);
+    h.stopTalking();
+    h.caption("n", "Mark", "Jarvis, next.");
+    await h.advance(3000);
+    expect(h.said.join(" ")).toContain("Eman, you're next.");
+  });
+});
+
+describe("meet agent: translation into English in the chat (20 Dec)", () => {
+  it("puts German lines in English in the chat", async () => {
+    const h = harness({ check: "Mark: We ship the banner on Friday." });
+    h.caption("g", "Eman", "Jarvis, German.");
+    await h.advance(3000);
+    h.stopTalking();
+    h.caption("t", "Eman", "Jarvis, translate.");
+    await h.advance(3000);
+    h.caption("m", "Mark", "Wir liefern das Banner am Freitag.");
+    await h.advance(17_000);
+    expect(h.checker.ask.mock.calls.at(-1)![0]).toContain(
+      "Mark: Wir liefern das Banner am Freitag."
+    );
+    expect(h.chats).toContain("Mark: We ship the banner on Friday.");
+  });
+
+  it("needs another language first", async () => {
+    const h = harness();
+    h.caption("t", "Eman", "Jarvis, translate.");
+    await h.advance(3000);
+    expect(h.chats.at(-1)).toMatch(/^The call is in English already/);
+  });
+
+  it("stops when asked", async () => {
+    const h = harness({ check: "Mark: We ship the banner on Friday." });
+    h.caption("g", "Eman", "Jarvis, German.");
+    await h.advance(3000);
+    h.stopTalking();
+    h.caption("t", "Eman", "Jarvis, translate.");
+    await h.advance(3000);
+    h.caption("o", "Eman", "Jarvis, stop translating.");
+    await h.advance(3000);
+    h.caption("m", "Mark", "Wir liefern das Banner am Freitag.");
+    await h.advance(17_000);
+    expect(h.chats).not.toContain("Mark: We ship the banner on Friday.");
   });
 });

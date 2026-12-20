@@ -142,3 +142,21 @@ describe("meet addressing: park it (20 Dec batch 1)", () => {
     });
   });
 });
+
+describe("addressing: the standup's commands (20 Dec)", () => {
+  it.each([
+    ["Jarvis, run the standup.", "standup"],
+    ["Jarvis, run the stand up.", "standup"],
+    ["Jarvis, start the stand-up.", "standup"],
+    ["Jarvis, starte das Standup.", "standup"],
+    ["Jarvis, next.", "next"],
+    ["Džarvis, dalje.", "next"],
+    ["Jarvis, end the standup.", "standup-end"],
+    ["Jarvis, translate.", "translate"],
+    ["Jarvis, übersetze bitte.", "translate"],
+    ["Jarvis, stop translating.", "translate-off"],
+  ])("%s", (text, kind) => {
+    const a = parseAddress(text, BOT_NAMES);
+    expect(a.addressed && a.command?.kind).toBe(kind);
+  });
+});
