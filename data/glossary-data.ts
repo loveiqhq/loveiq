@@ -5175,7 +5175,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Initiation Pattern describes how timing, signals, and roles around starting intimacy tend to repeat over time. It is closely linked to Communication Patterns and Emotional Intimacy, as initiation often reflects comfort with vulnerability and responsiveness. Noticing who usually starts, how often, and in what mood can reveal a pattern worth talking about. A partner who starts less often does not necessarily want less closeness.",
     examples: [
       "One partner usually initiates physical closeness while the other responds",
-      "Sex usually starts with a cuddle on the sofa that slowly turns into more",
+      "Sex usually starts with a cuddle on the sofa, then one partner asks “Want to take this to bed?”",
       "Initiation occurs mainly during periods of emotional closeness rather than routine moments",
     ],
     domain: "Sexual Communication & Initiation",
@@ -8353,7 +8353,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     examples: [
       "A “communication comfort” score with a typical range",
       "A percentile showing how common a preference is in a region",
-      "A desire score close to the average, easing a worry about wanting sex “too little”",
+      "A desire score shown next to the typical range, as a point of comparison, not a target",
     ],
     domain: "Data, Privacy & Measurement",
     sensitivityLevel: "General",
@@ -10154,7 +10154,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     examples: [
       "Desire increases after emotionally affirming conversations",
       "Feeling relaxed and understood enhances openness to intimacy",
-      "A low voice and a hand on the small of the back reliably spark interest",
+      "For one partner, a low voice and a hand on the small of the back reliably spark interest",
     ],
     domain: "Sexual Communication & Initiation",
     sensitivityLevel: "Sensitive",
