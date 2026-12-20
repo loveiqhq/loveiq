@@ -787,8 +787,9 @@ describe("Choose your price, today's picker", () => {
 
   // Marcus, 9 Dec 2026 (boards "copy 3" and "copy 4": "many users don't seem to get they can
   // unlock for 0€"): the own amount is a fourth price tile. Its field is a box that reads
-  // "€ 0.00" above its words, "Or set your own", with the tiles' round mark; while the tile is
-  // free and empty a caret blinks in the box, to say it takes an amount.
+  // "€ –.––" (dashes since Fatih's hotfix of 19 Dec, "€ 0.00" before) above its words, "Or set
+  // your own", with the tiles' round mark; while the tile is free and empty a caret blinks in
+  // the box, to say it takes an amount.
   it("draws the own amount as a fourth price tile: its field over its words, the round mark, a caret while free and empty", () => {
     renderChoose();
     const tile = card().querySelector<HTMLElement>('[data-option="custom"]')!;
@@ -797,7 +798,7 @@ describe("Choose your price, today's picker", () => {
     // The field comes first in the page, as on the screen.
     expect(field.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(field.textContent).toBe("€");
-    expect(amount().placeholder).toBe("0.00");
+    expect(amount().placeholder).toBe("–.––");
     expect(words.textContent).toBe("Or set your own");
     const mark = tile.querySelector<HTMLElement>(".iug-choose__mark")!;
     expect(mark).toHaveAttribute("aria-hidden", "true");
@@ -832,6 +833,36 @@ describe("Choose your price, today's picker", () => {
     fireEvent.click(tile);
     expect(document.activeElement).toBe(amount());
     expect(own).toBeChecked();
+  });
+
+  // Fatih's hotfix, 19 Dec 2026 (board "copy 2" in Claude Design's "Paygate journey"): on both
+  // halves a line under the tiles, over the button, says EUR 0 is a valid price, and the own
+  // amount's field reads dashes.
+  it.each(["choose_199", "choose_399"] as const)(
+    "says under the tiles that €0 is a valid price, the own amount in dashes (%s)",
+    (priceArm) => {
+      renderGate({ ...GATE, priceArm });
+      const note = card().querySelector<HTMLElement>(".iug-choose__zero-note")!;
+      expect(note.textContent).toBe("€0 is a valid price too.");
+      const tiles = screen.getByRole("group", { name: "Choose your price" });
+      expect(tiles.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(note.compareDocumentPosition(cta()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(amount().placeholder).toBe("–.––");
+    }
+  );
+
+  // Tabbing from the prices to the field and on to the button passes the line under the tiles, so
+  // the field says it too: after the range, while a typed amount can't be charged.
+  it("has the own amount's field say that €0 is a valid price, after the range when that shows", () => {
+    renderChoose();
+    expect(amount()).toHaveAccessibleDescription("€0 is a valid price too.");
+    fireEvent.change(amount(), { target: { value: "0.30" } });
+    const hint = card().querySelector<HTMLElement>(".iug-choose__hint")!;
+    const note = card().querySelector<HTMLElement>(".iug-choose__zero-note")!;
+    expect(hint.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(amount()).toHaveAccessibleDescription(
+      "Your own amount can be from €0.50 to €100. €0 is a valid price too."
+    );
   });
 
   // Marcus, 9 Dec 2026 (boards "copy 3" and "copy 4"): Trustpilot under the card, before the box
