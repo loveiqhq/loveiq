@@ -68,6 +68,20 @@ const berlinTime = (iso: string) =>
  * stays in the detail for a day. A later pass of the same test clears it.
  */
 /** The last 7 days of self-tests in one line, for AP's Meet bot page (20 Dec). */
+/** The last accuracy run for AP's note: "answers right 7 of 9 (21 Dec)", if it ran in the last 3 days. */
+export function accuracyLine(
+  s: { at: string; gold?: { right: number; of: number } } | null,
+  now: Date
+): string | undefined {
+  if (!s?.gold?.of || now.getTime() - Date.parse(s.at) > 3 * 86_400_000) return undefined;
+  const day = new Date(s.at).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "Europe/Berlin",
+  });
+  return `answers right ${s.gold.right} of ${s.gold.of} (${day})`;
+}
+
 export function selfTestWeek(runs: SelfTestRun[], now: Date): string | undefined {
   const week = runs.filter((r) => now.getTime() - Date.parse(r.at) < 7 * 24 * HOUR_MS);
   const count = (suite: "daily" | "full", name: string) => {

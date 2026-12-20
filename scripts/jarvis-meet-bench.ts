@@ -15,6 +15,7 @@ import { join } from "node:path";
 
 import { BOT_NAMES } from "@features/meet/server/addressing";
 import { createAgent } from "@features/meet/server/agent";
+import { parsePeriod } from "@features/meet/server/period";
 import { createBrainClient } from "@features/meet/server/brain";
 import { buildBrief, parseCommitments } from "@features/meet/server/brief";
 import { createClaudeSession } from "@features/meet/server/claude";
@@ -31,7 +32,70 @@ import { FILLERS_BY_LANG, THINK_FILLERS_BY_LANG } from "@features/meet/server/la
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
 const OUT = join(homedir(), ".local", "share", "jarvis-meet", "bench");
-type Case = { turns: string[]; lang?: Lang; long?: boolean };
+type Metric = "sales" | "revenue" | "visitors" | "submissions" | "ad_spend" | "cac";
+/** A number question's right answer, read from the dashboard at run time (20 Dec). */
+type Gold = { metric: Metric; period: "last month" | "this month" };
+type Case = { turns: string[]; lang?: Lang; long?: boolean; gold?: Gold };
+/** Where each figure stands in the dashboard's summary. */
+const GOLD: Record<Metric, RegExp> = {
+  sales: /Avg\. payment: €[\d.,]+ · (\d[\d,]*) sales/,
+  revenue: /Revenue: €([\d,]+\.\d{2})/,
+  visitors: /Visitors: ([\d,]+)/,
+  submissions: /· ([\d,]+) submissions/,
+  ad_spend: /Google Ads spend €([\d,]+\.\d{2})/,
+  cac: /CAC \(paid\): €([\d,]+\.\d{2})/,
+};
+/**
+ * The accuracy set (`--accuracy`, nightly at 02:00): wider questions, each asked whole so the
+ * database is asked once, and the number questions checked against the dashboard (20 Dec).
+ */
+const ACCURACY: Case[] = [
+  {
+    turns: ["How many sales did we have last month?"],
+    gold: { metric: "sales", period: "last month" },
+  },
+  {
+    turns: ["What was our revenue last month?"],
+    gold: { metric: "revenue", period: "last month" },
+  },
+  {
+    turns: ["How many visitors did we have last month?"],
+    gold: { metric: "visitors", period: "last month" },
+  },
+  {
+    turns: ["How many surveys were finished last month?"],
+    gold: { metric: "submissions", period: "last month" },
+  },
+  {
+    turns: ["How much did we spend on Google Ads last month?"],
+    gold: { metric: "ad_spend", period: "last month" },
+  },
+  { turns: ["What was our CAC last month?"], gold: { metric: "cac", period: "last month" } },
+  {
+    turns: ["How many sales do we have so far this month?"],
+    gold: { metric: "sales", period: "this month" },
+  },
+  { turns: ["Which device brings the most sales this month?"] },
+  { turns: ["Compare October and November sales."] },
+  { turns: ["What does Fatih work on?"] },
+  { turns: ["What's on the Board for this week?"] },
+  { turns: ["What did we decide about the newsletter?"] },
+  { turns: ["What was said in Slack about the AWS migration?"] },
+  { turns: ["How many reports did we sell this month, and how many were full reports?"] },
+  {
+    turns: ["Wie hoch war der Umsatz letzten Monat?"],
+    lang: "de",
+    gold: { metric: "revenue", period: "last month" },
+  },
+  {
+    turns: ["Koliko smo imali posjetilaca prošlog mjeseca?"],
+    lang: "bs",
+    gold: { metric: "visitors", period: "last month" },
+  },
+];
+const ACCURACY_RUN = process.argv.includes("--accuracy");
+/** The digits of a figure, however it is written ("€1,384.97", "57,71", "9.609"). */
+const digits = (s: string) => s.replace(/\D/g, "");
 const CASES: Case[] = [
   { turns: ["How many reports did we sell last month?", "And the month before?"] },
   { turns: ["What was our revenue in November?"] },
@@ -84,12 +148,14 @@ const median = (xs: number[]) => {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
-  const cases: Case[] = existsSync(join(DIR, "bench.json"))
-    ? // a question, or a list of turns (a follow-up after its question)
-      (JSON.parse(readFileSync(join(DIR, "bench.json"), "utf8")) as (string | string[])[]).map(
-        (q) => ({ turns: Array.isArray(q) ? q : [q] })
-      )
-    : CASES;
+  const cases: Case[] = ACCURACY_RUN
+    ? ACCURACY
+    : existsSync(join(DIR, "bench.json"))
+      ? // a question, or a list of turns (a follow-up after its question)
+        (JSON.parse(readFileSync(join(DIR, "bench.json"), "utf8")) as (string | string[])[]).map(
+          (q) => ({ turns: Array.isArray(q) ? q : [q] })
+        )
+      : CASES;
   const env = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") };
   const today = new Date().toISOString().slice(0, 10);
   const answerer = createClaudeSession({
@@ -174,6 +240,12 @@ async function main() {
       .catch(() => []),
   ]);
   await agent.prime(brief, open);
+  // the right answers, from the dashboard, once per period
+  const golden = new Map<string, string>();
+  for (const name of [...new Set(cases.flatMap((c) => (c.gold ? [c.gold.period] : [])))]) {
+    const p = parsePeriod(name, today);
+    if (p) golden.set(name, await brain.call("get_business_numbers", p).catch(() => ""));
+  }
   const results: {
     q: string;
     lang: Lang;
@@ -203,7 +275,8 @@ async function main() {
       selfText = "";
       // a follow-up comes without the name, as people ask them
       const words = (i === 0 ? (lang === "bs" ? "Džarvis, " : "Jarvis, ") + q : q).split(" ");
-      for (let k = 1; k <= words.length; k++) {
+      // the accuracy set asks each question whole: one lookup, not one per word
+      for (let k = ACCURACY_RUN ? words.length : 1; k <= words.length; k++) {
         agent.onCaptions(
           [{ id: `q${n}-${i}`, speaker, text: words.slice(0, k).join(" ") }],
           Date.now()
@@ -243,6 +316,13 @@ async function main() {
         ...(firstSoundMs !== null && firstSoundMs > 4_000 ? [`slow: ${firstSoundMs} ms`] : []),
         ...(!c.long && words2 > 45 ? [`long: ${words2} words`] : []),
         ...(text && !SPOKEN_IN[lang].test(text) ? [`not in ${lang}`] : []),
+        ...(() => {
+          if (!c.gold || i > 0) return [];
+          const right = GOLD[c.gold.metric].exec(golden.get(c.gold.period) ?? "")?.[1];
+          if (!right) return ["no right answer to check against"];
+          const said2 = (text.match(/\d[\d.,]*/g) ?? []).map(digits);
+          return said2.includes(digits(right)) ? [] : [`wrong number: the dashboard says ${right}`];
+        })(),
       ];
       results.push({
         q,
@@ -278,12 +358,29 @@ async function main() {
     ),
     medianBrainMs: median(results.map((r) => r.gatherMs)),
     medianClaudeFirstMs: median(results.map((r) => r.claudeFirstMs)),
+    set: ACCURACY_RUN ? "accuracy" : "bench",
+    // the number questions with a right answer, and how many it got right
+    gold: (() => {
+      const checked = cases
+        .map((c, k) => (c.gold ? results.find((r) => r.q === c.turns[0]) : undefined))
+        .filter((r, k) => r && cases[k]?.gold);
+      return {
+        right: checked.filter((r) => !r!.flags.some((f) => f.startsWith("wrong number"))).length,
+        of: checked.length,
+      };
+    })(),
   };
   mkdirSync(OUT, { recursive: true });
+  // the last run of the same set, to compare with
   const before = readdirSync(OUT)
     .filter((f) => f.endsWith(".json"))
     .sort()
-    .pop();
+    .reverse()
+    .find(
+      (f) =>
+        ((JSON.parse(readFileSync(join(OUT, f), "utf8")) as { summary: { set?: string } }).summary
+          .set ?? "bench") === summary.set
+    );
   const last = before
     ? (JSON.parse(readFileSync(join(OUT, before), "utf8")) as { summary: typeof summary }).summary
     : null;

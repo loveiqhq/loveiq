@@ -2145,3 +2145,28 @@ describe("meet agent: one dashboard lookup a minute for the same numbers (20 Dec
     expect(calls).toHaveLength(1);
   });
 });
+
+describe("meet agent: a question about people, the Board or Slack also searches that source (20 Dec)", () => {
+  const routed = (h: ReturnType<typeof harness>) =>
+    h.brain.search.mock.calls.map(
+      (c: unknown[]) => (c[1] as { sources?: string[] } | undefined)?.sources ?? []
+    );
+
+  it("searches the people and Notion for what someone works on", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, what does Fatih work on?");
+    await h.advance(3000);
+    expect(routed(h).some((s) => s.includes("people"))).toBe(true);
+  });
+
+  it("searches Notion for the Board, and Slack for what was said there", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, what's on the Board for this week?");
+    await h.advance(3000);
+    expect(routed(h).some((s) => s.includes("notion"))).toBe(true);
+    h.stopTalking();
+    h.caption("b2", "Mark", "Jarvis, what was said in Slack about the migration?");
+    await h.advance(3000);
+    expect(routed(h).some((s) => s.includes("slack"))).toBe(true);
+  });
+});

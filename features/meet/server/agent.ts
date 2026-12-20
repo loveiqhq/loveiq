@@ -184,6 +184,18 @@ const PROPOSAL =
 /** A question about what was sold: its answer also gets the sales by plan (20 Dec). */
 const SALES_WORDS =
   /\b(?:sales|sold|sell|selling|reports?|purchases?|bought|buy|buyers?|customers?|paying|verkauf\w*|berichte?|kunden|prodali|prodaj\w*|izvje\w*|kupc\w*)\b/i;
+/** A question about people, the Board, Slack…: that source searched too (20 Dec accuracy run). */
+const ROUTES: [RegExp, string[]][] = [
+  [
+    /\b(?:who is|who's|what does \p{L}+ (?:work on|do)|works? on|role of|responsible for|in charge of|wer ist|was macht|ko je|[šs]ta radi)\b/iu,
+    ["people", "notion"],
+  ],
+  [/\b(?:board|tasks?|to-?dos?|backlog|in progress|wip|aufgaben|zadac\w*|zadat\w*)\b/i, ["notion"]],
+  [/\bslack\b/i, ["slack"]],
+  [/\bwhats ?app\b/i, ["whatsapp"]],
+  [/\b(?:e-?mails?|inbox)\b/i, ["gmail"]],
+  [/\b(?:calendar|kalender)\b/i, ["calendar"]],
+];
 /** "Which country, device or channel": the dashboard's own split by it (20 Dec bench). */
 const SPLITS: [RegExp, string][] = [
   [/\b(?:countr(?:y|ies)|land|l[äa]nder\w*|zemlj\w*|dr[žz]av\w*)\b/i, "country_tier"],
@@ -890,17 +902,26 @@ export function createAgent(o: AgentOptions) {
     return sources;
   }
 
+  /** The source a question names (the people, the Board, Slack…), searched on its own; [] for none. */
+  async function routedSearch(text: string): Promise<BrainSource[]> {
+    const sources = [...new Set(ROUTES.filter(([re]) => re.test(text)).flatMap(([, s]) => s))];
+    if (!sources.length) return [];
+    return o.brain.search(text, { limit: 6, sources }).catch(() => [] as BrainSource[]);
+  }
+
   /** Brain records for a question or statement: search, plus the dashboard for a number question. */
   async function gather(text: string): Promise<BrainSource[]> {
-    const [found, nums] = await Promise.all([
+    const [found, routed, nums] = await Promise.all([
       search(text),
+      // and the source it names: the people, the Board, Slack (20 Dec accuracy run)
+      routedSearch(text),
       NUMBER_QUESTION.test(text) ||
       periodBefore(text, lastPeriod) ||
       (SALES_WORDS.test(text) && SPLITS.some(([re]) => re.test(text)))
         ? numbers(text)
         : Promise.resolve([]),
     ]);
-    const all = [...found, ...nums];
+    const all = [...routed, ...found.filter((s) => !routed.some((r) => r.id === s.id)), ...nums];
     seenText = (
       seenText +
       " " +

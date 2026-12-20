@@ -11,7 +11,7 @@
  * still runs is joined again, up to 3 tries; a finished call or a refused join is not.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -19,6 +19,7 @@ import { createBrainClient } from "@features/meet/server/brain";
 import { claimCall, releaseCall } from "@features/meet/server/busy";
 import { meetingsBetween } from "@features/meet/server/calendar";
 import {
+  accuracyLine,
   selfTestStatus,
   selfTestWeek,
   toJoin,
@@ -100,6 +101,27 @@ const selfTests = (): SelfTestRun[] => {
     return [];
   }
 };
+/** The newest accuracy run's summary (the bench's `--accuracy`, nightly at 02:00), or null. */
+const lastAccuracy = (): { at: string; gold?: { right: number; of: number } } | null => {
+  try {
+    const dir = join(homedir(), ".local", "share", "jarvis-meet", "bench");
+    for (const f of readdirSync(dir)
+      .filter((x) => x.endsWith(".json"))
+      .sort()
+      .reverse()
+      .slice(0, 40)) {
+      const s = (
+        JSON.parse(readFileSync(join(dir, f), "utf8")) as {
+          summary?: { set?: string; at: string; gold?: { right: number; of: number } };
+        }
+      ).summary;
+      if (s?.set === "accuracy") return s;
+    }
+  } catch {
+    // no runs yet
+  }
+  return null;
+};
 const heartbeat = () => {
   if (call) return;
   const paused = existsSync(join(DIR, "paused"));
@@ -109,7 +131,13 @@ const heartbeat = () => {
   const runs = selfTests();
   const s = selfTestStatus(runs, new Date());
   // and how the week went, which AP shows under the bot's state (20 Dec)
-  const detail = [s.detail, selfTestWeek(runs, new Date())].filter(Boolean).join(" · ");
+  const detail = [
+    s.detail,
+    selfTestWeek(runs, new Date()),
+    accuracyLine(lastAccuracy(), new Date()),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   report(s.state, detail.slice(0, 300) || undefined);
 };
 

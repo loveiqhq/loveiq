@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Meeting } from "@features/meet/server/calendar";
-import { toJoin, selfTestStatus, selfTestWeek } from "@features/meet/server/runner";
+import { accuracyLine, toJoin, selfTestStatus, selfTestWeek } from "@features/meet/server/runner";
 
 const meeting = (o: Partial<Meeting> = {}): Meeting => ({
   uid: "u1",
@@ -171,5 +171,20 @@ describe("meet runner: the self-tests' results in AP", () => {
         now
       )
     ).toEqual({ state: "idle" });
+  });
+});
+
+describe("meet runner: the accuracy run in AP's note (20 Dec)", () => {
+  const now = new Date("2026-12-21T09:00:00Z");
+  it("says how many number answers were right, when it ran lately", () => {
+    expect(accuracyLine({ at: "2026-12-21T01:10:00Z", gold: { right: 7, of: 9 } }, now)).toBe(
+      "answers right 7 of 9 (21 Dec)"
+    );
+  });
+  it("says nothing for an old run or none", () => {
+    expect(
+      accuracyLine({ at: "2026-12-10T01:10:00Z", gold: { right: 7, of: 9 } }, now)
+    ).toBeUndefined();
+    expect(accuracyLine(null, now)).toBeUndefined();
   });
 });
