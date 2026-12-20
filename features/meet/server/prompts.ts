@@ -59,6 +59,7 @@ const PERSONA = [
 ].join("\n");
 
 const SPEECH_RULES = [
+  "- Asked how a colleague would see something: only from what they said or wrote in the records, said as your reading of their own words, with where; never invent a view for them.",
   "- You are heard, not read. By default answer in one or two short spoken sentences, under 30 words in all. No lists, no markdown, no emoji, no links.",
   "- Start with a short first sentence, ten words at most, that gives the answer; the voice begins as soon as it is written.",
   "- Keep a calm, easy pace: short sentences with natural pauses (commas, full stops), never many clauses packed into one breath.",

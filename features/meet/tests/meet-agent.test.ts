@@ -2464,3 +2464,15 @@ describe("meet agent: remember, in three languages (20 Dec)", () => {
     expect(h.chats.at(-1)).toContain(`Shall I record this decision: "${kept}`);
   });
 });
+
+describe("meet agent: how a colleague would see it (20 Dec)", () => {
+  it("searches what that person said and wrote", async () => {
+    const h = harness();
+    h.caption("q", "Eman", "Jarvis, how would Marcus see the new price?");
+    await h.advance(3000);
+    expect(h.brain.search).toHaveBeenCalledWith(
+      "how would Marcus see the new price?",
+      expect.objectContaining({ sources: ["slack", "whatsapp", "gmail", "decision"] })
+    );
+  });
+});

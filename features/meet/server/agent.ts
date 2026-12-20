@@ -203,6 +203,11 @@ const ROUTES: [RegExp, string[]][] = [
   [/\b(?:board|tasks?|to-?dos?|backlog|in progress|wip|aufgaben|zadac\w*|zadat\w*)\b/i, ["notion"]],
   [/\bslack\b/i, ["slack"]],
   [CUSTOMER_VOICE, ["slack", "gmail"]],
+  // "how would Marcus see this?": what that person said and wrote (100x #4, a first step, 20 Dec)
+  [
+    /\bhow (?:would|will|might) \p{Lu}\p{L}+ (?:see|take|react|feel|think|respond)|wie (?:würde|wuerde) \p{Lu}\p{L}+ (?:das )?(?:sehen|finden)|kako bi \p{Lu}\p{L}+ (?:to )?(?:vidio|vidjela|reagovao|reagovala)/u,
+    ["slack", "whatsapp", "gmail", "decision"],
+  ],
   [/\bwhats ?app\b/i, ["whatsapp"]],
   [/\b(?:e-?mails?|inbox)\b/i, ["gmail"]],
   [/\b(?:calendar|kalender)\b/i, ["calendar"]],
