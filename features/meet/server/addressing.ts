@@ -42,13 +42,11 @@ const GREETINGS = new Set([
   // German and Bosnian openers ("Hallo Jarvis", "Zdravo Džarvis"); compared without diacritics
   "hallo",
   "halo",
-  "also",
   "ja",
   "na",
   "zdravo",
   "cao",
   "hej",
-  "e",
   "da",
   "dobro",
   "ajde",

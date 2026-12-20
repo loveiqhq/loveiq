@@ -760,6 +760,40 @@ async function main() {
     clearInterval(beat);
     clearInterval(guestWatch);
     await agent.idle();
+    // its own notes of the call first, below "Jarvis call notes" in Notion (20 Dec): team calls only
+    // (write-back on), never a test call, never with a guest seen at any point, never off the record. A
+    // fresh session writes them: the call's own sessions have heard what was said in a pause (review).
+    if (
+      url !== "new" &&
+      values["write-back"] &&
+      !guestsSeen &&
+      !(await meet.hasOutsiders().catch(() => true))
+    ) {
+      const noter = createClaudeSession({
+        systemPrompt: reviewerSystemPrompt(),
+        env,
+        model: values["deep-model"],
+        effort: "medium",
+      });
+      const notes = await agent.notes(values.topic ?? "Team call", noter).catch(() => null);
+      noter.close();
+      if (notes) {
+        const day = new Date(startedAt).toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          timeZone: "Europe/Berlin",
+        });
+        await brain
+          .call("write_to_notion", {
+            parent: NOTES_PAGE,
+            title: `${values.topic ?? "Team call"}, ${day}`,
+            content: notes,
+          })
+          .then((r) => log({ type: "notes_filed", reply: String(r).slice(0, 160) }))
+          .catch((err: unknown) => log({ type: "notes_failed", error: String(err).slice(0, 200) }));
+      }
+    }
     // Follow-up drafts for Eman to look over; never sent from here.
     const said = agent.history().map((u) => `${u.speaker}: ${u.text}`);
     if (said.length >= 6) {
@@ -781,32 +815,6 @@ async function main() {
         return undefined;
       }
     })();
-    // its own notes of the call, below "Jarvis call notes" in Notion (20 Dec): team calls only (write-back
-    // on), never a test call, never with a guest seen at any point, never off the record
-    if (
-      url !== "new" &&
-      values["write-back"] &&
-      !guestsSeen &&
-      !(await meet.hasOutsiders().catch(() => true))
-    ) {
-      const notes = await agent.notes(values.topic ?? "Team call").catch(() => null);
-      if (notes) {
-        const day = new Date(startedAt).toLocaleDateString("en-GB", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          timeZone: "Europe/Berlin",
-        });
-        await brain
-          .call("write_to_notion", {
-            parent: NOTES_PAGE,
-            title: `${values.topic ?? "Team call"}, ${day}`,
-            content: notes,
-          })
-          .then((r) => log({ type: "notes_filed", reply: String(r).slice(0, 160) }))
-          .catch((err: unknown) => log({ type: "notes_failed", error: String(err).slice(0, 200) }));
-      }
-    }
     if (url !== "new")
       await brain
         .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))

@@ -41,7 +41,7 @@ globalThis.__jmCaf = function (id) { queue = queue.filter(function (q) { return 
 var visi = null, view = null, canvas = null, was = null, want = "listening", small = null;
 var face = { error: null };
 var apply = function () {
-  if (!visi || want === was) return;
+  if (!visi || !view || face.error || want === was) return;
   if (was === "thinking" || was === "paused") visi.feel(null);
   if (want === "thinking") { visi.think(); visi.feel("curious", { over: 0.4 }); }
   else if (want === "speaking") visi.speak();
@@ -59,8 +59,10 @@ face.frame = function () {
       canvas.setAttribute("aria-hidden", "true");
       canvas.style.cssText = "position:fixed;left:-4000px;top:0;width:480px;height:480px;pointer-events:none";
       document.body.appendChild(canvas);
-      visi = createVisi(${JSON.stringify(LOOK)});
-      view = mount(canvas, visi, { target: { x: 0, y: 0 } });
+      // the store is kept only once its renderer runs: WebGL may be missing (then the orb)
+      var made = createVisi(${JSON.stringify(LOOK)});
+      view = mount(canvas, made, { target: { x: 0, y: 0 } });
+      visi = made;
       apply();
     }
     var due = queue, now = performance.now();
@@ -76,7 +78,7 @@ face.frame = function () {
 face.activity = function (s) { want = s; apply(); };
 // Each frame: its voice's loudness while it speaks, and whether a card is up (it looks down at it).
 face.update = function (level, card) {
-  if (!visi) return;
+  if (!visi || !view || face.error) return;
   if (was === "speaking") visi.voice(level);
   if (card !== small) { small = card; view.update({ target: card ? { x: 0, y: -0.5 } : { x: 0, y: 0 } }); }
 };

@@ -65,6 +65,12 @@ describe("meet language: German and Bosnian (20 Dec)", () => {
     expect(parseAddress("Zdravo Džarvis, kako si?", NAMES)).toMatchObject({ addressed: true });
   });
 
+  it("does not take an English 'Also Jarvis …' remark as a request (review)", () => {
+    expect(parseAddress("Also Jarvis keeps the transcript, right?", NAMES)).toEqual({
+      addressed: false,
+    });
+  });
+
   it("pauses and goes on with German and Bosnian commands too", () => {
     expect(parseAddress("Jarvis, stopp.", NAMES)).toMatchObject({ command: { kind: "pause" } });
     expect(parseAddress("Džarvis, stani.", NAMES)).toMatchObject({ command: { kind: "pause" } });

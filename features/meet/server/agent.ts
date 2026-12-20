@@ -238,7 +238,7 @@ const DISLIKED =
   /\b(not now|that'?s (wrong|not right)|no,? that'?s|we know|not helpful|irrelevant|don'?t interrupt|enough)\b/i;
 /** A question about the company itself, which guests never get an answer to. */
 const COMPANY =
-  /\b(we|our|us|loveiq|applied psychometrics|revenue|sales|sold|customers?|users?|team|reports?|price|pricing|survey|dashboard|numbers?|kpis?|decid\w*|plans?|roadmap|experiments?|notion|slack|email|whatsapp|meeting notes)\b/i;
+  /\b(we|our|us|loveiq|applied psychometrics|revenue|sales|sold|customers?|users?|team|reports?|price|pricing|survey|dashboard|numbers?|kpis?|decid\w*|plans?|roadmap|experiments?|notion|slack|email|whatsapp|meeting notes|wir|unser\w*|ihr|euer|eure\w*|umsatz|verkauf\w*|bericht\w*|kunden?|preis\w*|zahlen|mi|na[sš]\w*|va[sš]\w*|prodaj\w*|prodal\w*|prihod\w*|izvje[sš]taj\w*|izve[sš]taj\w*|kupc\w*|cijen\w*|cen\w*|brojev\w*)\b/i;
 /** A question about what is on the shared screen. */
 const SCREEN =
   /\b(screen|slide|deck|chart|graph|on this page|what (?:we|you) see|shared|sharing|look at (?:this|that))\b/i;
@@ -526,8 +526,16 @@ export function createAgent(o: AgentOptions) {
   /** A guest seen at any point: no notes from this call (sampled every 10 s, sticky). */
   let guestsSeen = false;
   let guestCheckAt = -Infinity;
-  /** When it was paused: what was said then stays out of its notes. */
+  /** When it was paused: what was said then stays out of its notes, checks and prompts. */
   const pauses: [number, number][] = [];
+  const pausedAt = (u: { startedAt: number; endedAt: number }) =>
+    pauses.some(([a, b]) => u.startedAt <= b && u.endedAt >= a);
+  /** A pause starts where it was said, not when its queued command runs (review, 20 Dec). */
+  const startPause = (at: number) => {
+    if (paused) return;
+    paused = true;
+    pauses.push([at, Infinity]);
+  };
   /** Teammates seen this call (joined or spoke): two or more and a quiet room = people gathering. */
   const seen = new Set<string>();
   let gathered = false;
@@ -659,6 +667,7 @@ export function createAgent(o: AgentOptions) {
   const recent = () => [
     ...transcript
       .history()
+      .filter((u) => !pausedAt(u))
       .slice(-12)
       .map((u) => ({ speaker: isSelf(u.speaker) ? "Jarvis" : u.speaker, text: u.text })),
     ...chatLines.slice(-4).map((c) => ({ speaker: c.speaker + " (in the chat)", text: c.text })),
@@ -852,7 +861,8 @@ export function createAgent(o: AgentOptions) {
       o.io.hasOutsiders?.().catch(() => true) ?? false,
       o.io.isMuted?.().catch(() => false) ?? false,
     ]);
-    if (guests && COMPANY.test(request)) {
+    // a guest on the call: company questions get nothing; in German or Bosnian, only small talk (review)
+    if (guests && (COMPANY.test(request) || (lang !== "en" && !isSmallTalk(request)))) {
       await o.io.chat(
         "Someone from outside LoveIQ is on this call, so I won't share company records here."
       );
@@ -1265,8 +1275,7 @@ export function createAgent(o: AgentOptions) {
   async function command(c: Command) {
     log({ type: "command", command: c });
     if (c.kind === "pause") {
-      paused = true;
-      pauses.push([now(), Infinity]);
+      startPause(now());
       speechToken++;
       await o.io.stopSpeaking();
       show("paused");
@@ -1310,7 +1319,15 @@ export function createAgent(o: AgentOptions) {
     let open: string[] = [];
     if (agendaList.length && !(await o.io.hasOutsiders?.().catch(() => true))) {
       const a = await (o.checker ?? o.answerer)
-        .ask(openItemsPrompt(agendaList, transcript.history().slice(-60)))
+        .ask(
+          openItemsPrompt(
+            agendaList,
+            transcript
+              .history()
+              .filter((u) => !pausedAt(u))
+              .slice(-60)
+          )
+        )
         .catch(() => null);
       open = a && !a.isError ? parseOpenItems(a.text, agendaList) : [];
     }
@@ -1328,7 +1345,14 @@ export function createAgent(o: AgentOptions) {
   async function noteDecision() {
     if (paused || gone || (await o.io.hasOutsiders?.().catch(() => true))) return;
     const a = await (o.checker ?? o.answerer)
-      .ask(decisionPrompt(transcript.history().slice(-12)))
+      .ask(
+        decisionPrompt(
+          transcript
+            .history()
+            .filter((u) => !pausedAt(u))
+            .slice(-12)
+        )
+      )
       .catch(() => null);
     const d = a && !a.isError ? parseDecision(a.text) : null;
     if (!d || noted.some((x) => x.toLowerCase() === d.toLowerCase())) return;
@@ -1356,7 +1380,7 @@ export function createAgent(o: AgentOptions) {
     await o.io.chat(
       `Listening in ${LANGUAGE_NAME[l]}${l === "bs" ? " (through Meet's Serbian captions, the closest it has)" : ""}. Say "Jarvis, English" to switch back.`
     );
-    if (announce && voiced()) await sayAll(SWITCHED[l]);
+    if (announce && voiced() && !paused) await sayAll(SWITCHED[l]);
   }
 
   /** Figures in an answer, looked up in the records it drew on; any not found is said in the chat. */
@@ -1596,7 +1620,7 @@ export function createAgent(o: AgentOptions) {
   async function recap(why: "asked" | "end") {
     const said = transcript
       .history()
-      .filter((u) => !isSelf(u.speaker))
+      .filter((u) => !isSelf(u.speaker) && !pausedAt(u))
       .map((u) => `${u.speaker}: ${u.text}`);
     if (said.length < 3) {
       if (why === "asked") await o.io.chat("Not enough has been said yet for a recap.");
@@ -1823,6 +1847,7 @@ export function createAgent(o: AgentOptions) {
     if (addr.addressed) {
       if (addr.command) {
         const c = addr.command;
+        if (c.kind === "pause") startPause(u.startedAt);
         later(() => command(c));
         return;
       }
@@ -1889,7 +1914,8 @@ export function createAgent(o: AgentOptions) {
     // "let's go with January": a look at whether the meeting just decided something
     if (!paused && DECISION_CUE.test(u.text) && t - decisionAt >= DECISION_GAP_MS) {
       decisionAt = t;
-      later(() => noteDecision());
+      // beside the answers, not in their queue: an answer never waits for this look (review)
+      background(noteDecision());
     }
     // a longer point from someone else gets a nod from its face now and then
     if (
@@ -2012,14 +2038,15 @@ export function createAgent(o: AgentOptions) {
     },
 
     /** The call's notes for Notion (20 Dec): null off the record, or when little was said. */
-    async notes(meeting: string): Promise<string | null> {
+    async notes(meeting: string, asker?: Asker): Promise<string | null> {
+      // anything overlapping a pause, not only what started in one (review, 20 Dec)
       const said = transcript
         .history()
-        // anything overlapping a pause, not only what started in one (review, 20 Dec)
-        .filter((u) => !pauses.some(([a, b]) => u.startedAt <= b && u.endedAt >= a))
+        .filter((u) => !pausedAt(u))
         .map((u) => ({ speaker: u.speaker, text: u.text }));
       if (offRecord || guestsSeen || said.filter((u) => !isSelf(u.speaker)).length < 6) return null;
-      const a = await (o.deep ?? o.answerer)
+      // a fresh session when given one: the call's own sessions have heard what was said in a pause
+      const a = await (asker ?? o.deep ?? o.answerer)
         .ask(notesPrompt(meeting, said, noted))
         .catch(() => null);
       const text = a && !a.isError ? a.text.trim() : "";
@@ -2045,14 +2072,15 @@ export function createAgent(o: AgentOptions) {
       if (isSelf(sender) || gone) return;
       chatLines.push({ speaker: sender || "Someone", text: text.slice(0, 500) });
       if (chatLines.length > 20) chatLines.shift();
-      if (paused) return;
       const addr = parseAddress(text, o.names);
-      // a typed command works as a spoken one ("Jarvis, German")
+      // a typed command works as a spoken one ("Jarvis, German"), paused or not
       if (addr.addressed && addr.command) {
         const c = addr.command;
+        if (c.kind === "pause") startPause(now());
         later(() => command(c));
         return;
       }
+      if (paused) return;
       const request = addr.addressed ? addr.request : null;
       if (!request) return;
       later(() => answer(sender || "Someone", request, true));
@@ -2160,7 +2188,7 @@ export function createAgent(o: AgentOptions) {
         }
         if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
           toldTime = true;
-          later(() => timeCheck());
+          background(timeCheck());
         }
         if (
           o.endsAt !== undefined &&
@@ -2244,6 +2272,7 @@ export function createAgent(o: AgentOptions) {
     },
 
     mode: () => policy.mode(),
-    history: () => transcript.history(),
+    /** What was said, without what was said while it was paused. */
+    history: () => transcript.history().filter((u) => !pausedAt(u)),
   };
 }

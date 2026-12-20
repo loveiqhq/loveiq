@@ -397,6 +397,8 @@ export async function openMeet(o: MeetPageOptions) {
         await clickIfVisible('[role="menuitem"]:has-text("Settings")'));
       if (!opened) {
         o.log("caption language: no Settings menu");
+        // the More options menu may be open: close it again (review)
+        await page.keyboard.press("Escape").catch(() => {});
         return false;
       }
       await page.waitForTimeout(1_200);
@@ -747,11 +749,18 @@ export async function openMeet(o: MeetPageOptions) {
     /** Meet's notice when people from outside the organization join (unverified live). */
     async hasOutsiders(): Promise<boolean> {
       return page
-        .evaluate(() =>
-          /outside (your|the) organi[sz]ation|\(external\)|\bguest\b/i.test(
-            document.body?.innerText ?? ""
-          )
-        )
+        .evaluate(() => {
+          // Meet's own notices and labels, not what people say: captions and chat ("guest checkout")
+          // are left out of the text it reads (review, 20 Dec)
+          let text = document.body?.innerText ?? "";
+          document
+            .querySelectorAll('[role="region"][aria-label*="aption" i], [data-message-id]')
+            .forEach((el) => {
+              const t = (el as HTMLElement).innerText;
+              if (t) text = text.split(t).join(" ");
+            });
+          return /outside (your|the) organi[sz]ation|\(external\)|\bguest\b/i.test(text);
+        })
         .catch(() => true);
     },
     /** True when the host has muted the bot. */

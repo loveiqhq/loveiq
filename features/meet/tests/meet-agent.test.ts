@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BOARD, createAgent } from "@features/meet/server/agent";
 import type { Mode } from "@features/meet/server/addressing";
 import type { BrainSource } from "@features/meet/server/brain";
+import type { Answer } from "@features/meet/server/claude";
 
 const PRICING: BrainSource = {
   n: 1,
@@ -159,7 +160,8 @@ function harness(
     prime: (brief: string, commitments?: Parameters<typeof agent.prime>[1]) =>
       agent.prime(brief, commitments),
     agenda: (topic: string, brief: string) => agent.agenda(topic, brief),
-    notes: (meeting: string) => agent.notes(meeting),
+    notes: (meeting: string, asker?: { ask: (p: string) => Promise<Answer> }) =>
+      agent.notes(meeting, asker),
   };
 }
 
@@ -1304,6 +1306,103 @@ describe("meet agent: a test the meeting discusses becomes a spec, after a yes (
       properties: { Status: "Planned" },
     });
     expect(String((spec?.[1] as { content: string }).content)).toContain("How AP will read it");
+  });
+});
+
+describe("meet agent: privacy and pauses (review, 20 Dec)", () => {
+  const talk = async (h: ReturnType<typeof harness>) => {
+    for (const [i, l] of [
+      "Let's look at the pricing test first.",
+      "Conversion went up by two points last week.",
+      "We keep the new price for another week.",
+      "Eman, can you check the checkout errors?",
+      "Sure, I'll look at them tomorrow.",
+      "And the landing copy waits until January.",
+    ].entries()) {
+      h.caption("t" + i, i % 2 ? "Eman" : "Mark", l);
+      await h.advance(2000);
+    }
+  };
+
+  it("refuses company questions in German when a guest is on the call", async () => {
+    const h = harness({ guests: () => true });
+    h.caption("b0", "Marcus", "Jarvis, German please.");
+    await h.advance(1500);
+    h.stopTalking();
+    h.caption("b1", "Guest", "Jarvis, wie viel Umsatz hattet ihr im November?");
+    await h.advance(2500);
+    expect(h.chats.join("\n")).toContain("Someone from outside LoveIQ is on this call");
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+  });
+
+  it("starts a pause where it was said, so talk right after it stays out of the notes", async () => {
+    const h = harness({ deep: "Topics: pricing." });
+    await talk(h);
+    h.caption("p1", "Mark", "Jarvis, pause.");
+    await h.advance(250);
+    h.caption("p2", "Eman", "Private, we are letting Sam go next month.");
+    await h.advance(2500);
+    h.caption("p3", "Mark", "Jarvis, resume.");
+    await h.advance(1500);
+    await h.notes("LoveIQ Sync");
+    expect(String(h.deep.ask.mock.calls.at(-1)![0])).not.toContain("letting Sam go");
+  });
+
+  it("keeps the rest of the call after a pause said twice", async () => {
+    const h = harness({ deep: "Topics." });
+    await talk(h);
+    h.caption("p1", "Mark", "Jarvis, stop.");
+    await h.advance(1500);
+    h.caption("p2", "Mark", "Jarvis, stop!");
+    await h.advance(1500);
+    h.caption("p3", "Mark", "Jarvis, resume.");
+    await h.advance(1500);
+    h.caption("p4", "Eman", "Back to the landing page copy for January.");
+    await h.advance(2000);
+    await h.notes("LoveIQ Sync");
+    expect(String(h.deep.ask.mock.calls.at(-1)![0])).toContain("Back to the landing page copy");
+  });
+
+  it("takes typed commands while paused", async () => {
+    const h = harness();
+    h.caption("p1", "Mark", "Jarvis, stop.");
+    await h.advance(1500);
+    h.chatIn("Mark", "Jarvis, resume");
+    await h.advance(1000);
+    expect(h.chats).toContain("I'm back.");
+  });
+
+  it("keeps paused talk out of the decision check", async () => {
+    const h = harness({ check: '{"decision": "Launch in January."}' });
+    h.caption("p1", "Mark", "Jarvis, stop.");
+    await h.advance(1500);
+    h.caption("p2", "Eman", "We agreed to let Sam go at the end of the month.");
+    await h.advance(2000);
+    h.caption("p3", "Mark", "Jarvis, resume.");
+    await h.advance(1500);
+    h.caption("p4", "Eman", "Okay, let's go with the January launch.");
+    await h.advance(2000);
+    const prompts = h.checker.ask.mock.calls.map((c: unknown[]) => String(c[0]));
+    expect(prompts.some((p: string) => p.includes("January launch"))).toBe(true);
+    expect(prompts.some((p: string) => p.includes("let Sam go"))).toBe(false);
+  });
+
+  it("does not speak a language switch while paused", async () => {
+    const h = harness();
+    h.caption("p1", "Mark", "Jarvis, stop.");
+    await h.advance(1500);
+    h.caption("p2", "Marcus", "Jarvis, German please.");
+    await h.advance(1500);
+    expect(h.said.join(" ")).not.toContain("auf Deutsch");
+  });
+
+  it("writes notes with a fresh model session when given one", async () => {
+    const h = harness({ deep: "old" });
+    await talk(h);
+    const fresh = {
+      ask: vi.fn(async () => ({ text: "Topics: fresh.", isError: false, ms: 1, firstTextMs: 1 })),
+    };
+    expect(await h.notes("LoveIQ Sync", fresh)).toBe("Topics: fresh.");
   });
 });
 
