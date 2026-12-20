@@ -422,7 +422,7 @@ const GlossaryTermPage: FC<GlossaryTermPageProps> = ({ term, relatedTermsWithLin
             {/* Footer Quote */}
             <div className="reveal-on-scroll mt-16 space-y-8 border-t border-black/10 pt-10 text-center">
               <p className="font-serif text-lg italic text-gray-500">
-                &ldquo;You don&apos;t need to label yourself. These terms help describe patterns —
+                &ldquo;You don&apos;t need to label yourself. These terms help describe patterns,
                 not define you.&rdquo;
               </p>
               <Link
