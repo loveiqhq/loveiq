@@ -1623,6 +1623,24 @@ describe("meet agent: audit of answers in a call (20 Dec)", () => {
     expect(h.chats.join("\n")).toContain("- The change made €0 clearer.");
   });
 
+  it("tells the fast model not to take back what Jarvis said before (20 Dec)", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, which country do most buyers come from?");
+    await h.advance(2500);
+    const sys = String(h.answerer.ask.mock.calls.at(-1)![0]);
+    expect(sys).toContain("never take back or comment on your earlier answers");
+  });
+
+  it("looks further when the fast answer says to check with the team", async () => {
+    const h = harness({
+      answer: "The records don't give an exact date, so I'd check with the team.",
+      think: "It went live on 14 December 2026, per PR #1042.",
+    });
+    h.caption("b1", "Mark", "Jarvis, when did the newsletter go live?");
+    await h.advance(3000);
+    expect(h.chats.join("\n")).toContain("More on Mark's question: It went live on 14 December");
+  });
+
   it("labels the sources in the call's language", async () => {
     const h = harness({ answer: "Wir haben 29 Berichte verkauft." });
     h.brain.call.mockImplementation((async (name: string) =>

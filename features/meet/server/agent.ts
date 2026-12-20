@@ -343,7 +343,7 @@ const SHARING_FOLLOW_MS = 90_000;
 const GUEST_CHECK_MS = 5_000;
 /** Words in an answer that say it is unsure. */
 const HEDGE =
-  /\b(not sure|couldn'?t find|no record|don'?t know|I think|don'?t have|isn'?t in the records|not in (?:the records|what I have)|(?:look|pull|check) (?:it|that|this|the [\w-]+(?: [\w-]+)?) up after the call)\b/i;
+  /\b(not sure|couldn'?t find|no record|don'?t know|I think|don'?t have|isn'?t in the records|not in (?:the records|what I have)|(?:look|pull|check) (?:it|that|this|the [\w-]+(?: [\w-]+)?) up after the call|records don'?t (?:give|say|show|have)|check with the team|(?:I'?ll|I will|let me) look (?:it|that) up)\b/i;
 /** "What did we promise?": the open promises go with the question (20 Dec). */
 const PROMISES =
   /\b(promis\w*|commit\w*|to-?dos?|action items?|follow-?ups?|zugesagt|versprochen|obe[cć]al\w*)\b/i;

@@ -55,11 +55,11 @@ const CASES: Case[] = [
 const NO_ANSWER = /^(I don't|I do not|I couldn't|I can't|I'm not sure|There's no|No record)/i;
 /** Taken back mid-answer ("Paid sales fell from 21… actually, I can't confirm", 20 Dec). */
 const RETRACT =
-  /\b(?:actually,? I|I should correct|I misspoke|scratch that|let me correct|I shouldn'?t have said|sorry, I meant)\b/i;
+  /\b(?:actually,? I|I should correct|I misspoke|scratch that|let me correct|I shouldn'?t have said|sorry, I meant|disregard (?:my|that|the)|ignore my|I was wrong|take (?:that|it) back)\b/i;
 const GUESSED_WHY =
   /\b(?:can'?t|cannot|couldn'?t) (?:confirm|verify|tell)(?: a| the)? (?:reason|why)|no (?:clear )?reason (?:in|from) (?:these|the) records/i;
 const SPOKEN_IN: Record<Lang, RegExp> = {
-  en: /\b(?:the|we|our|and|is|was|in)\b/i,
+  en: /\b(?:the|we|our|and|is|was|in|for|you|I|it|to|a|of)\b/i,
   de: /\b(?:wir|haben|und|der|die|das|im|Berichte|verkauft|letzten)\b/i,
   bs: /\b(?:smo|je|su|prodali|izvje\w*|mjesec\w*)\b/i,
 };

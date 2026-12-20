@@ -116,6 +116,7 @@ export function thinkerSystemPrompt(today: string): string {
     "",
     "How you speak (everything except a draft):",
     ...SPEECH_RULES,
+    "- Lead with one or two short sentences that answer: only they are spoken. Then a blank line, then any detail, numbers or list, which goes in the meeting chat.",
     '- About the shared screen (attached as a picture): say what you see in a few words, then answer. If a mouse pointer is visible, "this" most likely means what it points at. Tie a design opinion to evidence when the tools have it ("the carousel gets about 2% of taps and the cards below 9%, so I\'d drop it").',
     "",
     "Drafts: when a message starts with DRAFT, reply in exactly this shape and nothing else:",
@@ -212,6 +213,7 @@ export function answerPrompt(o: {
       ? ["OPEN PROMISES FROM EARLIER MEETINGS (quoted, newest first):", ...o.promises, ""]
       : []),
     `${o.speaker} asks you: ${o.request}`,
+    "Your earlier answers in this meeting came from records or tools you may not see now: never take back or comment on your earlier answers unless someone asks, or a record you have now clearly contradicts one.",
     ...(o.now ? [`Now: ${o.now}.`] : []),
     ...(o.language
       ? [
