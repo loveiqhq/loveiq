@@ -83,6 +83,14 @@ describe("glossary data integrity", () => {
     expect(unresolved).toEqual([]);
   });
 
+  // Term names are Title Case with the small words in lowercase ("Trust and Safety Insecurity").
+  // Related-term lists repeat the names, and the page shows them as link labels.
+  it("writes the small words in term names in lowercase", () => {
+    const smallWord = / (And|Or|Of|The|Vs|In|For|To|With|On|At)(?= )/;
+    const names = glossaryTerms.flatMap((t) => [t.term, ...t.relatedTerms]);
+    expect([...new Set(names.filter((name) => smallWord.test(name)))]).toEqual([]);
+  });
+
   it("keeps at least two related terms per page, without repeats or self-links", () => {
     const problems = glossaryTerms.flatMap((t) => {
       const names = t.relatedTerms.map((n) => n.toLowerCase());
