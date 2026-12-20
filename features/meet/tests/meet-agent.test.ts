@@ -80,6 +80,9 @@ function harness(
         if (card) events.push("card " + card.title + (card.image ? " +image" : ""));
       }
     ),
+    clearCard: vi.fn(async () => {
+      events.push("clear card");
+    }),
     captionLanguage: vi.fn(async (lang: string) => {
       events.push("captions " + lang);
       return o.captionLanguage ?? true;
@@ -1229,11 +1232,78 @@ describe("meet agent: an analyst in every call (20 Dec)", () => {
     }
   });
 
+  it("takes any card off its tile as soon as a guest is seen (review, 20 Dec)", async () => {
+    let guest = false;
+    const h = harness({ guests: () => guest });
+    await h.advance(1000);
+    expect(h.events).not.toContain("clear card");
+    guest = true;
+    await h.advance(11_000);
+    expect(h.events).toContain("clear card");
+  });
+
+  it("compares before and after when asked what a change did", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, did the price change in December work?");
+    await h.advance(2500);
+    expect(String(h.answerer.ask.mock.calls.at(-1)![0])).toContain("before and after");
+  });
+
   it("asks for the reason behind a number with the answer", async () => {
     const h = harness();
     h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
     await h.advance(2500);
     expect(String(h.answerer.ask.mock.calls.at(-1)![0])).toContain("the main reason");
+  });
+});
+
+describe("meet agent: a test the meeting discusses becomes a spec, after a yes (20 Dec)", () => {
+  const TESTS = JSON.stringify({
+    todos: [],
+    decisions: [],
+    tests: [
+      {
+        name: "Guarantee badge on the paywall",
+        hypothesis: "A money-back badge makes more report openers pay, because it lowers the risk.",
+        change: "Arm B shows a guarantee badge next to the price.",
+        metric: "share of report openers who pay",
+        axis: "paywall",
+        days: 14,
+      },
+    ],
+  });
+  const endOfCall = async (h: ReturnType<typeof harness>) => {
+    h.answerer.ask.mockImplementation((async (p: string, onText?: (t: string) => void) => {
+      const text = p.includes("Reply with JSON only") ? TESTS : "Recap: try a guarantee badge.";
+      onText?.(text);
+      return { text, isError: false, ms: 10, firstTextMs: 5 };
+    }) as never);
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "write_to_notion"
+        ? "Created in Test Repository: Guarantee badge on the paywall\nhttps://app.notion.com/p/s1\nid: s1"
+        : "Recorded.") as never);
+    for (let i = 0; i < 10; i++) {
+      h.caption("r" + i, i % 2 ? "Mark" : "Eman", "point number " + i + " about a guarantee badge");
+      await h.advance(1200);
+    }
+    await h.advance(3 * 60_000 - 12_000 - 2_000);
+  };
+
+  it("offers the spec in the chat and writes it to the Test Repository on a yes", async () => {
+    const h = harness({ writeback: true, endsAt: 3 * 60_000 });
+    await endOfCall(h);
+    expect(h.chats.join("\n")).toContain("Test specs for the Test Repository:");
+    h.caption("y1", "Mark", "Yes, go ahead");
+    await h.advance(2000);
+    const spec = h.brain.call.mock.calls.find(
+      (c: unknown[]) =>
+        c[0] === "write_to_notion" && (c[1] as { parent: string }).parent === "Test Repository"
+    ) as unknown[] | undefined;
+    expect(spec?.[1]).toMatchObject({
+      title: "Guarantee badge on the paywall",
+      properties: { Status: "Planned" },
+    });
+    expect(String((spec?.[1] as { content: string }).content)).toContain("How AP will read it");
   });
 });
 

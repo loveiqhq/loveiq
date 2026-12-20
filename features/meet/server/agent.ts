@@ -15,6 +15,7 @@ import {
   openItemsPrompt,
   parseDecision,
   parseOpenItems,
+  specContent,
   agendaPrompt,
   parseTodos,
   recapPrompt,
@@ -105,6 +106,8 @@ export interface MeetIO {
   accent?(name?: string): Promise<void>;
   /** Switch Meet's live captions (its own view) to this language; false when Meet wouldn't. */
   captionLanguage?(lang: Lang): Promise<boolean>;
+  /** Take any card (a chart, evidence) off its tile at once. */
+  clearCard?(): Promise<void>;
 }
 
 export interface Asker {
@@ -350,6 +353,9 @@ const DECISION_CUE =
   /\b(?:let'?s (?:go with|do (?:it|that|this))|we(?:'ll| will) (?:go with|do)|(?:we )?(?:agreed|decided)|that'?s (?:decided|settled|the plan)|so the plan is|machen wir|einverstanden|entschieden|abgemacht|dogovoreno|dogovorili smo|idemo (?:s|sa) |odlu[cč]ili)\b/i;
 /** At most one look for a decision in this long. */
 const DECISION_GAP_MS = 45_000;
+/** "Did the price change work?", "since we switched": what a decision or change did (20 Dec). */
+const EFFECT =
+  /\b(?:did (?:it|that|this|the [\w-]+(?: [\w-]+){0,3}) (?:work|help|pay off|change anything|make a difference)|since we (?:decided|changed|switched|launched|started|moved)|after we (?:decided|changed|switched|launched|started|moved)|(?:effect|impact|result)s? of (?:the|our|that|this))\b/i;
 /** Words still this long get an end-of-turn score. */
 const EOT_STILL_MS = 100;
 /** The same words, ignoring case and punctuation. */
@@ -931,20 +937,22 @@ export function createAgent(o: AgentOptions) {
       // the period ("...last month?"), and a search without them gets the wrong numbers.
       const usable = pre && started - pre.at < PREFETCH_FRESH_MS && sameWords(pre.request, request);
       const whatIf = !guests && WHAT_IF.test(request);
+      const effect = !guests && !smallTalk && EFFECT.test(request);
       const base =
         guests || smallTalk ? [] : await (usable ? pre.sources : gather(withContext(request)));
       // a what-if also reads past experiments and decisions
-      const sources = whatIf
-        ? [
-            ...base,
-            ...(await o.brain
-              .search(withContext(request), {
-                limit: 4,
-                sources: ["decision", "research", "report", "analytics"],
-              })
-              .catch(() => [] as BrainSource[])),
-          ]
-        : base;
+      const sources =
+        whatIf || effect
+          ? [
+              ...base,
+              ...(await o.brain
+                .search(withContext(request), {
+                  limit: 4,
+                  sources: ["decision", "research", "report", "analytics"],
+                })
+                .catch(() => [] as BrainSource[])),
+            ]
+          : base;
       const gatherMs = now() - gatherStart;
       const written = viaChat || CHAT_REQUEST.test(request);
       if (written) {
@@ -966,7 +974,7 @@ export function createAgent(o: AgentOptions) {
         !written &&
         !smallTalk &&
         !!o.thinker &&
-        (opinion || long || !!shot || !!sharing);
+        (opinion || long || effect || !!shot || !!sharing);
       const asker = deepThink ? o.thinker! : o.answerer;
       if (deepThink && voiced() && !muted)
         filler2 = setTimeout(() => {
@@ -988,6 +996,7 @@ export function createAgent(o: AgentOptions) {
           long,
           language: lang === "en" ? undefined : LANGUAGE_NAME[lang],
           reason: !smallTalk && NUMBER_QUESTION.test(request),
+          effect,
           opinion: deepThink && opinion,
           showing:
             sharing && !guests
@@ -1457,7 +1466,7 @@ export function createAgent(o: AgentOptions) {
   async function offerFollowUps(said: string[]) {
     const a = await o.answerer.ask(todosPrompt(said.join("\n").slice(-8_000)));
     const f = a.isError ? null : parseTodos(a.text);
-    if (!f || (!f.todos.length && !f.decisions.length)) return;
+    if (!f || (!f.todos.length && !f.decisions.length && !f.tests.length)) return;
     await o.io.chat(
       [
         ...(f.todos.length
@@ -1467,6 +1476,12 @@ export function createAgent(o: AgentOptions) {
             ]
           : []),
         ...(f.decisions.length ? ["Decisions:", ...f.decisions.map((d) => `- ${d.decision}`)] : []),
+        ...(f.tests.length
+          ? [
+              "Test specs for the Test Repository:",
+              ...f.tests.map((t) => `- ${t.name}: ${t.hypothesis} Decided by ${t.metric}.`),
+            ]
+          : []),
         'Say "yes" and I\'ll add them, or "no" to leave them.',
       ].join("\n")
     );
@@ -1488,6 +1503,22 @@ export function createAgent(o: AgentOptions) {
       const owner = t.owner || speaker;
       const url = await addTask(t.task, owner);
       (url === null ? missed : added).push(`${t.task} (${owner})${url ? " " + url : ""}`);
+    }
+    // tests become specs in the Test Repository, "Planned" until someone approves them (20 Dec)
+    for (const t of f.tests) {
+      const url = await o.brain
+        .call("write_to_notion", {
+          parent: "Test Repository",
+          title: t.name,
+          content: specContent(t, today()),
+          properties: { Status: "Planned" },
+        })
+        .then((r) => /https:\/\/\S+/.exec(String(r))?.[0] ?? "")
+        .catch((err: unknown) => {
+          log({ type: "spec_failed", error: String(err).slice(0, 200) });
+          return null;
+        });
+      (url === null ? missed : added).push(`Test spec: ${t.name}${url ? " " + url : ""}`);
     }
     let recorded = 0;
     for (const d of f.decisions)
@@ -2070,14 +2101,14 @@ export function createAgent(o: AgentOptions) {
         // a guest at any point means no notes from this call; a check that fails counts as a guest
         if (o.io.hasOutsiders && t - guestCheckAt >= 10_000) {
           guestCheckAt = t;
-          void o.io.hasOutsiders().then(
-            (g) => {
-              if (g) guestsSeen = true;
-            },
-            () => {
-              guestsSeen = true;
-            }
-          );
+          // a guest also takes any chart or evidence card off its tile at once (review, 20 Dec)
+          const guest = () => {
+            guestsSeen = true;
+            void o.io.clearCard?.()?.catch(() => {});
+          };
+          void o.io.hasOutsiders().then((g) => {
+            if (g) guest();
+          }, guest);
         }
         // the end-of-turn model scores what someone is saying once their words stop for a moment
         if (o.eot && lang === "en" && !scoring) {

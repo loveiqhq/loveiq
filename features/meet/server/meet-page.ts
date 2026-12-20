@@ -44,6 +44,7 @@ type Jm = {
   queued: () => number;
   show: (s: TileState, c: { title: string; lines: string[]; image?: string } | null) => void;
   feel: (name: string, holdSeconds: number | null) => void;
+  clearCard: () => void;
   accent: (name: string | null) => void;
   snapshot: () => string | null;
   autoAdmit: (on: boolean) => void;
@@ -532,6 +533,12 @@ export async function openMeet(o: MeetPageOptions) {
           state,
           card ?? null,
         ] as const)
+        .catch(() => {});
+    },
+    /** Any card (a chart, evidence) off the tile at once: a guest joined. */
+    async clearCard(): Promise<void> {
+      await page
+        .evaluate(() => (window as unknown as { __jm: Jm }).__jm.clearCard())
         .catch(() => {});
     },
     /** A feeling on the face (visi's names), for holdSeconds or until the next one. */

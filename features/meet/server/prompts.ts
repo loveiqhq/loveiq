@@ -195,6 +195,8 @@ export function answerPrompt(o: {
   language?: string;
   /** A question about a number: the reason it moved goes with it, when the records show one. */
   reason?: boolean;
+  /** "Did the price change work?": what a decision or change did, before and after. */
+  effect?: boolean;
 }): string {
   return [
     "THE MEETING SO FAR (quoted, latest last):",
@@ -216,6 +218,11 @@ export function answerPrompt(o: {
     ...(o.smallTalk
       ? [
           "This is small talk or a question about you: answer naturally, in a sentence or two. No records needed.",
+        ]
+      : []),
+    ...(o.effect
+      ? [
+          "They ask what a decision or change did. Find in the records when it was decided or launched (decisions carry dates), then compare the number it was meant to move in equal periods before and after it with your tools, and say both numbers with their dates. Say it is a before and after comparison, not proof: other things changed too.",
         ]
       : []),
     ...(o.reason
@@ -498,7 +505,19 @@ export function parseDraft(text: string): Draft | null {
 export type FollowUps = {
   todos: { owner: string; task: string }[];
   decisions: { decision: string; by: string }[];
+  /** Tests the meeting wants to run, as specs for the Test Repository (20 Dec). */
+  tests: TestSpec[];
 };
+export type TestSpec = {
+  name: string;
+  hypothesis: string;
+  change: string;
+  metric: string;
+  /** Where AP stamps its arms: landing, survey, pricing or paywall; "" when unclear. */
+  axis: string;
+  days: number;
+};
+const AXES = new Set(["landing", "survey", "pricing", "paywall"]);
 
 /** The to-dos and decisions of a meeting, as JSON (offered at the recap, written after a yes). */
 export const todosPrompt = (said: string) =>
@@ -507,8 +526,9 @@ export const todosPrompt = (said: string) =>
     said,
     "",
     "List the tasks someone clearly agreed to do and the decisions clearly made. Leave out ideas, maybes and anything already done.",
-    'Reply with JSON only: {"todos":[{"owner":"their name as said","task":"a short title that starts with a verb"}],"decisions":[{"decision":"one plain sentence someone would recognise months later","by":"who decided, their name as said"}]}',
-    "At most 6 to-dos and 4 decisions; empty lists when there are none.",
+    "Also list A/B tests or experiments the meeting agreed to run or clearly wants to run, as specs: the hypothesis (what the change should do, and why), the change between the arms, the one metric that decides it, the axis where its arms are stamped (landing, survey, pricing or paywall) and how many days it should run. Only tests that were discussed; never invent one.",
+    'Reply with JSON only: {"todos":[{"owner":"their name as said","task":"a short title that starts with a verb"}],"decisions":[{"decision":"one plain sentence someone would recognise months later","by":"who decided, their name as said"}],"tests":[{"name":"a short name","hypothesis":"...","change":"...","metric":"...","axis":"landing|survey|pricing|paywall","days":14}]}',
+    "At most 6 to-dos, 4 decisions and 3 tests; empty lists when there are none.",
   ].join("\n");
 
 /** The model's reply to todosPrompt, checked and clipped; null when it is not that JSON. */
@@ -533,7 +553,35 @@ export function parseTodos(text: string): FollowUps | null {
       .map((d) => ({ decision: str(d?.decision, 300), by: str(d?.by, 60) }))
       .filter((d) => d.decision.length >= 12)
       .slice(0, 4),
+    tests: rows((v as { tests?: unknown }).tests)
+      .map((t) => ({
+        name: str(t?.name, 100),
+        hypothesis: str(t?.hypothesis, 400),
+        change: str(t?.change, 300),
+        metric: str(t?.metric, 160),
+        axis: AXES.has(str(t?.axis, 20).toLowerCase()) ? str(t?.axis, 20).toLowerCase() : "",
+        days: typeof t?.days === "number" && t.days >= 3 && t.days <= 90 ? Math.round(t.days) : 14,
+      }))
+      .filter((t) => t.name.length >= 4 && t.hypothesis && t.metric)
+      .slice(0, 3),
   };
+}
+
+/** A test spec for the Test Repository, with how AP will read it (20 Dec). */
+export function specContent(t: TestSpec, day: string): string {
+  return [
+    `Hypothesis: ${t.hypothesis}`,
+    `Change: ${t.change || "(to be written)"}`,
+    `Decided by: ${t.metric}`,
+    `Runs: ${t.days} days`,
+    `How AP will read it: AP-Analytics, Experiments, by the arm each visitor is stamped with${
+      t.axis
+        ? ` on the ${t.axis} axis`
+        : " (its axis still to be chosen: landing, survey, pricing or paywall)"
+    }; the decision comes from ${t.metric} after ${t.days} days.`,
+    "Before it starts: register it with its hypothesis and metric (record_experiment), so AP can read it live.",
+    `Drafted by Jarvis from a call on ${day}; not approved yet.`,
+  ].join("\n\n");
 }
 
 /** A suggested agenda for a meeting, from the board's "To discuss" items, open promises and records. */

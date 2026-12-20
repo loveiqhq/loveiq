@@ -87,6 +87,13 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
 - An analyst in every call (20 Dec): a question about one of the chart's numbers ("how many reports did we
   sell last week?") gets that chart on Jarvis's own tile for 20 s, with no screen share, and the answer
   adds the main reason the number moved when the records show one.
+- Decisions tied to results (20 Dec): "did the price change work?", "since we switched…" go to the stronger
+  model with the decision log, which finds when it was decided and compares the number it was meant to
+  move before and after, saying it is a comparison, not proof.
+- From idea to experiment (20 Dec): at the end-of-call offer, tests the meeting wants to run are listed as
+  specs (hypothesis, change, deciding metric, AP axis, days) and, after a yes, written to Notion's Test
+  Repository as "Planned", with how AP will read them; registering one (record_experiment) stays a
+  person's call.
 - Chairing (20 Dec), in the chat only: when 5 minutes are left it names the agenda items not covered yet,
   and a decision the meeting just made gets one "Decision noted" line (a cue such as "let's go with",
   "agreed" or "dogovoreno" asks the fast model, at most every 45 s; never with guests).

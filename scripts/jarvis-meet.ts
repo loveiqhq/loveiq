@@ -616,6 +616,7 @@ async function main() {
       },
       show: (s, c) => meet.show(s, c),
       feel: (n, h) => meet.feel(n, h),
+      clearCard: () => meet.clearCard(),
       accent: (n) => meet.accent(n),
       captionLanguage: async (l) => {
         const ok = await meet.captionLanguage(CAPTION_LANGUAGE[l]);
