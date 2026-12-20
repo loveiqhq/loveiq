@@ -383,7 +383,8 @@ function webAcl(scope: Construct, cfg: StageConfig): wafv2.CfnWebACL {
         // sign-in page's query is http://localhost:<port>/callback. CRS took "localhost" there for a
         // grab at EC2's metadata service and blocked every such sign-in from 15 Dec 2026. Auth only
         // sends the browser to a callback the client registered and fetches nothing itself, so the
-        // rule counts in the group and this blocks its matches on every other path.
+        // rule counts in the group and this blocks its matches on every other path. On the sign-in
+        // page it checks no query argument at all, not only the callback.
         name: "SsrfQueryExceptSignIn",
         priority: 4,
         statement: {
