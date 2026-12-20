@@ -300,7 +300,9 @@ export class EdgeStack extends Stack {
  * every rule of the three groups blocks, a rule AWS adds later too, except the ones our own traffic
  * meets or could meet: they only count. Those read the body, cookies or sizes, or want a user agent:
  * session replay, Mira chat, MCP, the brain's uploads (they met GenericLFI_BODY on 11 Dec) and the
- * webhooks post large or free-text bodies, and the app has its own limits. No logging:
+ * webhooks post large or free-text bodies, and the app has its own limits. The EC2-metadata query
+ * rule counts too but still blocks, by its label, on every path except Jarvis's OAuth sign-in page
+ * (SsrfQueryExceptSignIn). No logging:
  * CloudFront-scope WAF logs can only go to us-east-1 and hold viewer IPs, and data stays in the EU;
  * per-rule CloudWatch metrics and sampled requests show what each rule meets. Since 15 Dec the
  * blocked requests (and the React rule's matches) are logged to S3 in Frankfurt instead: WAF can
@@ -357,6 +359,7 @@ function webAcl(scope: Construct, cfg: StageConfig): wafv2.CfnWebACL {
         "CrossSiteScripting_COOKIE",
         "EC2MetaDataSSRF_BODY",
         "EC2MetaDataSSRF_COOKIE",
+        "EC2MetaDataSSRF_QUERYARGUMENTS", // blocks by its label below, except on the sign-in page
       ]),
       {
         // Flood guard per viewer IP (the app rate-limits per route on top). 3,000 requests in
@@ -373,6 +376,45 @@ function webAcl(scope: Construct, cfg: StageConfig): wafv2.CfnWebACL {
           cloudWatchMetricsEnabled: true,
           sampledRequestsEnabled: true,
           metricName: "RatePerIp",
+        },
+      },
+      {
+        // Claude Code signs in to Jarvis (/api/mcp) with OAuth, and the callback it names in the
+        // sign-in page's query is http://localhost:<port>/callback. CRS took "localhost" there for a
+        // grab at EC2's metadata service and blocked every such sign-in from 15 Dec 2026. Auth only
+        // sends the browser to a callback the client registered and fetches nothing itself, so the
+        // rule counts in the group and this blocks its matches on every other path.
+        name: "SsrfQueryExceptSignIn",
+        priority: 4,
+        statement: {
+          andStatement: {
+            statements: [
+              {
+                labelMatchStatement: {
+                  scope: "LABEL",
+                  key: "awswaf:managed:aws:core-rule-set:EC2MetaDataSSRF_QueryArguments",
+                },
+              },
+              {
+                notStatement: {
+                  statement: {
+                    byteMatchStatement: {
+                      fieldToMatch: { uriPath: {} },
+                      positionalConstraint: "EXACTLY",
+                      searchString: "/auth/v1/oauth/authorize",
+                      textTransformations: [{ priority: 0, type: "NONE" }],
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+        action: cfg.waf === "block" ? { block: {} } : { count: {} },
+        visibilityConfig: {
+          cloudWatchMetricsEnabled: true,
+          sampledRequestsEnabled: true,
+          metricName: "SsrfQueryExceptSignIn",
         },
       },
     ],

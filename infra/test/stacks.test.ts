@@ -576,6 +576,36 @@ describe("edge", () => {
     ])
       expect(common).not.toContain(blocks);
     expect(rule("RatePerIp").Action).toEqual({ Count: {} });
+    // Jarvis's OAuth sign-in names a localhost callback in its query: only that page gets past the
+    // EC2-metadata query rule, which counts in the group and blocks by its label everywhere else.
+    expect(common).toContain("EC2MetaDataSSRF_QUERYARGUMENTS");
+    const ssrf = rule("SsrfQueryExceptSignIn");
+    expect(ssrf.Priority).toBeGreaterThan(rule("AWSManagedRulesCommonRuleSet").Priority);
+    expect(ssrf.Action).toEqual({ Block: {} });
+    expect(ssrf.Statement).toEqual({
+      AndStatement: {
+        Statements: [
+          {
+            LabelMatchStatement: {
+              Scope: "LABEL",
+              Key: "awswaf:managed:aws:core-rule-set:EC2MetaDataSSRF_QueryArguments",
+            },
+          },
+          {
+            NotStatement: {
+              Statement: {
+                ByteMatchStatement: {
+                  FieldToMatch: { UriPath: {} },
+                  PositionalConstraint: "EXACTLY",
+                  SearchString: "/auth/v1/oauth/authorize",
+                  TextTransformations: [{ Priority: 0, Type: "NONE" }],
+                },
+              },
+            },
+          },
+        ],
+      },
+    });
     staging.edge.resourceCountIs("AWS::WAFv2::WebACL", 0);
     expect(site(prod.edge).WebACLId).toBeDefined();
   });
