@@ -821,7 +821,15 @@ async function main() {
     .then(([b, c]) => agent.prime(b, c))
     .catch(() => {});
   const startedAt = new Date().toISOString();
-  log({ type: "start", mode, model: values.model, deep: values["deep-model"], url: meet.url() });
+  log({
+    type: "start",
+    mode,
+    model: values.model,
+    deep: values["deep-model"],
+    url: meet.url(),
+    topic: values.topic ?? null,
+    test: url === "new",
+  });
 
   let stopping = false;
   const stop = async (why: string) => {
@@ -902,6 +910,8 @@ async function main() {
     drafter.close();
     await meet.leave();
     await meet.close();
+    // counts for the Monday meeting-health report (scripts/jarvis-meet-health.ts), nothing said
+    log({ type: "talk", ...agent.talk() });
     log({ type: "end", why, utterances: agent.history().length });
     say("ended: " + why + " (log: " + logFile + ")");
   };

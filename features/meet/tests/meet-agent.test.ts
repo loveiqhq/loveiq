@@ -195,6 +195,7 @@ function harness(
     notes: (meeting: string, asker?: { ask: (p: string) => Promise<Answer> }) =>
       agent.notes(meeting, asker),
     followUps: (asker?: { ask: (p: string) => Promise<Answer> }) => agent.followUps(asker),
+    talk: () => agent.talk(),
   };
 }
 
@@ -2261,5 +2262,25 @@ describe("meet agent: the Board for a period (20 Dec)", () => {
     const calls = h.brain.search.mock.calls as [string, { since?: string; sources?: string[] }?][];
     expect(calls.some(([, o]) => o?.sources?.includes("notion") && !!o.since)).toBe(true);
     expect(calls.some(([, o]) => o?.sources?.includes("notion") && !o.since)).toBe(true);
+  });
+});
+
+describe("meet agent: counts for the meeting-health report (20 Dec)", () => {
+  it("counts each person's words, not Jarvis's", async () => {
+    const h = harness();
+    h.caption("a", "Mark", "We ship the banner on Friday.");
+    await h.advance(1500);
+    h.caption("b", "Eman", "Okay.");
+    await h.advance(1500);
+    expect(h.talk().words).toEqual({ Mark: 6, Eman: 1 });
+  });
+
+  it("counts nobody's words off the record", async () => {
+    const h = harness();
+    h.caption("o", "Eman", "Jarvis, off the record.");
+    await h.advance(2000);
+    h.caption("a", "Mark", "We ship the banner on Friday.");
+    await h.advance(1500);
+    expect(h.talk().words).toEqual({});
   });
 });

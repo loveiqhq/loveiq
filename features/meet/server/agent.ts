@@ -2518,6 +2518,15 @@ export function createAgent(o: AgentOptions) {
       return text && !/^NONE\b/i.test(text) ? text : null;
     },
 
+    /** Counts for the Monday meeting-health report, nothing said: words per person, decisions, parked topics. */
+    talk() {
+      const words: Record<string, number> = {};
+      if (!offRecord)
+        for (const u of transcript.history().filter((x) => !pausedAt(x) && !isSelf(x.speaker)))
+          words[u.speaker] = (words[u.speaker] ?? 0) + u.text.split(/\s+/).filter(Boolean).length;
+      return { words, decisions: noted.length, parked: parked.length };
+    },
+
     /**
      * After the call: who agreed to do what, with a short draft message each, never sent (20 Dec).
      * Not off the record, not what was said in a pause; a fresh session writes them, as the notes.
