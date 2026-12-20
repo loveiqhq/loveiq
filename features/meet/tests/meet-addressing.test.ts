@@ -136,5 +136,9 @@ describe("meet addressing: park it (20 Dec batch 1)", () => {
     expect(parseAddress("Džarvis, parkiraj to.", BOT_NAMES)).toMatchObject({
       command: { kind: "park" },
     });
+    // Meet's comma after "park" (20 Dec full suite)
+    expect(parseAddress("Jarvis, Park, the Black Friday banner.", BOT_NAMES)).toMatchObject({
+      command: { kind: "park", topic: "the Black Friday banner" },
+    });
   });
 });

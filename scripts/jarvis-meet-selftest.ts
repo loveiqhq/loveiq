@@ -320,7 +320,12 @@ async function main() {
           ["it kept time against the agenda", events.some((e) => e.type === "time_check")],
           [
             "it heard German and answered in German",
-            answerIn(/berichte|verkauft/i, "de", /\b(?:wir|haben|Berichte|im|verkauft)\b/i),
+            // German words of an answer about sales ("waren es 29 Verkäufe" since 20 Dec)
+            answerIn(
+              /berichte|verkauft/i,
+              "de",
+              /\b(?:wir|haben|Berichte|im|verkauft|Verkäufe|Monat|letzten|waren|es)\b/i
+            ),
           ],
           [
             "it heard Bosnian and answered in Bosnian",

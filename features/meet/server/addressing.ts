@@ -164,7 +164,7 @@ function commandOf(request: string): Command | undefined {
   for (const [re, command] of COMMANDS) if (re.test(r)) return command;
   // "park the Black Friday banner": the topic it names, as said (20 Dec)
   const pk =
-    /^\s*(?:let'?s\s+)?park\s+(?!(?:it|that|this)\b)(.+?)(?:\s+for later)?[\s.!?…]*$/i.exec(
+    /^\s*(?:let'?s\s+)?park[\s,:;.-]+(?!(?:it|that|this)\b)(.+?)(?:\s+for later)?[\s.!?…]*$/i.exec(
       request
     );
   if (pk) return { kind: "park", topic: pk[1]!.trim() };
