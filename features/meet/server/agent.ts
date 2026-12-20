@@ -181,6 +181,8 @@ const NUMBER_QUESTION =
 const REVIEW_EVERY_MS = 6_000;
 const PREFETCH_FRESH_MS = 20_000;
 const AWAIT_FOLLOW_UP_MS = 8_000;
+/** The rest of a question Meet cut in two comes this soon after its first half (2.6 s seen, 20 Dec). */
+const CONTINUE_MS = 4_000;
 const MIN_REVIEW_WORDS = 5;
 /** After raising its hand, it speaks at a pause; past this it posts in the chat instead. */
 const FLOOR_WAIT_MS = 30_000;
@@ -634,6 +636,12 @@ export function createAgent(o: AgentOptions) {
   let pendingShare: { draft: Draft; until: number } | null = null;
   /** "Shall I add them?": the call's to-dos and decisions, waiting for a yes. */
   let pendingFollowUps: { f: FollowUps; until: number } | null = null;
+  /** The question in hand until its answer begins: the rest of it, if Meet cut it in two, joins it. */
+  let asking: { id: number; speaker: string; request: string; at: number; begun: boolean } | null =
+    null;
+  let askSeq = 0;
+  /** Answers to half a question, dropped once its other half came (20 Dec). */
+  const dropped = new Set<number>();
   /** "Shall I open a pull request?": a fix asked for, waiting for a yes. */
   let pendingWork: { request: string; speaker: string; until: number } | null = null;
   let sharing: { draft: Draft; since: number; lastAt: number } | null = null;
@@ -713,6 +721,22 @@ export function createAgent(o: AgentOptions) {
   };
   const later = (job: () => Promise<unknown>) => {
     work = work.then(job).catch((err: unknown) => log({ type: "error", error: String(err) }));
+  };
+  /** An answer queued, remembered as the question in hand until it begins. */
+  const ask = (
+    speaker: string,
+    request: string,
+    turn: { endedAt: number; by: "voice" | "captions" }
+  ) => {
+    const id = ++askSeq;
+    asking = { id, speaker, request, at: now(), begun: false };
+    later(async () => {
+      try {
+        await answer(speaker, request, false, turn, id);
+      } finally {
+        if (asking?.id === id) asking.begun = true;
+      }
+    });
   };
   const recent = () => [
     ...transcript
@@ -911,9 +935,13 @@ export function createAgent(o: AgentOptions) {
     speaker: string,
     request: string,
     viaChat = false,
-    turn?: { endedAt: number; by: "voice" | "captions" }
+    turn?: { endedAt: number; by: "voice" | "captions" },
+    id?: number
   ) {
     const started = now();
+    // the first half of a question whose rest came: its answer is dropped (20 Dec)
+    const gone = () => id !== undefined && dropped.has(id);
+    if (gone()) return;
     // Guests on the call: general questions get a general answer; company ones get nothing.
     const [guests, muted] = await Promise.all([
       o.io.hasOutsiders?.().catch(() => true) ?? false,
@@ -976,8 +1004,9 @@ export function createAgent(o: AgentOptions) {
         .replace(/^\s*(?:[-*•]|\d+\.)\s+/, "")
         .replace(/\*\*|__/g, "")
         .trim();
-      if (!s || !voiced() || muted) return;
+      if (!s || !voiced() || muted || gone()) return;
       if (!isFiller(s) && firstSpokenAt === null) firstSpokenAt = now();
+      if (!isFiller(s) && id !== undefined && asking?.id === id) asking.begun = true;
       gap ??= waitForGap();
       if (!started_talking) {
         started_talking = true;
@@ -1110,6 +1139,7 @@ export function createAgent(o: AgentOptions) {
       );
       if (filler) clearTimeout(filler);
       if (filler2) clearTimeout(filler2);
+      if (gone()) return void log({ type: "dropped", request: request.slice(0, 200) });
       if (a.isError) {
         log({ type: "answer_error", detail: a.text });
         if (LIMIT.test(a.text)) {
@@ -1974,6 +2004,34 @@ export function createAgent(o: AgentOptions) {
       later(() => stopSharing("asked"));
       return;
     }
+    // the end of their turn: when their voice stopped, if the call's audio says so
+    const turn =
+      voice && voice.quietMs < 10_000
+        ? { endedAt: t - voice.quietMs, by: "voice" as const }
+        : { endedAt: u.endedAt, by: "captions" as const };
+    // The rest of a question Meet cut in two ("walk us through how?" ... "our pricing tests went this
+    // year"), from the same speaker before its answer has begun: it joins the question, and the
+    // answer to the first half is dropped (20 Dec full suite).
+    if (
+      asking &&
+      !asking.begun &&
+      asking.speaker === u.speaker &&
+      t - asking.at <= CONTINUE_MS &&
+      !paused &&
+      !(addr.addressed && addr.command) &&
+      !toSomeoneElse(u.text)
+    ) {
+      const rest = addr.addressed ? addr.request : u.text;
+      if (rest) {
+        dropped.add(asking.id);
+        speechToken++;
+        void o.io.stopSpeaking().catch(() => {});
+        const r = asking.request.replace(/[\s?.!…]+$/, "") + " " + rest;
+        log({ type: "joined", request: r.slice(0, 200) });
+        ask(u.speaker, r, turn);
+        return;
+      }
+    }
     let request: string | null = null;
     if (addr.addressed) {
       if (addr.command) {
@@ -2062,18 +2120,13 @@ export function createAgent(o: AgentOptions) {
     if (request) {
       awaiting = null;
       const r = request;
-      // the end of their turn: when their voice stopped, if the call's audio says so
-      const turn =
-        voice && voice.quietMs < 10_000
-          ? { endedAt: t - voice.quietMs, by: "voice" as const }
-          : { endedAt: u.endedAt, by: "captions" as const };
       // "Jarvis, fix the typo on the landing page": a pull request, after a yes (19 Dec)
       if (o.work && !sharing && WORK_ASK.test(r)) {
         const who = u.speaker;
         later(() => offerWork(who, r));
         return;
       }
-      later(() => answer(u.speaker, r, false, turn));
+      ask(u.speaker, r, turn);
       return;
     }
     // The team talking through a design idea: a draft, unasked, offered once it is ready.

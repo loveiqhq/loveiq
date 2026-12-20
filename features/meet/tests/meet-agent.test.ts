@@ -165,6 +165,14 @@ function harness(
         await agent.idle();
       }
     },
+    /** The clock moves and captions settle, but nothing waits for an answer in flight. */
+    tickOnly: async (ms: number) => {
+      const end = t + ms;
+      while (t < end) {
+        t += 250;
+        await agent.tick();
+      }
+    },
     stopTalking: () => {
       queued = 0;
     },
@@ -1837,5 +1845,33 @@ describe("meet agent: a yes is a yes (review, 19 Dec)", () => {
     const h = harness({ answer: "NONE." });
     await h.agenda("LoveIQ Sync", "");
     expect(h.chats).toEqual([]);
+  });
+});
+
+describe("meet agent: the rest of a question Meet cut in two (20 Dec full suite)", () => {
+  it("joins the rest to the question and drops the answer to its first half", async () => {
+    // "Jarvis, walk us through how?" was answered alone; "our pricing tests went this year" came 2.6 s later
+    const h = harness({ answerDelayMs: 300 });
+    h.caption("b1", "Sam", "Jarvis, walk us through how?");
+    await h.tickOnly(750);
+    h.caption("b2", "Sam", "our pricing tests went this year.");
+    // the rest settles while the answer to the first half is still being written
+    await h.tickOnly(1250);
+    await h.advance(2500);
+    const asked = h.answerer.ask.mock.calls.map((c) => String(c[0]));
+    expect(asked.at(-1)).toContain("walk us through how our pricing tests went this year.");
+    expect(h.chats.filter((c) => c.includes("We sold 29 reports"))).toHaveLength(1);
+  });
+
+  it("leaves a line for someone else alone", async () => {
+    const h = harness({ answerDelayMs: 300 });
+    h.caption("b1", "Sam", "Jarvis, how many reports did we sell in November?");
+    await h.tickOnly(750);
+    h.caption("b2", "Sam", "Marcus, can you check the invoices after this?");
+    await h.tickOnly(1250);
+    await h.advance(2500);
+    const asked = h.answerer.ask.mock.calls.map((c) => String(c[0]));
+    expect(asked.every((p) => !p.includes("invoices"))).toBe(true);
+    expect(h.chats.filter((c) => c.includes("We sold 29 reports"))).toHaveLength(1);
   });
 });

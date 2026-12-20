@@ -83,7 +83,8 @@ const fullScript = (slide: string) =>
     "[shot:draft2]",
     "Stop sharing.",
     "[sleep:8]",
-    "Jarvis, show us visitors this month.",
+    // "a chart" too: Meet heard "show us" as "was" (20 Dec), and the word chart still asks for one
+    "Jarvis, show us a chart of visitors this month.",
     "[sleep:20]",
     "[shot:chart]",
     "Stop sharing.",
