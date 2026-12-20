@@ -374,6 +374,18 @@ export async function openMeet(o: MeetPageOptions) {
      * (`li[data-value="de-DE"]`, as a live probe found the list) and Settings closes again. True once
      * Meet shows `want`.
      */
+    /** The titles of Meet's dialogs open on the page (Settings aside), to log what a real call shows. */
+    async dialogs(): Promise<string[]> {
+      return page
+        .locator('[role="dialog"], [role="alertdialog"]')
+        .evaluateAll((els) =>
+          els
+            .filter((e) => (e as HTMLElement).offsetParent !== null)
+            .map((e) => ((e as HTMLElement).innerText || "").trim().split("\n")[0]!.slice(0, 80))
+            .filter((t) => t && !/^settings$/i.test(t))
+        )
+        .catch(() => []);
+    },
     /** The language Meet's check hears ("we detect you're speaking German") while its prompt is open. */
     async languageNudge(): Promise<string | null> {
       const box = languageCheck(page);

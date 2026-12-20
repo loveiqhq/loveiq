@@ -43,7 +43,41 @@ export async function loadMeetBot(days = 30, now = new Date()): Promise<MeetBotP
   };
 }
 
-async function readLive(now: Date): Promise<MeetBotLive | null> {
+/**
+ * What #ops should hear about the bot, once a day: quiet past its reporting limit means the Mac
+ * Studio or its runner is down, which nothing on the Studio can say itself (20 Dec); "stuck" is
+ * what the runner reports when it can't work. Nothing while AP's switch has it off.
+ */
+export function meetBotAlert(
+  live: MeetBotLive | null,
+  switchOn: boolean | null,
+  now = new Date()
+): { kind: "silent" | "stuck"; text: string } | null {
+  if (!live || switchOn === false) return null;
+  const berlin = (iso: string) =>
+    new Date(iso).toLocaleString("en-GB", {
+      timeZone: "Europe/Berlin",
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  if (live.stale) {
+    const mins = Math.round((now.getTime() - Date.parse(live.updated_at)) / 60_000);
+    return {
+      kind: "silent",
+      text: `*Jarvis (the Meet bot) has gone quiet*: no report from the Mac Studio for ${mins} minutes (last: ${live.state}, ${berlin(live.updated_at)}). Check the Studio's power and network, then AP › Meet bot.`,
+    };
+  }
+  if (live.state === "stuck")
+    return {
+      kind: "stuck",
+      text: `*Jarvis (the Meet bot) is stuck* since ${berlin(live.since)}: ${live.detail ?? "no detail"}.`,
+    };
+  return null;
+}
+
+export async function readLive(now: Date): Promise<MeetBotLive | null> {
   try {
     const res = await supabaseFetch(
       "/rest/v1/meet_bot_status?select=state,meeting,detail,since,updated_at&id=eq.1"

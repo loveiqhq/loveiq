@@ -770,6 +770,17 @@ async function main() {
   const beat = captions ? setInterval(() => void status("in_call"), 120_000) : undefined;
   // a guest at any point of the call means no notes from it (fail closed: an unreadable page counts)
   let guestsSeen = !!values.outsiders;
+  // Meet's dialogs a call shows (recording notices, host prompts…), once each, to see which need handling
+  const dialogsSeen = new Set<string>();
+  const dialogWatch = setInterval(() => {
+    void meet.dialogs().then((titles) => {
+      for (const title of titles)
+        if (!dialogsSeen.has(title)) {
+          dialogsSeen.add(title);
+          log({ type: "dialog_seen", title });
+        }
+    });
+  }, 15_000);
   const guestWatch = setInterval(() => {
     void meet.hasOutsiders().then(
       (g) => {
@@ -821,6 +832,7 @@ async function main() {
     clearInterval(beat);
     clearInterval(guestWatch);
     clearInterval(languageWatch);
+    clearInterval(dialogWatch);
     await agent.idle();
     // its own notes of the call first, below "Jarvis call notes" in Notion (20 Dec): team calls only
     // (write-back on), never a test call, never with a guest seen at any point, never off the record. A
