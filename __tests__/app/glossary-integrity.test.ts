@@ -433,18 +433,11 @@ describe("glossary examples", () => {
 });
 
 describe("glossary punctuation", () => {
-  // House style: a full stop, comma, colon or brackets where a long dash would go.
+  // House style: a full stop, comma, colon or brackets where a long dash would go. Every field
+  // counts, names too: a related term's name is a link label on the pages that list it.
   it("writes no long dashes anywhere on a term's page", () => {
     const dashed = glossaryTerms
-      .filter((term) =>
-        [
-          term.definition,
-          term.extendedNotes,
-          ...term.misinterpretations,
-          ...term.reality,
-          ...term.examples,
-        ].some((text) => /[—–]/.test(text))
-      )
+      .filter((term) => /[—–]/.test(JSON.stringify(term)))
       .map(({ slug }) => slug);
     expect(dashed).toEqual([]);
   });

@@ -1919,7 +1919,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: [
       "Fantasy Pull",
-      "Fantasy–Reality Congruence",
+      "Fantasy-Reality Congruence",
       "Stress and Desire",
       "Emotional Safety",
     ],
@@ -4127,7 +4127,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: [
       "Mind-Led Arousal",
-      "Fantasy–Reality Congruence",
+      "Fantasy-Reality Congruence",
       "Ethical Containment",
       "Typical Sexual Fantasies",
     ],
@@ -4182,7 +4182,7 @@ export const glossaryTerms: GlossaryTerm[] = [
   },
   {
     id: 108,
-    term: "Fantasy–Reality Congruence",
+    term: "Fantasy-Reality Congruence",
     slug: "fantasy-reality-congruence",
     type: "Metric & Measurement",
     category: "sensitive",
@@ -4662,7 +4662,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     relatedTerms: [
       "Longitudinal Check-ins",
       "Cognitive Consonance",
-      "Hardware–Software Consonance",
+      "Hardware-Software Consonance",
       "State-Based Reward",
       "Relationship Satisfaction",
     ],
@@ -4719,7 +4719,7 @@ export const glossaryTerms: GlossaryTerm[] = [
   },
   {
     id: 123,
-    term: "Hardware–Software Consonance",
+    term: "Hardware-Software Consonance",
     slug: "hardware-software-consonance",
     type: "State & Experience",
     category: "sensitive",
@@ -4747,7 +4747,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Being in sync with yourself can’t tell you how your partner feels tonight. Keep checking in, because a yes can change.",
     ],
     relatedTerms: [
-      "Hardware–Software Framework",
+      "Hardware-Software Framework",
       "Cognitive Consonance",
       "Cognitive and Somatic Dissonance",
       "Arousal Brake",
@@ -4764,7 +4764,7 @@ export const glossaryTerms: GlossaryTerm[] = [
   },
   {
     id: 124,
-    term: "Hardware–Software Framework",
+    term: "Hardware-Software Framework",
     slug: "hardware-software-framework",
     type: "Framework & Model",
     category: "frameworks",
@@ -4810,7 +4810,7 @@ export const glossaryTerms: GlossaryTerm[] = [
   },
   {
     id: 125,
-    term: "Hardware–Software Mismatch",
+    term: "Hardware-Software Mismatch",
     slug: "hardware-software-mismatch",
     type: "Pattern & Dynamic",
     category: "sensitive",
@@ -4838,7 +4838,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Your feelings for your partner can be completely real while your body or beliefs pull another way. The mismatch is a problem to solve, not a verdict on love.",
     ],
     relatedTerms: [
-      "Hardware–Software Framework",
+      "Hardware-Software Framework",
       "Arousal Brake",
       "Desire Discrepancy",
       "Stress and Desire",
@@ -5843,7 +5843,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: [
       "Fantasy Pull",
-      "Fantasy–Reality Congruence",
+      "Fantasy-Reality Congruence",
       "Emotion-First Arousal",
       "Consent Frameworks",
     ],
@@ -8555,7 +8555,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Mapping can help you understand each other, but a partner isn’t a project. Any change is theirs to choose, at their own pace.",
     ],
     relatedTerms: [
-      "Hardware–Software Framework",
+      "Hardware-Software Framework",
       "Dual Control Model of Sexual Response",
       "Social Software",
       "Psychological Software",
@@ -10748,7 +10748,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: [
       "Desire",
-      "Hardware–Software Framework",
+      "Hardware-Software Framework",
       "Cognitive and Somatic Dissonance",
       "Arousal",
       "Libido",
@@ -11569,7 +11569,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     relatedTerms: [
       "Optimal Sexual States",
-      "Hardware–Software Consonance",
+      "Hardware-Software Consonance",
       "Cognitive and Somatic Dissonance",
       "Arousal Window",
       "State Optimization",
