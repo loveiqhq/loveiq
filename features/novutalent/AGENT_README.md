@@ -31,10 +31,13 @@ A model or PDF failure never blocks a brief: the email goes without flags or wit
 
 **Keep in step with the site:** `ROLES` and the other choices in `server/ai.ts` mirror the form's
 buttons and dropdowns in the site's `public/start.html`, and `profile-pdf.ts` reads the answers by
-the form's question labels. Change both together. The privacy page's section 7 names Anthropic.
+the form's question labels. The PDF shows the direct hire price only while the way-of-working
+button's value is exactly "Full-time hire". Change both together. The privacy page's section 7
+names Anthropic.
 
 **Tests:** `__tests__/api/novutalent-jd.test.ts`, `__tests__/api/novutalent-brief.test.ts`,
-`__tests__/api/novutalent-profile-pdf.test.ts` (the PDF keeps every answer on its pages).
+`__tests__/api/novutalent-profile-pdf.test.ts` (the PDF keeps every answer on its pages, and
+prices a full-time hire as a direct hire).
 
 **Does NOT belong:** the brief email itself (`app/api/novutalent/brief/route.ts`) and the site's
 pages.

@@ -67,6 +67,12 @@ const INCLUDED = [
   "Weekly status, monthly report",
   "Billed monthly, cancellable monthly",
 ];
+/** A full-time hire's terms instead, as the homepage's direct hire card has them (Mark, 21 Dec 2026). */
+const DIRECT_HIRE = [
+  "You employ the specialist directly",
+  "A recruiting fee agreed before the search starts",
+  "Paid in instalments while they stay with you",
+];
 /** The form's working-style levers and the words at each end of their scale (step 5). */
 const LEVERS: Array<[string, string, string]> = [
   ["Interpersonal style", "Focused, works quietly", "Outgoing, energised by people"],
@@ -178,6 +184,8 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
   const way = a("Way of working")
     .replace("through us", "through novutalent")
     .replace("We run the work for you", "novutalent runs the work for you");
+  /** A full-time hire pays a one-off recruiting fee, not a monthly booking (Mark, 21 Dec 2026). */
+  const hire = a("Way of working") === "Full-time hire";
   const languages = [1, 2]
     .map((i) => {
       const lang = a(`Language ${i}`);
@@ -656,9 +664,22 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
   y -= GAP;
   h2("Price");
   {
+    const offer = hire
+      ? {
+          kind: "DIRECT HIRE",
+          amount: "2.5 monthly salaries",
+          note: "A one-off recruiting fee, paid in 2 instalments. Net, plus VAT.",
+          list: DIRECT_HIRE,
+        }
+      : {
+          kind: "MONTHLY BOOKING",
+          amount: price,
+          note: "All in: we only put forward people whose rate plus our service fee fits within this budget. Net, plus VAT.\nFinal monthly fee is set when you pick the person.",
+          list: INCLUDED,
+        };
     const half = (W - 15) / 2;
     const big: Style = { f: fonts.bold, size: 18, lead: 21, c: INK };
-    const priceLines = wrap([[price, big.f, INK]], big, half - 24);
+    const priceLines = wrap([[offer.amount, big.f, INK]], big, half - 24);
     if (priceLines.length > 3) {
       // Only a budget the form doesn't offer runs this long; the summary box shows all of it.
       const t = fit(
@@ -672,28 +693,18 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
       );
       priceLines.push([{ t, f: big.f, c: INK, w: width(t, big) }]);
     }
-    const note = wrap(
-      [
-        [
-          "All in: we only put forward people whose rate plus our service fee fits within this budget. Net, plus VAT.\nFinal monthly fee is set when you pick the person.",
-          SM.f,
-          SM.c,
-        ],
-      ],
-      SM,
-      half - 24
-    );
+    const note = wrap([[offer.note, SM.f, SM.c]], SM, half - 24);
     const boxH =
       10.5 + LBL.lead + 3 + priceLines.length * big.lead + 3 + note.length * SM.lead + 10.5;
-    const listH = INCLUDED.length * (VAL.lead + 2.25);
+    const listH = offer.list.length * (VAL.lead + 2.25);
     room(Math.max(boxH, listH));
     page.drawRectangle({ x: X0, y: y - boxH, width: half, height: boxH, color: hex("#eef1f8") });
     let by = y - 10.5;
-    by -= drawLines(wrap([["MONTHLY BOOKING", LBL.f, NAVY]], LBL, half - 24), LBL, X0 + 12, by) + 3;
+    by -= drawLines(wrap([[offer.kind, LBL.f, NAVY]], LBL, half - 24), LBL, X0 + 12, by) + 3;
     by -= drawLines(priceLines, big, X0 + 12, by) + 3;
     drawLines(note, SM, X0 + 12, by);
     let ly = y;
-    for (const item of INCLUDED) {
+    for (const item of offer.list) {
       text("•", VAL, X0 + half + 15, ly, 12);
       ly -= text(item, VAL, X0 + half + 27, ly, half - 12) + 2.25;
     }
@@ -702,7 +713,7 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
   h2("Your confirmation");
   room(VAL.lead * 2 + 13.5 + 30);
   y -= text(
-    "I confirm this profile brief and the maximum budget above. novutalent can start the search.",
+    `I confirm this profile brief and the ${hire ? "recruiting fee" : "maximum budget"} above. novutalent can start the search.`,
     VAL,
     X0,
     y,

@@ -3,6 +3,8 @@
  * pages: an answer taller than a page goes on at the top of the next one, under its question again
  * marked "(continued)", and no text is drawn past the margins. Until 19 Dec 2026 a long answer ran
  * off the bottom of the page. Each test reads the PDF back with pdf.js, the way a viewer draws it.
+ * Since 21 Dec 2026 a full-time hire's Price section shows the direct hire fee (Mark's decision),
+ * and every other way of working keeps the monthly booking.
  */
 import { describe, expect, it } from "vitest";
 import { getDocumentProxy } from "unpdf";
@@ -209,4 +211,59 @@ describe("profileBriefPdf keeps every answer on the page", () => {
     }
     expect(ms).toBeLessThan(5_000);
   });
+});
+
+describe("profileBriefPdf prices a full-time hire as a direct hire", () => {
+  /** All of a brief's text, in the order it is drawn, for one way of working. */
+  async function shown(way?: string) {
+    const brief = await read({
+      company: "Acme GmbH",
+      answers: [
+        A("Rough monthly budget per person", "€4,000 to €5,500"),
+        A("Budget approved", "Yes"),
+        ...(way ? [A("Way of working", way)] : []),
+      ],
+    });
+    return { ...brief, text: brief.texts.map((t) => t.s).join(" ") };
+  }
+
+  it("shows a full-time hire 2.5 monthly salaries, what that includes and the fee to confirm", async () => {
+    const hire = await shown("Full-time hire");
+    for (const copy of [
+      "DIRECT HIRE 2.5 monthly salaries A one-off recruiting fee, paid in 2 instalments. Net, plus VAT.",
+      "• You employ the specialist directly • A recruiting fee agreed before the search starts • Paid in instalments while they stay with you",
+      "I confirm this profile brief and the recruiting fee above. novutalent can start the search.",
+    ]) {
+      expect(hire.text).toContain(copy);
+    }
+    for (const gone of [
+      "MONTHLY BOOKING",
+      "Up to",
+      "All in",
+      "Billed monthly",
+      "maximum budget",
+      "fall away",
+    ]) {
+      expect(hire.text).not.toContain(gone);
+    }
+    expect(outside(hire.texts)).toEqual([]);
+    expect(overlaps(hire)).toEqual([]);
+  });
+
+  it.each(["Freelance, through us", "We run the work for you", "Not sure yet", undefined])(
+    "keeps the monthly booking for %s",
+    async (way) => {
+      const { text } = await shown(way);
+      for (const copy of [
+        "MONTHLY BOOKING Up to €5,500 a month All in: we only put forward people whose rate plus our service fee fits within this budget. Net, plus VAT. Final monthly fee is set when you pick the person.",
+        "• Contract, payments and support by us • A named backup for sickness and holidays • Weekly status, monthly report • Billed monthly, cancellable monthly",
+        "I confirm this profile brief and the maximum budget above. novutalent can start the search.",
+      ]) {
+        expect(text).toContain(copy);
+      }
+      for (const gone of ["DIRECT HIRE", "monthly salaries", "recruiting fee"]) {
+        expect(text).not.toContain(gone);
+      }
+    }
+  );
 });
