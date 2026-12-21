@@ -1,5 +1,6 @@
-import { useId, useState, type FC, type ReactNode } from "react";
+import { useState, type FC, type ReactNode } from "react";
 
+import { GUIDE_PRICE_CENTS } from "@features/guide-purchase/logic/journey";
 import { IconTile } from "@features/survey/ui/sheets/parts";
 
 import { nextStepAction } from "../actions";
@@ -10,14 +11,17 @@ import { nextStepCards, type CardIds, type NextStepCard } from "./nextStepCards"
 /** What a card's button asks for (ui/report/actions.ts does it unless a test passes `onAction`). */
 export type NextStepAction =
   | { kind: "guide"; guide: "BC" | "NP"; price: string }
-  | { kind: "soon"; key: "A" | "B"; on: boolean }
+  | { kind: "soon"; key: "A" | "B" | "NP"; on: boolean }
   | { kind: "explore" };
 
 type Text = (id?: string) => string;
 
-/** Our words, not the Text Library's: the library has no row for a guide that isn't ready. */
-const GUIDE_NOT_READY =
-  "Thanks. This guide is still being written. We’ll email you the day it’s ready.";
+/** One price everywhere, the guide's own (Mark, 21 Dec 2026, M1): the report shows what its page asks. */
+const GUIDE_PRICE = `€${(GUIDE_PRICE_CENTS / 100).toFixed(2)}`;
+/** Our words, not the Text Library's: the library has no rows for a guide that isn't ready (M2). */
+const COMING_SOON = "Coming soon";
+const NOTIFY = "Notify me when it’s ready";
+const NOTIFIED = "Thanks. This guide is still being written. We’ll email you the day it’s ready.";
 type Act = (a: NextStepAction) => void;
 
 const CARD =
@@ -80,121 +84,64 @@ const Points: FC<{ ids?: string[]; t: Text }> = ({ ids = [], t }) => (
  * "€1,99 If money is tight · €3,99 Most fair (preselected) · … · Your own amount": each price with
  * its note, the one chosen at first, and the last, with no price, the reader's own amount.
  */
-function parsePrices(row: string) {
-  return row.split(" · ").map((part) => {
-    const preselected = part.includes("(preselected)");
-    const text = part.replace("(preselected)", "").trim();
-    const m = /^(\S*\d\S*)\s+(.+)$/.exec(text);
-    return { price: m?.[1] ?? null, note: m?.[2] ?? text, preselected };
-  });
-}
-const OWN_AMOUNT = /^\d{1,4}([.,]\d{1,2})?$/;
-
-/** A guide (compact guide box, 15 Dec 2026): pay what is fair sits behind a button that opens the prices. */
+/**
+ * A guide (compact guide box, 15 Dec 2026). Body Confidence sells at its one price, straight to
+ * its checkout (M1). Novelty and Play isn't written yet: coming soon, with a "notify me" (M2).
+ */
 const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; act: Act }> = ({
   guide,
   ids,
   t,
   act,
 }) => {
-  const uid = useId();
-  const prices = parsePrices(t(ids.prices));
-  const currency = prices.find((p) => p.price)?.price?.replace(/[\d.,]/g, "") ?? "";
-  const [open, setOpen] = useState(false);
-  const [pick, setPick] = useState(() =>
-    Math.max(
-      0,
-      prices.findIndex((p) => p.preselected)
-    )
-  );
-  const [own, setOwn] = useState("");
-  const [asked, setAsked] = useState(false);
-  const chosen = prices[pick];
-  const price = chosen?.price ?? (own ? `${currency}${own}` : "");
+  const [notified, setNotified] = useState(false);
+  const soon = guide === "NP";
   return (
     <div className={CARD}>
       <span className="self-start rounded-full bg-[#f3ecff] px-2.5 py-1 text-[10px] font-extrabold uppercase leading-[14px] tracking-[1.2px] text-[#6b5b95]">
-        {t(ids.badge)}
+        {soon ? COMING_SOON : t(ids.badge)}
       </span>
       <h2 className={`${HEAD} text-[20px]`}>{t(ids.head)}</h2>
       <p className={TEXT}>{t(ids.text)}</p>
       <Points ids={ids.points} t={t} />
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={`${uid}-prices`}
-        onClick={() => setOpen(!open)}
-        className="mt-1 flex min-h-11 w-full items-center justify-center gap-2 rounded-full border-[1.5px] border-transparent px-5 py-2.5 text-[14.5px] font-extrabold text-[#3a2a55] focus-visible-ring [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box]"
-      >
-        {t(ids.open)}
-        <span className={`flex motion-safe:transition-transform ${open ? "rotate-180" : ""}`}>
-          <Svg size={14} stroke="#3a2a55" width={2.2}>
-            <path d="M6 9l6 6 6-6" />
-          </Svg>
-        </span>
-      </button>
-      <p className="text-center text-[12.5px] leading-[18px] text-[#6b6678]">{t(ids.priceText)}</p>
-      {open && (
-        <fieldset id={`${uid}-prices`} className="border-t border-[#efedf2] pt-3">
-          <legend className="float-left mb-3 w-full font-serif text-[16px] font-semibold leading-5 text-[#161021]">
-            {t(ids.priceHead)}
-          </legend>
-          <div className="clear-left grid grid-cols-2 gap-2">
-            {prices.map((p, i) => (
-              <label key={p.note} className="flex">
-                <input
-                  type="radio"
-                  name={`${uid}-price`}
-                  checked={i === pick}
-                  onChange={() => setPick(i)}
-                  className="peer sr-only"
-                />
-                <span className="flex min-h-14 flex-1 cursor-pointer flex-col justify-center rounded-[14px] border-[1.5px] border-[#e9e6ee] bg-white px-3 py-2 peer-checked:border-[#795fc8] peer-checked:bg-[#f7f3ff] peer-focus-visible:ring-2 peer-focus-visible:ring-[#795fc8]">
-                  {p.price && (
-                    <span className="text-[15px] font-extrabold leading-5 text-[#161021]">
-                      {p.price}
-                    </span>
-                  )}{" "}
-                  <span className="text-[12px] leading-4 text-[#3f3a4d]">{p.note}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-          {chosen && !chosen.price && (
-            <label className="mt-2 flex min-h-11 items-center gap-1.5 rounded-[14px] border-[1.5px] border-[#795fc8] px-3 text-[15px] font-bold text-[#161021] focus-within:ring-2 focus-within:ring-[#795fc8]">
-              <span aria-hidden>{currency}</span>
-              <input
-                inputMode="decimal"
-                autoComplete="off"
-                maxLength={7}
-                aria-label={chosen.note}
-                value={own}
-                onChange={(e) => setOwn(e.target.value.trim())}
-                className="min-w-0 flex-1 bg-transparent py-2 text-[16px] outline-none"
-              />
-            </label>
-          )}
+      {soon ? (
+        <>
           <button
             type="button"
-            disabled={!chosen?.price && !OWN_AMOUNT.test(own)}
+            aria-pressed={notified}
             onClick={() => {
-              act({ kind: "guide", guide, price });
-              setAsked(true);
+              act({ kind: "soon", key: "NP", on: !notified });
+              setNotified(!notified);
             }}
-            className={`${BUTTON} mt-3`}
+            className={`${BUTTON} mt-1`}
           >
-            {t(ids.button).replace("{price}", price).trim()}
+            {notified && (
+              <Svg size={14} stroke="#fff" width={3}>
+                {TICK}
+              </Svg>
+            )}
+            {NOTIFY}
           </button>
-          {/* The Novelty and Play guide isn't written yet: the press is kept (with the price) instead. */}
-          {asked && guide === "NP" && (
-            <p role="status" className="mt-2 text-center text-[13px] leading-[19px] text-[#3f3a4d]">
-              {GUIDE_NOT_READY}
+          {notified && (
+            <p role="status" className="text-center text-[13px] leading-[19px] text-[#3f3a4d]">
+              {NOTIFIED}
             </p>
           )}
-          <p className="mt-2 text-center text-[12px] leading-[17px] text-[#6b6678]">
-            {t(ids.foot)}
+        </>
+      ) : (
+        <>
+          <p className="mt-1 font-serif text-[22px] font-semibold leading-7 text-[#161021]">
+            {GUIDE_PRICE}
           </p>
-        </fieldset>
+          <button
+            type="button"
+            onClick={() => act({ kind: "guide", guide, price: GUIDE_PRICE })}
+            className={BUTTON}
+          >
+            {t(ids.button).replace("{price}", GUIDE_PRICE).trim()}
+          </button>
+          <p className="text-center text-[12px] leading-[17px] text-[#6b6678]">{t(ids.foot)}</p>
+        </>
       )}
     </div>
   );
