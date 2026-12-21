@@ -357,6 +357,8 @@ export async function runGiftUnopened(ctx: JourneyContext): Promise<StageCounts>
       `&select=id,survey_submission_id,initial_gift_sent_at,${READER_SELECT}&order=initial_gift_sent_at.asc&limit=${CANDIDATE_LIMIT}`
   );
   counts.candidates = rows.length;
+  // Yesterday in Berlin, as the price reminder reads it: a gift of that day went yesterday.
+  const yesterday = previousReportingDay(new Date(ctx.nowMs));
   await eachCandidate(ctx, counts, rows, async (row) => {
     const reader = readerOf(row);
     if (
@@ -372,7 +374,11 @@ export async function runGiftUnopened(ctx: JourneyContext): Promise<StageCounts>
       row,
       reader,
       link: EMAIL_LINKS.giftUnopened,
-      build: giftUnopenedEmail,
+      build: (p) =>
+        giftUnopenedEmail({
+          ...p,
+          openedYesterday: reportingDay(new Date(row.initial_gift_sent_at)) === yesterday,
+        }),
     });
   });
   return counts;

@@ -180,11 +180,11 @@ describe("the comparison (holdoutTable)", () => {
       "Email",
       "Goal",
       "Sent",
-      "Bought with it",
-      "Rate with it",
+      "Bought",
+      "Rate",
       "Kept back",
-      "Bought without it",
-      "Rate without it",
+      "Bought anyway",
+      "Rate anyway",
       "Result",
     ]);
     expect(rows.map((r) => [r.label, r.values[0]])).toEqual([
