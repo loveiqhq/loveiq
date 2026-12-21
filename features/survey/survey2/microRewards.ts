@@ -59,7 +59,7 @@ export const MICRO_REWARDS_REPLACE: SurveySheetId = "science";
 
 /**
  * How the statistics went, as the sheets' close event says it (`via`): Next again (keep_going),
- * their 4 seconds (timer), Previous, or the phone's Back.
+ * their seconds running out (timer, MICRO_REWARD_HOLD_MS), Previous, or the phone's Back.
  */
 export type EchoCloseVia = "keep_going" | "timer" | "previous" | "back";
 
@@ -173,8 +173,15 @@ export function echoBand(value: number): EchoBand {
   return value >= 5 ? "yes" : value === 4 ? "middle" : "no";
 }
 
-/** How long the statistics show before the survey moves on by itself (Mark's boards: 4 s). */
-export const MICRO_REWARD_HOLD_MS = 4000;
+/**
+ * How long the statistics show before the survey moves on by itself: 6 seconds for a card's
+ * sentence, 8 for bars, which have the most to read. The boards' 4 seconds were too short (sync,
+ * 21 Dec 2026: Marcus, above all on the bars); Mark then asked for "6 or 8 seconds".
+ */
+export const MICRO_REWARD_HOLD_MS: Readonly<Record<MicroReward["kind"], number>> = {
+  card: 6000,
+  bars: 8000,
+};
 /** Auto-advance's wait on an echo question whose echo is still to come (P3-plan: about 1 s). */
 export const MICRO_REWARD_AUTO_ADVANCE_MS = 1000;
 

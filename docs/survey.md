@@ -629,15 +629,20 @@ its switch is on.
   18 Dec 2026). Off production, `?rewards=on` or `?rewards=off` previews a half wherever
   `?details=` works.
   - **What the reader sees.** After the answer, Next turns the same screen into the statistic: the
-    answers lock and Next fills from left to right over 4 seconds, then the next question comes.
+    rest of the screen greys out in the sheets' grey, the statistic alone left bright (Mark and the
+    sync, 21 Dec 2026; `EchoSpotlight` in
+    [`MicroRewardEcho.tsx`](../features/survey/ui/MicroRewardEcho.tsx)), the answers lock and Next
+    fills from left to right, then the next question comes: after 6 seconds on a card, 8 on bars
+    (`MICRO_REWARD_HOLD_MS`; Mark's boards said 4, too short to read the bars).
+    Taps go through the grey, so Next, Previous and Pause work as on any question.
     Next pressed again moves on at once, but not in the statistic's first 0.4 seconds, when a press
     is a double tap's (`OPEN_GUARD_MS`, as on the sheets), and a key held down doesn't skip it.
     Previous and the phone's Back work as on any question. Screen readers hear the statistic, Echo
     B's shares included. With Auto-advance on, it waits 1 second (not 350 ms) before a statistic
-    still to come. Pause stops the 4 seconds; after Continue the statistic stays and Next moves on.
+    still to come. Pause stops its seconds; after Continue the statistic stays and Next moves on.
     Each shows once per run (`loveiq-survey-echoes`, keyed by the run's start), so going back and
     forward again, or a reload, shows the question without it; the staging jump menu forgets them,
-    as it does the sheets. Under reduced motion nothing moves and the 4 seconds still run.
+    as it does the sheets. Under reduced motion nothing moves and the seconds still run.
   - **The six** ([`microRewards.ts`](../features/survey/survey2/microRewards.ts), drawn by
     [`MicroRewardEcho.tsx`](../features/survey/ui/MicroRewardEcho.tsx)): on the scale questions
     11003, 01002 and 09013, a card under the answers, its words picked by the answer (5 to 7, 4, or
@@ -659,7 +664,7 @@ its switch is on.
     low desire or money, only on one-answer questions, and only after the answer.
   - **Measuring it.** Each statistic sends the sheets' events, `survey_sheet_shown` and
     `survey_sheet_closed`, as `microReward1` to `microReward6` (numbered as above, so an order
-    change never renumbers them), closed by Next (`keep_going`), by its 4 seconds (`timer`), by
+    change never renumbers them), closed by Next (`keep_going`), by its seconds (`timer`), by
     Previous or by the phone's Back, with how long it showed; `survey_sheet_event` keeps them too.
     Nothing is stamped on the submission: AP places a run by its session's draw inside the
     switch's window, and `micro_rewards_arm()` repeats the draw in SQL. A question's time includes
