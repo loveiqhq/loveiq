@@ -94,6 +94,8 @@ async function start(user: ReturnType<typeof userEvent.setup>) {
     />
   );
   await user.click(screen.getByRole("button", { name: /start/i }));
+  // Mark's short guide comes first (21 Dec, M5); these runs skip it.
+  await user.click(screen.getByRole("button", { name: /skip intro/i }));
   // The consent screen: two ticks, then "I agree", and the research line under the ticks
   // (Survey Spec v1.5, Flow step 1).
   expect(
@@ -202,6 +204,7 @@ describe("Libido Blueprint screens", () => {
       const user = userEvent.setup();
       render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
       await user.click(screen.getByRole("button", { name: /start/i }));
+      await user.click(screen.getByRole("button", { name: /skip intro/i }));
       for (const box of screen.getAllByRole("checkbox")) await user.click(box);
       await user.click(screen.getByRole("button", { name: "I agree" }));
       await screen.findByRole("button", { name: "Next" }, { timeout: 2000 });
@@ -236,6 +239,7 @@ describe("Libido Blueprint screens", () => {
     const user = userEvent.setup();
     render(<LibidoBlueprintSurvey items={AI_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
     await user.click(screen.getByRole("button", { name: "I agree" }));
     const box = await screen.findByRole("textbox", { name: AI_ITEMS[0]!.text }, { timeout: 2000 });
@@ -266,6 +270,7 @@ describe("Libido Blueprint screens", () => {
     const user = userEvent.setup();
     render(<LibidoBlueprintSurvey items={items} intros={{ sesii: "", sdi2: "" }} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
     await user.click(screen.getByRole("button", { name: "I agree" }));
     await user.click(await screen.findByRole("radio", { name: "Man" }, { timeout: 2000 }));
@@ -330,6 +335,7 @@ describe("Libido Blueprint screens", () => {
     const user = userEvent.setup();
     render(<LibidoBlueprintSurvey items={AI_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
     await user.click(screen.getByRole("button", { name: "I agree" }));
     expect(
@@ -366,6 +372,7 @@ const C7_ITEMS: Item[] = [
 /** Intro, consent and "I agree", for any items. */
 async function agree(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: /^start$/i }));
+  await user.click(screen.getByRole("button", { name: /skip intro/i }));
   for (const box of screen.getAllByRole("checkbox")) await user.click(box);
   await user.click(screen.getByRole("button", { name: "I agree" }));
   await screen.findByRole("button", { name: "Next" }, { timeout: 2000 });
@@ -442,6 +449,35 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     return consentAt;
   };
 
+  it("Start opens Mark's short guide: three cards, then the consent, counted under the survey's own name (M5)", async () => {
+    vi.mocked(track).mockClear();
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    expect(screen.getByText("Three rules to increase your report quality:")).toBeInTheDocument();
+    // The survey's own length, as its intro says.
+    expect(screen.getByText(/It takes about 10 minutes from start to finish/)).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: /continue/i })[0]!);
+    expect(await screen.findByText("Answer from the perspective of today")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: /continue/i })[0]!);
+    expect(await screen.findByText("Your Privacy Matters")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: /continue/i })[0]!);
+    expect(await screen.findByRole("button", { name: "I agree" })).toBeInTheDocument();
+    // Its own events, never the main survey's funnel.
+    for (const n of [1, 2, 3])
+      expect(track).toHaveBeenCalledWith(`libido_blueprint_guide_card_${n}`);
+  });
+
+  it("Skip intro goes straight to the consent, and says from which card", async () => {
+    vi.mocked(track).mockClear();
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    expect(screen.getByRole("button", { name: "I agree" })).toBeInTheDocument();
+    expect(track).toHaveBeenCalledWith("libido_blueprint_guide_skip", { card: 1 });
+  });
+
   it("Pause keeps the answers, the screen and the consent time, follows each move, and under 18 drops it", async () => {
     const user = userEvent.setup();
     await start(user);
@@ -500,12 +536,14 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     expect(screen.getByRole("textbox", { name: "How old are you?" })).toHaveValue("30");
   });
 
-  it("Start over drops the draft and begins again at the consent screen", async () => {
+  it("Start over drops the draft and begins a new run at the short guide", async () => {
     keep({ answers: { "T.G": "woman" }, at: "INT.A" });
     const user = userEvent.setup();
     render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
     await user.click(await screen.findByRole("button", { name: "Start over" }));
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(screen.getByText("Three rules to increase your report quality:")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
     expect(screen.getByRole("button", { name: "I agree" })).toBeInTheDocument();
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
     await user.click(screen.getByRole("button", { name: "I agree" }));
