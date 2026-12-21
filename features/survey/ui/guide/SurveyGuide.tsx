@@ -185,7 +185,9 @@ export const GuideScreen: FC<{
   onContinue: () => void;
   onBack: () => void;
   onSkip: () => void;
-}> = ({ cardIndex, minutes, onContinue, onBack, onSkip }) => {
+  /** Where the cards' events go (the Libido Blueprint sends its own); the main survey's funnel by default. */
+  ping?: (event: string) => void;
+}> = ({ cardIndex, minutes, onContinue, onBack, onSkip, ping }) => {
   const index = Math.min(Math.max(cardIndex, 0), GUIDE_CARD_COUNT - 1);
   const cards = guideCards(minutes);
   const card = cards[index]!;
@@ -197,6 +199,7 @@ export const GuideScreen: FC<{
       backEvent: index > 0 ? `guide_back_${number}` : null,
       onContinue,
       onBack,
+      ping,
     });
 
   return (

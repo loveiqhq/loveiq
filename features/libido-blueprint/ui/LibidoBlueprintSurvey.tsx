@@ -17,6 +17,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { SurveyQuestion } from "@/data/survey-data";
 import { track } from "@features/analytics/client";
 import ConsentScreen, { ConsentLink } from "@features/survey/ui/ConsentScreen";
+import { GuideScreen } from "@features/survey/ui/guide/SurveyGuide";
+import { GUIDE_CARD_COUNT } from "@features/survey/ui/guide/guideContent";
 import { GuidanceRow } from "@features/survey/ui/GuidancePanel";
 import SurveyControls from "@features/survey/ui/SurveyControls";
 import SurveyNav from "@features/survey/ui/SurveyNav";
@@ -93,7 +95,10 @@ type Screen =
   | { kind: "note"; source: AiItem; text: string }
   /** The last screen: name, email and the newsletter switch (Flow step 10). */
   | { kind: "details" };
-type Stage = "intro" | "consent" | "survey" | "paused" | "adults" | "sending" | "error";
+type Stage = "intro" | "guide" | "consent" | "survey" | "paused" | "adults" | "sending" | "error";
+
+/** How long the survey takes, as its intro and the short guide's first card say. */
+const SURVEY_MINUTES = 10;
 type OnAnswer = (value: Answers[string] | undefined, advance?: boolean) => void;
 type Notes = Partial<Record<AiItem, string>>;
 
@@ -296,6 +301,8 @@ export default function LibidoBlueprintSurvey({
   intros: { sesii: string; sdi2: string };
 }) {
   const [stage, setStage] = useState<Stage>("intro");
+  /** The short guide's card (Mark, 21 Dec 2026, M5: the Pre-Survey Wizard, the main survey's guide). */
+  const [guideCard, setGuideCard] = useState(0);
   /** When "I agree" was pressed: stored with the answers (L14). */
   const [consentAt, setConsentAt] = useState<string | null>(null);
   /** The kept draft "Continue" picks up once its reader has agreed again. */
@@ -587,14 +594,42 @@ export default function LibidoBlueprintSurvey({
     track("libido_blueprint_resume", { via: "draft", item: d.at });
   }
 
-  /** "Start over" on a kept draft: it goes, and a new run begins at the consent screen. */
+  /** A new run begins at the short guide, whichever button began it. */
+  function toGuide() {
+    setGuideCard(0);
+    setStage("guide");
+    window.scrollTo(0, 0);
+  }
+
+  function toConsent() {
+    setStage("consent");
+    window.scrollTo(0, 0);
+  }
+
+  /** "Start over" on a kept draft: it goes, and a new run begins at the short guide. */
   function startOver() {
     dropDraft();
     setDraft(null);
-    setStage("consent");
-    window.scrollTo(0, 0);
+    toGuide();
     track("libido_blueprint_start_over");
   }
+
+  if (stage === "guide")
+    return (
+      <GuideScreen
+        cardIndex={guideCard}
+        minutes={SURVEY_MINUTES}
+        onContinue={() =>
+          guideCard < GUIDE_CARD_COUNT - 1 ? setGuideCard(guideCard + 1) : toConsent()
+        }
+        onBack={() => setGuideCard(Math.max(0, guideCard - 1))}
+        onSkip={() => {
+          track("libido_blueprint_guide_skip", { card: guideCard + 1 });
+          toConsent();
+        }}
+        ping={(event) => track(`libido_blueprint_${event}`)}
+      />
+    );
 
   if (stage === "consent")
     return (
@@ -808,7 +843,7 @@ export default function LibidoBlueprintSurvey({
               What turns you on, what turns you off, and how much you want right now.
             </p>
             <ul className="flex flex-col gap-1.5 text-[15px] text-ap-muted">
-              <li>About 10 minutes</li>
+              <li>About {SURVEY_MINUTES} minutes</li>
               <li>For adults 18 and over</li>
             </ul>
             {draft ? (
@@ -837,14 +872,7 @@ export default function LibidoBlueprintSurvey({
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                className={cta}
-                onClick={() => {
-                  setStage("consent");
-                  window.scrollTo(0, 0);
-                }}
-              >
+              <button type="button" className={cta} onClick={toGuide}>
                 Start
                 <ArrowRight />
               </button>
