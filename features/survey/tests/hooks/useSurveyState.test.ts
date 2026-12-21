@@ -591,5 +591,17 @@ describe("useSurveyState", () => {
       });
       expect(replaces("b")).toBe(true);
     });
+
+    it("opens the questions on a new run when another tab saved the other version's since", () => {
+      // SurveyPage checks when the page opens; a tab still open on version A saves its run again
+      // while this tab's reader is on the intro, and the questions open after that.
+      ls.store[STORAGE_KEY] = run();
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", detailsVisit: "b", rewardsVisit: "on" })
+      );
+      expect(result.current.currentIndex).toBe(0);
+      expect(result.current.answers).toEqual({});
+      expect(result.current.detailsArm).toBe("b");
+    });
   });
 });
