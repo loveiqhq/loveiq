@@ -67,7 +67,7 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
     await expect(cardCta(page)).toContainText("Unlock for €4.50");
     await amount.fill("0,20");
     await expect(cardCta(page)).toContainText("Enter your amount");
-    await expect(card(page)).toContainText("Your own amount can be from €0.50 to €100.");
+    await expect(card(page)).toContainText("Your own amount can be €0, or from €0.50 to €100.");
     // Nothing to charge: the bar's button sends the reader to the field instead.
     await stickyCta(page).click();
     await expect(amount).toBeFocused();
@@ -82,7 +82,7 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
     await amount.fill("0");
     await expect(cardCta(page)).toContainText("Get my result for free");
     await expect(stickyCta(page)).toContainText("Get my result for free");
-    await expect(card(page)).not.toContainText("Your own amount can be from");
+    await expect(card(page)).not.toContainText("Your own amount can be");
 
     await cardCta(page).click();
     const sheet = zeroSheet(page);

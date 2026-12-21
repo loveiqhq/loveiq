@@ -260,6 +260,10 @@ boards win.
   the four tiles, over the button; the own amount's field gives it to a screen reader as its
   description, after the range while that shows. The same hotfix put the dashes in the own
   amount's box, which read "€ 0.00" until then.
+- **The range names €0 first (both halves, Eman, 21 Dec 2026):** an own amount below EUR 0.50 or
+  over EUR 100 shows "Your own amount can be €0, or from €0.50 to €100." in red over that grey
+  line, where it read "Your own amount can be from €0.50 to €100." until then, so it no longer
+  reads as refusing the €0 the line under it allows.
 - **Trustpilot under the price card (both halves):** the exit page's badge
   (`features/report/ui/gate/TrustpilotBadge.tsx`), with the same rule: the site's switch on and
   both numbers configured.
