@@ -4187,7 +4187,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Metric & Measurement",
     category: "sensitive",
     definition:
-      "The degree to which a person’s fantasies align with what they actually want (and is ethical) to do in real life.",
+      "The degree to which a person’s fantasies align with what they actually want to do, and could ethically do, in real life.",
     extendedNotes:
       "Low congruence is normal: many fantasies are symbolic, taboo, or narrative-driven without being desired in practice. High congruence can support exploration when consent, safety, and boundaries are clear. Being aroused by a fantasy is not a plan to act on it, so there is no need for shame.",
     examples: [
@@ -4223,7 +4223,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "fantasy-kink-exploration",
       "metric-measurement",
     ],
-    updated: "2026-12-20",
+    updated: "2026-12-21",
   },
   {
     id: 109,
@@ -8512,7 +8512,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     ],
     reality: [
       "No single chemical turns desire on or off. Serotonin is one factor among many, alongside stress, sleep, health, hormones and the state of your relationship.",
-      "The opposite can happen. Antidepressants that boost serotonin can lower desire or delay orgasm for some people; if you notice this, talk to whoever prescribed them.",
+      "The opposite can happen. Antidepressants that boost serotonin can lower desire or delay orgasm for some people. If you notice this, talk to whoever prescribed them before you stop or change anything.",
       "Stress, tiredness, pain, life changes and relationship tension can shift libido too. If a change worries you, a doctor can help look at the whole picture.",
       "Chemistry and connection work together. Feeling safe, respected and close to your partner still shapes how much you want sex, whatever your brain chemistry is doing.",
     ],
@@ -8523,7 +8523,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Energy Level",
     ],
     tags: ["wellbeing", "satisfaction", "pleasure-sexual-wellbeing", "data-research-method"],
-    updated: "2026-12-20",
+    updated: "2026-12-21",
   },
   {
     id: 226,
@@ -9109,8 +9109,8 @@ export const glossaryTerms: GlossaryTerm[] = [
     extendedNotes:
       "Sexual stages are meant to be temporary and compassionate, reflecting energy, safety, stress, and relationship context rather than “progress level.” Someone in a repair stage might focus on feeling close again, while someone exploring might focus on clear limits and checking in. No stage is better than another, and each person’s values about privacy and sex deserve respect.",
     examples: [
-      "A person in a high-stress season shows “Recharging / Pausing”",
-      "After conflict, a couple shows “Repairing / Reconnecting”",
+      "Someone in a high-stress season is in a “Recharging / Pausing” stage",
+      "After a conflict, a couple is in a “Repairing / Reconnecting” stage",
       "Someone with settled routines who talks about sex with ease is in a “Grounded / Integrated” stage",
     ],
     domain: "Relationship Dynamics & Intimacy",
@@ -9134,7 +9134,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Grounded / Integrated",
     ],
     tags: ["context-aware", "relationship-dynamics-intimacy", "framework-model"],
-    updated: "2026-12-20",
+    updated: "2026-12-21",
   },
   {
     id: 241,
@@ -10349,7 +10349,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     examples: [
       "A partner frequently seeks verbal reassurance after minor disagreements",
       "After a big presentation, one partner wants to hear “you did great”; the other prefers no fuss",
-      "Communication insights show increased validation-seeking during periods of stress",
+      "In a stressful month, one partner asks “Are we okay?” more often than usual",
     ],
     domain: "Emotional & Attachment Patterns",
     sensitivityLevel: "General",
@@ -10377,7 +10377,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "emotional-attachment-patterns",
       "trait-disposition",
     ],
-    updated: "2026-12-20",
+    updated: "2026-12-21",
   },
   {
     id: 274,
