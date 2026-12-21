@@ -37,6 +37,7 @@ import { scheduleAfterResponse } from "@shared/http/after-response";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
+import { escapeSlack, notifySlack } from "@shared/observability/slack";
 
 export const dynamic = "force-dynamic";
 
@@ -115,6 +116,17 @@ export async function POST(request: Request) {
       stateOfDesire: parsed.data.stateOfDesire === true,
     });
     const reportPath = `/libido-blueprint/report/${token}`;
+    // State of Desire (Mark, 21 Dec 2026, M3): he sends the 5€ code by hand, so each tick posts one
+    // line where the main survey's ticks show, with the address to send it to.
+    if (parsed.data.stateOfDesire === true) {
+      scheduleAfterResponse("libido-blueprint-state-of-desire", () =>
+        notifySlack({
+          channel: "survey",
+          kind: "libido_state_of_desire",
+          text: `:gift: Libido Blueprint · State of Desire ticked: send the 5€ code to ${escapeSlack(contact.email.toLowerCase())}`,
+        })
+      );
+    }
     // The link by email, once the reader has their answer (off unless LIBIDO_BLUEPRINT_EMAILS).
     scheduleAfterResponse("libido-blueprint-report-ready-email", async () => {
       // At most 3 a day to one address, whatever the IP: the address isn't verified.

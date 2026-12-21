@@ -14,9 +14,14 @@ vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@features/admin/server/supabase", () => ({ supabaseFetch: vi.fn() }));
+vi.mock("@shared/observability/slack", () => ({
+  notifySlack: vi.fn().mockResolvedValue(undefined),
+  escapeSlack: (s: string) => s.replace(/[<>&]/g, ""),
+}));
 
 import { createHash } from "node:crypto";
 
+import { notifySlack } from "@shared/observability/slack";
 import { POST } from "@/app/api/libido-blueprint/route";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { DESIRE_SHEET_COPY_VERSION } from "@features/survey/surveySheetsCopy";
@@ -210,6 +215,22 @@ describe("POST /api/libido-blueprint", () => {
       expect(sent("libido_blueprint_contact")).not.toHaveProperty("state_of_desire_opt_in_at");
       expect(sent("libido_blueprint_contact")).not.toHaveProperty("state_of_desire_opt_in_version");
     }
+  });
+
+  it("posts one Slack line per tick, with the address to send the code to (Mark, 21 Dec, M3)", async () => {
+    vi.mocked(notifySlack).mockClear();
+    await post({ answers: MIA, consent: true, consentAt: consentAt(), stateOfDesire: true });
+    await vi.waitFor(() => expect(notifySlack).toHaveBeenCalledTimes(1));
+    const line = vi.mocked(notifySlack).mock.calls[0]![0];
+    expect(line).toMatchObject({ channel: "survey", kind: "libido_state_of_desire" });
+    expect(line.text).toContain("State of Desire");
+    expect(line.text).toContain("mia@example.com");
+
+    // No tick, no line.
+    vi.mocked(notifySlack).mockClear();
+    await post({ answers: MIA, consent: true, consentAt: consentAt() });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(notifySlack).not.toHaveBeenCalled();
   });
 
   it("ties a retake to the earlier report of the same email", async () => {
