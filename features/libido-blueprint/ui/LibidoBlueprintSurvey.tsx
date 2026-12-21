@@ -57,6 +57,8 @@ import {
   ReportMapSheet,
   ResearchSheet,
   SHEET_AFTER,
+  TrustpilotSheet,
+  trustpilotSheetReady,
   type LibidoSheetId,
 } from "./LibidoSheets";
 
@@ -488,7 +490,12 @@ export default function LibidoBlueprintSurvey({
         track("libido_blueprint_follow_up", { item: source, outcome: got?.kind ?? "none" });
       }
       const opens = SHEET_AFTER[cur.item.id];
-      if (opens && !seenSheets.current.has(opens)) {
+      // The review opens only where the main survey's would: Trustpilot on, and its numbers set.
+      if (
+        opens &&
+        !seenSheets.current.has(opens) &&
+        (opens !== "review" || trustpilotSheetReady())
+      ) {
         seenSheets.current.add(opens);
         setSheet(opens);
         track("libido_blueprint_sheet", { sheet: opens, action: "open" });
@@ -810,6 +817,11 @@ export default function LibidoBlueprintSurvey({
             </div>
           </section>
         </div>
+        <TrustpilotSheet
+          open={sheet === "review"}
+          onKeepGoing={() => closeSheet("review", "keep_going")}
+          onDismiss={(via) => closeSheet("review", via)}
+        />
         <ResearchSheet open={sheet === "research"} onClose={(via) => closeSheet("research", via)} />
         <ExpertSheet open={sheet === "expert"} onClose={(via) => closeSheet("expert", via)} />
         <DesireSheet
