@@ -198,8 +198,10 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
             <span className="iug-choose__euro" aria-hidden="true">
               €
             </span>
-            {/* The board's caret, while the tile is free and its field empty: it takes typing. */}
-            {custom || typed ? null : <span className="iug-choose__caret" aria-hidden="true" />}
+            {/* The board's caret while the box is empty, picked or not: it says the box takes
+                typing, in place of the browser's own until the first key (Marcus, 21 Dec 2026: it
+                went as the tile was picked, so nothing said to type). */}
+            {typed ? null : <span className="iug-choose__caret" aria-hidden="true" />}
             <input
               ref={amountRef}
               type="text"
