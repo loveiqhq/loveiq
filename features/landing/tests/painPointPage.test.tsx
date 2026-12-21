@@ -218,7 +218,7 @@ describe("pain-point page — trust band and the three steps", () => {
       .map((li) => li.textContent?.replace(/\s+/g, " ").trim());
     expect(steps).toEqual([
       "1Answer 62 questionsAnonymous, no account needed.",
-      "2Unlock your archetype€1.99, with your core motivation.",
+      "2Unlock your archetypeYou choose what you pay. Your core motivation comes with it.",
       "3Go deeper17 chapters with practices. 14-day money-back guarantee.",
     ]);
     // On today's EUR 1.99 page the Core Archetype is what EUR 1.99 opens: no step may put it

@@ -13,6 +13,7 @@ import { EMAIL_QUESTION_TEST_END } from "@shared/experiments/emailQuestionArm";
 import {
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
+  LANDING_TEST_LAST_DAY,
   LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 import { reportingDay } from "@shared/time/reporting-day";
@@ -289,8 +290,21 @@ describe("Traffic page builder", () => {
     });
     const c = p.experiments.arms.filter((a) => a.test === "Pain-point page C vs. video page");
     expect(c.map((a) => [a.arm, a.control, a.visitors, a.note, a.ended ?? false])).toEqual([
-      ["Video page (V3)", true, 30, "#12 · Running since 27 Nov 2026", false],
-      ["Pain-point page C (V4 C)", false, 35, "#12 · Running since 27 Nov 2026", false],
+      // Ended on 20 Dec 2026 with the new page kept: read over its own days, as #6 is.
+      [
+        "Video page (V3)",
+        true,
+        30,
+        "#12 · Ended 20 Dec 2026: the new pain-point page stayed, not a proven result",
+        true,
+      ],
+      [
+        "Pain-point page C (V4 C)",
+        false,
+        35,
+        "#12 · Ended 20 Dec 2026: the new pain-point page stayed, not a proven result",
+        true,
+      ],
     ]);
     // B's test (#10) ended before these days, the others long before: a range that misses a
     // test doesn't list it.
@@ -448,7 +462,7 @@ describe("Traffic page builder", () => {
     expect(flat("traffic.lift")).toContain(`CASE WHEN test IN (${landing}) THEN visitors`);
     // And each test's rows name its own versions: C's variant is pain_point_c, not B's value.
     expect(flat("traffic.lift")).toContain(
-      `('Pain-point page C vs. video page', 'video', true, DATE '${LANDING_TEST_START_DAY}', NULL::date), ('Pain-point page C vs. video page', 'pain_point_c', false,`
+      `('Pain-point page C vs. video page', 'video', true, DATE '${LANDING_TEST_START_DAY}', DATE '${LANDING_TEST_LAST_DAY}'), ('Pain-point page C vs. video page', 'pain_point_c', false,`
     );
     expect(flat("traffic.lift")).toContain(
       `('Pain-point page vs. video page', 'pain_point', false, DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}')`

@@ -387,7 +387,7 @@ describe("the Traffic builder, as the design reads", () => {
     });
     const notes = [...new Set(all.experiments.arms.map((a) => `${a.test}: ${a.note}`))];
     expect(notes).toEqual([
-      "Pain-point page C vs. video page: #12 · Running since 27 Nov 2026",
+      "Pain-point page C vs. video page: #12 · Ended 20 Dec 2026: the new pain-point page stayed, not a proven result",
       "Pain-point page vs. video page: #10 · Paused 26 Nov 2026, not called: version C took its half",
       "Video page vs. question card: #6 · Ended 11 Nov 2026: the video page stayed, not a proven result",
       "Pricing 3.0: #5 · Ended 27 Oct 2026 without a winner",

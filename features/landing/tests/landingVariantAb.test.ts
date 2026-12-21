@@ -5,31 +5,30 @@ import { reportingDay } from "@shared/time/reporting-day";
 import {
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
+  LANDING_TEST_LAST_DAY,
   LANDING_TEST_START_AT,
   LANDING_TEST_START_DAY,
   LANDING_VARIANT_ARMS,
   LANDING_VARIANT_COOKIE,
   LANDING_VARIANT_EXPERIMENT,
   isLandingVariant,
-  isLiveLandingArm,
   normalizeLandingVariant,
 } from "@shared/experiments/landingVariant";
 
 /**
  * Round 4 of the landing A/B: today's video page (`video`, the control kept at the
  * 10.11 sync) against Marcus's new pain-point page, since the 24.11 sync its version C
- * (`pain_point_c`) in place of B (`pain_point`). The pieces live in
+ * (`pain_point_c`) in place of B (`pain_point`). It ended on 21 Dec 2026 with the new page
+ * for every visitor (the proxy's own tests pin that). The pieces live in
  * several files and a broken link in any one of them loses the test's data without
  * breaking the page — so they are pinned here rather than left to a read-through.
  */
 describe("landing A/B — the two arms", () => {
-  it("serves exactly round 4's two arms; earlier rounds' values stay valid but unassigned", () => {
-    // Since the 24 Nov 2026 sync: the video page against the pain-point page's version C.
+  it("keeps round 4's two arms in reading order; every round's values stay valid", () => {
+    // The video page against the pain-point page's version C, as its readouts name them.
     expect([...LANDING_VARIANT_ARMS]).toEqual(["video", "pain_point_c"]);
-    for (const arm of LANDING_VARIANT_ARMS) expect(isLiveLandingArm(arm)).toBe(true);
-    // Stored rows carry these, so they must still parse; none is assigned any more.
-    // Round 3's two arms are here too, and B, paused for C: a returning visitor holding one
-    // is re-rolled.
+    // Stored rows carry these, so they must still parse. Round 3's two arms are here too,
+    // and B, paused for C.
     for (const old of [
       "control",
       "white",
@@ -39,11 +38,9 @@ describe("landing A/B — the two arms", () => {
       "pain_point",
     ]) {
       expect(isLandingVariant(old)).toBe(true);
-      expect(isLiveLandingArm(old)).toBe(false);
       expect(LANDING_VARIANT_ARMS).not.toContain(old);
     }
     expect(isLandingVariant("purple")).toBe(false);
-    expect(isLiveLandingArm("purple")).toBe(false);
   });
 
   it("defaults an absent or unknown value to a page outside the test, never to either arm", () => {
@@ -51,7 +48,7 @@ describe("landing A/B — the two arms", () => {
     // (checkout-session's Stripe metadata) is credited to neither side.
     expect(normalizeLandingVariant(null)).toBe("white");
     expect(normalizeLandingVariant("nonsense")).toBe("white");
-    expect(isLiveLandingArm(normalizeLandingVariant(null))).toBe(false);
+    expect(LANDING_VARIANT_ARMS).not.toContain(normalizeLandingVariant(null));
     expect(normalizeLandingVariant("pain_point")).toBe("pain_point");
     expect(normalizeLandingVariant("pain_point_c")).toBe("pain_point_c");
     expect(normalizeLandingVariant("video")).toBe("video");
@@ -77,6 +74,13 @@ describe("landing A/B — the two arms", () => {
     const twoAfterB = new Date(`${LANDING_PAIN_POINT_LAST_DAY}T12:00:00Z`);
     twoAfterB.setUTCDate(twoAfterB.getUTCDate() + 2);
     expect(twoAfterB.toISOString().slice(0, 10)).toBe(LANDING_TEST_START_DAY);
+  });
+
+  it("ends A against C on the last whole day before every visitor got C", () => {
+    // Set for the release on Mon 21 Dec 2026: that day is part test, part everyone on C, so
+    // the test's last day is Sun 20 Dec.
+    expect(LANDING_TEST_LAST_DAY).toBe("2026-12-20");
+    expect(LANDING_TEST_LAST_DAY > LANDING_TEST_START_DAY).toBe(true);
   });
 
   it("renders one arm per variant, chosen from the proxy's header", () => {

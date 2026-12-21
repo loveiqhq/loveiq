@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExperimentAxis } from "@features/attribution/server/labels";
 
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -56,6 +57,15 @@ const mockSupabaseFetch = vi.fn(async (path: string, init?: { method?: string; b
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: (path: string, init?: { method?: string; body?: string }) =>
     mockSupabaseFetch(path, init),
+}));
+/**
+ * The splits being randomised. Production's list is empty since the landing test ended on
+ * 21 Dec 2026 (pinned below); a test of a split running with nothing registered puts one in.
+ */
+const liveAxes = vi.hoisted(() => [] as ExperimentAxis[]);
+vi.mock("@features/admin/server/experiment-readouts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/admin/server/experiment-readouts")>()),
+  LIVE_AXES: liveAxes,
 }));
 vi.mock("@features/brain/server/people", () => {
   const eman = { canonical: "Eman Cickusic", kind: "person" };
@@ -132,11 +142,13 @@ beforeEach(() => {
   calls.length = 0;
   rows = [];
   upsertStatus = 200;
+  liveAxes.length = 0;
 });
 afterEach(() => mockSupabaseFetch.mockClear());
 
 describe("experiments: the registry, read", () => {
   it("times an unregistered landing test's pace from its start, as /admin counts it", async () => {
+    liveAxes.push("landing");
     // 70 readers per arm before the current comparison's start (version C's, 27 Nov) and 70
     // after, as in round 3's restart case (14 Oct), so the pace reads as it did then.
     const at = (day: string, arm: string, i: number) => ({
@@ -165,7 +177,22 @@ describe("experiments: the registry, read", () => {
     expect(text).not.toContain("At 5.9 a day per arm");
   });
 
-  it("names the landing test as running unregistered, lists the tests that ended before the registry, and how to start one", async () => {
+  it("says no test is randomised once the landing test has ended, and reads nothing live", async () => {
+    // Round 4 ended on 21 Dec 2026 with the new pain-point page for every visitor.
+    const real = await vi.importActual<typeof import("@features/admin/server/experiment-readouts")>(
+      "@features/admin/server/experiment-readouts"
+    );
+    expect(real.LIVE_AXES).toEqual([]);
+    const load = vi.fn(async () => nobody());
+    const text = await listExperiments(NOW, load);
+    expect(text).toContain("RUNNING NOW\n- None. No test is being randomised right now.");
+    expect(text).not.toContain("being randomised with no hypothesis");
+    // No live split's last 30 days are read (the finished tests' own days still are).
+    expect(load).not.toHaveBeenCalledWith("2026-08-27T00:00:00Z");
+  });
+
+  it("names a landing test running unregistered, lists the tests that ended before the registry, and how to start one", async () => {
+    liveAxes.push("landing");
     const load = vi.fn(async () => nobody());
     const text = await listExperiments(NOW, load);
     // The landing split is randomised with nothing registered against it, so it is named.
@@ -255,9 +282,8 @@ describe("experiments: the registry, read", () => {
     // From its first day's Berlin midnight to its decision date's end, never to today.
     expect(load).toHaveBeenCalledWith("2026-11-17T23:00:00.000Z", "2026-11-26T23:00:00.000Z");
     expect(load).not.toHaveBeenCalledWith("2026-11-17T23:00:00.000Z");
-    expect(text).toContain(
-      "RUNNING NOW\n- Landing page design: being randomised with no hypothesis"
-    );
+    // Nothing runs: the landing test ended on 21 Dec 2026.
+    expect(text).toContain("RUNNING NOW\n- None. No test is being randomised right now.");
     expect(text).toMatch(
       /\n\nPAUSED\n- #10 Pain-point page vs video page \(paused, Landing page design, 2026-11-18 to 2026-11-26\)/
     );
