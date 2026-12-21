@@ -11,6 +11,7 @@ import {
   SURVEY_CONSENT_KEY,
   SURVEY_STEP_KEY,
   __resetSurveyConsentForTests,
+  clearPersistedSurveyState,
   saveLandingPrefill,
 } from "@features/survey/ui/hooks/surveyStorage";
 import { COMPLETED_REPORT_KEY } from "@features/survey/ui/hooks/surveySession";
@@ -232,6 +233,26 @@ describe("SurveyPage", () => {
 
       expect(sessionStorage.getItem(COMPLETED_REPORT_KEY)).toBe("rpt_just_finished");
       expect(sessionStorage.getItem("loveiq-survey-session")).toBe("just-finished");
+    });
+
+    it("keeps a run it just submitted when the step back onto its questions comes after the submit", async () => {
+      // Staging, 21 Dec: finishing steps the browser back onto the questions' first entry
+      // (SurveyEngine), and the submit came back first. Its cleanup drops the run's consent, so
+      // that pop, step 6 to step 6, opened the consent screen over the processing screen, and
+      // its I agree forgot the report just made: "Haven't taken the test yet?".
+      localStorage.setItem(ANSWERS_STORAGE_KEY, JSON.stringify({ answers: { q1: "a" } }));
+      render(<SurveyPage />);
+      await screen.findByTestId("survey-engine");
+      sessionStorage.setItem(COMPLETED_REPORT_KEY, "rpt_just_finished");
+      clearPersistedSurveyState({ clearPendingCompletion: true, clearSurveySession: false });
+
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate", { state: { surveyStep: 6 } }));
+      });
+
+      expect(screen.getByTestId("survey-engine")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /i agree/i })).not.toBeInTheDocument();
+      expect(sessionStorage.getItem(COMPLETED_REPORT_KEY)).toBe("rpt_just_finished");
     });
 
     it("starts a new submission when a landing answer opens the survey after finishing", async () => {

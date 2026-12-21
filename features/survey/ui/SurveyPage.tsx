@@ -1145,8 +1145,11 @@ const SurveyPage: FC<SurveyPageProps> = ({
       isPopStateNav.current = true;
       const prevStep = e.state?.surveyStep;
       const saved = prevStep !== undefined ? prevStep : 0;
-      // Never onto the questions without consent for this run (see loadInitialStep).
-      const next = saved === TOTAL_STEPS + 2 && !hasSurveyConsent() ? TOTAL_STEPS + 1 : saved;
+      // Never onto the questions without consent for this run (see loadInitialStep). A pop from
+      // the questions to one of their own entries arrives nowhere new: it is the engine's, as is
+      // its step back after a submit, whose cleanup may already have dropped the consent.
+      const onto = saved === TOTAL_STEPS + 2 && stepRef.current !== TOTAL_STEPS + 2;
+      const next = onto && !hasSurveyConsent() ? TOTAL_STEPS + 1 : saved;
       // The browser's Back from a slide or the consent (the only Back slide 1 and it have).
       const from = stepRef.current;
       if (next < from && from >= 1 && from <= TOTAL_STEPS + 1) {
