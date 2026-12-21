@@ -602,3 +602,46 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     }
   });
 });
+
+describe("Libido Blueprint: LoveIQ's reviews after About you (Mark, 21 Dec, M4)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  // The real About you questions that end it for a single person, then any question.
+  const REVIEW_ITEMS: Item[] = [
+    SURVEY.find((i) => i.id === "INT.S")!,
+    SURVEY.find((i) => i.id === "INT.P")!,
+    ITEMS[3]!,
+  ];
+  const run = async (user: ReturnType<typeof userEvent.setup>) => {
+    render(<LibidoBlueprintSurvey items={REVIEW_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    // Not in a relationship, then no regular partner: the last About you question for them.
+    await user.click(await screen.findByRole("radio", { name: /^no$/i }));
+    await user.click(screen.getByRole("button", { name: /^next/i }));
+    await user.click(await screen.findByRole("radio", { name: /^no$/i }));
+    await user.click(screen.getByRole("button", { name: /^next/i }));
+  };
+
+  it("opens LoveIQ's TrustScore and review once the About you questions are done", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TRUSTPILOT_ENABLED", "true");
+    vi.stubEnv("NEXT_PUBLIC_TRUSTPILOT_SCORE", "4.4");
+    vi.stubEnv("NEXT_PUBLIC_TRUSTPILOT_REVIEW_COUNT", "12");
+    const user = userEvent.setup();
+    await run(user);
+    expect(
+      await screen.findByText(/Very interesting report, and personalised/)
+    ).toBeInTheDocument();
+    expect(track).toHaveBeenCalledWith("libido_blueprint_sheet", {
+      sheet: "review",
+      action: "open",
+    });
+  });
+
+  it("shows nothing while LoveIQ's Trustpilot switch is off, as the main survey does", async () => {
+    const user = userEvent.setup();
+    await run(user);
+    expect(screen.queryByText(/Very interesting report/)).not.toBeInTheDocument();
+  });
+});

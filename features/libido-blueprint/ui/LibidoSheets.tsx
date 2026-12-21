@@ -9,8 +9,9 @@
  * And the report map right before the details screen (Flow 9b, board RW-SC-6), and the State of
  * Desire offer after C7 (board RW-SC-4): the main survey's own sheet, whose board this one copies,
  * with its true numbers (2,369 participants, where the board says +2.500). Its tick is consent to an
- * email with a 5€ off code: it goes with the answers and is kept with the details. Not built yet, on
- * purpose: the review (its Trustpilot words are still placeholders on the canvas).
+ * email with a 5€ off code: it goes with the answers and is kept with the details. And the review
+ * right after the About you questions (board RW-SC-2): LoveIQ's own Trustpilot sheet, its TrustScore
+ * and one real review, as Mark chose on 21 Dec 2026 (M4), shown when the main survey's would be.
  */
 import Image from "next/image";
 import { useId, useRef, type FC, type ReactNode, type RefObject } from "react";
@@ -21,16 +22,23 @@ import SurveySheetShell, {
   type SheetDismissVia,
 } from "@features/survey/ui/sheets/SurveySheetShell";
 
-export { DesireSheet } from "@features/survey/ui/sheets/InfoSheets";
+export {
+  DesireSheet,
+  TrustpilotSheet,
+  trustpilotSheetReady,
+} from "@features/survey/ui/sheets/InfoSheets";
 
-export type LibidoSheetId = "research" | "expert" | "desire" | "reportmap";
+export type LibidoSheetId = "review" | "research" | "expert" | "desire" | "reportmap";
 
 /**
- * Which sheet opens as a person moves on from a question: after B1.2, after C.3 (so before C.4),
+ * Which sheet opens as a person moves on from a question: after the last About you question (INT.R
+ * for someone in a relationship, INT.P for someone not), after B1.2, after C.3 (so before C.4),
  * after C7 (the body-worry question), and after END.3, the last closing question (so right before
  * the details screen).
  */
 export const SHEET_AFTER: Readonly<Record<string, LibidoSheetId>> = {
+  "INT.R": "review",
+  "INT.P": "review",
   "B1.2": "research",
   "C.3": "expert",
   C7: "desire",
