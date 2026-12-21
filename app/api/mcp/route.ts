@@ -2195,7 +2195,7 @@ export const TOOLS = [
         query: {
           type: "string",
           description:
-            "One HogQL SELECT. For example, each landing arm's visitors and how many of them " +
+            "One HogQL SELECT. For example, each landing arm's visitors in the test's days and how many of them " +
             "played the video, our own tests left out: SELECT properties.variant AS arm, " +
             "count(DISTINCT person_id) AS visitors, count(DISTINCT if(person_id IN (SELECT " +
             "person_id FROM events WHERE event = 'hero_video_play' AND properties.$host = " +
@@ -2204,7 +2204,8 @@ export const TOOLS = [
             `'experiment_exposure' AND properties.experiment = '${LANDING_VARIANT_EXPERIMENT}' AND ` +
             "properties.variant IN ('video', 'pain_point_c') AND " +
             `properties.$host = 'www.loveiq.org' AND timestamp >= toDateTime('${LANDING_TEST_START_DAY} ` +
-            "00:00:00') AND person_id NOT IN (SELECT person_id FROM events WHERE timestamp >= " +
+            `00:00:00') AND timestamp < toDateTime('${LANDING_TEST_LAST_DAY} 00:00:00') + ` +
+            "INTERVAL 1 DAY AND person_id NOT IN (SELECT person_id FROM events WHERE timestamp >= " +
             `toDateTime('${LANDING_TEST_START_DAY} 00:00:00') AND (match(toString(properties.$current_url), ` +
             "'[?&]variant=') OR toString(person.properties.email) LIKE '%@loveiq.org')) " +
             "GROUP BY arm",
