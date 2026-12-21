@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import type { SurveyAnswerValue } from "@features/survey/server/types";
 import {
   beginsNow,
+  hasProgress,
   QUESTION_ORDER_WINNER,
   resolveDraftQuestionOrderArm,
   resolveQuestionOrderOverride,
@@ -11,11 +12,13 @@ import {
   type QuestionOrderArm,
 } from "@shared/experiments/questionOrderArm";
 import {
+  isDetailsQuestionsArm,
   resolveDetailsQuestionsArm,
   type DetailsQuestionsArm,
   type DetailsQuestionsVisit,
 } from "@shared/experiments/detailsQuestionsArm";
 import {
+  isMicroRewardsArm,
   resolveMicroRewardsArm,
   type MicroRewardsArm,
   type MicroRewardsVisit,
@@ -145,6 +148,31 @@ function armsFor(draft: Draft, freshArm: QuestionOrderArm, visits: Visits) {
  */
 export function runOrderArm(freshArm: QuestionOrderArm): QuestionOrderArm {
   return orderArmFor(loadDraft(), freshArm);
+}
+
+/**
+ * Whether this page's preview link names another version of the survey than the run open on this
+ * device was asked: another order (`?order=`), another version of the last questions (`?details=`)
+ * or the other micro-rewards half (`?rewards=`). A draft resumes at its saved position, so its
+ * screens must not change under it: version A's 63rd screen is past the end of version B's 62, and
+ * the survey opened its pre-report with nothing submitted (staging, 21 Dec). SurveyPage then starts
+ * a new run, as a first visit would. A run not yet begun is left to the link. Previews never run
+ * on production, so no reader's run is replaced. Server: false.
+ */
+export function previewReplacesRun(freshArm: QuestionOrderArm, visits: Visits): boolean {
+  if (typeof window === "undefined") return false;
+  const draft = loadDraft();
+  if (!hasProgress(draft)) return false;
+  const arms = armsFor(draft, freshArm, visits);
+  const orderPreview = resolveQuestionOrderOverride(
+    new URLSearchParams(window.location.search).get("order")
+  );
+  return (
+    (orderPreview !== null && arms.orderArm !== draft.orderArm) ||
+    (isDetailsQuestionsArm(visits.detailsVisit) &&
+      arms.detailsArm !== (draft.detailsArm ?? null)) ||
+    (isMicroRewardsArm(visits.rewardsVisit) && arms.rewardsArm !== (draft.rewardsArm ?? null))
+  );
 }
 
 function loadState(freshArm: QuestionOrderArm, visits: Visits): SurveyState {
