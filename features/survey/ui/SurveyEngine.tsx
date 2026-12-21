@@ -55,7 +55,7 @@ import {
   rememberEchoShown,
   type EchoCloseVia,
 } from "@features/survey/survey2/microRewards";
-import { BarsHeading, BARS_HEADING_TEXT, EchoCard, echoLineText } from "./MicroRewardEcho";
+import { BARS_HEADING_TEXT, EchoCard, echoLineText } from "./MicroRewardEcho";
 import DetailsStep, { DETAILS_NEXT_HINT_ID, type DetailsStepHandle } from "./questions/DetailsStep";
 
 /** 16016, whose topics Survey 2.0 asks inside the areas picked on `16016a`. */
@@ -352,7 +352,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const sheetOpenedAt = useRef(0);
   /**
    * Mark's micro-rewards (features/survey/survey2/microRewards.ts): the echo question whose
-   * statistics are on screen, if any, and whether their 4 seconds run (Pause stops them). The
+   * statistics are on screen, if any, and whether their seconds run (Pause stops them). The
    * state draws them; the refs answer at once for the handlers that run in the same tick, as
    * openSheetRef does. Shown: once per run each, also across a reload (echoesShownFor), keyed
    * by the run.
@@ -360,13 +360,13 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const [echo, setEcho] = useState<{ qId: string; timed: boolean } | null>(null);
   const echoRef = useRef<string | null>(null);
   const echoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** When they showed (their close's ms_open), and whether their 4 seconds ran out. */
+  /** When they showed (their close's ms_open), and whether their seconds ran out. */
   const echoOpenedAt = useRef(0);
   const echoTimedOut = useRef(false);
   const echoesShown = useRef<{ run: string; shown: Set<string> } | null>(null);
   /**
    * The question the last move went to, set the moment it moves. Until React draws that move,
-   * the screen's handlers are the last question's: a tap on Next as the statistics' 4 seconds
+   * the screen's handlers are the last question's: a tap on Next as the statistics' seconds
    * (or Auto-advance) move on would run the last question's Next and move a second time.
    */
   const movingTo = useRef(currentIndex);
@@ -657,7 +657,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     autoAdvanceTimer.current = null;
   }, []);
 
-  /** The statistics' 4 seconds stop (Pause, Previous, the page going); the statistics stay. */
+  /** The statistics' seconds stop (Pause, Previous, the page going); the statistics stay. */
   const stopEchoTimer = useCallback(() => {
     if (echoTimer.current === null) return;
     clearTimeout(echoTimer.current);
@@ -844,7 +844,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   /**
    * Mark's micro-rewards (card "Six micro-rewards in survey"): in the half that sees them, the
    * first way on from one of six questions shows how others answered instead of moving on, once
-   * per run, and moves on by itself 4 seconds later. Says whether it opened, so the move holds.
+   * per run, and moves on by itself once its seconds run out (MICRO_REWARD_HOLD_MS: 6 for a card,
+   * 8 for bars). Says whether it opened, so the move holds.
    */
   const offerEcho = useCallback((): boolean => {
     if (!question || !echoAhead(question.qId)) return false;
@@ -855,12 +856,13 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     echoOpenedAt.current = Date.now();
     setEcho({ qId: question.qId, timed: true });
     // AP reads them as the sheets' events, under their own ids (Micro-Reward 1-6).
-    trackSurveySheetShown({ sheet: microRewardFor(question.qId)!.apId, question_id: question.qId });
+    const opening = microRewardFor(question.qId)!;
+    trackSurveySheetShown({ sheet: opening.apId, question_id: question.qId });
     echoTimer.current = setTimeout(() => {
       echoTimer.current = null;
       echoTimedOut.current = true;
       goNextRef.current();
-    }, MICRO_REWARD_HOLD_MS);
+    }, MICRO_REWARD_HOLD_MS[opening.kind]);
     return true;
   }, [question, echoAhead, shownEchoes, startedAt, cancelAutoAdvance]);
 
@@ -920,7 +922,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       if (step?.kind !== "done") return;
     }
     // Mark's micro-rewards hold the move once on each of their questions (offerEcho). The next
-    // way on, a tap or their 4 seconds, goes on from here, sheets included. Every way on lands
+    // way on, a tap or their timer, goes on from here, sheets included. Every way on lands
     // here (Next, Auto-advance, Enter, ArrowRight, a swipe), so this one check holds them all.
     // A second way on this soon after they open is the first one's double (a double tap, or a
     // tap as Auto-advance moves), not a choice to move on: as with a sheet, it changes nothing.
@@ -1067,7 +1069,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     // A sheet covers Previous; ArrowLeft and a right swipe are its, not the question's.
     if (openSheetRef.current) return;
     cancelAutoAdvance();
-    // The statistics go at once, before the browser's Back arrives: their 4 seconds would move
+    // The statistics go at once, before the browser's Back arrives: their seconds would move
     // the screen on under it, and AP hears that Previous left them, not the phone's Back.
     clearEcho("previous");
     const moveWithoutHistory = () => {
@@ -1452,7 +1454,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
 
   // An answer's pending move goes with the screen.
   useEffect(() => cancelAutoAdvance, [cancelAutoAdvance]);
-  // So do the statistics' 4 seconds.
+  // So do the statistics' seconds.
   useEffect(() => stopEchoTimer, [stopEchoTimer]);
 
   // The country search opens a list under its box, which a phone keyboard would cover
@@ -1763,7 +1765,6 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
               )}
 
               {echoLine ? <EchoCard line={echoLine} /> : null}
-              {echoShares ? <BarsHeading /> : null}
 
               <GuidancePanel question={question} />
             </div>
@@ -1810,7 +1811,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                 onPrevious={goPrev}
                 onNext={goNext}
                 nextHintId={question.answerType === "details" ? DETAILS_NEXT_HINT_ID : NEXT_HINT_ID}
-                fillMs={echo?.timed ? MICRO_REWARD_HOLD_MS : undefined}
+                fillMs={echo?.timed && reward ? MICRO_REWARD_HOLD_MS[reward.kind] : undefined}
                 progress={
                   <SurveyProgress
                     index={currentIndex}

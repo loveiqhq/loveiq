@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 /**
  * Mark's six micro-rewards in the real question screen (card "Six micro-rewards in survey"): in
  * the half that sees them, the first way on from one of six questions holds the move while the
- * screen shows how others answered, once per run; Next again, or 4 seconds, moves on.
+ * screen shows how others answered, once per run, the rest of the screen greyed out; Next again,
+ * or its seconds (6 for a card, 8 for bars), moves on.
  */
 vi.mock("@features/analytics/client", () => ({
   trackSurveyStart: vi.fn(),
@@ -134,7 +135,7 @@ afterEach(() => {
 });
 
 describe("an echo question in the micro-rewards half", () => {
-  it("holds the move for the statistics, then moves on 4 seconds later", async () => {
+  it("holds the move for the statistics, then moves on 6 seconds later", async () => {
     onQuestion("11003", 6);
     engine();
     await opened("11003");
@@ -142,13 +143,25 @@ describe("an echo question in the micro-rewards half", () => {
     fireEvent.click(next());
     shows("11003");
     expect(screen.getByText("2/61")).toBeTruthy();
-    wait(3999);
+    wait(5999);
     shows("11003");
     wait(1);
     shows("11002");
   });
 
-  it("moves on at once on a second Next, and the 4 seconds then move nothing", async () => {
+  it("holds bars for 8 seconds, the most to read (Marcus and Mark, 21 Dec)", async () => {
+    onQuestion("11001", answerFor("11001"));
+    engine();
+    await opened("11001");
+    fakeTimers();
+    fireEvent.click(next());
+    wait(7999);
+    shows("11001");
+    wait(1);
+    shows(after(MICRO, "11001").qId);
+  });
+
+  it("moves on at once on a second Next, and the 6 seconds then move nothing", async () => {
     onQuestion("11003", 6, "on", { "11002": 5 });
     engine();
     await opened("11003");
@@ -157,7 +170,7 @@ describe("an echo question in the micro-rewards half", () => {
     wait(400);
     fireEvent.click(next());
     shows("11002");
-    wait(5000);
+    wait(7000);
     shows("11002");
   });
 
@@ -170,8 +183,8 @@ describe("an echo question in the micro-rewards half", () => {
     wait(399);
     fireEvent.click(next());
     shows("11003");
-    // The 4 seconds still move it on, one question.
-    wait(3601);
+    // The 6 seconds still move it on, one question.
+    wait(5601);
     shows("11002");
     expect(trackSurveyAnswer).toHaveBeenCalledTimes(1);
   });
@@ -195,7 +208,7 @@ describe("an echo question in the micro-rewards half", () => {
     shows("11002");
   });
 
-  it("moves one question when the 4 seconds and a tap on Next come together", async () => {
+  it("moves one question when the 6 seconds and a tap on Next come together", async () => {
     onQuestion("11003", 6, "on", { "11002": 5 });
     engine();
     await opened("11003");
@@ -204,7 +217,7 @@ describe("an echo question in the micro-rewards half", () => {
     const entries = window.history.length;
     // One tick: the tap's handler is the screen's before the timer's move redraws it.
     act(() => {
-      vi.advanceTimersByTime(4000);
+      vi.advanceTimersByTime(6000);
       fireEvent.click(next());
     });
     shows("11002");
@@ -226,7 +239,7 @@ describe("an echo question in the micro-rewards half", () => {
     // Auto-advance's 350 ms would have moved on from the tap by now.
     wait(400);
     shows("11003");
-    wait(3600);
+    wait(5600);
     shows("11002");
     wait(2000);
     shows("11002");
@@ -239,24 +252,24 @@ describe("an echo question in the micro-rewards half", () => {
     await opened("11003");
     fakeTimers();
     fireEvent.click(screen.getByRole("button", { name: "6 of 7" }));
-    // 350 ms, then 4 s, would be on 11002 by now; 1 s, then 4 s, is not.
-    wait(4400);
+    // 350 ms, then 6 s, would be on 11002 by now; 1 s, then 6 s, is not.
+    wait(6400);
     shows("11003");
     wait(600);
     shows("11002");
   });
 
-  it("stops the 4 seconds on Pause; after Continue, Next moves on", async () => {
+  it("stops the 6 seconds on Pause; after Continue, Next moves on", async () => {
     onQuestion("11003", 6, "on", { "11002": 5 });
     engine();
     await opened("11003");
     fakeClock();
     fireEvent.click(next());
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
-    wait(5000);
+    wait(7000);
     shows("11003");
     fireEvent.click(screen.getByRole("button", { name: /Continue where I left off/ }));
-    wait(5000);
+    wait(7000);
     shows("11003");
     fireEvent.click(next());
     shows("11002");
@@ -270,7 +283,7 @@ describe("an echo question in the micro-rewards half", () => {
     fireEvent.click(next());
     fireEvent.click(screen.getByRole("button", { name: /previous/i }));
     shows("10003");
-    wait(5000);
+    wait(7000);
     shows("10003");
     fireEvent.click(next());
     shows("11003");
@@ -287,7 +300,7 @@ describe("an echo question in the micro-rewards half", () => {
     window.history.replaceState({ [QUESTION_STATE_KEY]: 1, [BASE_STATE_KEY]: 0 }, "");
     vi.spyOn(window.history, "back").mockImplementation(() => {});
     fireEvent.click(next());
-    wait(3800);
+    wait(5800);
     fireEvent.click(screen.getByRole("button", { name: /previous/i }));
     wait(200);
     shows("11003");
@@ -308,7 +321,7 @@ describe("an echo question in the micro-rewards half", () => {
       window.dispatchEvent(new PopStateEvent("popstate", { state: { [QUESTION_STATE_KEY]: 0 } }));
     });
     shows("10003");
-    wait(5000);
+    wait(7000);
     shows("10003");
   });
 
@@ -325,7 +338,7 @@ describe("an echo question in the micro-rewards half", () => {
     shows("11002");
   });
 
-  it("stops the 4 seconds when the page goes", async () => {
+  it("stops the 6 seconds when the page goes", async () => {
     onQuestion("11003", 6, "on", { "11002": 5 });
     engine();
     await opened("11003");
@@ -333,7 +346,7 @@ describe("an echo question in the micro-rewards half", () => {
     fireEvent.click(next());
     const entries = window.history.length;
     cleanup();
-    wait(5000);
+    wait(7000);
     expect(trackSurveyAnswer).not.toHaveBeenCalled();
     expect(window.history.length).toBe(entries);
   });
@@ -411,7 +424,7 @@ describe("what the statistics show", () => {
     );
   });
 
-  it("locks the scale and fills Next over the 4 seconds, its name still Next", async () => {
+  it("locks the scale and fills Next over its 6 seconds, its name still Next", async () => {
     onQuestion("11003", 6);
     engine();
     await opened("11003");
@@ -425,7 +438,42 @@ describe("what the statistics show", () => {
       );
     }
     expect(screen.getByRole("button", { name: "Next" })).toBe(next());
-    expect(fill()?.style.animationDuration).toBe("4000ms");
+    expect(fill()?.style.animationDuration).toBe("6000ms");
+  });
+
+  /** The grey over everything but the statistic (Mark, 21 Dec): one hole, the statistic in it. */
+  const hole = () => document.querySelector("[data-echo-spotlight]");
+  const lit = () => hole()!.parentElement!;
+
+  it("greys out everything but Echo A's card", async () => {
+    onQuestion("11003", 6);
+    engine();
+    await opened("11003");
+    expect(hole()).toBeNull();
+    fireEvent.click(next());
+    expect(hole()).toHaveAttribute("aria-hidden", "true");
+    expect(lit()).toContainElement(card("64% put their partner’s pleasure first too."));
+    expect(lit()).not.toContainElement(
+      screen.getByRole("heading", { level: 2, name: title("11003") })
+    );
+    expect(lit()).not.toContainElement(screen.getByRole("button", { name: "6 of 7" }));
+    expect(lit()).not.toContainElement(next());
+  });
+
+  it("greys out everything but Echo B's bars and the line under them", async () => {
+    onQuestion("11001", answerFor("11001"));
+    engine();
+    await opened("11001");
+    expect(hole()).toBeNull();
+    fireEvent.click(next());
+    for (const option of screen.getAllByRole("radio")) expect(lit()).toContainElement(option);
+    expect(lit()).toContainElement(
+      screen.getByRole("heading", { level: 3, name: "How 2,960 people answered this" })
+    );
+    expect(lit()).not.toContainElement(
+      screen.getByRole("heading", { level: 2, name: title("11001") })
+    );
+    expect(lit()).not.toContainElement(next());
   });
 
   it("takes the fill away on Pause: Next no longer moves on by itself", async () => {
@@ -448,6 +496,7 @@ describe("what the statistics show", () => {
     fireEvent.click(next());
     shows("11002");
     expect(card("64% put their partner’s pleasure first too.")).toBeNull();
+    expect(hole()).toBeNull();
     expect(screen.getByRole("button", { name: "5 of 7" })).not.toHaveAttribute("aria-disabled");
     expect(fill()).toBeNull();
   });
@@ -476,7 +525,7 @@ describe("what the statistics show", () => {
     for (const [option, share] of Object.entries(reward.shares)) {
       expect(said).toContain(`${option}: ${share}%.`);
     }
-    expect(fill()?.style.animationDuration).toBe("4000ms");
+    expect(fill()?.style.animationDuration).toBe("8000ms");
   });
 
   it("puts 02004's shares on the words it shows, not the stored answers", async () => {
@@ -529,19 +578,19 @@ describe("what AP is told", () => {
     expect(trackSurveySheetShown).toHaveBeenCalledWith({ sheet: apId, question_id: qId });
   });
 
-  it("closes it via the timer after 4 seconds, with how long it showed", async () => {
+  it("closes it via the timer after 6 seconds, with how long it showed", async () => {
     onQuestion("11003", 6);
     engine();
     await opened("11003");
     fakeClock();
     fireEvent.click(next());
-    wait(3999);
+    wait(5999);
     expect(trackSurveySheetClosed).not.toHaveBeenCalled();
     wait(1);
     expect(trackSurveySheetClosed).toHaveBeenCalledTimes(1);
     expect(trackSurveySheetClosed).toHaveBeenCalledWith(sheetOf("11003"), {
       via: "timer",
-      ms_open: 4000,
+      ms_open: 6000,
     });
   });
 
@@ -568,7 +617,7 @@ describe("what AP is told", () => {
     await opened("11003");
     fakeClock();
     fireEvent.click(next());
-    wait(4000);
+    wait(6000);
     shows("11002");
     fireEvent.click(next());
     shows("11001");
