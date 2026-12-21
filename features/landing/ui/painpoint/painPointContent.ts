@@ -181,13 +181,17 @@ export const PROMISE = {
 export const WORDS = {
   title: "Sentences you can actually say.",
   body: "Your report turns your answers into plain language: the terms researchers use for what you feel, and the words to bring it up with a partner without it turning into a fight.",
+  // `slug`: the glossary page a chip links to, the fullest page for its idea ("novelty", not the
+  // thinner "novelty seeking"). Since the landing test ended (21 Dec 2026) these are the home
+  // page's only links into the glossary's term pages, as the video page's terms were (WVocab):
+  // they help crawlers find and rank them (e2e/glossary-crawl.spec.ts).
   chips: [
-    "responsive desire",
-    "accelerators and brakes",
-    "desire discrepancy",
-    "initiation style",
-    "novelty seeking",
-    "aftercare",
+    { label: "responsive desire", slug: "responsive-desire" },
+    { label: "accelerators and brakes", slug: "dual-control-model-of-sexual-response" },
+    { label: "desire discrepancy", slug: "desire-discrepancy" },
+    { label: "initiation style", slug: "initiation-pattern" },
+    { label: "novelty seeking", slug: "novelty" },
+    { label: "aftercare", slug: "aftercare" },
   ],
   frameUrl: "loveiq.org/report",
   imageAlt:
