@@ -593,6 +593,55 @@ describe("SurveyPage", () => {
 
     expect(await screen.findByTestId("survey-engine")).toBeInTheDocument();
   });
+
+  /**
+   * A preview link that names another version than the run in this tab (previewReplacesRun) begins
+   * a new run, as Start over does: version A's last screen is past the end of version B's, and the
+   * survey opened its pre-report with nothing submitted (staging, 21 Dec).
+   */
+  describe("a preview link of another version", () => {
+    beforeEach(() => {
+      localStorage.setItem(
+        ANSWERS_STORAGE_KEY,
+        JSON.stringify({
+          answers: { "10003": 4, "00000": "sam@example.com", "16015": "16015_2" },
+          currentIndex: 62, // version A's last screen, the name
+          startedAt: "2026-12-21T09:00:00.000Z",
+          prefilled: [],
+          orderArm: "survey2",
+          detailsArm: "a",
+          rewardsArm: "on",
+        })
+      );
+      sessionStorage.setItem(SURVEY_STEP_KEY, "6");
+      window.history.replaceState(null, "", "/survey?order=survey2&details=b&rewards=on");
+    });
+
+    it("begins a new run instead of resuming the other version's", async () => {
+      render(<SurveyPage survey2 details="b" rewards="on" />);
+
+      await waitFor(() => expect(localStorage.getItem(ANSWERS_STORAGE_KEY)).toBeNull());
+      expect(screen.queryByTestId("survey-engine")).toBeNull();
+      expect(localStorage.getItem(SURVEY_CONSENT_KEY)).toBeNull();
+    });
+
+    it("resumes the run when the link names its own version", async () => {
+      window.history.replaceState(null, "", "/survey?order=survey2&details=a&rewards=on");
+      render(<SurveyPage survey2 details="a" rewards="on" />);
+
+      expect(await screen.findByTestId("survey-engine")).toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem(ANSWERS_STORAGE_KEY)!).currentIndex).toBe(62);
+    });
+
+    it("does not offer the other version's finished run in its place", async () => {
+      sessionStorage.setItem(COMPLETED_REPORT_KEY, "rpt_abc123");
+      render(<SurveyPage survey2 details="b" rewards="on" />);
+
+      await waitFor(() => expect(localStorage.getItem(ANSWERS_STORAGE_KEY)).toBeNull());
+      expect(screen.queryByRole("heading", { name: /already finished/i })).toBeNull();
+      expect(sessionStorage.getItem(COMPLETED_REPORT_KEY)).toBeNull();
+    });
+  });
 });
 
 async function agree() {

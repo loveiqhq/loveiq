@@ -2,10 +2,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 
-import { useSurveyState } from "@features/survey/ui/hooks/useSurveyState";
+import { previewReplacesRun, useSurveyState } from "@features/survey/ui/hooks/useSurveyState";
 import { QUESTION_ORDER_TEST_END, questionOrderArmAt } from "@shared/experiments/questionOrderArm";
-import { assignDetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
-import { assignMicroRewardsArm } from "@shared/experiments/microRewardsArm";
+import {
+  assignDetailsQuestionsArm,
+  type DetailsQuestionsVisit,
+} from "@shared/experiments/detailsQuestionsArm";
+import { assignMicroRewardsArm, type MicroRewardsVisit } from "@shared/experiments/microRewardsArm";
 
 // --- localStorage helpers ---
 
@@ -501,6 +504,92 @@ describe("useSurveyState", () => {
         useSurveyState({ freshArm: "survey2", rewardsVisit: "test" })
       );
       expect(result.current.rewardsArm).toBe("off");
+    });
+  });
+
+  /**
+   * A preview link names a version: `?order=`, `?details=` and `?rewards=`, never on production. A
+   * draft resumes at its saved position, so a link naming another version than the open run's
+   * rebuilt the screens under it: version A's 63rd screen is past the end of version B's 62, and
+   * the survey opened its pre-report with nothing submitted (staging, 21 Dec). Such a link starts a
+   * new run (SurveyPage).
+   */
+  describe("a preview of another version", () => {
+    const run = (extra: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        answers: { "10003": 4, "00000": "sam@example.com", "16015": "16015_2" },
+        currentIndex: 62, // version A's last screen, the name
+        startedAt: "2026-12-21T09:00:00.000Z",
+        prefilled: [],
+        orderArm: "survey2",
+        detailsArm: "a",
+        rewardsArm: "on",
+        ...extra,
+      });
+    const replaces = (
+      detailsVisit: DetailsQuestionsVisit,
+      rewardsVisit: MicroRewardsVisit = null
+    ) => previewReplacesRun("survey2", { detailsVisit, rewardsVisit });
+
+    afterEach(() => window.history.replaceState(null, "", "/"));
+
+    it("replaces a run in version A when the link names version B", () => {
+      ls.store[STORAGE_KEY] = run();
+      expect(replaces("b")).toBe(true);
+    });
+
+    it("keeps a run when the link names its own versions", () => {
+      ls.store[STORAGE_KEY] = run();
+      expect(replaces("a", "on")).toBe(false);
+    });
+
+    it("keeps a run when the page names no version", () => {
+      ls.store[STORAGE_KEY] = run();
+      expect(replaces("test", "test")).toBe(false);
+      expect(replaces(null)).toBe(false);
+    });
+
+    it("replaces a run on today's details page when the link names a version", () => {
+      ls.store[STORAGE_KEY] = run({ detailsArm: null, rewardsArm: null, currentIndex: 61 });
+      expect(replaces("b")).toBe(true);
+    });
+
+    it("replaces a run in the other half of the micro-rewards test", () => {
+      ls.store[STORAGE_KEY] = run({ currentIndex: 30 });
+      expect(replaces("a", "off")).toBe(true);
+    });
+
+    it("replaces a classic run when the link names Survey 2.0's order", () => {
+      ls.store[STORAGE_KEY] = run({ orderArm: "variant", detailsArm: null, rewardsArm: null });
+      window.history.replaceState(null, "", "/survey?order=survey2");
+      expect(replaces(null)).toBe(true);
+    });
+
+    it("keeps a classic run when the link names only Survey 2.0's tests", () => {
+      ls.store[STORAGE_KEY] = run({ orderArm: "variant", detailsArm: null, rewardsArm: null });
+      expect(replaces("b", "on")).toBe(false);
+    });
+
+    it("leaves a run not yet begun to the link, its landing card answer kept", () => {
+      ls.store[STORAGE_KEY] = JSON.stringify({
+        answers: { "01002": 5 },
+        currentIndex: 0,
+        startedAt: "2026-12-21T09:00:00.000Z",
+        prefilled: ["01002"],
+      });
+      expect(replaces("b", "on")).toBe(false);
+    });
+
+    it("replaces a finished run whose submit is pending", () => {
+      ls.store[STORAGE_KEY] = run();
+      ls.store["loveiq-survey-pending-completion"] = JSON.stringify({
+        sessionId: "00000000-0000-4000-8000-000000000001",
+        email: "sam@example.com",
+        startedAt: "2026-12-21T09:00:00.000Z",
+        answers: { "00000": "sam@example.com" },
+        currentIndex: 63,
+      });
+      expect(replaces("b")).toBe(true);
     });
   });
 });

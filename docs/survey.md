@@ -570,7 +570,11 @@ its switch is on.
   half). The draft keeps the version beside its order (`detailsArm`), so a reload, Back or resume
   keeps it; a draft begun before the switch-on keeps today's page, as does every run while the
   switch is off. Off production, `?details=a` or `?details=b` previews a version wherever `?order=`
-  works.
+  works. A preview link that names another version than the run open in the browser (`?order=`,
+  `?details=` or `?rewards=`) starts a new run, as Start over does (`previewReplacesRun` in
+  [`useSurveyState.ts`](../features/survey/ui/hooks/useSurveyState.ts)): a draft resumes at its
+  saved position, and version A's 63rd screen is past the end of version B's 62, where the survey
+  opened its pre-report with nothing submitted (staging, 21 Dec 2026).
   - **Version A** (63 screens): the email on its own (00000), the newsletter question on its own
     (16015), then the name (00001).
   - **Version B** (62 screens): one page with the name, then the email (`00011`, a new id so its
