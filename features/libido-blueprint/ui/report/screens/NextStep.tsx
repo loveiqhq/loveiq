@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { useState, type FC, type ReactNode } from "react";
 
 import { GUIDE_PRICE_CENTS } from "@features/guide-purchase/logic/journey";
@@ -207,6 +208,17 @@ const MiraCard: FC<{ ids: CardIds; t: Text }> = ({ ids, t }) => (
   </div>
 );
 
+/**
+ * The therapist card's three faces, as the board draws them (44 px, each over the next). Mark,
+ * 21 Dec 2026 (M8): AI-made pictures we hold the rights to, so they are decoration and nothing
+ * names them as our therapists. Cropped from the Master File's photos to 176 px squares.
+ */
+const FACES = [
+  ["/libido-blueprint/therapist-1.webp", "z-[3]"],
+  ["/libido-blueprint/therapist-2.webp", "-ml-3 z-[2]"],
+  ["/libido-blueprint/therapist-3.webp", "-ml-3 z-[1]"],
+] as const;
+
 /** Coming soon: A the therapist (a button), B the stress guide (its cover and a "notify me" tick). */
 const SoonCard: FC<{ which: "A" | "B"; ids: CardIds; t: Text; act: Act }> = ({
   which,
@@ -223,12 +235,19 @@ const SoonCard: FC<{ which: "A" | "B"; ids: CardIds; t: Text; act: Act }> = ({
     return (
       <div className={CARD}>
         <div className="flex items-center gap-3">
-          <IconTile>
-            <Svg size={15} stroke="currentColor" width={1.8}>
-              <circle cx="9" cy="8" r="3.5" />
-              <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.3A6.5 6.5 0 0 1 21.5 20" />
-            </Svg>
-          </IconTile>
+          <div aria-hidden className="flex flex-none items-center">
+            {FACES.map(([src, place]) => (
+              <Image
+                key={src}
+                src={src}
+                alt=""
+                width={44}
+                height={44}
+                unoptimized
+                className={`relative h-11 w-11 rounded-full border-2 border-white object-cover shadow-[0_0_0_1px_#e6e3eb,0_6px_14px_-6px_rgba(60,30,110,0.35)] ${place}`}
+              />
+            ))}
+          </div>
           <h2 className={HEAD}>{t(ids.head)}</h2>
         </div>
         <p className={TEXT}>{t(ids.text)}</p>

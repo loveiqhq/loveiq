@@ -119,6 +119,14 @@ describe("Your next step (14)", () => {
       "C14-SOON-B-HEAD",
     ]);
 
+    // Mark, 21 Dec (M8): the board's three photos, which we have the rights to. They are
+    // AI-made, so they stay decoration: nothing names them as our therapists.
+    const faces = [...document.querySelectorAll("img")].filter((i) =>
+      i.getAttribute("src")?.includes("/libido-blueprint/therapist-")
+    );
+    expect(faces).toHaveLength(3);
+    for (const face of faces) expect(face).toHaveAttribute("alt", "");
+
     const therapist = screen.getByRole("button", { name: "C14-SOON-A-BTN" });
     await user.click(therapist);
     expect(therapist).toHaveAttribute("aria-pressed", "true");
