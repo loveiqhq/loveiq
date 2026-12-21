@@ -476,7 +476,7 @@ test.describe("Survey 2.0's micro-rewards", () => {
     return q;
   }
 
-  test("a scale answer turns its screen into the statistic for 4 seconds, then the next question comes", async ({
+  test("a scale answer turns its screen into the statistic for 6 seconds, then the next question comes", async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -499,10 +499,10 @@ test.describe("Survey 2.0's micro-rewards", () => {
     );
     await expect(fill(page)).toHaveCount(1);
 
-    await expect(headingOf(page, after("11003"))).toBeVisible({ timeout: 10_000 });
-    expect(Date.now() - pressed).toBeGreaterThanOrEqual(3_900);
+    await expect(headingOf(page, after("11003"))).toBeVisible({ timeout: 15_000 });
+    expect(Date.now() - pressed).toBeGreaterThanOrEqual(5_900);
     await expect(card(page, words)).toHaveCount(0);
-    // Kept as a sheet's opening and closing, closed by its 4 seconds.
+    // Kept as a sheet's opening and closing, closed by its 6 seconds.
     await expectKept(page, "microReward1", "11003", "timer");
   });
 
@@ -534,7 +534,7 @@ test.describe("Survey 2.0's micro-rewards", () => {
     await page.waitForTimeout(500);
     await next(page).click();
     await expect(headingOf(page, after("11001"))).toBeVisible();
-    // Closed by the tap: its 4 seconds would have said "timer".
+    // Closed by the tap: its 8 seconds would have said "timer".
     await expectKept(page, "microReward2", "11001", "keep_going");
   });
 

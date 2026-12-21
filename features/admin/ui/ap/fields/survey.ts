@@ -2328,7 +2328,7 @@ SELECT key, enabled, updated_at
     formula: {
       num: "Time from the sheet opening to its close (ms_open; for the miss-out sheet before 25 Nov 2026, the time between its two events), the middle one",
     },
-    caveat: `Over the people who closed it: someone who left with it open has no time. All sheets together: the middle of every close, the micro-rewards left out (theirs close by themselves after 4 seconds). The time a sheet is open also counts as time on the question it opens over, in that question's median time. ${SHEET_PEOPLE}`,
+    caveat: `Over the people who closed it: someone who left with it open has no time. All sheets together: the middle of every close, the micro-rewards left out (theirs close by themselves after 6 or 8 seconds). The time a sheet is open also counts as time on the question it opens over, in that question's median time. ${SHEET_PEOPLE}`,
     tables: SHEET_EVENTS,
     query: { lang: "HogQL", text: SHEETS },
     related: ["survey.sheetBounce", "survey.medianTime"],
