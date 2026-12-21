@@ -73,46 +73,37 @@ describe("Your next step (14)", () => {
       "C14-MIRA-FOOT",
     ])
       expect(screen.getByText(id)).toBeInTheDocument();
-    expect(screen.getAllByText("C14-GUIDE-BADGE")).toHaveLength(2);
-    // Mira has no button; each guide hides its prices behind one.
+    // Mark, 21 Dec: the Body Confidence guide sells at its one price, €3.99, with no picker (M1);
+    // Novelty and Play isn't written yet, so it is coming soon with a "notify me" (M2). Mira has no button.
+    expect(screen.getAllByText("C14-GUIDE-BADGE")).toHaveLength(1);
+    expect(screen.getByText("Coming soon")).toBeInTheDocument();
+    expect(screen.getByText("€3.99")).toBeInTheDocument();
+    expect(screen.queryByText("C14-GUIDE-OPEN-BTN")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "C14-GUIDE-OPEN-BTN",
-      "C14-GUIDE-OPEN-BTN",
+      "C14-GUIDE-BTN",
+      "Notify me when it’s ready",
     ]);
   });
 
-  it("a guide's prices open from its button, start on the preselected one, and buy at the chosen price", async () => {
+  it("the Body Confidence guide buys at its one price, and Novelty and Play takes a notify me (M1, M2)", async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
-    const p = payloadOf("Tom", {
-      "C14-GUIDE-PRICES": "€1 low · €2 fair (preselected) · €3 high · own",
-      "C14-GUIDE-BTN": "buy for {price}",
-    });
+    const p = payloadOf("Mia", { "C14-GUIDE-BTN": "Get my guide for {price}" });
     render(<NextStep {...props(p, "next_step")} onAction={onAction} />);
-    expect(screen.getByText("C14-INTRO-1")).toBeInTheDocument();
-    const open = screen.getByRole("button", { name: "C14-GUIDE-OPEN-BTN" });
-    expect(open).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Get my guide for €3.99" }));
+    expect(onAction).toHaveBeenLastCalledWith({ kind: "guide", guide: "BC", price: "€3.99" });
 
-    await user.click(open);
-    expect(open).toHaveAttribute("aria-expanded", "true");
-    const group = screen.getByRole("group", { name: "C14-GUIDE-PWYW-HEAD" });
-    expect(within(group).getAllByRole("radio")).toHaveLength(4);
-    expect(screen.getByRole("radio", { name: "€2 fair" })).toBeChecked();
-    expect(screen.getByText("C14-GUIDE-FOOT")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "buy for €2" }));
-    expect(onAction).toHaveBeenLastCalledWith({ kind: "guide", guide: "NP", price: "€2" });
-    // The Novelty and Play guide isn't written yet: the card says so instead of going quiet.
-    expect(screen.getByRole("status")).toHaveTextContent("This guide is still being written.");
-
-    // Their own amount: a field, and the button waits for a sum.
-    await user.click(screen.getByRole("radio", { name: "own" }));
-    const buy = screen.getByRole("button", { name: /^buy for/ });
-    expect(buy).toBeDisabled();
-    await user.type(screen.getByRole("textbox", { name: "own" }), "4,50");
-    await user.click(screen.getByRole("button", { name: "buy for €4,50" }));
-    expect(onAction).toHaveBeenLastCalledWith({ kind: "guide", guide: "NP", price: "€4,50" });
+    const notify = screen.getByRole("button", { name: "Notify me when it’s ready" });
+    expect(notify).toHaveAttribute("aria-pressed", "false");
+    await user.click(notify);
+    expect(notify).toHaveAttribute("aria-pressed", "true");
+    expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "NP", on: true });
+    expect(screen.getByRole("status")).toHaveTextContent("We’ll email you the day it’s ready.");
+    // A second press takes it back, as the therapist's button does.
+    await user.click(notify);
+    expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "NP", on: false });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("Lena: the therapist and the stress guide, through onAction", async () => {
@@ -160,8 +151,7 @@ describe("Your next step (14)", () => {
     render(<LibidoReportStories payload={payloadOf("Mia")} />);
     await user.click(screen.getByRole("button", { name: "Go to story 14: Your next step" }));
     expect(screen.getByText("14 of 16")).toBeInTheDocument();
-    await user.click(screen.getAllByRole("button", { name: "C14-GUIDE-OPEN-BTN" })[0]!);
-    await user.click(screen.getAllByRole("radio")[0]!);
+    await user.click(screen.getByRole("button", { name: "Notify me when it’s ready" }));
     expect(screen.getByText("14 of 16")).toBeInTheDocument();
   });
 });
