@@ -176,7 +176,12 @@ export function previewReplacesRun(freshArm: QuestionOrderArm, visits: Visits): 
 }
 
 function loadState(freshArm: QuestionOrderArm, visits: Visits): SurveyState {
-  const saved = loadDraft();
+  // Never another version's run (previewReplacesRun): SurveyPage starts a new one as the page
+  // opens, and a tab still open on the other version can save its run again before the
+  // questions open here.
+  const saved: Draft = previewReplacesRun(freshArm, visits)
+    ? { answers: {}, currentIndex: 0, startedAt: new Date().toISOString(), prefilled: [] }
+    : loadDraft();
   // A fresh run on a draft dated before C13 ended (a landing card answered then) begins now,
   // so the server stamps it with the order it is asked (beginsNow).
   const draft = beginsNow(saved) ? { ...saved, startedAt: new Date().toISOString() } : saved;
