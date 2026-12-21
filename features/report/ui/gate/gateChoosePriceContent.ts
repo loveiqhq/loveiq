@@ -105,9 +105,13 @@ export const GATE_CHOOSE_COPY = {
     ownAria: "Your own amount in euros",
     /** Under the tiles, on both halves (Fatih's hotfix of 19 Dec 2026). */
     zeroNote: "€0 is a valid price too.",
-    /** Shown only while the typed amount can't be charged (logic/choosePrice.ts). */
+    /**
+     * Shown only while the typed amount can't be charged (logic/choosePrice.ts). It names EUR 0
+     * first, as the line under it does, so a red "from €0.50" never reads as EUR 0 refused
+     * (Eman, 21 Dec 2026).
+     */
     ownRange: (minCents: number, maxCents: number) =>
-      `Your own amount can be from ${euros(minCents)} to ${euros(maxCents)}.`,
+      `Your own amount can be €0, or from ${euros(minCents)} to ${euros(maxCents)}.`,
     cta: {
       /** An own amount of EUR 0: the button opens the "Are you sure?" sheet (`zero`). */
       free: "Get my result for free",

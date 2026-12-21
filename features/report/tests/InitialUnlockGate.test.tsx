@@ -757,7 +757,7 @@ describe("Choose your price, today's picker", () => {
     expect(sticky().textContent).toContain("Unlock for €4.50 now");
     fireEvent.change(amount(), { target: { value: "0.30" } });
     expect(cta().textContent).toContain("Enter your amount");
-    expect(pageText()).toContain("Your own amount can be from €0.50 to €100.");
+    expect(pageText()).toContain("Your own amount can be €0, or from €0.50 to €100.");
     expect(amount()).toHaveAttribute("aria-invalid", "true");
     fireEvent.change(amount(), { target: { value: "699" } });
     expect(cta().textContent).toContain("Enter your amount");
@@ -765,7 +765,7 @@ describe("Choose your price, today's picker", () => {
     fireEvent.change(amount(), { target: { value: "0,00" } });
     expect(cta().textContent).toContain("Get my result for free");
     expect(sticky().textContent).toContain("Get my result for free");
-    expect(pageText()).not.toContain("Your own amount can be from");
+    expect(pageText()).not.toContain("Your own amount can be");
     expect(amount()).not.toHaveAttribute("aria-invalid");
   });
 
@@ -861,9 +861,24 @@ describe("Choose your price, today's picker", () => {
     const note = card().querySelector<HTMLElement>(".iug-choose__zero-note")!;
     expect(hint.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(amount()).toHaveAccessibleDescription(
-      "Your own amount can be from €0.50 to €100. €0 is a valid price too."
+      "Your own amount can be €0, or from €0.50 to €100. €0 is a valid price too."
     );
   });
+
+  // Eman, 21 Dec 2026: over "€0 is a valid price too.", a red "can be from €0.50" read as if
+  // EUR 0 were refused, so the range an own amount out of it shows names EUR 0 first, on both
+  // halves, below the lowest charge and above the highest.
+  it.each(["choose_199", "choose_399"] as const)(
+    "names €0 first in the range an own amount out of it shows (%s)",
+    (priceArm) => {
+      renderGate({ ...GATE, priceArm });
+      for (const value of ["0,20", "150"]) {
+        fireEvent.change(amount(), { target: { value } });
+        const hint = card().querySelector<HTMLElement>(".iug-choose__hint")!;
+        expect(hint.textContent).toBe("Your own amount can be €0, or from €0.50 to €100.");
+      }
+    }
+  );
 
   // Marcus, 9 Dec 2026 (boards "copy 3" and "copy 4"): Trustpilot under the card, before the box
   // that says why, on both halves; as on the exit page, only with the site's switch on and both
