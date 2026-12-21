@@ -29,7 +29,7 @@ import {
   forgetCompletedReport,
 } from "./hooks/surveySession";
 import { useIntroCardNav } from "./hooks/useIntroCardNav";
-import { runOrderArm } from "./hooks/useSurveyState";
+import { previewReplacesRun, runOrderArm } from "./hooks/useSurveyState";
 import { GuideScreen } from "./guide/SurveyGuide";
 import { GUIDE_CARD_COUNT } from "./guide/guideContent";
 import { CLASSIC_SURVEY_MINUTES, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
@@ -1412,6 +1412,13 @@ const SurveyPage: FC<SurveyPageProps> = ({
   // sessionStorage after hydration to avoid SSR/client mismatch.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
+    // A preview link naming another version than the run in this tab begins a new run, as Start
+    // over does: that run's screens would change under its saved position (previewReplacesRun).
+    const visits = { detailsVisit: details, rewardsVisit: rewards };
+    if (previewReplacesRun(freshQuestionOrderArm(!journey && survey2), visits)) {
+      clearPersistedSurveyState({ clearPendingCompletion: true });
+      retireFinishedRun();
+    }
     const restored = loadInitialStep();
     // Straight into the survey from saved answers (the landing page's question saves one)
     // is a new run too. A pending completion carries its own session and is left alone.
@@ -1426,7 +1433,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
     setGuide(guideRef.current);
     setFinishedToken(completedReportToken());
     setHydrated(true);
-  }, [journey, survey2, guideForAll]);
+  }, [journey, survey2, guideForAll, details, rewards]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Persist step to sessionStorage on every change
