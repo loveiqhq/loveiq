@@ -1079,7 +1079,7 @@ the account (ON DELETE CASCADE).
 Drafted 2026-12-19 from the code, updated 2026-12-22, before launch; for the DPO's and Mark's review. How it works:
 [`features/libido-blueprint/AGENT_README.md`](../../features/libido-blueprint/AGENT_README.md).
 Nothing runs on production yet: its pages and routes answer 404 unless `LIBIDO_BLUEPRINT_ENABLED`
-is `true`, and its tables are on staging only. ROPA activity 30, [LAWFUL_BASIS.md](LAWFUL_BASIS.md)
+is `true`, and its tables are on staging only. ROPA activity 31, [LAWFUL_BASIS.md](LAWFUL_BASIS.md)
 A28. The licensed questionnaires' wording and the report's texts stay out of this repo, so this
 section names what is asked by topic only.
 
