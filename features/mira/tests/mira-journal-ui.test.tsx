@@ -484,6 +484,23 @@ describe("the journal's settings", () => {
     ]);
   });
 
+  it("show a tap that lands the moment the switch appears", async () => {
+    const tapped = new Promise<HTMLElement>((resolve) => {
+      const seen = new MutationObserver(() => {
+        const read = document.querySelector<HTMLElement>('[role="switch"]');
+        if (!read) return;
+        seen.disconnect();
+        read.click();
+        resolve(read);
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+    });
+    render(<JournalSettings />);
+    const read = await tapped;
+    await waitFor(() => expect(read).toHaveAttribute("aria-checked", "true"));
+    expect(sent("PATCH").map((p) => p.body)).toEqual([{ share: "scores" }]);
+  });
+
   it("keep a switch focusable while it saves, and ignore a second tap until then", async () => {
     let answer: () => void = () => {};
     const slow = new Promise<void>((resolve) => (answer = resolve));
