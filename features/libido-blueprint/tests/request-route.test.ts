@@ -75,7 +75,7 @@ describe("POST /api/libido-blueprint/request", () => {
     ["a reminder without its day", { kind: "retake_reminder", on: true }],
     ["a reminder in the past", { kind: "retake_reminder", on: true, remindOn: inDays(-1) }],
     ["a reminder years away", { kind: "retake_reminder", on: true, remindOn: inDays(500) }],
-    ["a price that isn't one", { kind: "novelty_guide", on: true, price: "<b>9</b>" }],
+    ["a price: no card asks for one", { kind: "novelty_guide", on: true, price: "€3,99" }],
     ["an extra field", { kind: "therapist", on: true, email: "a@b.c" }],
     ["a malformed token", { kind: "therapist", on: true, token: "../x" }],
   ])("refuses %s", async (_name, body) => {
@@ -101,25 +101,24 @@ describe("POST /api/libido-blueprint/request", () => {
       response_id: "r1",
       kind: "retake_reminder",
       remind_on: day,
-      price: null,
       cancelled_at: null,
     });
   });
 
-  it("keeps the chosen price only for the guide that isn't written yet", async () => {
-    await post({ kind: "novelty_guide", on: true, price: "€3,99" });
-    expect(JSON.parse(String(upsert()![1]!.body))).toMatchObject({ price: "€3,99" });
-    vi.mocked(supabaseFetch).mockClear();
-    await post({ kind: "stress_guide", on: true, price: "€3,99" });
-    expect(JSON.parse(String(upsert()![1]!.body))).toMatchObject({ price: null });
+  it("stores a notify-me for a guide that isn't written yet, with no day", async () => {
+    expect((await post({ kind: "novelty_guide", on: true })).status).toBe(200);
+    expect(JSON.parse(String(upsert()![1]!.body))).toMatchObject({
+      kind: "novelty_guide",
+      remind_on: null,
+      cancelled_at: null,
+    });
   });
 
-  it("turning it off stamps cancelled_at and leaves the day and price as they were", async () => {
+  it("turning it off stamps cancelled_at and leaves the day as it was", async () => {
     expect((await post({ kind: "retake_reminder", on: false })).status).toBe(200);
     const body = JSON.parse(String(upsert()![1]!.body));
     expect(body.cancelled_at).toEqual(expect.any(String));
     expect(body).not.toHaveProperty("remind_on");
-    expect(body).not.toHaveProperty("price");
   });
 
   it("answers 500 when the row can't be written", async () => {

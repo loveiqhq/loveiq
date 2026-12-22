@@ -235,18 +235,17 @@ export type RequestKind = (typeof REQUEST_KINDS)[number];
 
 /**
  * A reader's reminder or notify-me request, one row per report and kind. Turning it off stamps
- * cancelled_at and leaves the day and price as they were.
+ * cancelled_at and leaves the day as it was. The table's price column is unused since 21 Dec 2026,
+ * when the Novelty guide's card became a notify me (Mark, M2).
  */
 export async function saveRequest(
   responseId: string,
   kind: RequestKind,
   on: boolean,
-  extra: { remindOn: string | null; price: string | null }
+  remindOn: string | null
 ): Promise<void> {
   const now = new Date().toISOString();
-  const row = on
-    ? { remind_on: extra.remindOn, price: extra.price, cancelled_at: null }
-    : { cancelled_at: now };
+  const row = on ? { remind_on: remindOn, cancelled_at: null } : { cancelled_at: now };
   const res = await supabaseFetch(
     "/rest/v1/libido_blueprint_request?on_conflict=response_id,kind",
     {

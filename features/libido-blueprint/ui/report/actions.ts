@@ -26,8 +26,7 @@ export const EXPLORE_ASSESSMENTS =
 
 type RequestBody =
   | { kind: "retake_reminder"; on: boolean; remindOn?: string }
-  | { kind: "stress_guide" | "therapist"; on: boolean }
-  | { kind: "novelty_guide"; on: boolean };
+  | { kind: "stress_guide" | "therapist" | "novelty_guide"; on: boolean };
 
 /** Stores one request for the report on this page; false when it couldn't be (no link, offline). */
 export async function sendRequest(body: RequestBody): Promise<boolean> {

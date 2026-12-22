@@ -14,7 +14,6 @@ import {
   buildLibidoBlueprintPage,
   fetchLibidoBlueprint,
   MISSING,
-  priceCents,
   type LibidoCheckout,
   type LibidoReads,
   type LibidoSurvey,
@@ -30,8 +29,12 @@ beforeEach(() => {
 
 // ── The reads ────────────────────────────────────────────────────────────────
 
-const READER = { email: "reader@example.com", newsletter_optin: false };
-const STAFF = { email: "staff@loveiq.org", newsletter_optin: true };
+const READER = {
+  email: "reader@example.com",
+  newsletter_optin: false,
+  state_of_desire_opt_in_at: null,
+};
+const STAFF = { ...READER, email: "staff@loveiq.org", newsletter_optin: true };
 const response = (over: Record<string, unknown> = {}) => ({
   created_at: "2026-12-02T10:00:00+00:00",
   unlocked_at: null,
@@ -67,8 +70,8 @@ describe("fetchLibidoBlueprint", () => {
     const until = "2026-12-07T23%3A00%3A00.000Z";
     expect(surveys).toBe(
       "/rest/v1/libido_blueprint_response?select=created_at,unlocked_at,previous_response_id," +
-        "libido_blueprint_contact(email,newsletter_optin),libido_blueprint_payment(is_test)," +
-        "libido_blueprint_request(kind,price,cancelled_at)" +
+        "libido_blueprint_contact(email,newsletter_optin,state_of_desire_opt_in_at)," +
+        "libido_blueprint_payment(is_test),libido_blueprint_request(kind,cancelled_at)" +
         `&created_at=gte.${since}&created_at=lt.${until}&order=created_at.asc,id.asc`
     );
     // A checkout started in the days, or paid in them.
@@ -116,7 +119,7 @@ describe("fetchLibidoBlueprint", () => {
     expect(r?.checkouts).toHaveLength(1);
   });
 
-  it("dates each row by its Berlin day, keeps the requests still on and the guide's price in cents", async () => {
+  it("dates each row by its Berlin day, the State of Desire tick and the requests still on", async () => {
     reads(
       [
         response({
@@ -124,11 +127,15 @@ describe("fetchLibidoBlueprint", () => {
           created_at: "2026-12-01T23:30:00+00:00",
           unlocked_at: "2026-12-02T08:00:00+00:00",
           previous_response_id: "r-0",
-          libido_blueprint_contact: { ...READER, newsletter_optin: true },
+          libido_blueprint_contact: {
+            ...READER,
+            newsletter_optin: true,
+            state_of_desire_opt_in_at: "2026-12-01T23:30:00+00:00",
+          },
           libido_blueprint_request: [
-            { kind: "novelty_guide", price: "€3,99", cancelled_at: null },
-            { kind: "therapist", price: null, cancelled_at: "2026-12-03T09:00:00+00:00" },
-            { kind: "retake_reminder", price: null, cancelled_at: null },
+            { kind: "novelty_guide", cancelled_at: null },
+            { kind: "therapist", cancelled_at: "2026-12-03T09:00:00+00:00" },
+            { kind: "retake_reminder", cancelled_at: null },
           ],
         }),
         // A run whose details weren't stored is nobody's but a reader's.
@@ -149,12 +156,15 @@ describe("fetchLibidoBlueprint", () => {
       unlockedAt: "2026-12-02T08:00:00+00:00",
       retake: true,
       newsletter: true,
-      requests: [
-        { kind: "novelty_guide", priceCents: 399 },
-        { kind: "retake_reminder", priceCents: null },
-      ],
+      stateOfDesire: true,
+      requests: ["novelty_guide", "retake_reminder"],
     });
-    expect(r?.surveys[1]).toMatchObject({ newsletter: false, retake: false, requests: [] });
+    expect(r?.surveys[1]).toMatchObject({
+      newsletter: false,
+      stateOfDesire: false,
+      retake: false,
+      requests: [],
+    });
     expect(r?.checkouts).toEqual<LibidoCheckout[]>([
       {
         report: "r-9",
@@ -181,16 +191,6 @@ describe("fetchLibidoBlueprint", () => {
       /could not be read/
     );
   });
-
-  it("reads a guide price as the reader saw it, in cents", () => {
-    expect(["€3,99", "€ 4.5", "€12", null, ""].map(priceCents)).toEqual([
-      399,
-      450,
-      1200,
-      null,
-      null,
-    ]);
-  });
 });
 
 // ── The page ─────────────────────────────────────────────────────────────────
@@ -206,6 +206,7 @@ const survey = (day: string, over: Partial<LibidoSurvey> = {}): LibidoSurvey => 
   unlockedAt: null,
   retake: false,
   newsletter: false,
+  stateOfDesire: false,
   requests: [],
   ...over,
 });
@@ -218,31 +219,31 @@ const checkout = (over: Partial<LibidoCheckout>): LibidoCheckout => ({
   paidCents: 0,
   ...over,
 });
-const novelty = (priceCents: number | null) => ({ kind: "novelty_guide", priceCents });
 
 const READS: LibidoReads = {
   surveys: [
     survey("2026-12-08", {
       unlockedAt: "2026-12-08T10:00:00Z",
       newsletter: true,
-      requests: [novelty(399), { kind: "retake_reminder", priceCents: null }],
+      stateOfDesire: true,
+      requests: ["novelty_guide", "retake_reminder"],
     }),
     survey("2026-12-09", { retake: true }),
     // Unlocked after the range: it still counts for it.
     survey("2026-12-10", {
       unlockedAt: "2026-12-18T10:00:00Z",
       newsletter: true,
-      requests: [novelty(699), { kind: "stress_guide", priceCents: null }],
+      requests: ["novelty_guide", "stress_guide"],
     }),
     survey("2026-12-14", {
       unlockedAt: "2026-12-14T12:00:00Z",
-      requests: [{ kind: "therapist", priceCents: null }, novelty(399)],
+      requests: ["therapist", "novelty_guide"],
     }),
     // The period before: one unlocked by its own age, one only later, two never.
     survey("2026-12-02", { unlockedAt: "2026-12-02T10:00:00Z" }),
     survey("2026-12-03", { unlockedAt: "2026-12-15T10:00:00Z" }),
     survey("2026-12-05"),
-    survey("2026-12-06", { requests: [novelty(1999)] }),
+    survey("2026-12-06", { requests: ["novelty_guide"] }),
   ],
   checkouts: [
     checkout({ paidDay: "2026-12-08", status: "paid", paidCents: 699 }),
@@ -302,6 +303,7 @@ describe("buildLibidoBlueprintPage", () => {
       ["average", "Average paid"],
       ["refunds", "Refunds"],
       ["newsletter", "Newsletter opt-ins"],
+      ["state-of-desire", "State of Desire ticks"],
       ["retakes", "Retakes"],
     ]);
     expect(tiles.finished).toMatchObject({ value: 4, prev: 4 });
@@ -325,6 +327,11 @@ describe("buildLibidoBlueprintPage", () => {
       prev: 0,
       share: "50.0% of finished surveys",
     });
+    expect(tiles["state-of-desire"]).toMatchObject({
+      value: 1,
+      prev: 0,
+      share: "25.0% of finished surveys",
+    });
     expect(tiles.retakes).toMatchObject({ value: 1, prev: 0, share: "25.0% of finished surveys" });
     // A trend point per day of the range.
     expect(tiles.finished!.spark).toEqual([1, 1, 1, 0, 0, 0, 1]);
@@ -345,27 +352,13 @@ describe("buildLibidoBlueprintPage", () => {
     expect(quiet.prices.rows.map((r) => r.label)).not.toContain("Other");
   });
 
-  it("tables the requests still on by kind, and the guide's prices with their average", () => {
-    const page = build();
-    expect(page.requests.rows.map((r) => [r.label, ...r.values])).toEqual([
+  it("tables the requests still on by kind, the range's own only", () => {
+    expect(build().requests.rows.map((r) => [r.label, ...r.values])).toEqual([
       ["Retake reminder", 1],
       ["Stress guide, notify me", 1],
       ["Therapist card, notify me", 1],
-      ["Novelty and Play guide", 3],
+      ["Novelty and Play guide, notify me", 3],
     ]);
-    // The period before's €19.99 is not the range's.
-    expect(page.novelty.rows.map((r) => [r.label, ...r.values])).toEqual([
-      ["€3.99", 2],
-      ["€6.99", 1],
-    ]);
-    expect(page.novelty.note).toBe("Average €4.99 over 3 requests with a price.");
-
-    const unpriced = build({
-      ...READS,
-      surveys: [survey("2026-12-09", { requests: [novelty(null)] })],
-    });
-    expect(unpriced.novelty.rows.map((r) => [r.label, ...r.values])).toEqual([["No price", 1]]);
-    expect(unpriced.novelty.note).toBeUndefined();
   });
 
   it("compares nothing while the range runs into today", () => {
@@ -380,14 +373,14 @@ describe("buildLibidoBlueprintPage", () => {
   it("says why there is nothing, on a database without the tables", () => {
     const page = build(null);
     expect(page).toMatchObject({ missing: MISSING, compare: null, tiles: [] });
-    expect([page.prices.rows, page.requests.rows, page.novelty.rows]).toEqual([[], [], []]);
+    expect([page.prices.rows, page.requests.rows]).toEqual([[], []]);
   });
 
   it("gives every figure its info card", () => {
     const page = build();
     const keys = [
       ...page.tiles.map((t) => `libido.${t.key}`),
-      ...[page.prices, page.requests, page.novelty].flatMap((t) =>
+      ...[page.prices, page.requests].flatMap((t) =>
         t.columns.flatMap((c) => (c.info ? [c.info] : []))
       ),
     ];

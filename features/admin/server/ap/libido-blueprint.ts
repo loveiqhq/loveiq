@@ -31,8 +31,10 @@ export interface LibidoSurvey {
   unlockedAt: string | null;
   retake: boolean;
   newsletter: boolean;
-  /** Its requests still on; the Novelty and Play guide's with the price chosen, in cents. */
-  requests: Array<{ kind: string; priceCents: number | null }>;
+  /** Ticked the State of Desire offer, so a 5€ code is owed (each tick is a Slack line too). */
+  stateOfDesire: boolean;
+  /** The kinds of its requests still on. */
+  requests: string[];
 }
 
 /** A checkout started or paid in the window, the team's left out. */
@@ -63,12 +65,12 @@ interface ResponseRow extends TeamMarks {
   created_at: string;
   unlocked_at: string | null;
   previous_response_id: string | null;
-  libido_blueprint_contact: { email: string | null; newsletter_optin: boolean } | null;
-  libido_blueprint_request: Array<{
-    kind: string;
-    price: string | null;
-    cancelled_at: string | null;
-  }>;
+  libido_blueprint_contact: {
+    email: string | null;
+    newsletter_optin: boolean;
+    state_of_desire_opt_in_at: string | null;
+  } | null;
+  libido_blueprint_request: Array<{ kind: string; cancelled_at: string | null }>;
 }
 interface PaymentRow {
   response_id: string;
@@ -82,8 +84,8 @@ interface PaymentRow {
 
 const SURVEYS =
   "/rest/v1/libido_blueprint_response?select=created_at,unlocked_at,previous_response_id," +
-  "libido_blueprint_contact(email,newsletter_optin),libido_blueprint_payment(is_test)," +
-  "libido_blueprint_request(kind,price,cancelled_at)";
+  "libido_blueprint_contact(email,newsletter_optin,state_of_desire_opt_in_at)," +
+  "libido_blueprint_payment(is_test),libido_blueprint_request(kind,cancelled_at)";
 const CHECKOUTS =
   "/rest/v1/libido_blueprint_payment?select=response_id,created_at,paid_at,status,price_option," +
   "amount_paid_cents,libido_blueprint_response(libido_blueprint_contact(email),libido_blueprint_payment(is_test))";
@@ -93,12 +95,6 @@ const isTeam = (r: TeamMarks | null) =>
   !!r &&
   (isStaffEmail(r.libido_blueprint_contact?.email) ||
     r.libido_blueprint_payment.some((p) => p.is_test));
-
-/** A guide price as the reader saw it ("€3,99", "€ 12"), in cents; null when there is none. */
-export function priceCents(price: string | null): number | null {
-  const euros = Number(price?.replace(/[^\d,.]/g, "").replace(",", ".") || NaN);
-  return Number.isFinite(euros) ? Math.round(euros * 100) : null;
-}
 
 /**
  * The surveys finished from `from` to `to` (Berlin days) and the checkouts started or paid in those
@@ -133,12 +129,10 @@ export async function fetchLibidoBlueprint(from: string, to: string): Promise<Li
         unlockedAt: r.unlocked_at,
         retake: r.previous_response_id !== null,
         newsletter: r.libido_blueprint_contact?.newsletter_optin === true,
+        stateOfDesire: !!r.libido_blueprint_contact?.state_of_desire_opt_in_at,
         requests: r.libido_blueprint_request
           .filter((q) => q.cancelled_at === null)
-          .map((q) => ({
-            kind: q.kind,
-            priceCents: q.kind === "novelty_guide" ? priceCents(q.price) : null,
-          })),
+          .map((q) => q.kind),
       })),
     checkouts: checkouts
       .filter((p) => !isTeam(p.libido_blueprint_response))
@@ -169,6 +163,7 @@ interface Figures {
   finished: number;
   unlocked: number;
   newsletter: number;
+  stateOfDesire: number;
   retakes: number;
   checkouts: number;
   readers: number;
@@ -185,6 +180,7 @@ function figures(r: LibidoReads, from: string, to: string, cut = Infinity): Figu
     unlocked: x.surveys.filter((s) => s.unlockedAt !== null && Date.parse(s.unlockedAt) <= cut)
       .length,
     newsletter: x.surveys.filter((s) => s.newsletter).length,
+    stateOfDesire: x.surveys.filter((s) => s.stateOfDesire).length,
     retakes: x.surveys.filter((s) => s.retake).length,
     checkouts: x.started.length,
     readers: new Set(x.started.map((c) => c.report)).size,
@@ -246,6 +242,13 @@ const TILES: Array<{
     share: (x) => ofFinished(x.newsletter, x),
   },
   {
+    key: "state-of-desire",
+    label: "State of Desire ticks",
+    unit: "count",
+    value: (x) => x.stateOfDesire,
+    share: (x) => ofFinished(x.stateOfDesire, x),
+  },
+  {
     key: "retakes",
     label: "Retakes",
     unit: "count",
@@ -274,15 +277,11 @@ const KIND_LABEL: Record<RequestKind, string> = {
   retake_reminder: "Retake reminder",
   stress_guide: "Stress guide, notify me",
   therapist: "Therapist card, notify me",
-  novelty_guide: "Novelty and Play guide",
+  novelty_guide: "Novelty and Play guide, notify me",
 };
 const REQUEST_COLUMNS: Column[] = [
   { label: "Request", unit: "text" },
   { label: "Active", unit: "count", info: "libido.requests" },
-];
-const NOVELTY_COLUMNS: Column[] = [
-  { label: "Price chosen", unit: "text" },
-  { label: "Requests", unit: "count", info: "libido.novelty-prices" },
 ];
 
 export const MISSING =
@@ -296,8 +295,6 @@ export interface LibidoBlueprintPayload extends PageHead {
   prices: Table;
   /** The requests still on, by kind. */
   requests: Table;
-  /** The Novelty and Play guide's requests by the price chosen, the average in its note. */
-  novelty: Table;
 }
 
 export function buildLibidoBlueprintPage(input: {
@@ -332,7 +329,6 @@ export function buildLibidoBlueprintPage(input: {
       tiles: [],
       prices: { columns: PRICE_COLUMNS, rows: [] },
       requests: { columns: REQUEST_COLUMNS, rows: [] },
-      novelty: { columns: NOVELTY_COLUMNS, rows: [] },
     };
   }
 
@@ -376,10 +372,6 @@ export function buildLibidoBlueprintPage(input: {
     .filter((r) => r.label !== "Other" || r.values[0]! + r.values[1]! > 0);
 
   const asked = surveys.flatMap((s) => s.requests);
-  const chosen = asked.filter((q) => q.kind === "novelty_guide").map((q) => q.priceCents);
-  const byPrice = new Map<number | null, number>();
-  for (const c of chosen) byPrice.set(c, (byPrice.get(c) ?? 0) + 1);
-  const priced = chosen.filter((c): c is number => c !== null);
 
   return {
     ...pageHead,
@@ -392,19 +384,8 @@ export function buildLibidoBlueprintPage(input: {
       columns: REQUEST_COLUMNS,
       rows: Object.entries(KIND_LABEL).map(([kind, label]) => ({
         label,
-        values: [asked.filter((q) => q.kind === kind).length],
+        values: [asked.filter((k) => k === kind).length],
       })),
-    },
-    novelty: {
-      columns: NOVELTY_COLUMNS,
-      rows: [...byPrice]
-        .sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity))
-        .map(([c, k]) => ({ label: c === null ? "No price" : fmt("eur", c / 100), values: [k] })),
-      ...(priced.length
-        ? {
-            note: `Average ${fmt("eur", priced.reduce((a, c) => a + c, 0) / 100 / priced.length)} over ${plural(priced.length, "request")} with a price.`,
-          }
-        : {}),
     },
   };
 }

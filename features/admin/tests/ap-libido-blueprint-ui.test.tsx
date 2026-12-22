@@ -32,9 +32,17 @@ const READS: LibidoReads = {
       unlockedAt: "2026-12-08T10:00:00Z",
       retake: false,
       newsletter: true,
-      requests: [{ kind: "novelty_guide", priceCents: 399 }],
+      stateOfDesire: true,
+      requests: ["novelty_guide"],
     },
-    { day: "2026-12-09", unlockedAt: null, retake: true, newsletter: false, requests: [] },
+    {
+      day: "2026-12-09",
+      unlockedAt: null,
+      retake: true,
+      newsletter: false,
+      stateOfDesire: false,
+      requests: [],
+    },
   ],
   checkouts: [
     {
@@ -67,7 +75,7 @@ const rowsOf = (name: string) =>
 afterEach(cleanup);
 
 describe("the Libido Blueprint page", () => {
-  it("draws its header, a filter bar where only the period applies, and nine tiles with their info", () => {
+  it("draws its header, a filter bar where only the period applies, and ten tiles with their info", () => {
     view.payload = payload();
     render(<ApLibidoBlueprint />);
     expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toBe(
@@ -88,6 +96,7 @@ describe("the Libido Blueprint page", () => {
       "Average paid",
       "Refunds",
       "Newsletter opt-ins",
+      "State of Desire ticks",
       "Retakes",
     ])
       expect(screen.getAllByRole("button", { name: `About ${label}` }).length).toBeGreaterThan(0);
@@ -99,7 +108,7 @@ describe("the Libido Blueprint page", () => {
     expect(screen.getByRole("button", { name: "About Requests from the report" })).toBeTruthy();
   });
 
-  it("tables the price picks, the requests and the guide's prices", () => {
+  it("tables the price picks and the requests", () => {
     view.payload = payload();
     render(<ApLibidoBlueprint />);
     expect(rowsOf("Price pick")).toEqual([
@@ -112,10 +121,8 @@ describe("the Libido Blueprint page", () => {
       ["Retake reminder", "0"],
       ["Stress guide, notify me", "0"],
       ["Therapist card, notify me", "0"],
-      ["Novelty and Play guide", "1"],
+      ["Novelty and Play guide, notify me", "1"],
     ]);
-    expect(rowsOf("Price chosen")).toEqual([["€3.99", "1"]]);
-    expect(screen.getByText("Average €3.99 over 1 request with a price.")).toBeTruthy();
   });
 
   it("says the tables aren't on this database instead of drawing zeros", () => {
