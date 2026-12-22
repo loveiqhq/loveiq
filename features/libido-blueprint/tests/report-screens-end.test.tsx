@@ -110,7 +110,7 @@ describe("Your next step (14)", () => {
     render(<NextStep {...props(p, "next_step")} onAction={onAction} />);
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Get my guide for €3.99" }));
-    expect(onAction).toHaveBeenLastCalledWith({ kind: "guide", guide: "BC", price: "€3.99" });
+    expect(onAction).toHaveBeenLastCalledWith({ kind: "guide", guide: "BC", cents: 399 });
 
     const notify = screen.getByRole("button", { name: "Notify me when it’s ready" });
     expect(notify).toHaveAttribute("aria-pressed", "false");

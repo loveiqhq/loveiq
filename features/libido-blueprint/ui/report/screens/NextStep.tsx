@@ -14,7 +14,7 @@ import { nextStepCards, type CardIds, type NextStepCard } from "./nextStepCards"
 
 /** What a card's button asks for (ui/report/actions.ts does it unless a test passes `onAction`). */
 export type NextStepAction =
-  | { kind: "guide"; guide: "BC" | "NP"; price: string }
+  | { kind: "guide"; guide: "BC" | "NP"; cents: number }
   | { kind: "soon"; key: "A" | "B" | "NP"; on: boolean }
   | { kind: "explore" };
 
@@ -109,7 +109,7 @@ const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
         disabled={opening}
         aria-busy={opening || undefined}
         onClick={() => {
-          void act({ kind: "guide", guide: "BC", price: GUIDE_PRICE });
+          void act({ kind: "guide", guide: "BC", cents: GUIDE_PRICE_CENTS });
           void start("card", "libido-report");
         }}
         className={BUTTON}
