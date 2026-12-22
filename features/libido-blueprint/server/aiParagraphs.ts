@@ -6,9 +6,10 @@
  * after paying"), and stored on libido_blueprint_response.ai, so each is written once. The model gets
  * the shared prompt with the reason's shape, then the card aiFacts builds and the sheet's example: no
  * name, no email, no free-text answer, only rows of our own text picked by her results. A paragraph
- * that fails the checks (aiChecks) gets two more tries; then our stand-in sentences are stored in its
- * place, "as Sanjin planned". When the model gives nothing three times (down, declining, unset), nothing
- * is stored and a later visit tries again. Until a paragraph exists, the page shows the stand-in.
+ * that fails the checks (aiChecks) gets two more tries, each sent the last version and the rules it
+ * broke; then our stand-in sentences are stored in its place, "as Sanjin planned". When the model gives
+ * nothing three times (down, declining, unset), nothing is stored and a later visit tries again. Until a
+ * paragraph exists, the page shows the stand-in.
  *
  * Cost: one call per reason page (at most four a report), retries included under everyone's daily
  * ceiling (REASON_AI_DAILY_CALLS); past it the stand-ins show and a later day writes the paragraphs.
@@ -18,6 +19,7 @@ import { cleanParagraph, paragraphFailures } from "@features/libido-blueprint/lo
 import {
   buildReport,
   engineProfile,
+  forSingles,
   type ReportTexts,
 } from "@features/libido-blueprint/logic/report";
 import { askOnce, isModelConfigured } from "@features/mira/server/model";
@@ -68,11 +70,18 @@ export const SHAPES = {
 /** The system prompt for one reason page, or null when its shape isn't loaded. */
 export function systemPrompt(f: ReasonFacts): string | null {
   const shape = f.shape === "S" || f.shape === "D0" ? f.shapeText : SHAPES[f.shape];
-  return shape ? REASON_PROMPT.replace("{SHAPE}", shape) : null;
+  if (!shape) return null;
+  // The prompt asks for “your partner”, which the checks refuse for a reader who has none.
+  const prompt = REASON_PROMPT.replace("{SHAPE}", shape);
+  return f.partner ? prompt : forSingles(prompt);
 }
 
 /** §2 "Message": the card, then the example for this reason and shape. */
 const userMessage = (f: ReasonFacts): string => `${f.card}\n\nExample:\n${f.example ?? ""}`;
+
+/** What a new try adds: the last version and the rules it broke. The same request again fails the same way. */
+const mend = (text: string, failed: string[]): string =>
+  `\n\nYour last version:\n${text}\n\nIt broke these rules:\n${failed.map((r) => `- ${r}`).join("\n")}\nWrite it again so that it keeps every rule, in about 70 words.`;
 
 async function mayCallModel(): Promise<boolean> {
   const { allowed } = await checkRateLimit(`all:${new Date().toISOString().slice(0, 10)}`, {
@@ -89,7 +98,8 @@ async function mayCallModel(): Promise<boolean> {
 async function writeParagraph(f: ReasonFacts): Promise<StoredParagraph | null> {
   const system = systemPrompt(f);
   if (!f.complete || !system) return null;
-  const user = userMessage(f);
+  const message = userMessage(f);
+  let user = message;
   let attempts = 0;
   let wrote = false;
   while (attempts < TRIES) {
@@ -118,6 +128,7 @@ async function writeParagraph(f: ReasonFacts): Promise<StoredParagraph | null> {
       { reason: f.code, shape: f.shape, attempt: attempts, rules },
       "libido-blueprint: an AI paragraph failed the checks"
     );
+    user = message + mend(text, failed);
   }
   return wrote
     ? {

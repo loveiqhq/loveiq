@@ -23,9 +23,11 @@ vi.mock("@features/libido-blueprint/server/store", async (importOriginal) => ({
 }));
 
 import { aiFacts } from "@features/libido-blueprint/logic/aiFacts";
+import { pruneHidden } from "@features/libido-blueprint/logic/items";
 import {
   buildReport,
   engineProfile,
+  forSingles,
   type ReportTexts,
   type TextRow,
 } from "@features/libido-blueprint/logic/report";
@@ -158,6 +160,56 @@ describe("the reason paragraphs (AI Prompt · Final §2 to §7)", () => {
     );
     const ai = await writeReasonParagraphs(stored(), TEXTS);
     expect(ai!.D1).toMatchObject({ source: "ai", attempts: 3, text: A });
+  });
+
+  it("shows the model its last version and the rules it broke before each new try", async () => {
+    let d1 = 0;
+    vi.mocked(askOnce).mockImplementation(async (o) =>
+      o.system.includes(SHAPES.A) && ++d1 < 3
+        ? `For you. Too short ${d1 === 1 ? "one" : "two"}.`
+        : reply(o)
+    );
+    await writeReasonParagraphs(stored(), TEXTS);
+    const [first, second, third] = vi
+      .mocked(askOnce)
+      .mock.calls.map(([o]) => o)
+      .filter((o) => o.system.includes(SHAPES.A))
+      .map((o) => o.user);
+    expect(second!.startsWith(first!)).toBe(true);
+    expect(second).toContain("For you. Too short one.");
+    expect(second).toContain("45 to 95 words (5)");
+    expect(second).toContain(
+      "exactly one of “In short”, “In essence”, “Put simply” and “Interestingly”"
+    );
+    // Only the newest version, so the message doesn't grow with each try.
+    expect(third!.startsWith(first!)).toBe(true);
+    expect(third).toContain("For you. Too short two.");
+    expect(third).not.toContain("Too short one");
+  });
+
+  it("asks for “a partner”, not “your partner”, for a reader without one", async () => {
+    class Examples extends Rows {
+      override get(k: string): TextRow | undefined {
+        return k.includes("-EXAMPLE")
+          ? { w: "With your partner it drops.", m: null }
+          : super.get(k);
+      }
+    }
+    const texts = { ...TEXTS, blocks: new Examples() };
+    vi.mocked(askOnce).mockImplementation(async (o) => forSingles(reply(o)));
+    const sent = async (answers: typeof MIA) => {
+      vi.mocked(askOnce).mockClear();
+      await writeReasonParagraphs(stored({}, answers), texts);
+      return vi.mocked(askOnce).mock.calls.map(([o]) => `${o.system}\n${o.user}`);
+    };
+    const single = await sent(pruneHidden({ ...MIA, "INT.S": "no", "INT.P": "no" }));
+    expect(single.length).toBeGreaterThan(0);
+    for (const m of single) {
+      expect(m).not.toMatch(/your partner/i);
+      expect(m).toContain("call a partner “a partner”");
+      expect(m).toContain("With a partner it drops.");
+    }
+    for (const m of await sent(MIA)) expect(m).toContain("With your partner it drops.");
   });
 
   it("stores nothing when the model gives nothing (down, declining, unset): a later visit tries again", async () => {

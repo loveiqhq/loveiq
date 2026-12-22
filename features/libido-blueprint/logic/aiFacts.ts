@@ -698,12 +698,14 @@ export function aiFacts(
 
     const closing = shape === "S" ? raw(`${code}-CLOSE`) : null;
     const shapeText = shape === "S" || shape === "D0" ? raw(`${code}-SHAPE`) : null;
-    let example = raw(
-      shape === "S"
-        ? `${code}-EXAMPLE`
-        : shape === "D0"
-          ? `D0-EXAMPLE-${P.partner ? 1 : 2}`
-          : `${code}-EXAMPLE-${shape}`
+    let example = solo(
+      raw(
+        shape === "S"
+          ? `${code}-EXAMPLE`
+          : shape === "D0"
+            ? `D0-EXAMPLE-${P.partner ? 1 : 2}`
+            : `${code}-EXAMPLE-${shape}`
+      )
     );
     // The closing line is ours, added after the paragraph: the model's example ends before it.
     if (example && closing && example.endsWith(closing))
