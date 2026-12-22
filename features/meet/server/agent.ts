@@ -606,6 +606,9 @@ const COMMON = new Set([
 const CONVERSATION_MS = 25_000;
 const FOLLOW_UP =
   /\?\s*$|^(and|but|so why|what|why|how|when|where|who|which|can|could|would|should|is|are|was|were|do|does|did|tell|explain|elaborate|go on|say more|more on)\b/i;
+/** The same in a Bosnian call: Meet's Serbian captions write no question mark (0 of 12 lines, 22 Dec). */
+const FOLLOW_UP_BS =
+  /^(?:i|a|ali|pa|za[sš]to|[sš]to|[sš]ta|kako|kad|kada|gdje|gde|ko|koji|koja|koje|koliko|mo[zž]e(?:[sš]|te)?|je li|jel|da li|ima li|imamo li|reci|objasni|poka[zž]i)(?!\p{L})/iu;
 const CLOSING =
   /^(ok(ay)?|thanks|thank you|great|perfect|got it|cool|nice|that'?s (all|it|enough)|danke|super|perfekt|alles klar|hvala|fala|odlično|odlicno)\b/i;
 /** "How about you?", "how's yours": a question back, to whoever Jarvis is talking with (17 Dec). */
@@ -773,7 +776,7 @@ export function createAgent(o: AgentOptions) {
   let checkedIn = false;
   const bornAt = now();
   let awaiting: { speaker: string; until: number } | null = null;
-  let engaged: { speaker: string; until: number; closing?: boolean } | null = null;
+  let engaged: { speaker: string; until: number; closing?: boolean; only?: boolean } | null = null;
   // the last fillers said, so the next one is a different line
   let lastFiller: string | null = null;
   let lastThink: string | null = null;
@@ -2042,7 +2045,7 @@ export function createAgent(o: AgentOptions) {
     }
   }
 
-  async function command(c: Command) {
+  async function command(c: Command, who: string) {
     log({ type: "command", command: c });
     if (c.kind === "pause") {
       startPause(now());
@@ -2103,6 +2106,8 @@ export function createAgent(o: AgentOptions) {
     } else if (c.kind === "language") {
       chosenLanguage = true;
       await setLanguage(c.lang);
+      // whoever switched asks next, and Meet's captions can leave the name out just then (22 Dec)
+      if (lang === c.lang) engaged = { speaker: who, until: now() + CONVERSATION_MS, only: true };
     } else if (c.kind === "no-notes") {
       offRecord = true;
       void o.io.offRecord?.(true)?.catch(() => {});
@@ -2798,7 +2803,7 @@ export function createAgent(o: AgentOptions) {
       if (addr.command) {
         const c = addr.command;
         if (c.kind === "pause") startPause(u.startedAt);
-        later(() => command(c));
+        later(() => command(c, u.speaker));
         return;
       }
       if (paused) return;
@@ -2839,10 +2844,13 @@ export function createAgent(o: AgentOptions) {
         return;
       }
       if (
-        (engaged.speaker === "*" || u.speaker === engaged.speaker || /\?\s*$/.test(u.text)) &&
+        (engaged.speaker === "*" ||
+          u.speaker === engaged.speaker ||
+          (!engaged.only && /\?\s*$/.test(u.text))) &&
         (engaged.closing
           ? u.speaker === engaged.speaker && RETURN_QUESTION.test(u.text)
           : FOLLOW_UP.test(u.text.trim()) ||
+            (lang === "bs" && FOLLOW_UP_BS.test(u.text.trim())) ||
             /\?\s*$/.test(u.text) ||
             RETURN_QUESTION.test(u.text) ||
             isSmallTalk(u.text) ||
@@ -3080,7 +3088,7 @@ export function createAgent(o: AgentOptions) {
       if (addr.addressed && addr.command) {
         const c = addr.command;
         if (c.kind === "pause") startPause(now());
-        later(() => command(c));
+        later(() => command(c, sender));
         return;
       }
       if (paused) return;

@@ -1841,6 +1841,34 @@ describe("meet agent: listens in German and Bosnian (20 Dec)", () => {
     expect(String(h.answerer.ask.mock.calls.at(-1)![0])).not.toContain("answer in German");
   });
 
+  it("takes the next question without the name from whoever switched the language (22 Dec)", async () => {
+    // Meet's German captions left "Jarvis" out of the first line after the switch
+    const h = harness();
+    h.chatIn("Eman", "Jarvis, German");
+    await h.advance(3000);
+    h.stopTalking();
+    h.caption("b1", "Marcus", "Und wie war dein Wochenende?");
+    await h.advance(2500);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    h.caption("b2", "Eman", "Wie viele Berichte haben wir letzten Monat verkauft?");
+    await h.advance(2500);
+    expect(String(h.answerer.ask.mock.calls.at(-1)?.[0])).toContain(
+      "Wie viele Berichte haben wir letzten Monat verkauft?"
+    );
+  });
+
+  it("hears a Bosnian follow-up, which Meet writes without a question mark (22 Dec)", async () => {
+    const h = harness();
+    h.chatIn("Eman", "Jarvis, Bosnian");
+    await h.advance(3000);
+    h.caption("b1", "Eman", "džervis Koliko smo izvještaja prodali prošlog mjeseca");
+    await h.advance(2500);
+    h.stopTalking();
+    h.caption("b2", "Eman", "a zašto je manje nego prije");
+    await h.advance(2500);
+    expect(String(h.answerer.ask.mock.calls.at(-1)?.[0])).toContain("a zašto je manje nego prije");
+  });
+
   it("takes a German yes and a Bosnian thanks", async () => {
     const h = harness();
     h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
