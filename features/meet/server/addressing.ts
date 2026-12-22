@@ -100,8 +100,8 @@ export function isName(word: string, names: readonly string[]): boolean {
   return names.some((n) => w === n || (w.length >= 5 && w[0] === n[0] && editDistance(w, n) <= 1));
 }
 
-/** The bot's name as Meet's English, German and Serbian captions write it ("Chavez", "Džarvis", "Đarvić"). */
-export const BOT_NAMES = ["jarvis", "chavez", "dzarvis", "đarvis"];
+/** The bot's name as Meet's English, German and Serbian captions write it ("Chavez", "Džervis", "Đarvić", "Džerbi"). */
+export const BOT_NAMES = ["jarvis", "chavez", "dzarvis", "đarvis", "dzerbi"];
 
 /** The start of a name, as Meet shows it before the rest arrives ("Jar.", 20 Dec full suite). */
 function cutName(word: string, names: readonly string[]): boolean {

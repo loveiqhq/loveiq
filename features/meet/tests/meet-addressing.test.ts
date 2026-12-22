@@ -120,6 +120,15 @@ describe("meet addressing: the name as Meet's captions cut or spell it (20 Dec f
     expect(parseAddress("I broke the jar. Sorry.", BOT_NAMES).addressed).toBe(false);
   });
 
+  it("hears the Serbian captions' džerbi (22 Dec full suite: the question went unanswered)", () => {
+    expect(parseAddress("džerbi Koliko smo izvještaja prodali prošlog mjeseca", BOT_NAMES)).toEqual(
+      {
+        addressed: true,
+        request: "Koliko smo izvještaja prodali prošlog mjeseca",
+      }
+    );
+  });
+
   it("hears the Serbian captions' Đarvić", () => {
     expect(parseAddress("đarvić Koliko smo izvještaja prodali prošlog mjeseca", BOT_NAMES)).toEqual(
       {

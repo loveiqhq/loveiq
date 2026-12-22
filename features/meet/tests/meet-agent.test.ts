@@ -1176,6 +1176,17 @@ describe("meet agent: chairs the meeting in the chat (20 Dec)", () => {
     expect(h.chats).toContain("About 5 minutes left. Not covered yet: Landing page copy.");
   });
 
+  it("knows an open item when the model copies its number too (22 Dec: the list came out empty)", async () => {
+    const h = harness({
+      endsAt: 6 * 60_000,
+      answer: "1. Pricing test results\n2. Landing page copy",
+      check: '{"open": ["2. Landing page copy"]}',
+    });
+    await h.agenda("LoveIQ Sync", "brief");
+    await h.advance(70_000);
+    expect(h.chats).toContain("About 5 minutes left. Not covered yet: Landing page copy.");
+  });
+
   it("notes a decision in the chat as it is made, once", async () => {
     const h = harness({ check: '{"decision": "Move the pricing test to January."}' });
     h.caption("b1", "Mark", "Should we move the pricing test to January?");
@@ -1970,6 +1981,9 @@ describe("meet agent: a decision said over two lines (20 Dec full suite)", () =>
     await h.advance(4000);
     const prompt = String(h.checker.ask.mock.calls.at(-1)?.[0] ?? "");
     expect(prompt).toContain("the pricing test moves to January.");
+    // the reviewer's session has just checked the same words as a fact: without its TASK line it
+    // took this for one more check and missed 9 decisions of 12 (22 Dec)
+    expect(prompt).toMatch(/^TASK: DECISION\n/);
     expect(h.chats).toContain("Decision noted: The pricing test moves to January.");
   });
 });
