@@ -95,13 +95,17 @@ function editDistance(a: string, b: string): number {
   return d[a.length]![b.length]!;
 }
 
+/** "Džarvis" as Meet's Serbian captions spell it, a new way almost every call: džervis, đarvić, džerbi, đavić. */
+const SERBIAN_JARVIS = /^(?:dz|dj|đ)[ae]r?[vb]i[scz]?$/;
+
 export function isName(word: string, names: readonly string[]): boolean {
   const w = norm(word);
+  if (SERBIAN_JARVIS.test(w)) return true;
   return names.some((n) => w === n || (w.length >= 5 && w[0] === n[0] && editDistance(w, n) <= 1));
 }
 
-/** The bot's name as Meet's English, German and Serbian captions write it ("Chavez", "Džervis", "Đarvić", "Džerbi"). */
-export const BOT_NAMES = ["jarvis", "chavez", "dzarvis", "đarvis", "dzerbi"];
+/** The bot's name as Meet's English, German and Serbian captions write it ("Chavez", "Džervis", "Đarvić"). */
+export const BOT_NAMES = ["jarvis", "chavez", "dzarvis", "đarvis"];
 
 /** The start of a name, as Meet shows it before the rest arrives ("Jar.", 20 Dec full suite). */
 function cutName(word: string, names: readonly string[]): boolean {

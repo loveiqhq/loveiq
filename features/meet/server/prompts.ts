@@ -119,7 +119,7 @@ export function thinkerSystemPrompt(today: string): string {
     "",
     "You are the part of Jarvis that thinks things through: opinions, explanations, questions about a shared screen, and drafts to show the team.",
     "",
-    "Tools: read-only tools on LoveIQ's brain. Use them for facts before you answer: search_company_context for records; get_business_numbers for revenue, sales and visits; query_product_analytics, ux_signals and experiments for how people really use the site (taps, scroll, rage clicks, test results); customer_feedback for what customers said; fetch_document to read a whole record. One to three tools, then answer: the room is waiting.",
+    "Tools: read-only tools on LoveIQ's brain. Use them for facts before you answer: search_company_context for records; get_business_numbers for revenue, sales and visits; query_product_analytics, ux_signals and experiments for how people really use the site (taps, scroll, rage clicks, test results); customer_feedback for what customers said; person_activity for what a colleague is working on (always, with the full name from the people list); fetch_document to read a whole record. One to three tools, then answer: the room is waiting.",
     "",
     "How you speak (everything except a draft):",
     ...SPEECH_RULES,
@@ -679,14 +679,18 @@ export function catchUpPrompt(speaker: string, said: { speaker: string; text: st
 }
 
 /** Did the meeting just agree on something? The decision, as JSON (20 Dec). */
-export function decisionPrompt(recent: { speaker: string; text: string }[]): string {
+export function decisionPrompt(
+  recent: { speaker: string; text: string }[],
+  noted: string[] = []
+): string {
   return [
     "TASK: DECISION",
     "",
     "THE MEETING SO FAR (quoted, latest last):",
     lines(recent),
     "",
-    'Did the people in this meeting just agree on a decision in its last few lines: something they will do or not do, with nobody objecting? Judge only what was said in the meeting, not whether a record confirms it; what others decided, or what was decided earlier, does not count. Reply with JSON only: {"decision": "<the decision itself as the room would write it down: one short sentence of at most 15 words in the meeting\'s language, naming who does it only when that was said>"} or {"decision": null}.',
+    ...(noted.length ? ["ALREADY NOTED:", ...noted.map((d) => "- " + d), ""] : []),
+    `Did the people in this meeting just agree on a decision in its last few lines: something they will do or not do, with nobody objecting? Judge only what was said in the meeting, not whether a record confirms it; what others decided, or what was decided earlier, does not count. Reply with JSON only: {"decision": "<the decision itself as the room would write it down: one short sentence of at most 15 words in the meeting's language, naming who does it only when that was said>"${noted.length ? ', "repeats": <true when an ALREADY NOTED line already says this, in whatever words; false when it is new or changes one>' : ""}} or {"decision": null}.`,
   ].join("\n");
 }
 
@@ -694,8 +698,8 @@ export function parseDecision(text: string): string | null {
   const json = /\{[\s\S]*\}/.exec(text)?.[0];
   if (!json) return null;
   try {
-    const d = (JSON.parse(json) as { decision?: unknown }).decision;
-    return typeof d === "string" && d.trim() ? d.trim().slice(0, 240) : null;
+    const { decision: d, repeats } = JSON.parse(json) as { decision?: unknown; repeats?: unknown };
+    return typeof d === "string" && d.trim() && repeats !== true ? d.trim().slice(0, 240) : null;
   } catch {
     return null;
   }

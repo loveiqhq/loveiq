@@ -491,8 +491,6 @@ const NOD_GAP_MS = 12_000;
 /** "Let's go with January", "machen wir", "dogovoreno": maybe a decision, so the model takes a look (20 Dec). */
 const DECISION_CUE =
   /\b(?:let'?s (?:go with|do (?:it|that|this))|we(?:'ll| will) (?:go with|do)|(?:we )?(?:agreed|decided)|that'?s (?:decided|settled|the plan)|so the plan is|machen wir|einverstanden|entschieden|abgemacht|dogovoreno|dogovorili smo|idemo (?:s|sa) |odlu[cč]ili)\b/i;
-/** At most one look for a decision in this long. */
-const DECISION_GAP_MS = 45_000;
 /** The decision itself may come as the next line ("Okay, we agreed then." ... "the pricing test moves
  *  to January.", 1.9 s later, 20 Dec full suite): the look waits this long after the cue. */
 const DECISION_WAIT_MS = 3_000;
@@ -708,7 +706,7 @@ export function createAgent(o: AgentOptions) {
   /** The suggested agenda, and the decisions noted in the chat as they were made (20 Dec). */
   let agendaList: string[] = [];
   const noted: string[] = [];
-  let decisionAt = -Infinity;
+  let lookingForDecision = false;
   /** The number question answered last, for "and the month before?" and "in the last seven days". */
   let counted: { text: string; period: Period } | null = null;
   /** Dashboard lookups of the last minute, by period and split. */
@@ -2158,7 +2156,7 @@ export function createAgent(o: AgentOptions) {
   async function noteDecision() {
     if (paused || gone || (await o.io.hasOutsiders?.().catch(() => true))) return;
     const a = await (o.checker ?? o.answerer)
-      .ask(decisionPrompt(history().slice(-12)))
+      .ask(decisionPrompt(history().slice(-12), noted))
       .catch(() => null);
     const d = a && !a.isError ? parseDecision(a.text) : null;
     if (!d || noted.some((x) => x.toLowerCase() === d.toLowerCase())) return;
@@ -2866,10 +2864,7 @@ export function createAgent(o: AgentOptions) {
     )
       request = u.text;
     // "let's go with January": a look at whether the meeting just decided something
-    if (!paused && DECISION_CUE.test(u.text) && t - decisionAt >= DECISION_GAP_MS) {
-      decisionAt = t;
-      decisionDue = t + DECISION_WAIT_MS;
-    }
+    if (!paused && DECISION_CUE.test(u.text)) decisionDue = t + DECISION_WAIT_MS;
     // a longer point from someone else gets a nod from its face now and then
     if (
       !request &&
@@ -3243,9 +3238,11 @@ export function createAgent(o: AgentOptions) {
           talkingOver.clear();
         }
         // beside the answers, not in their queue: an answer never waits for this look (review)
-        if (decisionDue && t >= decisionDue) {
+        // one look at a time, so each knows what the one before it noted
+        if (decisionDue && t >= decisionDue && !lookingForDecision) {
           decisionDue = 0;
-          background(noteDecision());
+          lookingForDecision = true;
+          background(noteDecision().finally(() => (lookingForDecision = false)));
         }
         if (sharing && !stoppingShare && t - sharing.lastAt > SHARING_IDLE_MS)
           later(() => stopSharing("idle"));

@@ -120,13 +120,13 @@ describe("meet addressing: the name as Meet's captions cut or spell it (20 Dec f
     expect(parseAddress("I broke the jar. Sorry.", BOT_NAMES).addressed).toBe(false);
   });
 
-  it("hears the Serbian captions' džerbi (22 Dec full suite: the question went unanswered)", () => {
-    expect(parseAddress("džerbi Koliko smo izvještaja prodali prošlog mjeseca", BOT_NAMES)).toEqual(
-      {
-        addressed: true,
-        request: "Koliko smo izvještaja prodali prošlog mjeseca",
-      }
-    );
+  it("hears every spelling of Džarvis the Serbian captions have used (22 Dec: đavić, džerbi)", () => {
+    for (const name of ["Džarvis", "džervis", "Đarvić", "đarvis", "džerbi", "đavić", "Džervi"])
+      expect(parseAddress(name + " Koliko smo prodali", BOT_NAMES), name).toMatchObject({
+        request: "Koliko smo prodali",
+      });
+    for (const other of ["Džabe smo čekali", "Javi mi koliko smo prodali", "Đavo će ga znati"])
+      expect(parseAddress(other, BOT_NAMES), other).toEqual({ addressed: false });
   });
 
   it("hears the Serbian captions' Đarvić", () => {

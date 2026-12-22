@@ -1195,9 +1195,35 @@ describe("meet agent: chairs the meeting in the chat (20 Dec)", () => {
     // the look waits 3 s for the rest of the decision
     await h.advance(4500);
     expect(h.chats).toContain("Decision noted: Move the pricing test to January.");
+    // the second look knows the first one's note, so it isn't written again in other words
+    h.checker.ask.mockResolvedValueOnce({
+      text: '{"decision": "January for the pricing test.", "repeats": true}',
+      isError: false,
+      ms: 10,
+      firstTextMs: 5,
+    });
     h.caption("b3", "Mark", "Okay, agreed, January it is.");
     await h.advance(60_000);
     expect(h.chats.filter((c) => c.startsWith("Decision noted"))).toHaveLength(1);
+    expect(h.checker.ask).toHaveBeenCalledTimes(2);
+    expect(String(h.checker.ask.mock.calls[1]?.[0])).toContain(
+      "ALREADY NOTED:\n- Move the pricing test to January."
+    );
+  });
+
+  it("notes a decision made right after a phrase that only sounded like one (22 Dec)", async () => {
+    const h = harness({ check: '{"decision": "Launch the workbook on 5 January."}' });
+    h.checker.ask.mockResolvedValueOnce({
+      text: '{"decision": null}',
+      isError: false,
+      ms: 10,
+      firstTextMs: 5,
+    });
+    h.caption("b1", "Mark", "Okay, let's do this, who wants to start?");
+    await h.advance(6000);
+    h.caption("b2", "Eman", "Agreed, we launch the workbook on the fifth of January.");
+    await h.advance(6000);
+    expect(h.chats).toContain("Decision noted: Launch the workbook on 5 January.");
   });
 
   it("leaves talk without a decision alone", async () => {
