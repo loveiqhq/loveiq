@@ -175,6 +175,7 @@ const DialMap: FC<{ payload: LibidoReportPayload }> = ({ payload }) => {
           </div>
           <button
             type="button"
+            title={s(payload, "C02-MAP-HINT")}
             aria-expanded={open}
             aria-controls={open ? tipId : undefined}
             onClick={() => setOpen((o) => !o)}

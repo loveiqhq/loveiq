@@ -76,7 +76,7 @@ before building on any core file.
   the board's three faces on the therapist card, which are AI-made and named as nobody. Sanjin on 19
   Dec 2026, S1: another gender is compared with the average of women and men, and the texts say
   "other people".
-- Still open: Sanjin's S2 to S8 (report texts) and M6 (the components he is looking for). Until then the
+- Still open: Sanjin's S2, S3 and S9 (report texts) and M6 (the guide cards' components). Until then the
   build does what the doc "Libido Blueprint: questions for Mark and Sanjin" says for each.
 - A "notify me" or a retake reminder that couldn't be stored is taken back and says so
   (`ui/report/savedSwitch.tsx`): the page never promises an email we don't hold. What was stored

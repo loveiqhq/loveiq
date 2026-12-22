@@ -71,7 +71,7 @@ export interface LibidoReportPayload {
 }
 
 /** Chapters whose fixed texts are free (01 cover, 02 profile, 06 paywall), then the paid ones. */
-const FREE_STATICS = ["C01-", "C02-", "C06-", "C04-MYTH-LABEL", "NAV-"];
+const FREE_STATICS = ["C01-", "C02-", "C03-RES-HEAD", "C06-", "C04-MYTH-LABEL", "NAV-"];
 /** After payment: chapters 14 to 16, and the fixed labels of the paid pages (exact ids, not chapters). */
 const PAID_STATICS = [
   "C14-",
