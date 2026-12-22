@@ -21,7 +21,7 @@
  * The bot's Chrome profile is ~/.config/jarvis-meet/chrome-profile (teamwork@ signed in by hand once).
  * Each call writes a JSON-lines log to ~/.local/share/jarvis-meet/.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
@@ -39,12 +39,15 @@ import { createAgent } from "@features/meet/server/agent";
 import { createBrainClient } from "@features/meet/server/brain";
 import { buildBrief, parseCommitments } from "@features/meet/server/brief";
 import { weatherLine } from "@features/meet/server/weather";
+import { occasionFor, type Occasion } from "@features/meet/server/occasions";
 import { callSummary } from "@features/meet/server/calls";
+import { createEot } from "@features/meet/server/eot";
 import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
   followUpPrompt,
-  FILLER,
+  FILLERS,
+  THINK_FILLERS,
   INTRO_CHAT,
   INTRO_SPOKEN,
   answerSystemPrompt,
@@ -57,6 +60,17 @@ import { speakable } from "@features/meet/server/speakable";
 import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
+/** Birthdays and work anniversaries: a private file on this Mac, never in the repository. */
+const occasions = ((): Occasion[] => {
+  try {
+    return (
+      (JSON.parse(readFileSync(join(DIR, "people.json"), "utf8")) as { people?: Occasion[] })
+        .people ?? []
+    );
+  } catch {
+    return [];
+  }
+})();
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 const BRAIN_URL = "https://www.loveiq.org/api/mcp";
 /** ElevenLabs "Sarah": American, reassuring and confident; a female voice (Eman, 15 Dec). */
@@ -64,7 +78,8 @@ const VOICE = "EXAVITQu4vr4xnSDxMaL";
 const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
 /** Said often: made once at start, played from memory with no wait. */
 const CACHED = [
-  FILLER,
+  ...FILLERS,
+  ...THINK_FILLERS,
   "Yes?",
   "Sure, I'll put it in the chat.",
   "Hi!",
@@ -73,7 +88,6 @@ const CACHED = [
   "Give me a minute.",
   "Done.",
   "May I share my screen?",
-  "Let me look into that.",
 ];
 
 const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
@@ -215,10 +229,11 @@ async function main() {
       outsiders: { type: "boolean", default: false },
       "ends-at": { type: "string" },
       "write-back": { type: "boolean", default: false },
+      work: { type: "boolean", default: false },
       "no-share": { type: "boolean", default: false },
       "no-drafts": { type: "boolean", default: false },
       // the self-test only: greet the bot's own account, which its test speaker joins as
-      "greet-own-account": { type: "boolean", default: false },
+      "own-account-as": { type: "string" },
     },
   });
   const url = positionals[0] ?? "";
@@ -302,6 +317,7 @@ async function main() {
     // the test speaker: a copy of the bot's signed-in profile (a guest bot gets refused by Meet)
     profileDir: join(DIR, tester ? "chrome-profile-speaker" : "chrome-profile"),
     headless: values.headless,
+    roomNoise: tester,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),
     onJoined: (n) => onJoined(n),
@@ -313,10 +329,17 @@ async function main() {
     if (existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")))
       void meet.page.screenshot({ path: join(LOG_DIR, "live.png") }).catch(() => {});
   }, 10_000).unref();
-  const speak = async (sentence: string) => {
+  const speak = async (sentence: string, onSound?: () => void) => {
+    // onSound: once, as its first sound is queued (the agent times the gap people hear by it)
+    let first = onSound;
+    const play = async (pcm: Parameters<typeof meet.play>[0]) => {
+      await meet.play(pcm, SAMPLE_RATE);
+      first?.();
+      first = undefined;
+    };
     const hit = cache.get(sentence);
     if (hit) {
-      for (const pcm of hit) await meet.play(pcm, SAMPLE_RATE);
+      for (const pcm of hit) await play(pcm);
       return;
     }
     try {
@@ -324,11 +347,11 @@ async function main() {
         apiKey,
         voiceId: values.voice,
       }))
-        await meet.play(pcm, SAMPLE_RATE);
+        await play(pcm);
     } catch (err) {
       // ElevenLabs failed: the Mac's own voice says it instead.
       log({ type: "voice_fallback", error: String(err) });
-      await meet.play(await localVoice(speakable(sentence, pron)), SAMPLE_RATE);
+      await play(await localVoice(speakable(sentence, pron)));
     }
   };
 
@@ -341,7 +364,8 @@ async function main() {
     onCaptions = (blocks) => blocks.forEach((b) => seen.set(b.id, b.speaker + ": " + b.text));
     await sleep(3_000);
     // Lines to say, plus test steps in brackets: [present:file.html] [stop-present]
-    // [wait:words] (until someone else's caption has them, up to 3 min) [shot:name] [sleep:seconds]
+    // [wait:words] (until someone else's caption has them, up to 3 min), [wait-new:words] (only
+    // words said after it starts) [shot:name] [sleep:seconds] [chat:text]
     for (const line of values
       .say!.split("|")
       .map((s) => s.trim())
@@ -359,7 +383,12 @@ async function main() {
           say("speaker presenting: " + ok);
         } else if (kind === "stop-present") {
           say("speaker stopped presenting: " + (await meet.stopPresenting()));
-        } else if (kind === "wait") {
+        } else if (kind === "chat") {
+          await meet.chat(arg).then(
+            () => say("speaker chat sent"),
+            (err: unknown) => say("speaker chat failed: " + String(err).slice(0, 120))
+          );
+        } else if (kind === "wait" || kind === "wait-new") {
           const want = new RegExp(arg, "i");
           const until = Date.now() + 180_000;
           let hit = false;
@@ -369,7 +398,8 @@ async function main() {
               .filter((l) => !/^(You|Test Speaker)\b/.test(l))
               .map((l) => l.replace(/^[^:]*:\s*/, ""))
               .join(" ");
-          while (Date.now() < until && !(hit = want.test(others()))) await sleep(500);
+          const from = kind === "wait-new" ? others().length : 0;
+          while (Date.now() < until && !(hit = want.test(others().slice(from)))) await sleep(500);
           say(`waited for "${arg}": ${hit ? "seen" : "NOT SEEN"}`);
         } else if (kind === "shot") {
           // what this participant sees: the whole page, and the shared screen alone when someone presents
@@ -494,12 +524,65 @@ async function main() {
         .then((c) => cache.set(s, c))
         .catch(() => {});
 
+  // The end-of-turn model, in shadow (19 Dec): only where its files are, on the Studio.
+  const EOT_DIR = join(homedir(), ".cache", "jarvis-meet", "eot", "anyreach");
+  const eotModel = existsSync(join(EOT_DIR, "model_q8.onnx"))
+    ? createEot(EOT_DIR).catch((err: unknown) => {
+        log({ type: "eot_failed", error: String(err).slice(0, 200) });
+        return null;
+      })
+    : null;
+
+  // A fix asked for in the call, after a yes: scripts/jarvis-work.ts makes it in its own clone, and
+  // its result comes back here for the chat (19 Dec).
+  const queueWork = async (r: {
+    request: string;
+    speaker: string;
+    context: { speaker: string; text: string }[];
+  }) => {
+    const id = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+    const dir = join(LOG_DIR, "work");
+    mkdirSync(dir, { recursive: true });
+    const job = join(dir, id + ".json");
+    writeFileSync(job, JSON.stringify({ id, ...r, meeting: values.topic ?? "ad hoc" }, null, 2));
+    const worker = join(process.cwd(), "scripts", "jarvis-work.ts");
+    if (!existsSync(worker)) throw new Error("the pull-request worker is not on this Mac");
+    // its result goes in the chat while the call is on; a worker that never answers is said too
+    const deadline = Date.now() + 20 * 60_000;
+    const poll = setInterval(() => {
+      let result: string | undefined;
+      try {
+        result = (JSON.parse(readFileSync(job, "utf8")) as { result?: string }).result;
+      } catch {
+        return;
+      }
+      if (!result && Date.now() < deadline) return;
+      clearInterval(poll);
+      const said = result ?? "That change didn't finish.";
+      log({ type: "work_done", result: said.slice(0, 300) });
+      void meet.chat(said).catch(() => {});
+    }, 10_000);
+    poll.unref();
+    const child = spawn(join(process.cwd(), "node_modules", ".bin", "tsx"), [worker, job], {
+      detached: true,
+      stdio: "ignore",
+    });
+    // a worker that cannot start must never take the bot down mid-call
+    child.on("error", (err) => {
+      clearInterval(poll);
+      log({ type: "work_failed", error: String(err).slice(0, 200) });
+      void meet.chat("I couldn't start that change.").catch(() => {});
+    });
+    child.unref();
+  };
+
   const agent = createAgent({
     io: {
       chat: (t) => meet.chat(t),
       say: speak,
       stopSpeaking: () => meet.stopAudio(),
       speakingFor: () => meet.queuedSeconds(),
+      othersVoice: () => meet.othersVoice(),
       leave: () => {
         leftOnPurpose = true;
         return meet.leave();
@@ -526,27 +609,52 @@ async function main() {
     mode,
     names: ["jarvis"],
     debug: existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")),
-    selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
+    occasion: (n: string) => occasionFor(n, new Date(), occasions),
+    // Meet labels the bot's own captions and chat "You". Its account name is not a self label: someone on
+    // that account's other device (the self-test's speaker) must be heard.
+    selfLabels: ["You"],
     voice,
     log,
     endsAt,
     preferences: people(),
     writeback: values["write-back"],
+    work: values.work ? queueWork : undefined,
+    eot: eotModel
+      ? (text, before) =>
+          eotModel.then((f) => (f ? f(text, before) : Promise.reject(new Error("no model"))))
+      : undefined,
     mutedKinds: mutedKinds(),
     onFeedback: noteFeedback,
   });
-  onCaptions = (b, at) => agent.onCaptions(b, at);
-  onChat = (s, t) => agent.onChat(s, t);
-  // Meet names the bot's own Google account (teamwork@) "Admin LoveIQ": it never greets itself. Not a
-  // self label: the self-test's speaker is that account on a second device, and must be heard (17 Dec).
+  // Meet shows the bot's own Google account (teamwork@) as "Jarvis (AI)" ("Admin LoveIQ" before 19 Dec):
+  // it never greets itself. The self-test's speaker is that account on a second device: --own-account-as names
+  // it, so Jarvis hears and greets a person, not its own name (17 and 19 Dec).
+  const own = (n: string) => /^(admin loveiq|jarvis \(ai\))$/i.test(n.trim());
+  const who = (n: string) => (values["own-account-as"] && own(n) ? values["own-account-as"] : n);
+  onCaptions = (blocks, at) =>
+    agent.onCaptions(
+      values["own-account-as"] ? blocks.map((b) => ({ ...b, speaker: who(b.speaker) })) : blocks,
+      at
+    );
+  onChat = (s, t) => agent.onChat(who(s), t);
+
   onJoined = (n) => {
-    if (values["greet-own-account"] || !/^admin loveiq$/i.test(n.trim()))
-      agent.onJoined(n, Date.now());
+    if (values["own-account-as"] || !own(n)) agent.onJoined(who(n), Date.now());
   };
 
+  // AP's live state (Reports › Meet bot); not for the test calls it starts itself (17 Dec)
+  const status = (state: string, detail?: string) =>
+    url === "new"
+      ? Promise.resolve()
+      : brain.call("report_meet_status", { state, meeting: values.topic ?? "ad hoc", detail }).then(
+          () => {},
+          () => {}
+        );
+  await status("joining");
   const joined = await meet.join();
   say("join: " + joined + (url === "new" ? " " + meet.url() : ""));
   if (joined !== "joined") {
+    await status("stuck", joined === "denied" ? "not let in" : "could not join: " + joined);
     answerer.close();
     checker.close();
     deep.close();
@@ -566,6 +674,9 @@ async function main() {
     captions = await meet.captionsOn();
   }
   say("captions: " + (captions ? "on" : "NOT ON"));
+  await status(captions ? "in_call" : "stuck", captions ? undefined : "captions would not turn on");
+  // in a call, every 2 minutes: AP shows "No signal" when these stop
+  const beat = captions ? setInterval(() => void status("in_call"), 120_000) : undefined;
   // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
   await meet.openChat().catch(() => {});
   const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
@@ -576,6 +687,8 @@ async function main() {
       .catch((err) => say("intro chat: not sent: " + String(err).slice(0, 200)));
     if (voice) await speak(INTRO_SPOKEN);
     rememberIntro(code);
+    // a scheduled meeting gets a suggested agenda in the chat as it starts (19 Dec)
+    if (values.topic) void brief.then((b) => agent.agenda(values.topic!, b)).catch(() => {});
   }
   const open = brain
     .call("meeting_promises", {})
@@ -593,6 +706,7 @@ async function main() {
     stopping = true;
     clearInterval(ticker);
     clearInterval(watcher);
+    clearInterval(beat);
     await agent.idle();
     // Follow-up drafts for Eman to look over; never sent from here.
     const said = agent.history().map((u) => `${u.speaker}: ${u.text}`);
@@ -606,7 +720,8 @@ async function main() {
         say("follow-up drafts: " + draft);
       }
     }
-    // The call's counts for AP's Meet bot page (nothing anyone said).
+    // The call's counts for AP's Meet bot page (nothing anyone said); never the test calls it starts
+    // itself, which had filled that page (all 21 "ad hoc" calls of 19 Dec were tests).
     const version = (() => {
       try {
         return readFileSync(join(process.cwd(), "VERSION"), "utf8").trim();
@@ -614,9 +729,11 @@ async function main() {
         return undefined;
       }
     })();
-    await brain
-      .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))
-      .catch((err: unknown) => log({ type: "record_call_failed", error: String(err) }));
+    if (url !== "new")
+      await brain
+        .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))
+        .catch((err: unknown) => log({ type: "record_call_failed", error: String(err) }));
+    await status("idle", "left: " + why);
     answerer.close();
     checker.close();
     deep.close();
@@ -630,7 +747,8 @@ async function main() {
   const ticker = setInterval(
     () =>
       void agent.tick().catch((err: unknown) => log({ type: "tick_error", error: String(err) })),
-    250
+    // ten times a second: a finished turn is noticed within 100 ms (19 Dec)
+    100
   );
   // Out of the call without being asked to leave: rejoin up to 3 times while it is still on.
   let checkingCall = false;

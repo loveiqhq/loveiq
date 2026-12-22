@@ -126,6 +126,7 @@ PostHog
 prefs
 pseudonymised
 pveqkhdpypfzxggwjsnk
+QIDS
 QTYY
 randomisation
 randomise
@@ -200,3 +201,15 @@ xoxb
 maxmemory
 noeviction
 upsell
+selftest
+shortstat
+anyreach
+conv
+huggingface
+logits
+onnx
+onnxruntime
+pretrained
+qwen
+fsmonitor
+nosystem

@@ -3,11 +3,11 @@
  * the survey let us reach them again, per channel, as a share of the finished surveys.
  *
  * Email is the survey's last question (16015), stored on the submission (marketing_opt_in). A call
- * is Survey 2.0's expert question (17004), which takes a phone number on a Yes: Survey 2.0 asks it,
- * and Survey 2.0 runs for half of the new runs while its test (#14) does. WhatsApp is asked
- * nowhere yet, and Mira's sign-up asks for none of the three. Every rule is here, over the range's
- * finishers (ap_facts, so the team, our probes and the filters are as on every AP page) and the
- * opt-ins read beside them (fetchOptIns), so each one is tested.
+ * is Survey 2.0's expert question (17004), which took a phone number on a Yes: Survey 2.0, half of
+ * the new runs while its test (#14) ran, asked it until it was retired in December 2026. WhatsApp
+ * is asked nowhere yet, and Mira's sign-up asks for none of the three. Every rule is here, over the
+ * range's finishers (ap_facts, so the team, our probes and the filters are as on every AP page) and
+ * the opt-ins read beside them (fetchOptIns), so each one is tested.
  */
 import { EXPERT_QID, isExpertYes } from "@features/survey/survey2/expert";
 import { reportingDayStart } from "@shared/time/reporting-day";
@@ -43,6 +43,12 @@ export const EMAIL_OPT_IN_FROM = "2026-05-22";
  * (the survey_2 switch), for half of the new runs.
  */
 export const CALL_OPT_IN_FROM = addDays(SURVEY_2_DAY, 1);
+
+/**
+ * The last whole day Survey 2.0 asked for a call: the expert question was retired after it (sync of
+ * 16 Dec 2026; HIDDEN_QIDS). A rate over later days is blank, never 0%.
+ */
+export const CALL_OPT_IN_TO = "2026-12-18";
 
 /** What the page reads beside the finishers, for the same range. */
 export interface OptInReads {
@@ -98,7 +104,7 @@ export async function fetchOptIns(from: string, to: string): Promise<OptInReads>
 export interface OptInCount {
   /** Said yes. */
   yes: number;
-  /** The finished surveys counted: those from the first day the channel was asked. */
+  /** The finished surveys counted: those of the whole days the channel was asked. */
   of: number;
   /** Call only: of those, the ones that were asked (Survey 2.0's). */
   asked?: number;
@@ -113,7 +119,7 @@ export interface OptInPoint {
   partial: boolean;
   /** Every finished survey of its days. */
   finished: number;
-  /** Null for days before the channel was first asked. */
+  /** Null for days the channel wasn't asked on. */
   email: OptInCount | null;
   call: OptInCount | null;
 }
@@ -133,6 +139,8 @@ export interface OptInsPayload extends PageHead {
   blocked: string | null;
   /** The first whole day each channel was asked, from which it counts. */
   starts: { email: string; call: string };
+  /** The last whole day a call was asked for, to which it counts. */
+  callEnd: string;
   tiles: OptInTile[];
   grain: Grain;
   points: OptInPoint[];
@@ -151,22 +159,28 @@ const OTHER_PAGES = [
 /** How sources are recorded: only a source filter splits the finished surveys by one. */
 const SOURCE_NOTE = /^A person's source is recorded from/;
 
-/** The finishers of [from, to] from `start` on; null when the days end before it. */
-function since(subs: SubFact[], from: string, to: string, start: string): SubFact[] | null {
-  if (to < start) return null;
+/** The finishers of [from, to] on the days from `start` to `end`; null when it has none of them. */
+function askedOn(
+  subs: SubFact[],
+  from: string,
+  to: string,
+  start: string,
+  end = to
+): SubFact[] | null {
   const lo = from > start ? from : start;
-  return subs.filter((s) => s.day >= lo && s.day <= to);
+  const hi = to < end ? to : end;
+  return lo > hi ? null : subs.filter((s) => s.day >= lo && s.day <= hi);
 }
 
 /** Each channel's opt-ins over some days, for one period's finishers and reads. */
 function counters(subs: SubFact[], r: OptInReads) {
   return {
     email(from: string, to: string): OptInCount | null {
-      const xs = since(subs, from, to, EMAIL_OPT_IN_FROM);
+      const xs = askedOn(subs, from, to, EMAIL_OPT_IN_FROM);
       return xs && { yes: xs.filter((s) => r.email.has(s.id)).length, of: xs.length };
     },
     call(from: string, to: string): OptInCount | null {
-      const xs = since(subs, from, to, CALL_OPT_IN_FROM);
+      const xs = askedOn(subs, from, to, CALL_OPT_IN_FROM, CALL_OPT_IN_TO);
       return (
         xs && {
           yes: xs.filter((s) => isExpertYes(r.expert.get(s.id))).length,
@@ -225,7 +239,9 @@ export function buildOptInsPage(input: {
     /** Where it was first asked, after its day ("" for every survey). */
     where: string,
     of: Of,
-    prevOf: Of | null
+    prevOf: Of | null,
+    /** Its last whole day, once it is no longer asked. */
+    end?: string
   ): OptInTile => {
     const c = of(f.from, f.to);
     // The period before is compared only when the channel was asked all through it.
@@ -235,20 +251,22 @@ export function buildOptInsPage(input: {
       key,
       label,
       tag,
-      live: true,
+      live: !end,
       unit: "pct",
       value: blocked ? null : rate(c),
       prev,
       goodWhen: "up",
       spark: blocked ? [] : trendBuckets(f.from, f.to).map((b) => rate(of(b.from, b.to))),
       foot: c
-        ? `${count(c.yes)} of ${count(c.of)} finished surveys${f.from < start ? ` from ${day(start)}` : ""}`
+        ? `${count(c.yes)} of ${count(c.of)} finished surveys${f.from < start ? ` from ${day(start)}` : ""}${end && f.to > end ? ` to ${day(end)}` : ""}`
         : "",
       blocked:
         blocked ??
         (c
           ? null
-          : `First asked on the evening of ${day(addDays(start, -1))}${where}, so it counts from ${day(start)}: pick a range that reaches it.`),
+          : end && f.from > end
+            ? `Survey 2.0 asked for it until ${day(end)}: pick a range that reaches it.`
+            : `First asked on the evening of ${day(addDays(start, -1))}${where}, so it counts from ${day(start)}: pick a range that reaches it.`),
       trend,
       ...(late && c && !blocked
         ? { note: "No comparison: the period before starts before it was asked." }
@@ -267,11 +285,12 @@ export function buildOptInsPage(input: {
   const call = channel(
     "call",
     "Call",
-    "Survey 2.0 test",
+    "No longer asked",
     CALL_OPT_IN_FROM,
     ", in Survey 2.0",
     cur.call,
-    before?.call ?? null
+    before?.call ?? null,
+    CALL_OPT_IN_TO
   );
   const asked = total.call?.asked ?? 0;
   if (total.call && !blocked) {
@@ -303,9 +322,9 @@ export function buildOptInsPage(input: {
       `Email opt-ins count from ${day(EMAIL_OPT_IN_FROM)}, the first whole day the survey asked for them: finished surveys before it are left out of the email rate.`
     );
   }
-  if (f.from < CALL_OPT_IN_FROM && f.to >= CALL_OPT_IN_FROM) {
+  if (total.call && (f.from < CALL_OPT_IN_FROM || f.to > CALL_OPT_IN_TO)) {
     notes.push(
-      `Call opt-ins count from ${day(CALL_OPT_IN_FROM)}, the first whole day Survey 2.0 asked for them: finished surveys before it are left out of the call rate.`
+      `Call opt-ins count from ${day(CALL_OPT_IN_FROM)} to ${day(CALL_OPT_IN_TO)}, the whole days Survey 2.0 asked for them: finished surveys outside those days are left out of the call rate.`
     );
   }
   return {
@@ -313,6 +332,7 @@ export function buildOptInsPage(input: {
     notes,
     blocked,
     starts: { email: EMAIL_OPT_IN_FROM, call: CALL_OPT_IN_FROM },
+    callEnd: CALL_OPT_IN_TO,
     tiles: [email, call, whatsapp],
     grain,
     points,

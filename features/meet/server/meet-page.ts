@@ -25,6 +25,8 @@ export interface MeetPageOptions {
   botName: string;
   profileDir: string;
   headless?: boolean;
+  /** Faint room noise under its voice: the self-test speaker, so Meet hears a real-sounding mic. */
+  roomNoise?: boolean;
   onCaptions: (blocks: CaptionBlock[], at: number) => void;
   /** A message someone typed in the Meet chat (unverified on a live call). */
   onChat?: (sender: string, text: string) => void;
@@ -41,6 +43,7 @@ type Jm = {
   show: (s: TileState, c: { title: string; lines: string[] } | null) => void;
   autoAdmit: (on: boolean) => void;
   dump: () => string | null;
+  voice: () => { quietMs: number; speakingMs: number; peak: number } | null;
 };
 
 const DENIED =
@@ -110,6 +113,7 @@ export async function openMeet(o: MeetPageOptions) {
     }
   });
   await page.addInitScript(`window.__jmName = ${JSON.stringify(o.botName)};`);
+  if (o.roomNoise) await page.addInitScript("window.__jmNoise = true;");
   await page.addInitScript(PAGE_SCRIPT);
 
   const isVisible = (selector: string) =>
@@ -126,6 +130,36 @@ export async function openMeet(o: MeetPageOptions) {
       .click({ timeout: 3_000 })
       .catch(() => {});
     return true;
+  };
+  // Meet's chat: an embedded Google Chat frame (16 Dec) whose box is a contenteditable textbox,
+  // or, where continuous chat is off, Meet's own "In-call messages" box.
+  const chatFrame = () => page.frames().find((f) => f.url().includes("chat.google.com"));
+  const visibleChatBox = async () => {
+    const inFrame = chatFrame()?.locator('[role="textbox"][contenteditable="true"]').first();
+    if (inFrame && (await inFrame.isVisible().catch(() => false))) return inFrame;
+    const own = page
+      .locator(
+        'textarea[aria-label*="message" i], [contenteditable="true"][aria-label*="message" i]'
+      )
+      .first();
+    return (await own.isVisible().catch(() => false)) ? own : null;
+  };
+  /**
+   * The chat button toggles and shows no state, so it is pressed only while no chat box shows:
+   * pressed with the panel open, it shut it, and every second message failed (19 Dec). A new
+   * meeting's cards ("Your meeting's ready", Gemini) took the first click, so they close first.
+   */
+  const openChatPanel = async () => {
+    if (await visibleChatBox()) return;
+    for (const card of ["Your meeting's ready", "Gemini is available"]) {
+      const close = page
+        .locator('[role="dialog"]', { hasText: card })
+        .getByRole("button", { name: /^close$/i })
+        .first();
+      if (await close.isVisible().catch(() => false))
+        await close.click({ timeout: 2_000 }).catch(() => {});
+    }
+    await clickIfVisible('[aria-label^="Chat with everyone"]');
   };
   const bodyText = () => page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
   /** Drafts are drawn here: its own signed-out browser, never the bot's signed-in profile. */
@@ -357,67 +391,36 @@ export async function openMeet(o: MeetPageOptions) {
 
     /** Post a message in the meeting chat (everyone on the call sees it). */
     async chat(text: string): Promise<void> {
-      // Meet's chat is an embedded Google Chat frame now (16 Dec): its box is a contenteditable
-      // textbox in a chat.google.com frame. The old in-page box stays as the fallback.
-      const chatFrame = () => page.frames().find((f) => f.url().includes("chat.google.com"));
-      const boxIn = (f: NonNullable<ReturnType<typeof chatFrame>>) =>
-        f.locator('[role="textbox"][contenteditable="true"]').first();
-      let frame = chatFrame();
-      if (
-        !frame ||
-        !(await boxIn(frame)
-          .isVisible()
-          .catch(() => false))
-      ) {
-        await clickIfVisible('[aria-label^="Chat with everyone"]');
-        for (let i = 0; i < 12; i++) {
+      let box = await visibleChatBox();
+      if (!box) {
+        await openChatPanel();
+        for (let i = 0; i < 12 && !box; i++) {
           await page.waitForTimeout(500);
-          frame = chatFrame();
-          if (
-            frame &&
-            (await boxIn(frame)
-              .isVisible()
-              .catch(() => false))
-          )
-            break;
+          box = await visibleChatBox();
         }
       }
-      const box = frame
-        ? boxIn(frame)
-        : page
-            .locator(
-              'textarea[aria-label*="message" i], [contenteditable="true"][aria-label*="message" i]'
-            )
-            .first();
-      if (!(await box.isVisible().catch(() => false))) {
+      if (!box) {
         // e.g. the host turned off "Let participants send messages" (16 Dec): say why, fast
-        const panel = await page
-          .evaluate(() =>
-            (document.querySelector("aside")?.textContent ?? "").replace(/\s+/g, " ").slice(0, 160)
-          )
-          .catch(() => "");
-        const inputs = await page
-          .evaluate(() =>
-            [
+        const seen = await page
+          .evaluate(() => ({
+            inputs: [
               ...document.querySelectorAll(
                 'textarea, [contenteditable="true"], [role="textbox"], input[type="text"]'
               ),
             ]
-              .map(
-                (el) =>
-                  el.tagName +
-                  "|" +
-                  (el.getAttribute("aria-label") ?? "") +
-                  "|" +
-                  (el.getAttribute("placeholder") ?? "") +
-                  "|in:" +
-                  (el.closest("[aria-label]")?.getAttribute("aria-label") ?? "")
-              )
-              .join(" ;; ")
-          )
-          .catch(() => "");
+              .map((el) => el.tagName + "|" + (el.getAttribute("aria-label") ?? ""))
+              .join(" ;; "),
+            dialogs: [...document.querySelectorAll('[role="dialog"]')]
+              .map((d) => d.getAttribute("aria-label") || (d.textContent ?? "").slice(0, 30))
+              .join(" ;; "),
+            panel: (document.querySelector("aside")?.textContent ?? "")
+              .replace(/\s+/g, " ")
+              .slice(0, 120),
+          }))
+          .catch(() => null);
+        // the boxes first: logs keep only the start of an error
         throw new Error(
-          "chat box not found" + (panel ? ": " + panel : "") + " | inputs: " + inputs
+          `chat box not found | inputs: ${seen?.inputs} | dialogs: ${seen?.dialogs} | panel: ${seen?.panel}`
         );
       }
       await box.click({ timeout: 3_000 }).catch(() => {});
@@ -437,6 +440,12 @@ export async function openMeet(o: MeetPageOptions) {
     },
     async queuedSeconds(): Promise<number> {
       return page.evaluate(() => (window as unknown as { __jm: Jm }).__jm.queued()).catch(() => 0);
+    },
+    /** How long since anyone else on the call made a sound (WebRTC stats); null: can't tell. */
+    async othersVoice(): Promise<{ quietMs: number; speakingMs: number; peak: number } | null> {
+      return page
+        .evaluate(() => (window as unknown as { __jm: Jm }).__jm.voice())
+        .catch(() => null);
     },
     /** What the bot's camera tile shows. */
     async show(state: TileState, card?: { title: string; lines: string[] }): Promise<void> {
@@ -667,17 +676,7 @@ export async function openMeet(o: MeetPageOptions) {
     },
     /** Open Meet's chat panel, so its Google Chat frame loads and its messages can be read. */
     async openChat(): Promise<void> {
-      const f = page.frames().find((x) => x.url().includes("chat.google.com"));
-      if (
-        f &&
-        (await f
-          .locator('[role="textbox"][contenteditable="true"]')
-          .first()
-          .isVisible()
-          .catch(() => false))
-      )
-        return;
-      await clickIfVisible('[aria-label^="Chat with everyone"]');
+      await openChatPanel();
     },
     async close(): Promise<void> {
       clearInterval(chatReader);

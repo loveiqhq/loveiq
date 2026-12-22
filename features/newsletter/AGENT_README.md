@@ -2,8 +2,9 @@
 
 The LoveIQ newsletter's first six emails (Mark's "Newsletter Issues" page, ready for development on
 4 Dec 2026), the email preferences page behind their footer links, and the click counts
-AP-Analytics reads. Every email has its own switch, and all are off until Mark approves the trials:
-with every switch off, a run enrols nobody and sends nothing.
+AP-Analytics reads. Every email has its own switch, on or off as `SWITCHES` in
+`features/admin/server/ap/state-check.ts` lists them: with every switch off, a run enrols nobody
+and sends nothing.
 
 | Step | Email                       | Stage         | Switch       | When                                         | Goal                |
 | ---- | --------------------------- | ------------- | ------------ | -------------------------------------------- | ------------------- |
@@ -26,7 +27,7 @@ the series before goes on to email 5.
   the backlog's batch sizes and `STATE_OF_DESIRE_URL`.
 - `logic/schedule.ts`: when an email is due (`nextSend`). The welcome at once; each later email on
   the first Tuesday at least two local days after the last, at the reader's hour.
-- `logic/time-zone.ts`: the reader's zone, from the country and postcode answers (15001, 15002).
+- `logic/time-zone.ts`: the reader's zone, from the country and postcode answers (15001, 15002). Since 19 Dec 2026 the browser's own zone comes first (`survey_submission.time_zone`, `server/reader.ts`); the answers serve the readers from before.
 - `logic/links.ts`: the UTM tags on every link, `utm_content=main` on the main button, and how the
   webhook reads a click back (main, other or admin).
 - `emails/kit.ts`: the blocks from Mark's component library, email-safe like the email journeys'.
@@ -122,9 +123,12 @@ run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `B
    hour where they live (Eman, 14 Dec 2026): 10:00 or 20:00 in the time zone their test gave, the
    one nearer the time of day they took it (a newsletter reader keeps the series' hour), so the
    send takes about two days, at most 50 a run, every 15 minutes. Those whose hour hasn't come add
-   ", N waiting for 10:00 or 20:00 where they live" to the run's message. Switch it off once the runs say "email 4 once: sent 0, failed
-   0" and nothing more, no one waiting (an error says "stopped by an error" instead, and sends the mail service
-   put off add ", N put off to the next run").
+   ", N waiting for 10:00 or 20:00 where they live" to the run's message. Switch it off once only
+   new sign-ups still get it: the waiting count never reaches 0, because a suppressed address
+   counts as waiting (`server/one-off.ts` checks the hour before the suppression list). 14 Dec
+   2026's send: 366 sent by 16 Dec, then 15 to 21 "waiting" until it was switched off on 17 Dec.
+   An error says "stopped by an error" instead, and sends the mail service put off add ", N put
+   off to the next run".
 3. Email 6: `STATE_OF_DESIRE_URL` in `logic/catalog.ts` names the report's page. Until then
    email 6 holds every reader at step 5, even with its switch on.
 4. The backlog: `email_nl_1` is on, and someone watches the first week's batches (sends, bounces,

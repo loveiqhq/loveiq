@@ -58,6 +58,7 @@ vi.mock("@features/brain/server/act/notion", () => ({
 }));
 
 import { GET, KPI_MARKER } from "@/app/api/cron/kpi-weekly/route";
+import { addDays, SURVEY_2_WEEK } from "@features/admin/server/dropoff-weekly";
 import { KPI_NUMBERS_DATABASE_ID } from "@features/admin/server/kpi-notion";
 import { KPIS, type KpiRow } from "@features/admin/server/kpi-weekly";
 import type { SyncPlan } from "@features/admin/server/notion-row-sync";
@@ -221,6 +222,14 @@ describe("GET /api/cron/kpi-weekly", () => {
     const props = JSON.stringify(mockUpdate.mock.calls.find((c) => c[0] === "page-dropoff")![1]);
     expect(props).toContain("Q3 25.0%, the highest");
     expect(props).not.toContain("100.0%");
+
+    // From the week Survey 2.0 became everyone's survey, its runs are the ones counted: 11003 is
+    // its second question, and the classic runs are left out of that week.
+    mockUpdate.mockClear();
+    vi.setSystemTime(new Date(`${addDays(SURVEY_2_WEEK, 8)}T08:15:00Z`)); // the Tuesday after
+    expect((await call()).status).toBe(200);
+    const after = JSON.stringify(mockUpdate.mock.calls.find((c) => c[0] === "page-dropoff")![1]);
+    expect(after).toContain("Q2 100.0%, the highest");
   });
 
   it("writes nothing when any week cannot be read", async () => {

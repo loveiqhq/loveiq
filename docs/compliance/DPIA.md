@@ -126,6 +126,9 @@ A Yes stores the phone number and posts the first name, the whole number and the
 masked, to the private Slack channel #expert-talks (LAWFUL_BASIS A27, ROPA activity 23). It ties a
 named, reachable person to wanting help with their sex life.
 
+- **No longer asked** since December 2026 (LoveIQ Sync 2026-12-16): no new requests come in, save from
+  a reader who had already answered when it was retired. The numbers and posts from before stay, under
+  the measures and decisions below.
 - **In place**: explicit consent (Art. 9(2)(a), privacy policy §3.6, §5); a private channel; no
   answers in the post and only the survey's id in its notification text; the answers read in the
   admin through the post's link (AP's explorer, behind the sign-in), and the post asks that they

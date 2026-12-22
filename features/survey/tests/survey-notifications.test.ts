@@ -76,6 +76,8 @@ vi.mock("@features/survey/server/server", () => ({
   isSurveyClosed: () => Promise.resolve(false),
   // No earlier submission under this session: the replay path stays out of the way.
   fetchSubmissionBySessionId: () => Promise.resolve(null),
+  // The journey knows a Survey 2.0 run by this terms version.
+  CONSENT_TERMS_VERSION_SURVEY_2: "2026-11-23",
 }));
 
 // The "Came back" reply a resumed survey sets off: what it is handed (its rules are its own tests').
@@ -96,6 +98,12 @@ vi.mock("@features/report/server/personalReport", () => ({
 
 import { POST } from "@/app/api/survey/route";
 import { SURVEY_TOTAL_QUESTIONS } from "@features/survey/server/utils";
+import { isHidden } from "@features/survey/questionFlags";
+import {
+  SURVEY_2_AREAS_QID,
+  SURVEY_2_DETAILS_QID,
+  SURVEY_2_ORDER,
+} from "@features/survey/survey2/order";
 
 function validBody() {
   return {
@@ -367,6 +375,35 @@ describe("POST /api/survey notifications", () => {
     const payload = JSON.parse((slackCall[1] as { body: string }).body) as { text: string };
     expect(payload.text).toContain("Survey completed #124");
     expect(payload.text).toContain(`${answered} of ${SURVEY_TOTAL_QUESTIONS} questions`);
+  });
+
+  it("counts a Survey 2.0 run out of its own 61 questions in the fallback line", async () => {
+    mockSubmitSurveyOnce.mockResolvedValue({ submissionId: 125, isExisting: false });
+    routeJourneyAndSlack(null);
+    // As the client submits it: the areas of 16016 dropped, the details page as its answers; the
+    // two optional asks skipped. A number answers every question, as a scale one must.
+    const skipped = new Set([SURVEY_2_AREAS_QID, SURVEY_2_DETAILS_QID, "16019", "16020"]);
+    const answers = {
+      ...Object.fromEntries(
+        SURVEY_2_ORDER.filter((qId) => !isHidden(qId) && !skipped.has(qId)).map((qId) => [qId, 4])
+      ),
+      "00000": "alice@example.com",
+      "00001": "Alice",
+    };
+
+    const res = await POST(makeRequest({ ...validBody(), answers }));
+    expect(res.status).toBe(200);
+
+    const slackCall = await vi.waitFor(() => {
+      const call = mockFetchWithTimeout.mock.calls.find((c) =>
+        String(c[0]).startsWith("https://hooks.slack.test/")
+      );
+      expect(call).toBeDefined();
+      return call!;
+    });
+    const payload = JSON.parse((slackCall[1] as { body: string }).body) as { text: string };
+    expect(payload.text).toContain("Survey completed #125");
+    expect(payload.text).toContain("59 of 61 questions");
   });
 
   it("skips Slack for an existing submission and logs the skip", async () => {

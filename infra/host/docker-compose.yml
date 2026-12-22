@@ -413,10 +413,17 @@ services:
       # gte-small (~130 MB) is downloaded from huggingface.co on first use; keep it across restarts.
       EXT_AI_CACHE_DIR: /models
       ORT_CACHE_DIR: /models
+      # Two malloc arenas, not glibc's default of up to 8 per core. Each worker the runtime starts
+      # (about 265 a day, mostly at the 10 s CPU limit) left freed memory stranded in its own
+      # arenas, so embed crept to its 1g cap and was killed on 17 Dec 2026. Same fix as the web
+      # image (Dockerfile). In a lab run under a 600 MB cap, the bursts that got the default
+      # allocator killed after 3 workers ran 163 workers with this and levelled off near 500 MB.
+      MALLOC_ARENA_MAX: "2"
     volumes:
       - /opt/loveiq/run/functions:/home/deno/functions:ro # infra/host/functions, installed by deploy.sh
       - embed_models:/models
-    # 768m: killed once at the cap (4 Dec 2026), ~530 MB in normal use; the host has GBs free.
+    # Raised from 768m after a kill on 4 Dec 2026. Killed again at 1g on 17 Dec, from the arena
+    # creep fixed above, not a lack of room: with two arenas it levels off near half of this.
     mem_limit: 1g
     logging: *logging
 

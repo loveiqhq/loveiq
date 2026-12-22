@@ -1,6 +1,6 @@
 import { followUpPrompt } from "@features/meet/server/prompts";
 import { describe, expect, it, vi } from "vitest";
-import { createAgent } from "@features/meet/server/agent";
+import { BOARD, createAgent } from "@features/meet/server/agent";
 import type { Mode } from "@features/meet/server/addressing";
 import type { BrainSource } from "@features/meet/server/brain";
 
@@ -24,6 +24,8 @@ function harness(
     endsAt?: number;
     preferences?: Record<string, string>;
     writeback?: boolean;
+    work?: (r: { request: string; speaker: string }) => Promise<void>;
+    eot?: (text: string, context: ["a" | "u", string][]) => Promise<number>;
     screen?: string;
     mutedKinds?: string[];
     answerError?: string;
@@ -35,6 +37,7 @@ function harness(
   const said: string[] = [];
   const chats: string[] = [];
   const events: string[] = [];
+  const logs: Record<string, unknown>[] = [];
   const io = {
     chat: vi.fn(async (text: string) => {
       chats.push(text);
@@ -96,6 +99,11 @@ function harness(
     endsAt: o.endsAt,
     preferences: o.preferences,
     writeback: o.writeback,
+    work: o.work,
+    eot: o.eot,
+    log: (e: Record<string, unknown>) => {
+      logs.push(e);
+    },
     mutedKinds: o.mutedKinds,
     onFeedback: o.onFeedback,
   });
@@ -108,6 +116,7 @@ function harness(
     said,
     chats,
     events,
+    logs,
     caption: (id: string, speaker: string, text: string) =>
       agent.onCaptions([{ id, speaker, text }], t),
     advance: async (ms: number) => {
@@ -124,6 +133,7 @@ function harness(
     chatIn: (sender: string, text: string) => agent.onChat(sender, text),
     prime: (brief: string, commitments?: Parameters<typeof agent.prime>[1]) =>
       agent.prime(brief, commitments),
+    agenda: (topic: string, brief: string) => agent.agenda(topic, brief),
   };
 }
 
@@ -597,14 +607,38 @@ describe("meet agent: decisions, tasks and research, only when write-back is on"
     expect(h.chats.at(-1)).toBe("Recorded as a decision: we test 3.99 next week");
   });
 
-  it("adds a task to the Board for the person named", async () => {
+  it("adds a task to the team's Board backlog for the person named", async () => {
     const h = harness({ writeback: true });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "write_to_notion"
+        ? "Created in Board: draft the price email\nhttps://app.notion.com/p/t1\nid: t1"
+        : "") as never);
     h.caption("b1", "Mark", "Jarvis, add a task for Eman: draft the price email");
     await h.advance(2000);
     const [call] = writes(h);
     expect(call?.[0]).toBe("write_to_notion");
-    expect(call?.[1]).toMatchObject({ parent: "Board", title: "draft the price email" });
-    expect(h.chats.at(-1)).toBe("Added to the Board: draft the price email (for Eman).");
+    // two databases are called "Board", so a name alone was refused (19 Dec)
+    expect(call?.[1]).toMatchObject({
+      parent: BOARD,
+      title: "draft the price email",
+      properties: { Status: "Backlog" },
+    });
+    expect(h.chats.at(-1)).toBe(
+      "Added to the Board: draft the price email (for Eman). https://app.notion.com/p/t1"
+    );
+  });
+
+  it("says so when Notion refuses a task, instead of saying it was added", async () => {
+    const h = harness({ writeback: true });
+    h.brain.call.mockImplementation((async (name: string) => {
+      if (name === "write_to_notion") throw new Error('More than one database is called "Board".');
+      return "";
+    }) as never);
+    h.caption("b1", "Mark", "Jarvis, add a task for Eman: draft the price email");
+    await h.advance(2000);
+    expect(h.chats.at(-1)).toBe(
+      "I couldn't add that to the Board, so it's only here: draft the price email (for Eman)."
+    );
   });
 
   it("hands a question the brain can't answer to the Night Shift", async () => {
@@ -820,5 +854,264 @@ describe("meet agent: out of Claude usage", () => {
     h.caption("b2", "Eman", "Jarvis, and in October?");
     await h.advance(2000);
     expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("meet agent: the call's to-dos and decisions, after a yes", () => {
+  const TODOS = JSON.stringify({
+    todos: [{ owner: "Eman", task: "Draft the 3.99 price email" }],
+    decisions: [{ decision: "We test the 3.99 price next week.", by: "Mark" }],
+  });
+  const writes = (h: ReturnType<typeof harness>) =>
+    h.brain.call.mock.calls.filter((c: unknown[]) =>
+      ["record_decision", "write_to_notion", "queue_research"].includes(c[0] as string)
+    ) as unknown[][];
+  const endOfCall = async (h: ReturnType<typeof harness>) => {
+    h.answerer.ask.mockImplementation((async (p: string, onText?: (t: string) => void) => {
+      const text = p.includes("Reply with JSON only") ? TODOS : "Recap: test 3.99 next week.";
+      onText?.(text);
+      return { text, isError: false, ms: 10, firstTextMs: 5 };
+    }) as never);
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "write_to_notion"
+        ? "Created in Board: Draft the 3.99 price email\nhttps://app.notion.com/p/t1\nid: t1"
+        : "Recorded.") as never);
+    for (let i = 0; i < 10; i++) {
+      h.caption(
+        "r" + i,
+        i % 2 ? "Mark" : "Eman",
+        "point number " + i + " about the 3.99 price test"
+      );
+      await h.advance(1200);
+    }
+    await h.advance(3 * 60_000 - 12_000 - 2_000);
+  };
+
+  it("lists them in the chat after the end recap, and adds nothing yet", async () => {
+    const h = harness({ writeback: true, endsAt: 3 * 60_000 });
+    await endOfCall(h);
+    const chat = h.chats.join("\n");
+    expect(chat).toContain("1. Eman: Draft the 3.99 price email");
+    expect(chat).toContain("- We test the 3.99 price next week.");
+    expect(writes(h)).toEqual([]);
+  });
+
+  it("adds the to-dos to the Board and records the decisions on a yes", async () => {
+    const h = harness({ writeback: true, endsAt: 3 * 60_000 });
+    await endOfCall(h);
+    h.caption("y1", "Mark", "Yes, go ahead");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([
+      [
+        "write_to_notion",
+        {
+          parent: BOARD,
+          title: "Draft the 3.99 price email",
+          content: "For Eman. Agreed in a call on 2026-12-15.",
+          properties: { Status: "Backlog" },
+        },
+      ],
+      ["record_decision", { decision: "We test the 3.99 price next week.", actor: "Mark" }],
+    ]);
+    expect(h.chats.at(-1)).toContain("https://app.notion.com/p/t1");
+  });
+
+  it("adds nothing on a no", async () => {
+    const h = harness({ writeback: true, endsAt: 3 * 60_000 });
+    await endOfCall(h);
+    h.caption("n1", "Mark", "No thanks");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([]);
+    expect(h.chats.at(-1)).toBe("Okay, I'll leave them.");
+  });
+});
+
+describe("meet agent: open promises from earlier meetings", () => {
+  const promise = (owner: string, text: string, status = "not on the board") => ({
+    key: owner + text,
+    owner,
+    day: "2026-12-16",
+    meeting: "LoveIQ Sync",
+    text,
+    status,
+  });
+
+  it("lists the open promises of the people here in the chat, once, 90 s in", async () => {
+    const h = harness();
+    await h.prime("", [
+      promise("Mark Oldenburg", "Brief the Novu talent boards: by the end of today."),
+      promise(
+        "Mark Oldenburg",
+        "Review the landing page: in the master file.",
+        'board: "Landing Page 3.0" (Hana-WIP) https://app.notion.com/p/abc'
+      ),
+      promise("Zoe Example", "Send the deck: today."),
+    ]);
+    h.caption("b1", "Mark Oldenburg", "Morning everyone, let's start with the landing page.");
+    await h.advance(60_000);
+    expect(h.chats.join("\n")).not.toContain("Open from earlier meetings");
+    await h.advance(35_000);
+    const chat = h.chats.join("\n");
+    expect(chat).toContain(
+      "- Mark, 16 Dec (LoveIQ Sync): Brief the Novu talent boards. Not on the Board."
+    );
+    expect(chat).toContain(
+      '- Mark, 16 Dec (LoveIQ Sync): Review the landing page. On the Board: "Landing Page 3.0" (Hana-WIP).'
+    );
+    expect(chat).not.toContain("Zoe");
+    await h.advance(120_000);
+    expect(h.chats.filter((c) => c.startsWith("Open from earlier meetings")).length).toBe(1);
+  });
+});
+
+describe("meet agent: a suggested agenda as a scheduled meeting starts", () => {
+  it("posts the items it finds, from the Board's To discuss items and the brief", async () => {
+    const h = harness({
+      answer:
+        "- Personal update (Mark)\n- Recruiting update (Eman)\n- Landing page 3.0 review (Hana)",
+    });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "search_company_context"
+        ? "Notion task: Recruiting Update\nStatus: To discuss"
+        : "") as never);
+    await h.agenda("LoveIQ Sync", "OPEN NEXT STEPS FROM MEETINGS: ...");
+    expect(h.brain.call).toHaveBeenCalledWith(
+      "search_company_context",
+      expect.objectContaining({ query: "LoveIQ Sync", meta: { status: "To discuss" } })
+    );
+    expect(h.chats.at(-1)).toBe(
+      "Suggested agenda for LoveIQ Sync:\n1. Personal update (Mark)\n2. Recruiting update (Eman)\n3. Landing page 3.0 review (Hana)"
+    );
+  });
+
+  it("posts nothing when the records have nothing for the meeting", async () => {
+    const h = harness({ answer: "NONE" });
+    await h.agenda("LoveIQ Sync", "");
+    expect(h.chats).toEqual([]);
+  });
+});
+
+describe("meet agent: what's said becomes a pull request, after a yes", () => {
+  it("offers a pull request for a small fix it is asked for, and starts it on a yes", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, fix the typo in the pricing section on the landing page");
+    await h.advance(2000);
+    expect([...h.said, ...h.chats].join(" ")).toContain("Shall I open a pull request");
+    expect(work).not.toHaveBeenCalled();
+    h.caption("b2", "Mark", "Yes please");
+    await h.advance(2000);
+    expect(work).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: "fix the typo in the pricing section on the landing page",
+        speaker: "Mark",
+      })
+    );
+  });
+
+  it("does nothing on a no", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, open a pull request to rename the footer link");
+    await h.advance(2000);
+    h.caption("b2", "Mark", "No, not now");
+    await h.advance(2000);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it("answers as usual when pull requests are off", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, fix the typo in the pricing section on the landing page");
+    await h.advance(2000);
+    expect([...h.said, ...h.chats].join(" ")).not.toContain("pull request");
+    expect(h.answerer.ask).toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: the end-of-turn model, in shadow", () => {
+  it("scores each finished turn with the turns before it, logs the score, and changes nothing", async () => {
+    const eot = vi.fn(async () => 0.93);
+    const h = harness({ eot });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(eot).toHaveBeenCalledWith(
+      "Jarvis, how many reports did we sell in November?",
+      expect.any(Array)
+    );
+    expect(h.logs).toContainEqual(expect.objectContaining({ type: "eot", score: 0.93 }));
+    expect(h.answerer.ask).toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: a yes is a yes (review, 19 Dec)", () => {
+  const TODOS = JSON.stringify({
+    todos: [{ owner: "Eman", task: "Draft the 3.99 price email" }],
+    decisions: [{ decision: "We test the 3.99 price next week.", by: "Mark" }],
+  });
+  const writes = (h: ReturnType<typeof harness>) =>
+    h.brain.call.mock.calls.filter((c: unknown[]) =>
+      ["record_decision", "write_to_notion"].includes(c[0] as string)
+    ) as unknown[][];
+  const offer = async (h: ReturnType<typeof harness>) => {
+    h.answerer.ask.mockImplementation((async (p: string, onText?: (t: string) => void) => {
+      const text = p.includes("Reply with JSON only") ? TODOS : "Recap: test 3.99 next week.";
+      onText?.(text);
+      return { text, isError: false, ms: 10, firstTextMs: 5 };
+    }) as never);
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "write_to_notion"
+        ? "Created in Board: x\nhttps://app.notion.com/p/t1\nid: t1"
+        : "Recorded.") as never);
+    for (let i = 0; i < 4; i++) {
+      h.caption(
+        "r" + i,
+        i % 2 ? "Mark" : "Eman",
+        "point number " + i + " about the 3.99 price test"
+      );
+      await h.advance(1200);
+    }
+    h.caption("rq", "Mark", "Jarvis, recap");
+    await h.advance(3000);
+  };
+
+  it("does not take a remark that starts with okay for a yes", async () => {
+    const h = harness({ writeback: true });
+    await offer(h);
+    h.caption("y1", "Mark", "Okay, thanks everyone, see you Monday");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([]);
+  });
+
+  it("takes a yes said with the name, and 'Jarvis, add them'", async () => {
+    for (const yes of ["Yes, Jarvis.", "Jarvis, add them"]) {
+      const h = harness({ writeback: true });
+      await offer(h);
+      h.caption("y1", "Mark", yes);
+      await h.advance(2000);
+      expect(writes(h).length).toBe(2);
+    }
+  });
+
+  it("offers no pull request for a question about a fix", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, when did we fix the bug in the survey?");
+    await h.advance(2000);
+    expect([...h.said, ...h.chats].join(" ")).not.toContain("pull request");
+  });
+
+  it("starts no pull request on a yes said before the question is asked", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, fix the typo in the pricing section on the landing page");
+    h.caption("b2", "Mark", "Yeah, the one in the hero");
+    await h.advance(3000);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it("posts no agenda when the model says NONE.", async () => {
+    const h = harness({ answer: "NONE." });
+    await h.agenda("LoveIQ Sync", "");
+    expect(h.chats).toEqual([]);
   });
 });

@@ -244,11 +244,26 @@ boards win.
   sheet leaves the focus on the card's button. Never on the EUR 1.99 page (switch off) or the
   full report's exit page. Code: `features/report/ui/gate/exit/PaygateExitPage.tsx` and
   `PreUnlockExit.tsx`; words: `exitContent.ts`.
+- **The report-ready email's "Open it for €0" (both halves, from 18 Dec 2026):** I1's button
+  links to the report with `?free=1` (`ZERO_SHEET_PARAM`, `features/report/logic/choosePrice.ts`),
+  and the gate opens with the same "Are you sure?" sheet up, over the picker brought into view.
+  The link takes nothing itself, and no press is counted: nothing on the page was pressed. No
+  tour starts before the gate for it, as for a newsletter chapter link. `ReportPage` drops
+  `free` from the address before the gate's Back catch copies it, so a reload, Back or Forward
+  opens nothing; on the EUR 1.99 page (switch off) it opens nothing either.
 - **The own amount (both halves):** drawn as a fourth price tile: its radio top right, a framed
-  "€ 0.00" box (a caret blinks in it while it is empty and not picked, and holds still under
+  "€ –.––" box (a caret blinks in it while it is empty and not picked, and holds still under
   reduced motion) and "Or set your own" under it, which is the radio's name. The field keeps its label, "Your
   own amount in euros". Picking, the limits (EUR 0.50 to 100, or 0) and the sheet for 0 are
   unchanged.
+- **"€0 is a valid price too." (both halves, Fatih's hotfix of 19 Dec 2026):** a grey line under
+  the four tiles, over the button; the own amount's field gives it to a screen reader as its
+  description, after the range while that shows. The same hotfix put the dashes in the own
+  amount's box, which read "€ 0.00" until then.
+- **The range names €0 first (both halves, Eman, 21 Dec 2026):** an own amount below EUR 0.50 or
+  over EUR 100 shows "Your own amount can be €0, or from €0.50 to €100." in red over that grey
+  line, where it read "Your own amount can be from €0.50 to €100." until then, so it no longer
+  reads as refusing the €0 the line under it allows.
 - **Trustpilot under the price card (both halves):** the exit page's badge
   (`features/report/ui/gate/TrustpilotBadge.tsx`), with the same rule: the site's switch on and
   both numbers configured.

@@ -48,7 +48,8 @@ import {
   type TemplateGroup,
 } from "@features/admin/server/ap/emails";
 import { EMAIL_STAGES } from "@features/email-journeys/logic/catalog";
-import { fields } from "@features/admin/ui/ap/fields/emails";
+import { HELD_OUT_EMAILS } from "@features/email-journeys/logic/holdout";
+import { fields, HOLDOUT_STAGES } from "@features/admin/ui/ap/fields/emails";
 import { parseFilters } from "@features/admin/server/ap/filters";
 import { NEWSLETTERS, SERIES } from "@features/newsletter/logic/catalog";
 
@@ -108,7 +109,7 @@ describe("the email registry", () => {
     expect(def("invite").tally!.from).toBe(EMAIL_TAGS_FROM);
   });
 
-  it("lists the newsletter's six issues as its catalog names them, switched off, each with its goal", () => {
+  it("lists the newsletter's six issues as its catalog names them, each with its goal, only email 6 switched off", () => {
     const issues = EMAILS.filter((d) => d.kind === "newsletter");
     expect(issues.map((d) => d.stages)).toEqual(SERIES.map((s) => [s.stage]));
     for (const s of SERIES) {
@@ -122,7 +123,6 @@ describe("the email registry", () => {
         readerFrom: "2026-12-04",
         unsub: [s.stage],
         live: false,
-        switchedOff: true,
       });
       expect(d.also, s.stage).toBeUndefined();
       expect(d.goalKind ?? null, s.stage).toBe(s.goal);
@@ -134,6 +134,9 @@ describe("the email registry", () => {
       nl_loveiq_5: "open_report",
     });
     expect(goalsByStage().nl_loveiq_1).toBeUndefined();
+    // On since 14 Dec 2026 but email 4, sent once, and email 6, built and switched off.
+    expect(issues.filter((d) => d.switchedOff).map((d) => d.key)).toEqual(["nl_loveiq_6"]);
+    expect(issues.find((d) => d.key === "nl_loveiq_4")!.ended).toBe("sent once, 14 to 16 Dec 2026");
   });
 
   it("types every other email as systemic, and names each newsletter issue's newsletter", () => {
@@ -626,8 +629,8 @@ describe("the page", () => {
     expect(keys).not.toContain("pts_confirm");
     expect(keys).not.toContain("receipt_initial");
     expect(keys).toContain("stage:newsletter_dec");
-    // Only the newsletter's issues are switched off.
-    expect(overall.off).toBe(SERIES.length);
+    // Only the newsletter's email 6 is switched off.
+    expect(overall.off).toBe(1);
     // A retired email that sent in the range: listed, saying since when it isn't sent.
     expect(overall.rows.find((r) => r.key === "h72")!.note).toMatch(/^last sent 30 Oct 2026/);
     // The tile counts the emails that went out, not every row.
@@ -1014,7 +1017,7 @@ describe("By newsletter", () => {
       assessment: null,
     });
     expect(row("h72")).toMatchObject({ kind: "systemic", newsletter: null });
-    // Not sent in the range: a switched-off issue isn't listed.
+    // Not sent in the range: an issue is listed from its first send.
     expect(rows.some((r) => r.key === "nl_loveiq_3")).toBe(false);
   });
 
@@ -1185,6 +1188,16 @@ describe("the info cards", () => {
     expect(fields["emails.delivered"]!.query!.text).toMatch(/count\(\*\) filter \(where kept\)/);
   });
 
+  it("compare every email with a holdout against its readers kept back, on one clock", () => {
+    const sql = fields["emails.holdout"]!.query!.text;
+    expect([...HOLDOUT_STAGES]).toEqual([...HELD_OUT_EMAILS]);
+    for (const stage of HELD_OUT_EMAILS) expect(sql).toContain(`'${stage}'`);
+    expect(sql).toMatch(/g\.status in \('sent', 'held'\)/);
+    expect(sql).toMatch(/>= r\.claimed_at/);
+    expect(sql).toMatch(/pm\.amount > 0/);
+    expect(sql).not.toMatch(/sent_at/);
+  });
+
   it("explain the by-template table, and name no retired email as current", () => {
     expect(fields["emails.byTemplate"]!.caveat).toMatch(/from 5 Dec 2026 \(20:23 Berlin\)/);
     expect(fields["emails.goal"]!.caveat).not.toMatch(/pay to start/i);
@@ -1280,18 +1293,25 @@ describe("GET /api/admin/ap/emails", () => {
     // Survey paused's sends, from their log, for both windows (Berlin midnights in UTC).
     const logs = mockFetchAllRows.mock.calls
       .map((c) => c[0] as string)
-      .filter((p) => p.startsWith("/rest/v1/email_journey_send"));
+      .filter((p) => p.startsWith("/rest/v1/email_journey_send?email_key=in.(survey_paused"));
     expect(logs).toHaveLength(2);
     expect(logs.some((p) => p.includes("sent_at=gte.2026-10-18T22:00:00.000Z"))).toBe(true);
     expect(logs.some((p) => p.includes("sent_at=gte.2026-11-03T23:00:00.000Z"))).toBe(true);
   });
 
   it("adds survey paused's sends from their log to the page's emails", async () => {
-    mockFetchAllRows.mockImplementation(async (path: string) =>
-      path.startsWith("/rest/v1/email_journey_send")
+    mockFetchAllRows.mockImplementation(async (path: string) => {
+      if (path.startsWith("/rest/v1/email_journey_send?email_key=in.(price_reminder")) return [];
+      return path.startsWith("/rest/v1/email_journey_send")
         ? [{ email_key: "survey_paused_2", sent_at: "2026-11-13T09:00:00Z", resend_id: "r2" }]
-        : [{ message_id: "r2", event_type: "email.delivered", received_at: "2026-11-13T09:00:05Z" }]
-    );
+        : [
+            {
+              message_id: "r2",
+              event_type: "email.delivered",
+              received_at: "2026-11-13T09:00:05Z",
+            },
+          ];
+    });
     const res = await GET(new Request(url));
     const row = ((await res.json()) as EmailsPayload).rows.find(
       (r) => r.key === "survey_paused_2" && r.version === null
@@ -1304,6 +1324,36 @@ describe("GET /api/admin/ap/emails", () => {
     const res = await GET(new Request(url));
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "Unable to load the emails page." });
+  });
+
+  it("compares each Choose to Pay email's readers with those kept back, on both pages", async () => {
+    for (const page of [url, url.replace("scope=assessment", "scope=overall")]) {
+      mockFetchAllRows.mockClear();
+      const { holdout } = (await (await GET(new Request(page))).json()) as EmailsPayload;
+      expect(holdout!.rows.map((r) => r.label)).toEqual([
+        "Price reminder",
+        "The rest of your report",
+        "A chapter from your full report",
+        "Your €10 credit",
+      ]);
+      // The page's range, in Berlin days: not the clicks line's 30.
+      const logs = mockFetchAllRows.mock.calls
+        .map((c) => c[0] as string)
+        .filter((p) => p.startsWith("/rest/v1/email_journey_send?email_key=in.(price_reminder"));
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toContain(
+        "claimed_at=gte.2026-11-10T23:00:00.000Z&claimed_at=lt.2026-11-17T23:00:00.000Z"
+      );
+    }
+  });
+
+  it("shows the page when the readers kept back can't be read, that part unavailable", async () => {
+    mockFetchAllRows.mockImplementation(async (path: string) =>
+      path.includes("price_reminder") ? null : []
+    );
+    const res = await GET(new Request(url));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as EmailsPayload).holdout).toBeNull();
   });
 
   it("reads the newsletters' readers for the range on the overall page only", async () => {

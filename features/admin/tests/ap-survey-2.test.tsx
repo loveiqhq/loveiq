@@ -1,27 +1,33 @@
 // @vitest-environment jsdom
 /**
- * Survey 2.0 (Mark's survey review, behind the `survey_2` switch) in AP-Analytics: a third
- * question order with its own funnel. Its runs are told by their first questions, as C13's were:
- * 2.0 opens on 10003 and asks the name on its last screen, so no classic run fits it.
+ * Survey 2.0 (Mark's survey review, everyone's survey since its test ended) in AP-Analytics: a
+ * third question order with its own funnel. Its runs are told by their first questions, as C13's
+ * were: 2.0 opens on 10003 and asks the name on its last screen, so no classic run fits it.
  */
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Table } from "@features/admin/server/ap/common";
-import { parseFilters } from "@features/admin/server/ap/filters";
+import { addDays } from "@features/admin/server/ap/days";
+import { parseFilters, rangeLabel } from "@features/admin/server/ap/filters";
 import { buildSurveyQuestions, runOrder } from "@features/admin/server/ap/survey";
 import { buildSurveyPage } from "@features/admin/server/ap/survey-page";
 import type { DropoffRun } from "@features/admin/server/dropoff-report";
 import { askedQuestions } from "@features/admin/server/dropoff-weekly";
+import { FIELDS } from "@features/admin/ui/ap/fields";
 import { fields } from "@features/admin/ui/ap/fields/survey";
 import { chapterBand } from "@features/admin/ui/ap/SurveyTimeDrop";
 import { DETAILS_ANSWER_QIDS } from "@features/survey/survey2/order";
-import { QUESTION_ORDER_TEST_END } from "@shared/experiments/questionOrderArm";
+import { QUESTION_ORDER_TEST_END, SURVEY_2_TEST_END } from "@shared/experiments/questionOrderArm";
+import { reportingDay } from "@shared/time/reporting-day";
 
 import { factsFixture } from "./ap-fixtures";
 
 const ids = (arm: "control" | "variant" | "survey2") => askedQuestions(400, arm).map((q) => q.qId);
 const orders = { control: ids("control"), variant: ids("variant"), survey2: ids("survey2") };
+/** The Survey 2.0 test's last day, and how it is headed. */
+const LAST_DAY = reportingDay(new Date(SURVEY_2_TEST_END));
+const ENDED = `#14 · Ended ${rangeLabel(LAST_DAY, LAST_DAY)}: Survey 2.0 won`;
 // After the Survey 2.0 switch-on (28 Nov 2026, 17:01:45 UTC); BEFORE_SWITCH a new-order run before it.
 const AFTER = "2026-11-28T18:00:00Z";
 const BEFORE_SWITCH = "2026-11-24T10:00:00Z";
@@ -76,11 +82,11 @@ describe("Survey 2.0's own funnel", () => {
     null
   );
 
-  it("counts 2.0's runs along its 62 screens, apart from the classic runs", () => {
+  it("counts 2.0's runs along its 61 screens, apart from the classic runs", () => {
     expect(q.survey2).not.toBeNull();
     expect(q.survey2!.people).toBe(2);
     expect(q.survey2!.rows.map((r) => r.id)).toEqual(s2);
-    expect(q.survey2!.rows).toHaveLength(62);
+    expect(q.survey2!.rows).toHaveLength(61);
     expect(q.survey2!.rows.slice(0, 6).map((r) => r.reached)).toEqual([2, 2, 2, 1, 1, 1]);
     expect(q.test!.people).toBe(1);
   });
@@ -90,7 +96,7 @@ describe("Survey 2.0's own funnel", () => {
     expect(row("00010")).toMatchObject({
       text: "Last step to your report to become a more intelligent lover",
       chapter: "Your details",
-      n: 62,
+      n: 61,
     });
     expect(row("16016a").text).toBe(
       "Beyond sex, which areas would you most like to understand about yourself?"
@@ -149,11 +155,22 @@ describe("the documented queries", () => {
     );
   });
 
-  it("say the question order test ended, and that there are three orders and versions", () => {
+  it("open on the order the page opens on", () => {
+    expect(sql).toContain(
+      `(CASE WHEN :to::date >= DATE '${LAST_DAY}' THEN 'survey2' WHEN :to::date >= DATE '2026-11-21' THEN 'variant' ELSE 'control' END)`
+    );
+  });
+
+  it("say both tests ended, and that there are three orders and versions", () => {
     const words = Object.values(fields)
       .flatMap((f) => [f.what, f.caveat ?? "", f.formula.num, f.formula.den ?? ""])
       .join(" ");
     expect(words).not.toMatch(/both question orders|Since 6 Oct 2026 half of the new runs are/);
+    expect(words).not.toMatch(/while its (switch is on|test \(#14\) runs)|today's survey/i);
+    expect(fields["survey.order"]!.what).toContain(`ended on ${rangeLabel(LAST_DAY, LAST_DAY)}`);
+    // Nor any other page's: the opt-ins' call was asked by half of the surveys only during the test.
+    for (const [key, f] of Object.entries(FIELDS))
+      expect(`${f.what} ${f.caveat ?? ""}`, key).not.toContain("while its test (#14) runs");
     expect(fields["survey.funnel"]!.caveat).toContain(
       "From 6 Oct to 21 Nov 2026 half of the new runs were asked"
     );
@@ -164,7 +181,8 @@ describe("the documented queries", () => {
   });
 });
 
-// The page: the classic order it opens on, and Survey 2.0's funnel one pill away.
+// The page over days inside the Survey 2.0 test: the classic order it opens on, and Survey 2.0's
+// funnel one pill away.
 const pageQuestions = buildSurveyQuestions(
   [
     run("s1", orders.survey2.slice(0, 6)),
@@ -275,7 +293,7 @@ describe("the Survey page with Survey 2.0 runs", () => {
     ]);
     const text = screen.getByRole("group", { name: "Question order" }).textContent;
     expect(text).toContain("Question order test · #4 · Ended 21 Nov 2026: the new order won");
-    expect(text).toContain("Survey 2.0 test · #14 · Running since 28 Nov 2026");
+    expect(text).toContain(`Survey 2.0 test · ${ENDED}`);
     // Two funnels now: the test's Control leaves out the run begun before the switch-on.
     fireEvent.click(s2Test.getByRole("button", { name: "Variant · Survey 2.0 · 2 runs" }));
     const control = s2Test.getByRole("button", { name: "Control · New order · 1 runs" });
@@ -296,14 +314,27 @@ describe("the Survey page with Survey 2.0 runs", () => {
   it("reads the Survey 2.0 test in its own section, each half against the other", () => {
     render(<ApSurvey />);
     const card = within(screen.getByRole("region", { name: "Survey 2.0 test" }));
-    expect(
-      card.getByText("#14 · Running since 28 Nov 2026, 18:01 · counted to 29 Nov 2026")
-    ).toBeInTheDocument();
+    expect(card.getByText(`${ENDED} · counted to 29 Nov 2026`)).toBeInTheDocument();
     const rows = within(card.getByRole("table", { name: "Survey 2.0 test" })).getAllByRole("row");
     expect(rows.slice(1).map((r) => within(r).getByRole("rowheader").textContent)).toEqual([
-      "Control · today's survey",
+      "Control · classic survey",
       "Variant · Survey 2.0",
     ]);
+  });
+
+  it("puts the ended test under the questions and the sheets, never ahead of them", () => {
+    render(<ApSurvey />);
+    const readout = document.getElementById("survey2-test")!;
+    for (const id of ["time-drop", "funnel", "sheets"])
+      expect(
+        document.getElementById(id)!.compareDocumentPosition(readout) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        id
+      ).toBeTruthy();
+    expect(
+      readout.compareDocumentPosition(document.getElementById("demographics")!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   it("says each question's time, went back and skipped are every version's together", () => {
@@ -482,7 +513,7 @@ describe("the Survey page with Survey 2.0 runs", () => {
 
 describe("the Survey page with only Survey 2.0 runs", () => {
   it("opens on Survey 2.0's funnel, never on an order the range has no runs in", () => {
-    // As staging with the switch on, or every range once 2.0 is everyone's survey.
+    // As staging with the switch on.
     view.payload = buildSurveyPage({
       facts: factsFixture({ from: "2026-11-23", to: "2026-11-29" }),
       previous: null,
@@ -517,5 +548,78 @@ describe("the Survey page with only Survey 2.0 runs", () => {
       funnelOrder().getByRole("button", { name: "Variant · Survey 2.0 · 2 runs" })
     ).toHaveAttribute("aria-pressed", "true");
     expect(funnelRows()[0]!.textContent).toContain("10003");
+  });
+});
+
+describe("the Survey page once Survey 2.0 is everyone's survey", () => {
+  const pageOver = (
+    from: string,
+    to: string,
+    runs: DropoffRun[]
+  ): ReturnType<typeof buildSurveyPage> =>
+    buildSurveyPage({
+      facts: factsFixture({ from, to }),
+      previous: null,
+      benchmark: factsFixture(),
+      benchmarkKind: "all",
+      filters: parseFilters({ period: "custom", from, to }, addDays(to, 1)),
+      today: addDays(to, 1),
+      now: new Date(`${addDays(to, 1)}T10:00:00Z`),
+      questions: buildSurveyQuestions(
+        runs,
+        {
+          steps: [],
+          exits: [],
+          orders: runs.map((r) => ({ s: r.sessionId, q: r.reached.slice(0, 6) })),
+        },
+        from,
+        to,
+        "All traffic",
+        null
+      ),
+      questionsError: null,
+      introClicks: null,
+    });
+  const inTest = `${addDays(LAST_DAY, -2)}T10:00:00Z`;
+
+  it("opens on Survey 2.0 for a range that reaches the test's last day, the classic order a pill away", () => {
+    view.payload = pageOver(addDays(LAST_DAY, -6), LAST_DAY, [
+      run("s1", orders.survey2.slice(0, 6), inTest),
+      run("v1", orders.variant.slice(0, 6), inTest),
+    ]);
+    render(<ApSurvey />);
+    expect(
+      funnelOrder().getByRole("button", { name: "Variant · Survey 2.0 · 1 runs" })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(funnelRows()[0]!.textContent).toContain("10003");
+    expect(funnelOrder().getByRole("button", { name: "New order · 1 runs" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+  });
+
+  it("opens on the classic order for a range that ends the day before", () => {
+    view.payload = pageOver(addDays(LAST_DAY, -7), addDays(LAST_DAY, -1), [
+      run("s1", orders.survey2.slice(0, 6), inTest),
+      run("v1", orders.variant.slice(0, 6), inTest),
+    ]);
+    render(<ApSurvey />);
+    expect(funnelOrder().getByRole("button", { name: "New order · 1 runs" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+  });
+
+  it("has one pill and no test section in a range after it", () => {
+    const from = addDays(LAST_DAY, 1);
+    view.payload = pageOver(from, addDays(from, 6), [
+      run("s1", orders.survey2.slice(0, 6), `${addDays(from, 1)}T10:00:00Z`),
+    ]);
+    render(<ApSurvey />);
+    const pills = funnelOrder().getAllByRole("button");
+    expect(pills.map((p) => p.textContent)).toEqual(["Survey 2.0 · 1 runs"]);
+    expect(pills[0]).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("region", { name: "Survey 2.0 test" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "See its readout" })).toBeNull();
   });
 });

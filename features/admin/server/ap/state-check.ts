@@ -13,8 +13,11 @@ import { reportingDateTime, reportingDay } from "@shared/time/reporting-day";
 
 import { rangeLabel } from "./filters";
 
-/** The registry tests AP's pages read as running: the landing page (#12), Survey 2.0, the picker. */
-export const RUNNING_TESTS: readonly number[] = [12, 14, 1015];
+/**
+ * The registry tests AP's pages read as running: the landing page (#12) and the picker (#1015).
+ * The Survey 2.0 test (#14) ended on 17 Dec 2026, Survey 2.0 the winner.
+ */
+export const RUNNING_TESTS: readonly number[] = [12, 1015];
 
 /** Each switch whose state AP's pages assume: its key, on or off, and its name for the team. */
 export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: string]> = [
@@ -23,7 +26,7 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["report_gate_archetype_reveal", false, "Mark's Core Archetype €1.99 page (#11)"],
   ["report_gate_choose_price", true, "Choose your price"],
   ["report_initial_unlock_gate", true, "the pre-unlock page"],
-  ["survey_2", true, "Survey 2.0 (#14)"],
+  ["survey_2", true, "Survey 2.0"],
   ["survey_guide_all", true, "the short guide for every survey run"],
   ["guide_paywall", true, "the body confidence guide's sale"],
   ["initial_unlock_gift_email", true, "the gift email (E07)"],
@@ -32,6 +35,7 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["survey_sheet_trustpilot", true, "survey sheet 2 (Trustpilot)"],
   ["survey_sheet_expert", true, "survey sheet 3 (expert)"],
   ["survey_sheet_desire", true, "survey sheet 5 (State of Desire)"],
+  ["survey_sheet_upsell", true, "survey sheet 7 (premium survey upsell)"],
   ["email_i1_v2", true, "email I1"],
   ["email_i2", true, "email I2"],
   ["email_i3_v2", true, "email I3"],
@@ -51,11 +55,13 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["email_s2_v2", true, "email S2"],
   ["email_s3_s5", true, "emails S3 to S5"],
   ["email_pts_reminders", true, "pay to start's reminders R1 and R2"],
-  ["email_nl_1", false, "newsletter email 1"],
-  ["email_nl_2", false, "newsletter email 2"],
-  ["email_nl_3", false, "newsletter email 3"],
+  // The newsletter (features/newsletter): emails 1, 2, 3 and 5 on since 14 Dec 2026; email 4 went
+  // once (14 to 16 Dec) and is off since 17 Dec; email 6 waits for the State of Desire page.
+  ["email_nl_1", true, "newsletter email 1"],
+  ["email_nl_2", true, "newsletter email 2"],
+  ["email_nl_3", true, "newsletter email 3"],
   ["email_nl_4", false, "newsletter email 4"],
-  ["email_nl_5", false, "newsletter email 5"],
+  ["email_nl_5", true, "newsletter email 5"],
   ["email_nl_6", false, "newsletter email 6"],
 ];
 

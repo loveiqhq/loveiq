@@ -33,7 +33,15 @@ export async function buildBrief(
 }
 
 /** One next step someone agreed to in a recorded meeting, from meeting_promises. */
-export type Commitment = { key: string; owner: string; day: string; meeting: string; text: string };
+/** `status` is where it stands: "not on the board", or the board task and its status. */
+export type Commitment = {
+  key: string;
+  owner: string;
+  day: string;
+  meeting: string;
+  text: string;
+  status: string;
+};
 
 /** meeting_promises' list: "Name (n):" then "- day meeting: text (link) → status"; done ones are skipped. */
 export function parseCommitments(text: string): Commitment[] {
@@ -48,8 +56,23 @@ export function parseCommitments(text: string): Commitment[] {
     const m = /^- (\d{4}-\d{2}-\d{2}) (.+?): (.+?)(?: \((https?:\/\/[^)]+)\))?(?: → (.+))?$/.exec(
       line.trim()
     );
-    if (!m || !owner || /^done\b/i.test(m[5] ?? "")) continue;
-    out.push({ key: `${owner}|${m[1]}|${m[3]}`, owner, day: m[1]!, meeting: m[2]!, text: m[3]! });
+    // done in the notes, or a board task marked Done
+    if (
+      !m ||
+      !owner ||
+      /^done\b|\((?:done|complete|completed|shipped|cancell?ed|archived|published|in use|won'?t do)\b/i.test(
+        m[5] ?? ""
+      )
+    )
+      continue;
+    out.push({
+      key: `${owner}|${m[1]}|${m[3]}`,
+      owner,
+      day: m[1]!,
+      meeting: m[2]!,
+      text: m[3]!,
+      status: m[5] ?? "",
+    });
   }
   return out;
 }

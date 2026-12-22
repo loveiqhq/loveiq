@@ -62,7 +62,7 @@ import { trackSurveySheetClosed } from "@features/analytics/client";
 import { SURVEY_SESSION_KEY } from "@features/survey/ui/hooks/surveySession";
 import { optInLabels } from "@features/survey/survey2/details";
 
-const SCREENS = orderAskedQuestions(surveyQuestions, "survey2");
+const SCREENS = askedScreens(surveyQuestions, "survey2", []);
 const at = (qId: string) => SCREENS.findIndex((q) => q.qId === qId);
 const DATING = "Dating & Finding Love";
 const WORK = "Work, Purpose & Money";
@@ -94,35 +94,37 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-// The Survey 2.0 test (Mark, sync of 25 Nov 2026): with the switch on, a fresh run's session id
-// deals it 2.0 (the variant) or the new order (the control, the question order test's winner).
-describe("the Survey 2.0 test's halves, for a fresh run with the switch on", () => {
+// Every new survey is Survey 2.0 since it won its test (17 Dec 2026). The two session ids drew one
+// half each while the test ran: neither decides anything now.
+describe("a fresh run", () => {
   const firstOf = (arm: "variant" | "survey2") => orderAskedQuestions(surveyQuestions, arm)[0]!;
 
-  it("asks the control half the new order", async () => {
+  it.each(["00000000-0000-4000-8000-000000000000", "00000000-0000-4000-8000-000000000001"])(
+    "is asked Survey 2.0 with the switch on, session %s",
+    async (session) => {
+      localStorage.removeItem("loveiq-survey-answers");
+      sessionStorage.setItem(SURVEY_SESSION_KEY, session);
+      render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
+      expect(
+        await screen.findByRole("heading", { name: firstOf("survey2").question })
+      ).toBeInTheDocument();
+    }
+  );
+
+  it("is asked the classic survey with the switch off", async () => {
     localStorage.removeItem("loveiq-survey-answers");
-    sessionStorage.setItem(SURVEY_SESSION_KEY, "00000000-0000-4000-8000-000000000000");
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} />);
     expect(
       await screen.findByRole("heading", { name: firstOf("variant").question })
     ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: firstOf("survey2").question })).toBeNull();
-  });
-
-  it("asks the variant half Survey 2.0", async () => {
-    localStorage.removeItem("loveiq-survey-answers");
-    sessionStorage.setItem(SURVEY_SESSION_KEY, "00000000-0000-4000-8000-000000000001");
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
-    expect(
-      await screen.findByRole("heading", { name: firstOf("survey2").question })
-    ).toBeInTheDocument();
   });
 });
 
 describe("Survey 2.0's two 16016 screens", () => {
   it("asks the areas, then only the topics inside them", async () => {
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await screen.findByText(
       "Beyond sex, which areas would you most like to understand about yourself?"
     );
@@ -150,7 +152,7 @@ describe("Survey 2.0's two 16016 screens", () => {
         orderArm: "survey2",
       })
     );
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await screen.findByText(
       "Beyond sex, which areas would you most like to understand about yourself?"
     );
@@ -165,7 +167,6 @@ describe("Survey 2.0's details screen", () => {
   const { yes: YES, no: NO } = optInLabels(OPT_IN.options);
   /** Mark's board 2b: the newsletter switch that opens under the email. */
   const SWITCH = { name: "Keep learning after your report" };
-  const COUNTRY = { name: "Which country do you live in?" };
   const onDetails = (answers: Record<string, unknown>) =>
     localStorage.setItem(
       "loveiq-survey-answers",
@@ -182,11 +183,11 @@ describe("Survey 2.0's details screen", () => {
   /** The miss-out sheet ignores taps for its first 400 ms. */
   const pastTapGuard = () => new Promise((r) => setTimeout(r, 450));
 
-  it("steps through the fields on Next, the switch under the email, and submits the five answers under today's ids", async () => {
+  it("steps through the fields on Next, the switch under the email, and submits the three answers under today's ids", async () => {
     run.submit.mockClear();
     onDetails({});
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
 
     await user.type(await screen.findByLabelText("Name or nickname"), "Sam");
     await next(user);
@@ -194,30 +195,28 @@ describe("Survey 2.0's details screen", () => {
     await user.click(await screen.findByRole("switch", SWITCH));
     await next(user);
     expect(screen.queryByRole("dialog")).toBeNull(); // switched on: no miss-out sheet
-    await user.type(await screen.findByRole("combobox", COUNTRY), "Germany");
-    await user.click(await screen.findByRole("option", { name: /Germany/ }));
-    await user.type(await screen.findByPlaceholderText("e.g. 10115"), "101");
-    await next(user);
 
+    // No country or postal code since 19 Dec 2026: the Next that leaves the email submits.
     await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
-    expect(run.submit.mock.calls[0]![0]).toMatchObject({
+    const submitted = run.submit.mock.calls[0]![0] as Record<string, unknown>;
+    expect(submitted).toMatchObject({
       "00001": "Sam",
       "00000": "sam.private@example.com",
-      "15001": "Germany",
-      "15002": "101",
       "16015": YES,
     });
+    expect(submitted).not.toHaveProperty("15001");
+    expect(submitted).not.toHaveProperty("15002");
   });
 
-  it("asks 'Sure you want to miss out?' when the email is left with the switch off; Not now opens the country", async () => {
+  it("asks 'Sure you want to miss out?' when the email is left with the switch off; Not now keeps the No and submits", async () => {
     run.submit.mockClear();
     const { trackSurveyFormError } = await import("@features/analytics/client");
     vi.mocked(trackSurveyFormError).mockClear();
     onDetails({ "00001": "Sam" });
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.type(await screen.findByLabelText("Email"), "sam.private@example.com");
-    expect(screen.queryByRole("combobox", COUNTRY)).toBeNull(); // the country opens through Next only
+    expect(screen.queryByRole("combobox", { name: /country/i })).toBeNull(); // no country search
     await next(user);
 
     const sheet = await screen.findByRole("dialog");
@@ -226,16 +225,16 @@ describe("Survey 2.0's details screen", () => {
     await user.click(within(sheet).getByRole("button", { name: "Not now" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    expect(await screen.findByRole("combobox", COUNTRY)).toBeTruthy();
-    await waitFor(() => expect(draft().answers["16015"]).toBe(NO));
+    await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
+    expect((run.submit.mock.calls[0]![0] as Record<string, unknown>)["16015"]).toBe(NO);
     expect(vi.mocked(trackSurveyFormError)).not.toHaveBeenCalled();
-    expect(run.submit).not.toHaveBeenCalled();
   });
 
-  it("takes the sheet's Yes as the switch turned on, and opens the country", async () => {
+  it("takes the sheet's Yes as the switch turned on, and submits", async () => {
+    run.submit.mockClear();
     onDetails({ "00001": "Sam" });
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.type(await screen.findByLabelText("Email"), "sam.private@example.com");
     await next(user);
 
@@ -244,14 +243,15 @@ describe("Survey 2.0's details screen", () => {
     await user.click(within(sheet).getByRole("button", { name: "Yes, I want to keep learning" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    expect(await screen.findByRole("combobox", COUNTRY)).toBeTruthy();
-    await waitFor(() => expect(draft().answers["16015"]).toBe(YES));
+    await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
+    expect((run.submit.mock.calls[0]![0] as Record<string, unknown>)["16015"]).toBe(YES);
   });
 
-  it("offers the miss-out sheet once: closed, the next Next opens the country", async () => {
+  it("offers the miss-out sheet once: closed, the next Next submits with today's No", async () => {
+    run.submit.mockClear();
     onDetails({ "00001": "Sam", "00000": "sam.private@example.com" });
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     expect(await screen.findByRole("switch", SWITCH)).toHaveAttribute("aria-checked", "false");
     await next(user);
     expect(await screen.findByRole("dialog")).toBeTruthy();
@@ -260,8 +260,9 @@ describe("Survey 2.0's details screen", () => {
     expect(screen.getByRole("switch", SWITCH)).toBeTruthy(); // still on the email
 
     await next(user);
-    expect(await screen.findByRole("combobox", COUNTRY)).toBeTruthy();
+    await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect((run.submit.mock.calls[0]![0] as Record<string, unknown>)["16015"]).toBe(NO);
   });
 
   /**
@@ -272,7 +273,7 @@ describe("Survey 2.0's details screen", () => {
   it("draws Next faint until the open field is filled", async () => {
     onDetails({});
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     const nextButton = () => screen.getByRole("button", { name: /^next/i });
 
     await screen.findByLabelText("Name or nickname");
@@ -296,7 +297,7 @@ describe("Survey 2.0's details screen", () => {
     vi.mocked(trackSurveyFormError).mockClear();
     onDetails({});
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await screen.findByLabelText("Name or nickname");
     await next(user);
 
@@ -313,7 +314,7 @@ describe("Survey 2.0's details screen", () => {
   it("takes Enter in a filled box as Next", async () => {
     onDetails({});
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.type(await screen.findByLabelText("Name or nickname"), "Sam{Enter}");
     expect(await screen.findByText("Where should we send your report?")).toBeTruthy();
   });
@@ -321,29 +322,56 @@ describe("Survey 2.0's details screen", () => {
 
 /**
  * Survey 2.0's expert question (17004, Mark's board "Q-new-expert"): a Yes opens the phone
- * number one of our experts calls, and Next waits for it (Marcus, 24 Nov).
+ * number one of our experts calls, and Next waits for it (Marcus, 24 Nov). Retired at the sync of
+ * 16 Dec 2026: a new run never sees it, and a run saved with an answer to it keeps its screen.
  */
 describe("Survey 2.0's expert question", () => {
   const EXPERT = surveyQuestions.find((q) => q.qId === "17004")!;
-  const YES = EXPERT.options[0]!;
+  const [YES, LATER] = EXPERT.options as [string, string];
   const HEADING = { name: EXPERT.question };
-  const onExpert = () =>
+  const DETAILS = { name: /^Last step to your report to become a/ };
+  /** Where a draft saved before it was retired stands: the question was screen 61 of 62. */
+  const saved = (currentIndex: number, answers: Record<string, unknown>) =>
     localStorage.setItem(
       "loveiq-survey-answers",
       JSON.stringify({
-        answers: {},
-        currentIndex: at("17004"),
+        answers,
+        currentIndex,
         startedAt: new Date().toISOString(),
         prefilled: [],
         orderArm: "survey2",
       })
     );
+  const onExpert = () => saved(60, { "17004": LATER });
   const yes = () => screen.findByRole("radio", { name: /^Yes, I'd like a free talk/ });
+
+  it("goes from the price question to the details page in a new run", async () => {
+    const price = surveyQuestions.find((q) => q.qId === "17003")!;
+    saved(59, { "17003": price.options[0] });
+    const user = userEvent.setup();
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
+    expect(await screen.findByRole("heading", { name: price.question })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^next/i }));
+    expect(await screen.findByRole("heading", DETAILS)).toBeTruthy();
+  });
+
+  it("goes on to the details page for a reader who had left on it unanswered", async () => {
+    saved(60, {});
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
+    expect(await screen.findByRole("heading", DETAILS)).toBeTruthy();
+  });
+
+  // One screen fewer would put this reader past the end: the pre-report, and no report.
+  it("keeps a reader who had answered it on the details page they left", async () => {
+    saved(61, { "17004": LATER });
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
+    expect(await screen.findByRole("heading", DETAILS)).toBeTruthy();
+  });
 
   it("holds Next on a Yes until the number is in, then goes on to the details page", async () => {
     onExpert();
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.click(await yes());
     await user.click(screen.getByRole("button", { name: /^next/i }));
     expect(screen.getByRole("heading", HEADING)).toBeTruthy();
@@ -361,7 +389,7 @@ describe("Survey 2.0's expert question", () => {
     localStorage.setItem("loveiq-survey-autoadvance", "true");
     onExpert();
     const user = userEvent.setup();
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
     await user.click(await yes());
     await new Promise((r) => setTimeout(r, 500)); // Auto-advance moves on after 350 ms
     expect(screen.getByRole("heading", HEADING)).toBeTruthy();
@@ -391,9 +419,7 @@ describe("Survey 2.0's expert sheet", () => {
 
   it("opens after 03012, and Keep going carries on to 08002", async () => {
     onLastBeforeIt();
-    render(
-      <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["expert"]} />
-    );
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 sheets={["expert"]} />);
     fireEvent.click(await screen.findByRole("button", { name: /^next/i }));
     const keepGoing = await screen.findByRole("button", { name: "Keep going" });
     await settle();
@@ -403,9 +429,7 @@ describe("Survey 2.0's expert sheet", () => {
 
   it("carries on to 08002 when closed with Esc too", async () => {
     onLastBeforeIt();
-    render(
-      <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["expert"]} />
-    );
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 sheets={["expert"]} />);
     fireEvent.click(await screen.findByRole("button", { name: /^next/i }));
     await screen.findByRole("button", { name: "Keep going" });
     fireEvent.keyDown(window, { key: "Escape" });
@@ -428,41 +452,39 @@ describe("Survey 2.0's report map", () => {
       })
     );
 
-  it("opens after 17002 and counts the three screens left", async () => {
+  it("opens after 17002 and counts the two screens left", async () => {
     onIt();
     const user = userEvent.setup();
     render(
       <SurveyEngine
         onExit={() => {}}
         onComplete={() => {}}
-        survey2="test"
+        survey2
         sheets={["reportMap"]}
         gatePrice
       />
     );
     await user.click(await screen.findByRole("button", { name: /^next/i }));
-    expect(await screen.findByText(/3 questions left/)).toBeTruthy();
+    expect(await screen.findByText(/2 questions left/)).toBeTruthy();
     expect(screen.getByText("You choose the price")).toBeTruthy();
   });
 
   it("stays closed after 17002 while nobody chooses their price", async () => {
     onIt();
     const user = userEvent.setup();
-    render(
-      <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["reportMap"]} />
-    );
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 sheets={["reportMap"]} />);
     await user.click(await screen.findByRole("button", { name: /^next/i }));
     expect(
       await screen.findByRole("heading", { name: SCREENS[at("17002") + 1]!.question })
     ).toBeTruthy();
-    expect(screen.queryByText(/3 questions left/)).toBeNull();
+    expect(screen.queryByText(/questions left/)).toBeNull();
   });
 });
 
 // Mark's card "Upsell Survey Instruments" (9 Dec 2026): the premium survey upsell halfway, where
-// the counter reads 31/62, with each survey's own minutes: after 14021 in Survey 2.0, after 11001
+// the counter reads 31, with each survey's own minutes: after 14021 in Survey 2.0, after 11001
 // in the classic survey's new order.
-describe("the premium survey upsell at question 31 of 62", () => {
+describe("the premium survey upsell at question 31", () => {
   const CLASSIC = askedScreens(surveyQuestions, "variant", []);
   const PREMIUM = { name: "Upgrade to premium survey €1.99" };
   const resumeOn = (index: number, answers: Record<string, unknown>, orderArm: string) =>
@@ -481,17 +503,15 @@ describe("the premium survey upsell at question 31 of 62", () => {
   /** Past the screen's guard against taps that land as it opens. */
   const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 450)));
   const engine = () =>
-    render(
-      <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["upsell"]} />
-    );
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 sheets={["upsell"]} />);
 
-  it("opens after 14021 in Survey 2.0 at 31/62, ~5 min left; premium and Next carry on", async () => {
+  it("opens after 14021 in Survey 2.0 at 31/61, ~5 min left; premium and Next carry on", async () => {
     vi.mocked(trackSurveySheetClosed).mockClear();
     resumeOn(at("14021"), { "14021": 4 }, "survey2");
     engine();
     fireEvent.click(await screen.findByRole("button", { name: /^next/i }));
     const sheet = await upsell();
-    expect(within(sheet).getByText("31/62")).toBeTruthy();
+    expect(within(sheet).getByText("31/61")).toBeTruthy();
     expect(within(sheet).getByText("~5 min")).toBeTruthy();
 
     await settle();
@@ -534,8 +554,8 @@ describe("Survey 2.0's time", () => {
         orderArm: "survey2",
       })
     );
-    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
-    expect(await screen.findByText("1/62")).toBeTruthy();
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
+    expect(await screen.findByText("1/61")).toBeTruthy();
     expect(screen.getByText("~9 min")).toBeTruthy();
     expect(screen.queryByText("~15 min")).toBeNull();
   });
@@ -544,8 +564,8 @@ describe("Survey 2.0's time", () => {
     const { minutesLeft } = await import("@features/survey/ui/SurveyProgress");
     const { SURVEY_2_MINUTES } = await import("@features/survey/survey2/order");
     expect(SURVEY_2_MINUTES).toBe(9);
-    expect(minutesLeft(0, 62, SURVEY_2_MINUTES)).toBe(9);
-    expect(minutesLeft(60, 62, SURVEY_2_MINUTES)).toBe(1);
+    expect(minutesLeft(0, 61, SURVEY_2_MINUTES)).toBe(9);
+    expect(minutesLeft(59, 61, SURVEY_2_MINUTES)).toBe(1);
     expect(minutesLeft(0, 62)).toBe(15);
   });
 });
@@ -581,7 +601,7 @@ describe("Survey 2.0's details screen after the server refused the email", () =>
     );
     try {
       const user = userEvent.setup();
-      render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+      render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
       await user.click(await screen.findByRole("button", { name: /finish processing/i }));
       await user.click(await screen.findByRole("button", { name: /fix my email/i }));
 

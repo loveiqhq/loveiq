@@ -136,7 +136,7 @@ describe("buildExpertTalkMessage", () => {
     expect(shown).toContain("#2891");
     expect(shown).toContain("Name: *Anna*");
     expect(shown).toContain(`Phone: *${PHONE}*`);
-    expect(shown).toContain("Country (self-reported): *Germany*");
+    expect(shown).toContain("Country: *Germany*");
   });
 
   it("shows the email masked, as every other team post does", () => {
@@ -163,7 +163,7 @@ describe("buildExpertTalkMessage", () => {
 
   it("says so when the country is missing", () => {
     const message = buildExpertTalkMessage(request({ country: null }));
-    expect(JSON.stringify(message.blocks)).toContain("Country (self-reported): *—*");
+    expect(JSON.stringify(message.blocks)).toContain("Country: *—*");
   });
 
   it("cannot be made to ping the channel or open a link by what a reader types", () => {

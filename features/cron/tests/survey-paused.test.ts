@@ -436,6 +436,33 @@ describe("GET /api/cron/survey-paused", () => {
     expect(mockSettleClaim).not.toHaveBeenCalled();
   });
 
+  it("counts a Survey 2.0 draft out of Survey 2.0's 61 questions", async () => {
+    mockSwitchOn.mockImplementation(async (key: string) => key === "r1");
+    // At the details page: Survey 2.0's own 17001 and 17002 (both required), then the email.
+    const survey2Row = {
+      ...candidateRow,
+      answers: { ...candidateRow.answers, "17001": "x", "17002": "y" },
+    };
+    mockFetchWithTimeout.mockImplementation(async (url: string) => {
+      if (url.includes("/rest/v1/survey_partial_save")) {
+        return { ok: true, json: async () => [survey2Row] };
+      }
+      if (url.includes("/rest/v1/survey_submission")) return { ok: true, json: async () => [] };
+      if (url.includes("/rest/v1/prepaid_report_access")) return { ok: true, json: async () => [] };
+      throw new Error(`Unexpected fetchWithTimeout call: ${url}`);
+    });
+    mockIsEmailSuppressed.mockResolvedValue(false);
+    mockCheckCooldown.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+    mockResendSend.mockResolvedValue({ data: { id: "re_5" }, error: null });
+    await GET(makeRequest("test-cron-secret"));
+    const payload = mockResendSend.mock.calls[0]?.[0] as { subject: string; html: string };
+    // Its two questions and the details page, of the 61 its counter showed.
+    expect(payload.subject).toBe(
+      `First, you’re ${Math.round((3 / 61) * 100)}% through your LoveIQ test`
+    );
+    expect(payload.html).toContain("3 of 61 questions");
+  });
+
   it("sends the redesigned R1, one email with its stage tag, when its switch is on", async () => {
     mockSwitchOn.mockImplementation(async (key: string) => key === "r1");
     mockSupabaseSequence();

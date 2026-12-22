@@ -4,7 +4,8 @@
  * after the price question).
  *
  * Its own list, never derived from the classic one: a 2.0 draft resumes by its saved position in
- * THIS list, so it must not change while 2.0 is live. Two of its entries are screens, not
+ * THIS list, so it must not change while 2.0 is live: the expert question, retired since, is hidden
+ * instead (HIDDEN_QIDS), and a run that had answered it keeps it. Two of its entries are screens, not
  * questions: the areas of 16016 (`16016a`, Mark's to-do 5 splits 16016 into two steps) and the
  * one-page details (`00010`), which writes the five answers the classic survey asks one by one.
  */
@@ -29,8 +30,11 @@ export const CLASSIC_SURVEY_MINUTES = 15;
 /** The first of 16016's two screens: up to two of its 13 areas. Never submitted. */
 export const SURVEY_2_AREAS_QID = "16016a";
 
-/** The answers the details page writes, under the ids every reader of them already uses. */
-export const DETAILS_ANSWER_QIDS = ["00001", "00000", "15001", "15002", "16015"] as const;
+/**
+ * The answers the details page writes, under the ids every reader of them already uses. The
+ * country (15001) left it on 19 Dec 2026: the survey route fills it from the reader's network.
+ */
+export const DETAILS_ANSWER_QIDS = ["00001", "00000", "16015"] as const;
 
 // prettier-ignore
 export const SURVEY_2_ORDER: readonly string[] = [

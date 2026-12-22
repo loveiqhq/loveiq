@@ -1846,6 +1846,7 @@ describe("/api/mcp", () => {
         "fetch_document",
         "record_meet_call",
         "meet_bot_switch",
+        "report_meet_status",
         "record_decision",
         "post_to_slack",
         "write_to_notion",
@@ -1928,6 +1929,7 @@ describe("/api/mcp", () => {
       const writes = tools.filter((t) => t.annotations?.readOnlyHint !== true);
       expect(writes.map((t) => t.name)).toEqual([
         "record_meet_call",
+        "report_meet_status",
         "record_decision",
         "post_to_slack",
         "write_to_notion",
@@ -9070,6 +9072,8 @@ describe("the runbook's tool count is the real one", () => {
     44: "Forty-four",
     45: "Forty-five",
     46: "Forty-six",
+    47: "Forty-seven",
+    48: "Forty-eight",
   };
 
   it("matches what the server actually exposes", () => {

@@ -18,7 +18,12 @@ import { dirname, join } from "node:path";
 import { createBrainClient } from "@features/meet/server/brain";
 import { claimCall, releaseCall } from "@features/meet/server/busy";
 import { meetingsBetween } from "@features/meet/server/calendar";
-import { toJoin, type RunnerConfig } from "@features/meet/server/runner";
+import {
+  selfTestStatus,
+  toJoin,
+  type RunnerConfig,
+  type SelfTestRun,
+} from "@features/meet/server/runner";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
 const STATE = join(homedir(), ".local", "share", "jarvis-meet", "joined.json");
@@ -70,6 +75,40 @@ const switchedOff = async () => {
   return off;
 };
 
+/** AP's live state while no call runs, every 5 minutes: a quiet Mac Studio shows there as "No signal". */
+const report = (state: string, detail?: string) =>
+  void brain.call("report_meet_status", { state, detail }).catch(() => {});
+/** The self-tests' results, newest last (scripts/jarvis-meet-selftest.ts appends them). */
+const selfTests = (): SelfTestRun[] => {
+  try {
+    return readFileSync(
+      join(homedir(), ".local", "share", "jarvis-meet", "selftest-history.jsonl"),
+      "utf8"
+    )
+      .trim()
+      .split("\n")
+      .slice(-50)
+      .flatMap((l) => {
+        try {
+          return [JSON.parse(l) as SelfTestRun];
+        } catch {
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
+};
+const heartbeat = () => {
+  if (call) return;
+  const paused = existsSync(join(DIR, "paused"));
+  if (paused || saidOff)
+    return report("paused", paused ? "paused on the Mac Studio" : "switched off in AP");
+  // a failed self-test shows in AP, and a failed daily one alerts the team (19 Dec)
+  const s = selfTestStatus(selfTests(), new Date());
+  report(s.state, s.detail);
+};
+
 async function readCalendar(from: Date, to: Date) {
   const res = await fetch(readFileSync(join(DIR, "calendar-ics-url"), "utf8").trim(), {
     signal: AbortSignal.timeout(20_000),
@@ -103,6 +142,7 @@ async function poll() {
   proc.on("exit", (code) => {
     log(`call ended (exit ${code})`);
     if (code === 0 || code === 2) tries[key] = -1;
+    else if ((tries[key] ?? 0) >= MAX_TRIES) report("stuck", `the call crashed ${MAX_TRIES} times`);
     save();
     call = null;
     releaseCall("runner");
@@ -120,3 +160,5 @@ readCalendar(new Date(), new Date(Date.now() + 24 * HOUR))
   .then((m) => log(`runner started; ${m.length} meeting(s) with teamwork@ in the next 24 h`))
   .catch((err: unknown) => log("runner started; calendar not readable: " + String(err)));
 setInterval(() => void poll().catch((err: unknown) => log("poll failed: " + String(err))), POLL_MS);
+setInterval(heartbeat, 5 * 60_000);
+heartbeat();

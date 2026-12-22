@@ -82,6 +82,12 @@ after they had read them, and its mark took their place. Its earlier marks are m
 the funnel's paywall step and the prices table read the same figures, and none of its marks is
 counted.
 
+From 17 Dec 2026 Survey 2.0 is everyone's survey: it won its test (#14), closed in code at
+`SURVEY_2_TEST_END` ([`questionOrderArm.ts`](../shared/experiments/questionOrderArm.ts)). The Survey
+2.0 test's readout and its two halves count the runs begun before that end, the Survey page opens on
+Survey 2.0 for a range that reaches the test's last day, the dashboard's header counts Survey 2.0's
+61 questions, and the state check no longer lists #14 among the running tests.
+
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:
 the running Choose your price test (#1015, from 9 Dec 2026, decision 22 Dec 2026), then #13 (Choose
@@ -157,8 +163,9 @@ us reach the person again, per channel, as a share of the range's finished surve
 our probes are left out and every filter applies, as on every page's finishers. Email is the
 survey's last question (16015, `survey_submission.marketing_opt_in`), counted from 22 May 2026,
 the first whole day it was asked. A call is a Yes to Survey 2.0's expert question (17004), which
-comes with a phone number, counted from 29 Nov 2026, the first whole day of Survey 2.0; only its
-half of the surveys is asked while test #14 runs, so the card also gives the share of those asked.
+came with a phone number, counted from 29 Nov to 18 Dec 2026, the whole days it was asked: it is
+retired now, and later surveys are left out of the rate. Only Survey 2.0's half of the surveys was
+asked (test #14), so the card also gives the share of those asked.
 WhatsApp is not asked anywhere yet, and Mira's sign-up asks for none of the three. Three cards, the
 rate per day, week or month, and the same as a table with a total. The page reads the expert
 question's option only, never the phone number a Yes leaves.

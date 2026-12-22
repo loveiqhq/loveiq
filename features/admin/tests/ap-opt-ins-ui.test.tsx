@@ -88,7 +88,7 @@ describe("the User opt-ins page", () => {
     ]);
     expect(cards.map((c) => within(c).getByTestId("tag").textContent)).toEqual([
       "Live",
-      "Survey 2.0 test",
+      "No longer asked",
       "Not asked yet",
     ]);
     const headings = [...container.querySelectorAll("h2")].map((h) => h.textContent);
@@ -103,7 +103,7 @@ describe("the User opt-ins page", () => {
       within(legend)
         .getAllByRole("listitem")
         .map((li) => li.textContent)
-    ).toEqual(["Email", "Call · from Survey 2.0", "WhatsApp · not asked yet"]);
+    ).toEqual(["Email", "Call · no longer asked", "WhatsApp · not asked yet"]);
     // Every filter applies: the page reads finished surveys, as the other report pages do.
     expect(view.bar).toEqual({});
   });
@@ -164,12 +164,12 @@ describe("the User opt-ins page", () => {
     ).toBeTruthy();
   });
 
-  it("names when each channel was first asked, and that the team is left out", () => {
+  it("names the days each channel was asked, and that the team is left out", () => {
     view.payload = payload();
     render(<ApOptIns />);
     expect(
       screen.getByText(
-        "Email: the survey's last question (16015), first asked on the evening of 21 May 2026, so it counts from 22 May 2026. Call: Survey 2.0's expert question (17004) takes a phone number on a Yes. Survey 2.0 went live on the evening of 28 Nov 2026 for half of the new surveys (test #14), so it counts from 29 Nov 2026. WhatsApp: not asked yet. Mira's sign-up asks for none of the three. The team and our own test runs are left out, as on every AP page."
+        "Email: the survey's last question (16015), first asked on the evening of 21 May 2026, so it counts from 22 May 2026. Call: Survey 2.0's expert question (17004) took a phone number on a Yes. Survey 2.0 went live on the evening of 28 Nov 2026 for half of the new surveys (test #14) and no longer asks it, so it counts from 29 Nov 2026 to 18 Dec 2026. WhatsApp: not asked yet. Mira's sign-up asks for none of the three. The team and our own test runs are left out, as on every AP page."
       )
     ).toBeTruthy();
   });

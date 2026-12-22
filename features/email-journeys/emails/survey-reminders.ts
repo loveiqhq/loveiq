@@ -5,7 +5,9 @@
  */
 
 import { greetingName } from "@features/unlock-feedback/logic/audience";
-import { QUESTIONS, eur, minutesLeft } from "./facts";
+import { SURVEY_2_TOTAL_QUESTIONS } from "@features/survey/server/utils";
+import { SURVEY_2_MINUTES } from "@features/survey/survey2/order";
+import { QUESTIONS, SURVEY_MINUTES, eur, minutesLeft } from "./facts";
 import { UNLOCK_FULL_STEP, openCoreStep } from "./free-funnel";
 import {
   INSIDE_TILES,
@@ -44,6 +46,8 @@ export interface SurveyReminderParams {
   paidCents?: number | null;
   /** Choose your price is on: the free reader's steps name no EUR 1.99, as I1's (free-funnel.ts). */
   choosePrice?: boolean;
+  /** A Survey 2.0 draft: counted out of its 61 questions and 9 minutes, not the classic 62 and 15. */
+  survey2?: boolean;
 }
 
 export const STARTED_REASON = "You get this email because you started the LoveIQ test.";
@@ -67,8 +71,12 @@ export function opensWhat(offer: PaidOffer): string {
   return offer === "pre" ? "your Core Archetype" : "your full report";
 }
 
-function clampAnswered(answered: number): number {
-  return Math.min(Math.max(0, Math.floor(answered)), QUESTIONS - 1);
+/** Where a draft stands in the survey it is of: answered (never all), out of how many, minutes left. */
+function progressOf(rawAnswered: number, survey2: boolean) {
+  const total = survey2 ? SURVEY_2_TOTAL_QUESTIONS : QUESTIONS;
+  const answered = Math.min(Math.max(0, Math.floor(rawAnswered)), total - 1);
+  const minutes = minutesLeft(answered, total, survey2 ? SURVEY_2_MINUTES : SURVEY_MINUTES);
+  return { answered, total, minutes };
 }
 
 /** R1, an hour after the last saved answer. */
@@ -81,11 +89,11 @@ export function surveyPausedEmail({
   paidOffer = null,
   paidCents = null,
   choosePrice = false,
+  survey2 = false,
 }: SurveyReminderParams): KitEmail {
   const name = greetingName(firstName);
-  const answered = clampAnswered(rawAnswered);
-  const pct = Math.round((answered / QUESTIONS) * 100);
-  const minutes = minutesLeft(answered);
+  const { answered, total, minutes } = progressOf(rawAnswered, survey2);
+  const pct = Math.round((answered / total) * 100);
   const subject = name
     ? `${name}, you’re ${pct}% through your LoveIQ test`
     : `You’re ${pct}% through your LoveIQ test`;
@@ -93,7 +101,7 @@ export function surveyPausedEmail({
   const previewText = paidOffer
     ? `Your report is paid for. ${left} and it opens.`
     : `Your answers are saved. ${left} to your Core Archetype.`;
-  const stopped = `stopped at question ${answered} of ${QUESTIONS}. Your answers so far are saved on this device, so you can carry on where you left off.`;
+  const stopped = `stopped at question ${answered} of ${total}. Your answers so far are saved on this device, so you can carry on where you left off.`;
   const intro = paidOffer ? `Your report is paid for, and you ${stopped}` : `You ${stopped}`;
   // A €29.99 buyer owns the full report: no step 4 and no price to pay (Mark, 9 Nov).
   const list: Step[] = paidOffer
@@ -127,7 +135,7 @@ export function surveyPausedEmail({
     rows: [
       heading("Your answers are saved."),
       paragraphs([`${e(hiLine(name))}<br>${e(intro)}`]),
-      progressCard({ answered, total: QUESTIONS, minutesLeft: minutes }),
+      progressCard({ answered, total, minutesLeft: minutes }),
       steps(list),
       button({
         href: resumeUrl,
@@ -141,7 +149,7 @@ export function surveyPausedEmail({
     "Your answers are saved.",
     hiLine(name),
     intro,
-    `${answered} of ${QUESTIONS} questions · ${minutesText(minutes)}`,
+    `${answered} of ${total} questions · ${minutesText(minutes)}`,
     ["Continue my survey (same device, same link):", resumeUrl],
     textSteps(list),
     textFooter(reason, unsubscribeUrl),
@@ -157,10 +165,10 @@ export function surveyStillSavedEmail({
   siteUrl,
   unsubscribeUrl,
   paidOffer = null,
+  survey2 = false,
 }: SurveyReminderParams): KitEmail {
   const name = greetingName(firstName);
-  const answered = clampAnswered(rawAnswered);
-  const minutes = minutesLeft(answered);
+  const { answered, total, minutes } = progressOf(rawAnswered, survey2);
   const left = minutesText(minutes).replace(" left", "");
   const subject = "Your answers are still saved";
   const previewText = paidOffer
@@ -173,7 +181,7 @@ export function surveyStillSavedEmail({
   const rows = [
     heading("Still saved, whenever you’re ready."),
     paragraphs([`${e(hiLine(name))}<br>${e(intro)}`]),
-    progressCard({ answered, total: QUESTIONS, minutesLeft: minutes }),
+    progressCard({ answered, total, minutesLeft: minutes }),
     ...(paidOffer
       ? []
       : [tiles(siteUrl, "What you’ll find inside your Initial Report", INSIDE_TILES)]),
@@ -189,7 +197,7 @@ export function surveyStillSavedEmail({
     "Still saved, whenever you're ready.",
     hiLine(name),
     intro,
-    `${answered} of ${QUESTIONS} questions · ${minutesText(minutes)}`,
+    `${answered} of ${total} questions · ${minutesText(minutes)}`,
     ["Finish my survey:", resumeUrl],
     "This is our last reminder about this survey.",
     textFooter(reason, unsubscribeUrl),

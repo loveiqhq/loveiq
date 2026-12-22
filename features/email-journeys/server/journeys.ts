@@ -48,11 +48,13 @@ import {
   resolveEmailOrigin,
 } from "@features/pay-to-start/server/emails/confirmation";
 import { countAnsweredQuestions, getSurveyContactInfo } from "@features/survey/server/utils";
+import { isSurvey2Draft } from "@shared/experiments/questionOrderArm";
 import type { SurveyAnswers } from "@features/survey/server/types";
 import { EMAIL_LINKS, tagEmailLink, type EmailLink } from "@shared/emails/email-link";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { suppressionState } from "@shared/emails/suppression";
 import { buildUnsubscribeUrl } from "@shared/emails/unsubscribe-token";
+import { previousReportingDay, reportingDay } from "@shared/time/reporting-day";
 import { giftUnopenedEmail, whatPriceOpensEmail } from "../emails/free-funnel";
 import { backIntoReportEmail } from "../emails/purchase";
 import { choosePriceEmail, priceReminderEmail } from "../emails/choose-price";
@@ -382,6 +384,7 @@ interface DraftRow {
   session_id: string;
   answers: Record<string, unknown> | null;
   saved_at: string;
+  started_at?: string | null;
 }
 
 async function isSubmitted(sessionId: string): Promise<boolean> {
@@ -415,7 +418,7 @@ export async function runSurveyStillSaved(ctx: JourneyContext): Promise<StageCou
   const counts = emptyCounts();
   const rows = await getJson<DraftRow[]>(
     `/rest/v1/survey_partial_save?saved_at=lte.${iso(ctx.nowMs - 48 * HOUR)}&saved_at=gt.${iso(ctx.nowMs - 72 * HOUR)}` +
-      `&select=session_id,answers,saved_at&order=saved_at.asc&limit=${3 * CANDIDATE_LIMIT}`
+      `&select=session_id,answers,saved_at,started_at&order=saved_at.asc&limit=${3 * CANDIDATE_LIMIT}`
   );
   counts.candidates = rows.length;
   const resumeUrl = tagEmailLink(`${getEmailSiteUrl()}/survey`, EMAIL_LINKS.surveyPaused2);
@@ -439,6 +442,7 @@ export async function runSurveyStillSaved(ctx: JourneyContext): Promise<StageCou
     const tpl = surveyStillSavedEmail({
       firstName: firstName ?? null,
       answered: countAnsweredQuestions(row.answers),
+      survey2: isSurvey2Draft(Object.keys(row.answers ?? {}), row.started_at),
       resumeUrl,
       siteUrl: getEmailSiteUrl(),
       unsubscribeUrl,
@@ -758,13 +762,16 @@ export async function runChooseYourPrice(ctx: JourneyContext): Promise<StageCoun
 export async function runPriceReminder(ctx: JourneyContext): Promise<StageCounts> {
   const counts = emptyCounts();
   if (!(await readersChooseThePrice())) return counts;
-  const sent = await getJson<Array<{ survey_submission_id: number | null }>>(
+  const sent = await getJson<Array<{ survey_submission_id: number | null; claimed_at: string }>>(
     `/rest/v1/email_journey_send?email_key=eq.${EMAIL_STAGES.i3Price}&status=eq.sent` +
       `&claimed_at=lte.${iso(ctx.nowMs - 24 * HOUR)}&claimed_at=gt.${iso(ctx.nowMs - 48 * HOUR)}` +
-      `&select=survey_submission_id&order=claimed_at.asc&limit=${CANDIDATE_LIMIT}`
+      `&select=survey_submission_id,claimed_at&order=claimed_at.asc&limit=${CANDIDATE_LIMIT}`
   );
   counts.candidates = sent.length;
-  await eachCandidate(ctx, counts, sent, async ({ survey_submission_id: submissionId }) => {
+  // Yesterday in Berlin: an I3 of that day went yesterday, an earlier one didn't.
+  const yesterday = previousReportingDay(new Date(ctx.nowMs));
+  await eachCandidate(ctx, counts, sent, async (i3) => {
+    const submissionId = i3.survey_submission_id;
     const [row] = submissionId
       ? await getJson<ReaderRow[]>(
           `/rest/v1/personal_report?survey_submission_id=eq.${submissionId}&select=id,survey_submission_id,${READER_SELECT}&limit=1`
@@ -780,7 +787,11 @@ export async function runPriceReminder(ctx: JourneyContext): Promise<StageCounts
       row,
       reader,
       link: EMAIL_LINKS.priceReminder,
-      build: priceReminderEmail,
+      build: (p) =>
+        priceReminderEmail({
+          ...p,
+          wroteYesterday: reportingDay(new Date(i3.claimed_at)) === yesterday,
+        }),
     });
   });
   return counts;

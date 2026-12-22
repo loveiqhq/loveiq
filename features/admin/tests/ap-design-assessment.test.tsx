@@ -12,6 +12,7 @@ import { head } from "@features/admin/server/ap/common";
 import type { QuoteFact } from "@features/admin/server/ap/facts";
 import { parseFilters } from "@features/admin/server/ap/filters";
 import { FIELDS } from "@features/admin/ui/ap/fields";
+import { SURVEY_2_TOTAL_QUESTIONS } from "@features/survey/server/utils";
 
 import { factsFixture, sub } from "./ap-fixtures";
 
@@ -82,6 +83,12 @@ describe("the header's range", () => {
 
   it("travels with the payload", () => {
     expect(dashboard().rangeText).toBe("1 Oct – 7 Oct 2026 vs 24 Sep – 30 Sep 2026");
+  });
+});
+
+describe("the header", () => {
+  it("counts everyone's survey: Survey 2.0's questions since it won its test", () => {
+    expect(dashboard().questions).toBe(SURVEY_2_TOTAL_QUESTIONS);
   });
 });
 

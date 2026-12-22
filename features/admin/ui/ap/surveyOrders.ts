@@ -1,14 +1,18 @@
 import { rangeLabel } from "@features/admin/server/ap/filters";
 import { fmt } from "@features/admin/server/ap/format";
 import type { QuestionRow, SurveyQuestions } from "@features/admin/server/ap/survey";
-import { QUESTION_ORDER_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import {
+  QUESTION_ORDER_TEST_END,
+  SURVEY_2_TEST_END,
+  SURVEY_2_TEST_START,
+} from "@shared/experiments/questionOrderArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 /**
  * Which question order the Survey page's funnel and charts count in: the survey's old order, the
- * opening-order test's new one (C13, everyone's since its end), Survey 2.0's screens (Mark's
- * survey review, behind the `survey_2` switch), or the new order's runs from Survey 2.0's
- * switch-on: the Survey 2.0 test's Control (survey.ts `survey2Control`).
+ * opening-order test's new one (C13, everyone's from its end until Survey 2.0's), Survey 2.0's
+ * screens (Mark's survey review, everyone's since its test ended), or the new order's runs
+ * during the Survey 2.0 test: that test's Control (survey.ts `survey2Control`).
  */
 export type SurveyOrder = "survey" | "test" | "survey2" | "control2";
 
@@ -58,9 +62,11 @@ const HALF_NAMES: Record<SurveyOrder, string> = {
 };
 
 /** The Berlin day the question order test (#4) ended: a range from the next day had nobody in it. */
-const ORDER_TEST_END_DAY = reportingDay(new Date(QUESTION_ORDER_TEST_END));
+export const ORDER_TEST_END_DAY = reportingDay(new Date(QUESTION_ORDER_TEST_END));
 /** The Berlin day the Survey 2.0 test (#14) began. */
-const SURVEY_2_DAY = reportingDay(new Date(SURVEY_2_TEST_START));
+export const SURVEY_2_DAY = reportingDay(new Date(SURVEY_2_TEST_START));
+/** The Berlin day it ended, Survey 2.0 the winner: a range from the next day had nobody in it. */
+export const SURVEY_2_LAST_DAY = reportingDay(new Date(SURVEY_2_TEST_END));
 
 /** One test of the survey's order: its name, when it ran, and a pill per half it has runs in. */
 export interface OrderTest {
@@ -75,14 +81,16 @@ export interface OrderTest {
  * The order tests, stacked as Mark set them out (sync, 25 Nov 2026): the question order test
  * (#4, C13: Control the old order, Variant the new one; ended 21 Nov 2026, the new order won), and
  * once the range has Survey 2.0 runs, the Survey 2.0 test (#14) on top of it, whose Control is the
- * first test's Variant (the new order) and whose Variant is Survey 2.0. Each pill carries how many
- * runs were asked that order. The Survey 2.0 test counts from its switch-on, so its Control is the
- * new order's runs begun since (buyers out), a funnel of its own. In a range from the day after
- * the question order test ended (`from`), nobody was in it: its pills are just the orders, the
- * old one only while a draft begun in it is resumed. A test with no pill isn't listed.
+ * first test's Variant (the new order) and whose Variant is Survey 2.0 (ended when Survey 2.0 won,
+ * SURVEY_2_TEST_END). Each pill carries how many runs were asked that order. The Survey 2.0 test
+ * counts from its switch-on to its end, so its Control is the new order's runs begun then (buyers
+ * out), a funnel of its own. In a range from the day after a test ended (`from`), nobody was in
+ * it: its pills are just the orders, the old one only while a draft begun in it is resumed, and no
+ * readout. A test with no pill isn't listed.
  */
 export function orderTests(q: SurveyQuestions, from: string): OrderTest[] {
   const inC13 = from <= ORDER_TEST_END_DAY;
+  const inS2 = from <= SURVEY_2_LAST_DAY;
   const pill = (h: "Control" | "Variant" | null, value: SurveyOrder, people: number) => ({
     value,
     label: `${h ? `${h} · ` : ""}${HALF_NAMES[value]} · ${fmt("count", people)} runs`,
@@ -100,12 +108,12 @@ export function orderTests(q: SurveyQuestions, from: string): OrderTest[] {
   if (q.survey2)
     tests.push({
       name: "Survey 2.0 test",
-      when: `#14 · Running since ${rangeLabel(SURVEY_2_DAY, SURVEY_2_DAY)}`,
+      when: `#14 · Ended ${rangeLabel(SURVEY_2_LAST_DAY, SURVEY_2_LAST_DAY)}: Survey 2.0 won`,
       options: [
-        ...(q.survey2Control ? [pill("Control", "control2", q.survey2Control.people)] : []),
-        pill("Variant", "survey2", q.survey2.people),
+        ...(inS2 && q.survey2Control ? [pill("Control", "control2", q.survey2Control.people)] : []),
+        pill(inS2 ? "Variant" : null, "survey2", q.survey2.people),
       ],
-      readout: "#survey2-test",
+      ...(inS2 ? { readout: "#survey2-test" } : {}),
     });
   return tests.filter((t) => t.options.length > 0);
 }

@@ -395,15 +395,13 @@ describe("a walk through Survey 2.0", () => {
       );
   });
 
-  it("fills the details screen with its own name, email and place, and the persona's newsletter answer", () => {
+  it("fills the details screen with its own name and email, and the persona's newsletter answer", () => {
     expect(
       answerFor(screen("00010"), answers, "success@simulator.amazonses.com", "Walker")
     ).toEqual({
       name: "Walker",
       email: "success@simulator.amazonses.com",
       optIn: answers["16015"],
-      country: "Germany",
-      postal: "10967",
     });
   });
 });

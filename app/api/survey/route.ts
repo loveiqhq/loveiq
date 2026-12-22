@@ -27,6 +27,9 @@ import { isProbeRequest } from "@shared/http/probe-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
 import { LANDING_PATH_TRACKER_KEY } from "@features/attribution/server/traffic";
 import logger from "@shared/observability/logger";
+import { requestCountry } from "@shared/http/request-country";
+import { countryNameForCode } from "@/data/countries";
+import { isTimeZone } from "@features/newsletter/logic/schedule";
 import { buildSubmissionJourney } from "@features/attribution/server/journey";
 import { buildJourneyMessage } from "@features/attribution/server/slack-journey";
 import { tryPostJourneyViaBot } from "@features/attribution/server/journey-message";
@@ -70,7 +73,11 @@ import {
   SUBMIT_OUTCOME_UNKNOWN,
   submitSurveyOnce,
 } from "@features/survey/server/server";
-import { describeQuestionCount, dropBlankOptionalAnswers } from "@features/survey/server/utils";
+import {
+  countAnsweredQuestions,
+  describeQuestionCount,
+  dropBlankOptionalAnswers,
+} from "@features/survey/server/utils";
 import { SURVEY_EMAIL_RE, tidySurveyEmail } from "@features/survey/email";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
 import {
@@ -266,6 +273,21 @@ async function replyWithExistingSubmission(
   return response;
 }
 
+/**
+ * A zone the newsletter can store: newsletter_subscriber.time_zone's own check (letters, then up
+ * to two parts after a slash) and one this server's Intl knows. "EST5EDT" passes Intl but not the
+ * check, so it is dropped here rather than refused at enrolment.
+ */
+function isStorableTimeZone(zone: string): boolean {
+  const [area, ...rest] = zone.split("/");
+  return (
+    rest.length <= 2 &&
+    /^[A-Za-z_]+$/.test(area ?? "") &&
+    rest.every((part) => /^[A-Za-z0-9_+-]+$/.test(part)) &&
+    isTimeZone(zone)
+  );
+}
+
 const surveySchema = z.object({
   // The same rule the email question applies (features/survey/email.ts), after the same
   // tidying of pasted extras, so nothing the question let through is refused here.
@@ -344,6 +366,13 @@ const surveySchema = z.object({
     .nullable()
     .catch(null),
   /**
+   * The browser's time zone (Intl), e.g. "Europe/Berlin", stored on survey_submission.time_zone:
+   * it times the newsletter since the postal code question went (19 Dec 2026). The shape is the
+   * newsletter's own check (newsletter_subscriber.time_zone); a zone this server doesn't know, or
+   * anything else, is dropped, never refused.
+   */
+  timeZone: z.string().max(64).refine(isStorableTimeZone).optional().nullable().catch(null),
+  /**
    * The first page this browser opened (shared/url/utm.ts), for the Slack journey's "First
    * page" (a glossary term, say). A bare path; anything else is dropped, never refused.
    */
@@ -384,6 +413,7 @@ const notifySlackSurvey = async ({
   email,
   firstName,
   questionCount,
+  survey2,
   durationMs,
   stateOfDesireTicked = false,
 }: {
@@ -392,6 +422,7 @@ const notifySlackSurvey = async ({
   email: string;
   firstName: string;
   questionCount: number;
+  survey2: boolean;
   durationMs: number;
   stateOfDesireTicked?: boolean;
 }) => {
@@ -406,7 +437,7 @@ const notifySlackSurvey = async ({
     await notifySlack({
       channel: "survey",
       kind: "survey_completed",
-      text: `:memo: Survey completed #${submissionId} — ${escapeSlack(firstName)} (${codeSpan(maskEmail(email))}) — ${describeQuestionCount(questionCount)} in ~${Math.round(durationMs / 60_000)} min${stateOfDesireTicked ? " — State of Desire: *ticked* (send the study)" : ""}`,
+      text: `:memo: Survey completed #${submissionId} — ${escapeSlack(firstName)} (${codeSpan(maskEmail(email))}) — ${describeQuestionCount(questionCount, survey2)} in ~${Math.round(durationMs / 60_000)} min${stateOfDesireTicked ? " — State of Desire: *ticked* (send the study)" : ""}`,
       username: "survey_response",
       context: { submissionId, sessionId },
     });
@@ -549,6 +580,7 @@ export async function POST(request: Request) {
     posthogSessionId,
     optionOrder,
     landingPath,
+    timeZone,
     marketingOptInVia,
     stateOfDesireTicked,
     website,
@@ -556,6 +588,12 @@ export async function POST(request: Request) {
   // A blank optional answer (16019, 16020 typed into and cleared) is no answer. Dropped
   // before anything counts, scores or stores it, so submit_survey never writes an empty row.
   const answers = dropBlankOptionalAnswers(submittedAnswers);
+  // No country question since 19 Dec 2026 (Mark, 16 Dec): the country the reader's network gives
+  // stands in for it under 15001, so the price tier, the profile's location, the newsletter's zone
+  // and AP read it as they read the answer. An answer the reader still gave (a classic run, or a
+  // draft begun before) wins.
+  const networkCountry = countryNameForCode(requestCountry(request));
+  if (networkCountry && answers["15001"] === undefined) answers["15001"] = networkCountry;
   const normalizedEmail = email.trim().toLowerCase();
   const normalizedFirstName = firstName.trim();
 
@@ -733,7 +771,12 @@ export async function POST(request: Request) {
   // End of gate (CSRF + rate limit + parse + cooldown). Scoring is sync.
   const tGate = performance.now();
 
-  const questionCount = Object.keys(answers).filter((key) => !key.endsWith("_other")).length;
+  // A Survey 2.0 run, known by its own questions: its consent and its count are its own (its
+  // screens, out of its 61).
+  const survey2 = isSurvey2Run(Object.keys(answers));
+  const questionCount = survey2
+    ? countAnsweredQuestions(answers)
+    : Object.keys(answers).filter((key) => !key.endsWith("_other")).length;
   const scoringResult = computeSurveyScoring(answers as SurveyAnswers);
 
   // Q16015 ("Would you like to receive free LoveIQ hints and insights?") —
@@ -755,9 +798,10 @@ export async function POST(request: Request) {
       sessionId,
       posthogSessionId,
       optionOrder,
+      timeZone,
       marketingOptIn,
       marketingOptInVia,
-      survey2: isSurvey2Run(Object.keys(answers)),
+      survey2,
       stateOfDesireTicked: stateOfDesireTicked === true,
     });
     const tSubmit = performance.now();
@@ -858,6 +902,7 @@ export async function POST(request: Request) {
         email: normalizedEmail,
         firstName: normalizedFirstName,
         questionCount,
+        survey2,
         durationMs,
         stateOfDesireTicked: stateOfDesireTicked === true,
       });
