@@ -203,7 +203,10 @@ export const GuideScreen: FC<{
     });
 
   return (
-    <main className="relative flex min-h-dvh flex-col overflow-hidden bg-[#140a1a]">
+    <main
+      id="main-content"
+      className="relative flex min-h-dvh flex-col overflow-hidden bg-[#140a1a]"
+    >
       {/* Today's slides' glows, in opacity only, and still under reduced motion (globals.css) */}
       <div className="pointer-events-none absolute bottom-0 left-0 -translate-x-1/2 translate-y-1/2">
         <div

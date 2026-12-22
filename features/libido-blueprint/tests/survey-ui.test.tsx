@@ -473,8 +473,11 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     const user = userEvent.setup();
     render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
+    // The site's skip link (app/layout.tsx) lands on the guide and on the consent too.
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     expect(screen.getByRole("button", { name: "I agree" })).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     expect(track).toHaveBeenCalledWith("libido_blueprint_guide_skip", { card: 1 });
   });
 

@@ -83,6 +83,7 @@ const ConsentScreen: FC<{
 
   return (
     <main
+      id="main-content"
       className="relative flex min-h-dvh items-center justify-center overflow-hidden px-4"
       style={{
         background:
