@@ -600,6 +600,39 @@ describe("meet agent: recap, follow-ups, preferences, context", () => {
     h.caption("b2", "Eman", "And what about October?");
     await h.advance(2000);
     expect(h.answerer.ask).toHaveBeenCalledTimes(2);
+    h.stopTalking();
+    h.caption("b3", "Marcus", "In September?");
+    await h.advance(2000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(3);
+  });
+
+  it("takes every question as its own while only one person talks", async () => {
+    const h = harness({ check: '{"forYou": false}' });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.stopTalking();
+    h.caption("b2", "Mark", "What do you make of that?");
+    await h.advance(2500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays out of the questions people ask each other after its answer (22 Dec)", async () => {
+    const h = harness({ check: '{"forYou": false}' });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.stopTalking();
+    h.caption("b2", "Marcus", "So what should we do about the landing page?");
+    await h.advance(2500);
+    // the one who asked, too, and in two halves
+    h.caption("b3", "Mark", "Is everyone okay with that?");
+    await h.advance(1200);
+    h.caption("b4", "Mark", "Or do we wait until January?");
+    await h.advance(2500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    // called by its name, it always answers
+    h.caption("b5", "Mark", "Jarvis, what about October?");
+    await h.advance(2500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(2);
   });
 
   it("answers the way each person likes", async () => {
@@ -1839,6 +1872,19 @@ describe("meet agent: listens in German and Bosnian (20 Dec)", () => {
     h.caption("b2", "Marcus", "Jarvis, how many reports did we sell in November?");
     await h.advance(2500);
     expect(String(h.answerer.ask.mock.calls.at(-1)![0])).not.toContain("answer in German");
+  });
+
+  it("leaves the call's own questions alone after a question typed in the chat (22 Dec)", async () => {
+    const h = harness();
+    h.chatIn("Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    h.caption("b1", "Marcus", "What did the client say about the landing page?");
+    await h.advance(2500);
+    h.caption("b2", "Mark", "Why did they want to wait until January?");
+    await h.advance(2500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    expect(h.said).toEqual([]);
   });
 
   it("takes the next question without the name from whoever switched the language (22 Dec)", async () => {

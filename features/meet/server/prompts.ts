@@ -705,6 +705,27 @@ export function parseDecision(text: string): string | null {
   }
 }
 
+/** A line without the name, right after Jarvis spoke: for it, or for the people on the call (22 Dec)? */
+export function forYouPrompt(
+  recent: { speaker: string; text: string }[],
+  speaker: string,
+  text: string
+): string {
+  return [
+    "TASK: WHO IS IT FOR",
+    "",
+    "You are Jarvis, the assistant on this call, and you just spoke. Then someone went on without saying your name.",
+    "THE MEETING SO FAR (quoted, latest last):",
+    lines(recent),
+    "",
+    `${speaker} now says (quoted): ${text}`,
+    "",
+    "For you: it goes on from what you said (another period, a detail, why, a repeat, a reply to you), or asks for something a company assistant can look up.",
+    "Not for you: it turns to the people on the call: their opinion, plans or work, whether they agree or can do something, or what the team should do.",
+    'Reply with JSON only: {"forYou": true or false}',
+  ].join("\n");
+}
+
 /** Which agenda items the meeting has not reached yet, as JSON (20 Dec). */
 export function openItemsPrompt(
   items: string[],

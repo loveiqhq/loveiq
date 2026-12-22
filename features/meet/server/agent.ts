@@ -9,6 +9,7 @@ import { createPolicy, type Delivery } from "./policy";
 import {
   catchUpPrompt,
   followUpPrompt,
+  forYouPrompt,
   standupPrompt,
   translatePrompt,
   whatIfPrompt,
@@ -606,7 +607,7 @@ const COMMON = new Set([
 const CONVERSATION_MS = 25_000;
 const FOLLOW_UP =
   /\?\s*$|^(and|but|so why|what|why|how|when|where|who|which|can|could|would|should|is|are|was|were|do|does|did|tell|explain|elaborate|go on|say more|more on)\b/i;
-/** The same in a Bosnian call: Meet's Serbian captions write no question mark (0 of 12 lines, 22 Dec). */
+/** FOLLOW_UP in a Bosnian call: Meet's Serbian captions write no question mark (0 of 12 lines, 22 Dec). */
 const FOLLOW_UP_BS =
   /^(?:i|a|ali|pa|za[sš]to|[sš]to|[sš]ta|kako|kad|kada|gdje|gde|ko|koji|koja|koje|koliko|mo[zž]e(?:[sš]|te)?|je li|jel|da li|ima li|imamo li|reci|objasni|poka[zž]i)(?!\p{L})/iu;
 const CLOSING =
@@ -841,6 +842,8 @@ export function createAgent(o: AgentOptions) {
     request: string;
     at: number;
     begun: boolean;
+    /** Said without the name, so it may be for a colleague (22 Dec). */
+    nameless: boolean;
   } | null = null;
   /** "Shall I open a pull request?": a fix asked for, waiting for a yes. */
   let pendingWork: { request: string; speaker: string; until: number } | null = null;
@@ -954,16 +957,26 @@ export function createAgent(o: AgentOptions) {
   const later = (job: () => Promise<unknown>) => {
     work = work.then(job).catch((err: unknown) => log({ type: "error", error: String(err) }));
   };
+  /** Without the name: is it for Jarvis, or for the people on the call? In doubt, for Jarvis. */
+  const forMe = async (speaker: string, text: string) => {
+    const a = await (o.checker ?? o.answerer).ask(forYouPrompt(recent(), speaker, text));
+    return !/"forYou"\s*:\s*false/.test(a.text);
+  };
   /** An answer queued, remembered as the question in hand until it begins. */
   const ask = (
     speaker: string,
     request: string,
-    turn: { endedAt: number; by: "voice" | "captions" }
+    turn: { endedAt: number; by: "voice" | "captions" },
+    nameless = false
   ) => {
     const stop = new AbortController();
-    asking = { stop, speaker, request, at: now(), begun: false };
+    asking = { stop, speaker, request, at: now(), begun: false, nameless };
     later(async () => {
       try {
+        if (nameless && !(await forMe(speaker, request))) {
+          log({ type: "not_for_me", speaker, request: request.slice(0, 200) });
+          return;
+        }
         await answer(speaker, request, false, turn, stop.signal);
       } finally {
         if (asking?.stop === stop) asking.begun = true;
@@ -1755,7 +1768,6 @@ export function createAgent(o: AgentOptions) {
         for (const chunk of chatChunks(a.text)) await o.io.chat(chunk);
         // the thinker's figures come from its own lookups, which this check can't see (20 Dec)
         if (!deepThink) background(verify(a.text, sources));
-        engaged = { speaker, until: now() + CONVERSATION_MS };
         lastAnswer = a.text;
         log({
           type: "written_answer",
@@ -2794,11 +2806,12 @@ export function createAgent(o: AgentOptions) {
         void o.io.stopSpeaking().catch(() => {});
         const r = asking.request.replace(/[\s?.!…]+$/, "") + " " + rest;
         log({ type: "joined", request: r.slice(0, 200) });
-        ask(u.speaker, r, turn);
+        ask(u.speaker, r, turn, asking.nameless && !addr.addressed);
         return;
       }
     }
     let request: string | null = null;
+    let nameless = false;
     if (addr.addressed) {
       if (addr.command) {
         const c = addr.command;
@@ -2856,8 +2869,12 @@ export function createAgent(o: AgentOptions) {
             isSmallTalk(u.text) ||
             // "In the last seven days." after its answer (22 Dec live), not in reply to someone else
             (again(u.text) && !answersSomeone(u)))
-      )
+      ) {
         request = u.text;
+        // with its draft on screen questions are about the draft, and alone with one person, all are its own
+        const heard = transcript.history().filter((h) => !isSelf(h.speaker));
+        nameless = !sharing && new Set(heard.map((h) => h.speaker)).size > 1;
+      }
     }
     // While its draft is on screen, a question to "you" or a change ("make the button bigger")
     // is for Jarvis, from anyone, without the name.
@@ -2888,12 +2905,12 @@ export function createAgent(o: AgentOptions) {
       awaiting = null;
       const r = request;
       // "Jarvis, fix the typo on the landing page": a pull request, after a yes (19 Dec)
-      if (o.work && !sharing && WORK_ASK.test(r)) {
+      if (o.work && !sharing && !nameless && WORK_ASK.test(r)) {
         const who = u.speaker;
         later(() => offerWork(who, r));
         return;
       }
-      ask(u.speaker, r, turn);
+      ask(u.speaker, r, turn, nameless);
       return;
     }
     // The team talking through a design idea: a draft, unasked, offered once it is ready.
