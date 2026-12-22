@@ -87,7 +87,8 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
 
   const start = useCallback(
     // `source` names the button in the guide's events: the paywall's by default, the landing
-    // page's ("landing-card", "landing-link") from its own checkout.
+    // page's ("landing-card", "landing-link") and the Libido Blueprint report's ("libido-report")
+    // from their own.
     async (place: GuideCheckoutPlace, source: string = `unlock-${place}`) => {
       if (inFlight.current) return;
       inFlight.current = true;

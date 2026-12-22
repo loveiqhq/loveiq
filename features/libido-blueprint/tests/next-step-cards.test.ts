@@ -16,7 +16,7 @@ const F2 = { strength: 2 as const, signal: 0 };
 /**
  * The card rows of chapter 14 in the Text Library (IDs only): every C14 row but the headline, the
  * intros, the "(component)" notes and the newsletter and "After this test" rows, which gen.py
- * does not draw.
+ * does not draw, and the guide's price picker, which one price replaced (Mark, 21 Dec 2026, M1).
  */
 const LIBRARY_CARD_ROWS = [
   "C14-MIRA-D2-HEAD",
@@ -41,10 +41,6 @@ const LIBRARY_CARD_ROWS = [
   "C14-GUIDE-NP-B2",
   "C14-GUIDE-NP-B3",
   "C14-GUIDE-BADGE",
-  "C14-GUIDE-OPEN-BTN",
-  "C14-GUIDE-PWYW-HEAD",
-  "C14-GUIDE-PWYW-TEXT",
-  "C14-GUIDE-PRICES",
   "C14-GUIDE-BTN",
   "C14-GUIDE-FOOT",
   "C14-MIRA-B1",
@@ -136,10 +132,6 @@ describe("next step cards, as gen.py picks them", () => {
       head: "C14-GUIDE-BC-HEAD",
       text: "C14-GUIDE-BC-TEXT",
       points: ["C14-GUIDE-BC-B1", "C14-GUIDE-BC-B2", "C14-GUIDE-BC-B3"],
-      open: "C14-GUIDE-OPEN-BTN",
-      priceHead: "C14-GUIDE-PWYW-HEAD",
-      priceText: "C14-GUIDE-PWYW-TEXT",
-      prices: "C14-GUIDE-PRICES",
       button: "C14-GUIDE-BTN",
       foot: "C14-GUIDE-FOOT",
     });

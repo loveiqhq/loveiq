@@ -632,6 +632,7 @@ const GUIDE_WORDS: Record<string, string> = {
   "landing-link": "landing page’s other buttons",
   "unlock-card": "paywall’s card",
   "unlock-sticky": "paywall’s bottom bar",
+  "libido-report": "Libido Blueprint report’s card",
   none: "no notice",
   cancelled: "a cancelled checkout",
   invalid: "a link that didn’t open",

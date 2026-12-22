@@ -1234,6 +1234,9 @@ payment that failed. Those two never get a name, an email or a report link.
   id into it (`features/analytics/server/posthog.ts`). The browser's survey and report events then
   sit under that email, as they already do in a browser that took LoveIQ's survey.
 - Our own per-email record (`email_message_event`) skips these emails: they carry no `stage` tag.
+- Pressing the Body Confidence guide's buy button on the report is counted with the guide's other
+  events in `mira_event` (`place: libido-report`), under the browser's random Mira id, or the Mira
+  account when signed in: it shows that this person has a Libido Blueprint report, and nothing in it.
 
 **Staff access**
 

@@ -45,11 +45,6 @@ export interface CardIds {
   foot?: string;
   /** A guide's "A GUIDE FOR YOU", the stress guide's "Soon". */
   badge?: string;
-  /** A guide's price picker: the button that opens it, its headline, line and prices. */
-  open?: string;
-  priceHead?: string;
-  priceText?: string;
-  prices?: string;
   /** The stress guide's cover and pitch. */
   cover?: string;
   pitch?: string;
@@ -63,10 +58,6 @@ function idsFor(o: Offer): CardIds {
       head: `${g}-HEAD`,
       text: `${g}-TEXT`,
       points: [`${g}-B1`, `${g}-B2`, `${g}-B3`],
-      open: "C14-GUIDE-OPEN-BTN",
-      priceHead: "C14-GUIDE-PWYW-HEAD",
-      priceText: "C14-GUIDE-PWYW-TEXT",
-      prices: "C14-GUIDE-PRICES",
       button: "C14-GUIDE-BTN",
       foot: "C14-GUIDE-FOOT",
     };

@@ -66,13 +66,17 @@ before building on any core file.
   (`CONSENT_VERSION` libido-consent-2026-12-17).
   Mark checks those words against the privacy policy update on the canvas, which must be live first.
 - Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
-  Confidence card, straight to the guide's checkout; M2 Novelty & Play is "Coming soon" with a notify
-  me, no price asked; M3 each State of Desire tick posts one line with the address in the survey
-  channel, so he can send the 5€ code; M4 the reviews; M5 the guide; M8 the board's three faces on the
-  therapist card, which are AI-made and named as nobody. Sanjin on 19 Dec 2026, S1: another gender is
-  compared with the average of women and men, and the texts say "other people".
+  Confidence card, straight to the guide's checkout (its own hook, `useGuideCheckout`, source
+  `libido-report`); M2 Novelty & Play is "Coming soon" with a notify me, no price asked; M3 each
+  State of Desire tick posts one line with the address in the survey channel, so he can send the 5€
+  code (the journey bot's, the webhook only where the bot can't); M4 the reviews; M5 the guide; M8
+  the board's three faces on the therapist card, which are AI-made and named as nobody. Sanjin on 19
+  Dec 2026, S1: another gender is compared with the average of women and men, and the texts say
+  "other people".
 - Still open: Sanjin's S2 to S8 (report texts) and M6 (the components he is looking for). Until then the
   build does what the doc "Libido Blueprint: questions for Mark and Sanjin" says for each.
+- A "notify me" or a retake reminder that couldn't be stored is taken back and says so
+  (`ui/report/savedSwitch.tsx`): the page never promises an email we don't hold.
 - Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen and consent time), for
   7 days after consent; Start over and a sent survey clear it. Continue asks for consent again and
   the State of Desire tick isn't kept: on a shared device the next person gave neither.

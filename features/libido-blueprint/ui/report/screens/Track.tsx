@@ -1,6 +1,7 @@
 import { useId, useState, type FC } from "react";
 
 import { remindAction } from "../actions";
+import { NotSaved, useSavedSwitch } from "../savedSwitch";
 import { s, type ScreenProps } from "../types";
 
 /** The board's retake times for its three options (4 weeks, 3 months, 6 months), in weeks. */
@@ -32,9 +33,9 @@ const CARD =
  * follows the choice), a reminder, when to get help, and the way to the sources.
  *
  * The reminder is stored with its day (ui/report/actions.ts): `onRemind` gets the date when it is
- * set and null when it is taken off.
+ * set and null when it is taken off, and answers false when that couldn't be stored.
  */
-const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
+const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void | Promise<boolean> }> = ({
   payload,
   go,
   onRemind = remindAction,
@@ -42,21 +43,18 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
   const t = (id: string) => s(payload, id);
   const uid = useId();
   const [k, setK] = useState(0);
-  const [set, setSet] = useState(false);
   const when = new Date();
   when.setDate(when.getDate() + 7 * (RETAKE_WEEKS[k] ?? 4));
   const date = longDate(when);
   // "Remind me · Reminder set for {date} ✓": the button before and after it is pressed.
   const [remind = "", reminded = remind] = t("C15-REMIND").split(" · ");
 
-  const pick = (i: number) => {
+  const { on, failed, set } = useSavedSwitch((next) => onRemind(next ? when : null));
+
+  const pick = async (i: number) => {
     setK(i);
-    if (set) onRemind(null);
-    setSet(false);
-  };
-  const toggle = () => {
-    onRemind(set ? null : when);
-    setSet(!set);
+    // Couldn't be taken off: the reminder still stands, and so does its day.
+    if (on && !(await set(false))) setK(k);
   };
 
   return (
@@ -98,7 +96,7 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
                   type="radio"
                   name={`${uid}-retake`}
                   checked={i === k}
-                  onChange={() => pick(i)}
+                  onChange={() => void pick(i)}
                   className="peer sr-only"
                 />
                 <span className="flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-full px-1 text-center text-[13px] font-bold text-[#6b6678] peer-checked:bg-white peer-checked:text-[#795fc8] peer-checked:shadow-[0_1px_3px_rgba(22,16,33,0.08)] peer-focus-visible:ring-2 peer-focus-visible:ring-[#795fc8] motion-safe:transition-colors">
@@ -112,14 +110,15 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
         </p>
         <button
           type="button"
-          aria-pressed={set}
-          onClick={toggle}
+          aria-pressed={on}
+          onClick={() => void set(!on)}
           className={`min-h-11 rounded-full border-[1.5px] bg-white px-5 py-2.5 text-[14.5px] font-extrabold focus-visible-ring motion-safe:transition-colors ${
-            set ? "border-[#bf66d9] text-[#795fc8]" : "border-[#d9d3e3] text-[#3a2a55]"
+            on ? "border-[#bf66d9] text-[#795fc8]" : "border-[#d9d3e3] text-[#3a2a55]"
           }`}
         >
-          {(set ? reminded : remind).replace("{date}", date)}
+          {(on ? reminded : remind).replace("{date}", date)}
         </button>
+        {failed && <NotSaved />}
       </section>
 
       <section
