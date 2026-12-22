@@ -49,7 +49,7 @@ const Reason: FC<ScreenProps> = ({ payload, screen, reasonIndex = 0, go }) => {
   const why = [t.WHY, t.R1, t.R2].filter((x): x is string => !!x);
 
   return (
-    <div className="flex flex-col gap-[22px] px-0.5">
+    <div className="flex flex-col gap-[22px]">
       {counter && (
         <p className="-mb-3 text-[12px] font-bold uppercase leading-[14px] tracking-[0.8px] text-[#5f6675]">
           {counter.replace("{n}", String(reasonIndex + 1)).replace("{total}", String(pages.length))}

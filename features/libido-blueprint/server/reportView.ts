@@ -40,8 +40,10 @@ export type ScreenKey =
 
 export interface ReportScreen {
   key: ScreenKey;
-  /** The chapter's name, for the "Next chapter" bar and the story list. */
+  /** The story's name, for the "Next chapter" bar and the story list. */
   title: string;
+  /** Its chapter's, for the top bar, where the boards name the two apart. */
+  chapter?: string;
   /** Behind the paywall: drawn as a locked page until the report is unlocked. */
   locked: boolean;
 }
@@ -84,6 +86,9 @@ const PAID_STATICS = [
   "C13-TEASER",
 ];
 
+/** Stories 7 and 8 share a chapter. */
+const TURNS = "Turn-ons and turn-offs";
+
 export function libidoReportPayload(
   stored: Pick<StoredResponse, "answers" | "result" | "unlocked_at"> &
     Partial<Pick<StoredResponse, "ai" | "libido_blueprint_request">>,
@@ -112,8 +117,8 @@ export function payloadFor(
   const title = (id: string, fallback: string) => (texts.blocks.has(id) ? T(id) : fallback);
 
   const all: ReportScreen[] = [
-    { key: "cover", title: "Cover", locked: false },
-    { key: "profile", title: title("C02-TITLE", "Your profile"), locked: false },
+    { key: "cover", title: "Cover", chapter: "Your results", locked: false },
+    { key: "profile", title: "Your profile", locked: false },
     { key: "how", title: "How your libido works", locked: false },
     { key: "where", title: "Where your desire goes", locked: false },
     {
@@ -123,16 +128,22 @@ export function payloadFor(
       locked: false,
     },
     { key: "unlock", title: title("C06-CHAPTER", "Your full report"), locked: false },
-    { key: "turn_ons", title: "What turns you on", locked: true },
-    { key: "turn_offs", title: "What turns you off", locked: true },
+    { key: "turn_ons", title: "What turns you on", chapter: TURNS, locked: true },
+    { key: "turn_offs", title: "What turns you off", chapter: TURNS, locked: true },
     ...report.reason_pages.map((p, i): ReportScreen => ({
       key: `reason_${i + 1}`,
       title: p.name,
+      chapter: "What’s behind it",
       locked: true,
     })),
   ];
   if (!report.ch12.skip)
-    all.push({ key: "stop_worrying", title: "What you can stop worrying about", locked: true });
+    all.push({
+      key: "stop_worrying",
+      title: "What you can stop worrying about",
+      chapter: "What it doesn’t point to",
+      locked: true,
+    });
   if (report.ch13) all.push({ key: "in_the_way", title: "What’s in the way", locked: true });
   all.push(
     { key: "next_step", title: "Your next step", locked: true },

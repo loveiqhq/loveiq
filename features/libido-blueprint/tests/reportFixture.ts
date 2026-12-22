@@ -8,6 +8,16 @@ import { payloadFor, type LibidoReportPayload } from "@features/libido-blueprint
 
 import PEOPLE from "./fixtures/report-profiles.json";
 
+/** jsdom has none, and the stories watch their own height: one look when the watching starts. */
+globalThis.ResizeObserver ??= class {
+  constructor(private look: ResizeObserverCallback) {}
+  observe() {
+    this.look([], this);
+  }
+  unobserve() {}
+  disconnect() {}
+};
+
 /** Every id is there, so the statics are the fixed rows the screens ask for by name. */
 const STATIC_IDS = [
   "C01-SUB",
