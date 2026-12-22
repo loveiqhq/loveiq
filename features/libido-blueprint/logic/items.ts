@@ -8,6 +8,9 @@
  * instructions are kept outside the repo and joined to these items by id.
  */
 
+/** How long the survey takes, as its intro, the short guide's first card and the retake email say. */
+export const SURVEY_MINUTES = 10;
+
 export type Part =
   | "intake"
   | "sesii"

@@ -111,6 +111,15 @@ describe("POST /api/libido-blueprint/request", () => {
     });
   });
 
+  it("a reminder set again after its email went out is due again", async () => {
+    await post({ kind: "retake_reminder", on: true, remindOn: inDays(28) });
+    expect(JSON.parse(String(upsert()![1]!.body))).toHaveProperty("sent_at", null);
+    await post({ kind: "retake_reminder", on: false });
+    expect(JSON.parse(String(vi.mocked(supabaseFetch).mock.lastCall![1]!.body))).not.toHaveProperty(
+      "sent_at"
+    );
+  });
+
   it("stores a notify-me for a guide that isn't written yet, with no day", async () => {
     expect((await post({ kind: "novelty_guide", on: true })).status).toBe(200);
     expect(JSON.parse(String(upsert()![1]!.body))).toMatchObject({

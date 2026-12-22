@@ -1,16 +1,20 @@
 /**
- * The Libido Blueprint's two emails (Fatih's "What happens when": survey sent in → an email with the
- * link; paid → an email too). Off unless LIBIDO_BLUEPRINT_EMAILS is "true": staging sends real email
- * (Amazon SES, production's account), so a test run must not write to anyone by accident.
+ * The Libido Blueprint's three emails: the link once the survey is in, a note once the report is paid
+ * (Fatih's "What happens when"), and the retake reminder the report's "Remind me" promises
+ * (/api/cron/libido-reminders). Off unless LIBIDO_BLUEPRINT_EMAILS is "true": staging sends real
+ * email (Amazon SES, production's account), so a test run must not write to anyone by accident.
  *
  * The private link's token is never stored (only its sha256), so only the first email can carry it.
- * The paid email says where that link is.
+ * The other two say where that link is.
  */
+import { EMAIL_LINKS, tagEmailLink } from "@shared/emails/email-link";
 import { isUndeliverable } from "@shared/emails/suppression";
 import { getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { EMAIL_FONT, escapeHtml, renderCtaButton, wrapEmailShell } from "@shared/emails/shared";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import logger from "@shared/observability/logger";
+
+import { SURVEY_MINUTES } from "../logic/items";
 
 export const libidoEmailsEnabled = (): boolean =>
   process.env.LIBIDO_BLUEPRINT_EMAILS === "true" && sesKeysSet();
@@ -56,7 +60,13 @@ function shell(title: string, previewText: string, rows: string) {
   });
 }
 
-export function reportReadyEmail({ name, reportUrl }: { name: string | null; reportUrl: string }) {
+/** The line under a main button, for mail apps that block buttons. */
+const pasteLink = (url: string) =>
+  `<p style="${SMALL}">If the button doesn’t work, paste this link into your browser:<br><a href="${escapeHtml(url)}" style="color:#6b5b95; word-break:break-all;">${escapeHtml(url)}</a></p>`;
+
+export function reportReadyEmail(a: { name: string | null; reportUrl: string }) {
+  const { name } = a;
+  const reportUrl = tagEmailLink(a.reportUrl, EMAIL_LINKS.libidoReportReady);
   // Discreet on purpose: an inbox list shows the subject to anyone looking at the screen.
   const subject = "Your report is ready";
   const previewText = "Keep this email: its button opens your report on any device.";
@@ -70,7 +80,7 @@ export function reportReadyEmail({ name, reportUrl }: { name: string | null; rep
     <p style="${P}">The button below opens your report on any device. Keep this email, because it’s your way back to your report.</p>
   </td></tr>
   <tr><td style="padding:8px 32px 16px;">${renderCtaButton({ href: reportUrl, label: "Open your report" })}</td></tr>
-  <tr><td style="padding:0 32px 24px;"><p style="${SMALL}">If the button doesn’t work, paste this link into your browser:<br><a href="${escapeHtml(reportUrl)}" style="color:#6b5b95; word-break:break-all;">${escapeHtml(reportUrl)}</a></p></td></tr>`
+  <tr><td style="padding:0 32px 24px;">${pasteLink(reportUrl)}</td></tr>`
   );
   const text = [
     hi(name),
@@ -106,8 +116,40 @@ export function reportPaidEmail({ name, amountText }: { name: string | null; amo
   return { subject, html, text };
 }
 
+export function retakeReminderEmail({ name }: { name: string | null }) {
+  // Discreet, like the first email's: the reader asked for it, but not for others to read it.
+  const subject = "You asked us to remind you";
+  const previewText = `The day you picked is here. It takes about ${SURVEY_MINUTES} minutes.`;
+  const surveyUrl = tagEmailLink(
+    `${getEmailSiteUrl()}/libido-blueprint`,
+    EMAIL_LINKS.libidoRetakeReminder
+  );
+  const asked =
+    "When you read your Libido Blueprint report, you asked us to remind you to take the test again. Here’s that reminder.";
+  const how = `It takes about ${SURVEY_MINUTES} minutes, and like last time, your first results are free. Answer for how things are now, even if that’s different from before.`;
+  const compare =
+    "The report you have stays open, so you can put the two side by side. Its link is in the email we sent when you finished the survey.";
+  const once = "We send this once, because you asked for it in your report.";
+  const html = shell(
+    subject,
+    previewText,
+    `<tr><td style="padding:24px 32px 8px;"><h1 style="${H1}">Ready to see what has changed?</h1></td></tr>
+  <tr><td style="padding:16px 32px 0;">
+    <p style="${P}">${greeting(name)}</p>
+    <p style="${P}">${asked}</p>
+    <p style="${P}">${how}</p>
+    <p style="${P}">${compare}</p>
+  </td></tr>
+  <tr><td style="padding:8px 32px 16px;">${renderCtaButton({ href: surveyUrl, label: "Take the test again" })}</td></tr>
+  <tr><td style="padding:0 32px 16px;">${pasteLink(surveyUrl)}</td></tr>
+  <tr><td style="padding:0 32px 24px;"><p style="${SMALL}">${once}</p></td></tr>`
+  );
+  const text = [hi(name), "", asked, "", how, surveyUrl, "", compare, "", once].join("\n");
+  return { subject, previewText, html, text };
+}
+
 async function send(
-  template: "libido_report_ready" | "libido_report_paid",
+  template: "libido_report_ready" | "libido_report_paid" | "libido_retake_reminder",
   to: string,
   tpl: { subject: string; html: string; text: string },
   responseId: string
@@ -173,3 +215,10 @@ export const sendReportPaidEmail = (a: {
     reportPaidEmail({ name: a.name, amountText: a.amountText }),
     a.responseId
   );
+
+/** On the day the reader chose: the test again. */
+export const sendRetakeReminderEmail = (a: {
+  to: string;
+  name: string | null;
+  responseId: string;
+}) => send("libido_retake_reminder", a.to, retakeReminderEmail({ name: a.name }), a.responseId);
