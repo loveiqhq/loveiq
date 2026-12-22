@@ -1,6 +1,6 @@
 /**
- * Today's weather where the team is, one line for the meeting notes, so Jarvis can make small talk
- * about it (Eman, 17 Dec). Open-Meteo: free, no key, and nothing about anyone is sent.
+ * The weather where the team is, today and tomorrow, one line for the meeting notes, so Jarvis can
+ * make small talk about it (Eman, 17 Dec). Open-Meteo: free, no key, and nothing about anyone is sent.
  */
 const CITIES = [
   { name: "Sarajevo", lat: 43.86, lon: 18.41 },
@@ -21,22 +21,31 @@ function sky(code: number): string {
   return "thunderstorms";
 }
 
-/** "Weather right now, for small talk: Sarajevo 3°C, snow; Berlin 5°C, overcast." or "" (never throws). */
+/** "Weather right now, for small talk: Sarajevo 3°C, snow (tomorrow -4 to 2°C, rain); …" or "" (never throws). */
 export async function weatherLine(f: typeof fetch = fetch): Promise<string> {
   const parts = await Promise.all(
     CITIES.map(async (c) => {
       try {
         const r = await f(
-          `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&current=temperature_2m,weather_code`,
+          `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&current=temperature_2m,weather_code` +
+            "&daily=temperature_2m_min,temperature_2m_max,weather_code&forecast_days=2&timezone=auto",
           { signal: AbortSignal.timeout(4_000) }
         );
         if (!r.ok) return "";
-        const now = (
-          (await r.json()) as { current?: { temperature_2m?: unknown; weather_code?: unknown } }
-        ).current;
+        const { current: now, daily } = (await r.json()) as {
+          current?: { temperature_2m?: unknown; weather_code?: unknown };
+          daily?: Record<string, unknown[]>;
+        };
         if (typeof now?.temperature_2m !== "number" || typeof now.weather_code !== "number")
           return "";
-        return `${c.name} ${Math.round(now.temperature_2m)}°C, ${sky(now.weather_code)}`;
+        const [min, max, code] = ["temperature_2m_min", "temperature_2m_max", "weather_code"].map(
+          (k) => daily?.[k]?.[1]
+        );
+        const tomorrow =
+          typeof min === "number" && typeof max === "number" && typeof code === "number"
+            ? ` (tomorrow ${Math.round(min)} to ${Math.round(max)}°C, ${sky(code)})`
+            : "";
+        return `${c.name} ${Math.round(now.temperature_2m)}°C, ${sky(now.weather_code)}${tomorrow}`;
       } catch {
         return "";
       }

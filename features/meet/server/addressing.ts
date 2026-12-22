@@ -217,7 +217,11 @@ function commandOf(request: string): Command | undefined {
   return undefined;
 }
 
-export function parseAddress(text: string, names: readonly string[]): Address {
+/** "Jarvis, show us a chart", as Meet wrote it: "John this show as a chart" (22 Dec full suite). */
+const JOHN_THIS = /^john this\b(?! is\b)/i;
+
+export function parseAddress(said: string, names: readonly string[]): Address {
+  const text = said.replace(JOHN_THIS, names[0]!);
   const tokens = [...text.matchAll(/[\p{L}\p{N}'’]+/gu)].map((m) => ({
     w: m[0],
     start: m.index!,

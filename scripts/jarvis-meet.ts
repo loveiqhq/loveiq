@@ -403,6 +403,7 @@ async function main() {
         });
     }
   }, 10_000).unref();
+  let voiceDown = false;
   const speak = async (sentence: string, onSound?: () => void) => {
     // onSound: once, as its first sound is queued (the agent times the gap people hear by it)
     let first = onSound;
@@ -432,6 +433,9 @@ async function main() {
     } catch (err) {
       // ElevenLabs failed: the Mac's own voice says it instead.
       log({ type: "voice_fallback", error: String(err) });
+      // once a call, where the self-test and AP see it: a day of tests passed on it (22 Dec)
+      if (!voiceDown) say("backup voice: " + String(err));
+      voiceDown = true;
       await play(await localVoice(speakable(sentence, pron)));
     }
   };
@@ -792,7 +796,13 @@ async function main() {
   say("captions: " + (captions ? "on" : "NOT ON"));
   await status(captions ? "in_call" : "stuck", captions ? undefined : "captions would not turn on");
   // in a call, every 2 minutes: AP shows "No signal" when these stop
-  const beat = captions ? setInterval(() => void status("in_call"), 120_000) : undefined;
+  const beat = captions
+    ? setInterval(
+        () =>
+          void status("in_call", voiceDown ? "on its backup voice: ElevenLabs refused" : undefined),
+        120_000
+      )
+    : undefined;
   // a guest at any point of the call means no notes from it (fail closed: an unreadable page counts)
   let guestsSeen = !!values.outsiders;
   // Meet's dialogs a call shows (recording notices, host prompts…), once each, to see which need handling

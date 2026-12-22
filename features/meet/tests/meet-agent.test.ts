@@ -1891,6 +1891,19 @@ describe("meet agent: the rest of a question Meet cut in two (20 Dec full suite)
     expect(h.chats.filter((c) => c.includes("We sold 29 reports"))).toHaveLength(1);
   });
 
+  it("answers the whole question without waiting for its dropped half (22 Dec)", async () => {
+    // live: the half's records took 8 s to time out, and the whole question waited 12 s behind it
+    const h = harness();
+    h.brain.search.mockImplementation((q?: string) =>
+      /this year/.test(String(q)) ? Promise.resolve([PRICING]) : new Promise(() => {})
+    );
+    h.caption("b1", "Sam", "Jarvis, how many reports did we sell?");
+    await h.tickOnly(750);
+    h.caption("b2", "Sam", "in November this year.");
+    await h.tickOnly(1250);
+    await vi.waitFor(() => expect(h.chats.join(" ")).toContain("We sold 29 reports"));
+  });
+
   it("leaves a line for someone else alone", async () => {
     const h = harness({ answerDelayMs: 300 });
     h.caption("b1", "Sam", "Jarvis, how many reports did we sell in November?");

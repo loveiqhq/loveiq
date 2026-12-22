@@ -20,6 +20,33 @@ export function figure(summary: string, m: Metric): number | null {
   return s ? Number(s.replace(/,/g, "")) : null;
 }
 
+const NUMBER_WORDS: Record<string, number> = Object.fromEntries([
+  ..."zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
+    .split(" ")
+    .map((w, i) => [w, i]),
+  ..."twenty thirty forty fifty sixty seventy eighty ninety"
+    .split(" ")
+    .map((w, i) => [w, (i + 2) * 10]),
+]);
+const WORD = `(?:${Object.keys(NUMBER_WORDS).join("|")}|hundred|thousand)`;
+const SPELLED = new RegExp(`\\b${WORD}(?:(?:[\\s-]+and)?[\\s-]+${WORD})*\\b`, "gi");
+const spelled = (run: string): string => {
+  let total = 0;
+  let part = 0;
+  for (const w of run.toLowerCase().split(/[\s-]+/)) {
+    if (w === "hundred") part = (part || 1) * 100;
+    else if (w === "thousand") {
+      total += (part || 1) * 1000;
+      part = 0;
+    } else part += NUMBER_WORDS[w] ?? 0;
+  }
+  return String(total + part);
+};
+
+/** The digits of every number in an answer, however it is given: "€1,384.97", "57,71", "Twenty-nine". */
+export const numbersIn = (text: string): string[] =>
+  (text.replace(SPELLED, spelled).match(/\d[\d.,]*/g) ?? []).map((n) => n.replace(/\D/g, ""));
+
 const show = (m: Metric, v: number) =>
   m === "revenue" || m === "ad_spend" || m === "cac"
     ? "€" + v.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })

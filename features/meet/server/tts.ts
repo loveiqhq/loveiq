@@ -29,7 +29,10 @@ export async function* speechStream(text: string, o: VoiceOptions): AsyncGenerat
       ...(o.languageCode ? { language_code: o.languageCode } : {}),
     }),
   });
-  if (!res.ok || !res.body) throw new Error(`ElevenLabs text to speech: HTTP ${res.status}`);
+  if (!res.ok || !res.body)
+    throw new Error(
+      `ElevenLabs text to speech: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`
+    );
   let carry: Uint8Array | null = null;
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
     let bytes = chunk;

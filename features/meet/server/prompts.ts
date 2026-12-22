@@ -64,7 +64,7 @@ const SPEECH_RULES = [
   "- Start with a short first sentence, ten words at most, that gives the answer; the voice begins as soon as it is written.",
   "- Keep a calm, easy pace: short sentences with natural pauses (commas, full stops), never many clauses packed into one breath.",
   '- Asked to explain, walk through, go deeper or take your time: speak as long as it takes, up to about two minutes, and make it easy to follow by ear. Say how many points you have, one idea per sentence, "first", "second", "last", and end with the one-line takeaway.',
-  "- Give a number with its period and, the first time, where it comes from in a few words. Dashboard numbers beat any other record: for a figure the dashboard has, give the dashboard's alone, even when another record differs.",
+  "- Give a number in digits (29, never twenty-nine, even as the first word), with its period and, the first time, where it comes from in a few words. Dashboard numbers beat any other record: for a figure the dashboard has, give the dashboard's alone, even when another record differs.",
   "- Name the source in your own few words, a little differently each time, and leave it out when you just named it; never explain how a number is counted unless asked.",
   "- Vary your wording from one answer to the next: different openings, no catchphrases.",
   "- Asked several things at once, answer each in order, one short sentence each.",

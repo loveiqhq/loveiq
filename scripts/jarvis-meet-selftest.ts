@@ -316,9 +316,18 @@ async function main() {
             e.lang === lang &&
             words.test(String(e.text ?? ""))
         );
+      const both: [string, boolean][] = [
+        // its own and the test speaker's: a day of tests passed on the backup voice (22 Dec)
+        [
+          "both spoke with their real voices",
+          !/backup voice:/.test([...bot.out, ...tester.out].join("\n")),
+        ],
+        ["its hello reached the chat", !/intro chat: not sent/.test(bot.out.join("\n"))],
+      ];
       if (FULL) {
         const botLines = seen.filter((l) => BOT_NAMES.test(l));
         const checks: [string, boolean][] = [
+          ...both,
           ["it spoke", botLines.length >= 4],
           [
             "small talk without 'don't know'",
@@ -338,7 +347,17 @@ async function main() {
             events.some((e) => e.type === "chart") && /shot saved: .*chart\.jpg/.test(text),
           ],
           ["it posted an agenda for the meeting", events.some((e) => e.type === "agenda")],
-          ["it answered the weather", answered(/weather/i)],
+          // "I don't have tomorrow's forecast" passed too (22 Dec)
+          [
+            "it answered tomorrow's weather",
+            answered(/weather/i) &&
+              !events.some(
+                (e) =>
+                  e.type === "answer" &&
+                  /weather/i.test(String(e.request ?? "")) &&
+                  /don'?t have|can'?t/i.test(String(e.text ?? ""))
+              ),
+          ],
           [
             "it answered a question typed in the chat",
             events.some((e) => e.type === "written_answer"),
@@ -383,6 +402,7 @@ async function main() {
           .map((l) => l.replace(BOT_NAMES, ""))
           .join(" ");
         const checks: [string, boolean][] = [
+          ...both,
           [
             "it greeted the newcomer by name",
             // its own log says whom it greeted (the speaker is its own account, called Sam)

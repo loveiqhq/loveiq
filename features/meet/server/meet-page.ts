@@ -169,16 +169,19 @@ export async function openMeet(o: MeetPageOptions) {
    * meeting's cards ("Your meeting's ready", Gemini) took the first click, so they close first.
    */
   const openChatPanel = async () => {
-    if (await visibleChatBox()) return;
-    for (const card of ["Your meeting's ready", "Gemini is available"]) {
-      const close = page
-        .locator('[role="dialog"]', { hasText: card })
-        .getByRole("button", { name: /^close$/i })
-        .first();
-      if (await close.isVisible().catch(() => false))
-        await close.click({ timeout: 2_000 }).catch(() => {});
+    for (let press = 0; press < 3 && !(await visibleChatBox()); press++) {
+      for (const card of ["Your meeting's ready", "Gemini is available"]) {
+        const close = page
+          .locator('[role="dialog"]', { hasText: card })
+          .getByRole("button", { name: /^close$/i })
+          .first();
+        if (await close.isVisible().catch(() => false))
+          await close.click({ timeout: 2_000 }).catch(() => {});
+      }
+      await clickIfVisible('[aria-label^="Chat with everyone"]');
+      // pressed again while it slides in, it shut: 4 of 35 calls lost their hello (22 Dec)
+      for (let i = 0; i < 8 && !(await visibleChatBox()); i++) await page.waitForTimeout(250);
     }
-    await clickIfVisible('[aria-label^="Chat with everyone"]');
   };
   const bodyText = () => page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
   /** Drafts are drawn here: its own signed-out browser, never the bot's signed-in profile. */
@@ -528,10 +531,7 @@ export async function openMeet(o: MeetPageOptions) {
       let box = await visibleChatBox();
       if (!box) {
         await openChatPanel();
-        for (let i = 0; i < 12 && !box; i++) {
-          await page.waitForTimeout(500);
-          box = await visibleChatBox();
-        }
+        box = await visibleChatBox();
       }
       if (!box) {
         // e.g. the host turned off "Let participants send messages" (16 Dec): say why, fast

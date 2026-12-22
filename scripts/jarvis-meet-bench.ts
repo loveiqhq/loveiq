@@ -28,7 +28,7 @@ import {
   THINK_FILLERS,
   thinkerSystemPrompt,
 } from "@features/meet/server/prompts";
-import { FIGURES as GOLD, type Metric } from "@features/meet/server/dashboard";
+import { FIGURES as GOLD, numbersIn, type Metric } from "@features/meet/server/dashboard";
 import { FILLERS_BY_LANG, THINK_FILLERS_BY_LANG } from "@features/meet/server/language";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
@@ -111,8 +111,6 @@ function recentMisses(): Case[] {
   }
   return [...asked].slice(0, 5).map((q) => ({ turns: [q], miss: true }));
 }
-/** The digits of a figure, however it is written ("€1,384.97", "57,71", "9.609"). */
-const digits = (s: string) => s.replace(/\D/g, "");
 const CASES: Case[] = [
   { turns: ["How many reports did we sell last month?", "And the month before?"] },
   { turns: ["What was our revenue in November?"] },
@@ -337,8 +335,9 @@ async function main() {
           if (!c.gold || i > 0) return [];
           const right = GOLD[c.gold.metric].exec(golden.get(c.gold.period) ?? "")?.[1];
           if (!right) return ["no right answer to check against"];
-          const said2 = (text.match(/\d[\d.,]*/g) ?? []).map(digits);
-          return said2.includes(digits(right)) ? [] : [`wrong number: the dashboard says ${right}`];
+          return numbersIn(text).includes(numbersIn(right)[0]!)
+            ? []
+            : [`wrong number: the dashboard says ${right}`];
         })(),
       ];
       results.push({

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { figure, forecast, whatMoved } from "@features/meet/server/dashboard";
+import { figure, forecast, numbersIn, whatMoved } from "@features/meet/server/dashboard";
 
 const WEEK =
   "Revenue: €1,315.92 · Avg. payment: €1.99 · 8 sales · Visitors: 2,310 · 120 submissions";
@@ -21,6 +21,23 @@ describe("the dashboard's figures", () => {
 
   it("says nothing without figures", () => {
     expect(whatMoved("", BEFORE)).toBeNull();
+  });
+});
+
+describe("the numbers in an answer", () => {
+  it.each([
+    ["Twenty-nine sales in November.", "29"],
+    ["Three hundred surveys were finished.", "300"],
+    ["One hundred and twenty-nine reports.", "129"],
+    ["Nine thousand six hundred nine visitors.", "9609"],
+    ["We made €1,384.97 last month.", "138497"],
+    ["Der Umsatz lag bei 57,71 Euro.", "5771"],
+  ])("reads %s", (said, digits) => {
+    expect(numbersIn(said)).toContain(digits);
+  });
+
+  it("never takes part of a number for the whole", () => {
+    expect(numbersIn("One hundred twenty-nine reports.")).toEqual(["129"]);
   });
 });
 

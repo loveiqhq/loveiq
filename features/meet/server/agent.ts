@@ -825,11 +825,14 @@ export function createAgent(o: AgentOptions) {
   /** Meet's language check came (it comes once a call). */
   let meetHeard = false;
   /** The question in hand until its answer begins: the rest of it, if Meet cut it in two, joins it. */
-  let asking: { id: number; speaker: string; request: string; at: number; begun: boolean } | null =
-    null;
-  let askSeq = 0;
-  /** Answers to half a question, dropped once its other half came (20 Dec). */
-  const dropped = new Set<number>();
+  let asking: {
+    /** Aborted once the rest of the question came: the answer to its half is dropped (20 Dec). */
+    stop: AbortController;
+    speaker: string;
+    request: string;
+    at: number;
+    begun: boolean;
+  } | null = null;
   /** "Shall I open a pull request?": a fix asked for, waiting for a yes. */
   let pendingWork: { request: string; speaker: string; until: number } | null = null;
   let sharing: { draft: Draft; since: number; lastAt: number } | null = null;
@@ -916,13 +919,13 @@ export function createAgent(o: AgentOptions) {
     request: string,
     turn: { endedAt: number; by: "voice" | "captions" }
   ) => {
-    const id = ++askSeq;
-    asking = { id, speaker, request, at: now(), begun: false };
+    const stop = new AbortController();
+    asking = { stop, speaker, request, at: now(), begun: false };
     later(async () => {
       try {
-        await answer(speaker, request, false, turn, id);
+        await answer(speaker, request, false, turn, stop.signal);
       } finally {
-        if (asking?.id === id) asking.begun = true;
+        if (asking?.stop === stop) asking.begun = true;
       }
     });
   };
@@ -1469,12 +1472,15 @@ export function createAgent(o: AgentOptions) {
     request: string,
     viaChat = false,
     turn?: { endedAt: number; by: "voice" | "captions" },
-    id?: number
+    stop?: AbortSignal
   ) {
     const started = now();
-    // the first half of a question whose rest came: its answer is dropped (20 Dec)
-    const gone = () => id !== undefined && dropped.has(id);
+    // the first half of a question whose rest came: its answer is dropped (20 Dec), and at once, as
+    // the whole question is next in line (22 Dec: it waited 3 to 12 s for the half's records)
+    const gone = () => !!stop?.aborted;
     if (gone()) return;
+    const whenGone = new Promise<null>((r) => stop?.addEventListener("abort", () => r(null)));
+    const drop = () => log({ type: "dropped", request: request.slice(0, 200) });
     if (CATCH_UP.test(request)) return void (await catchUp(speaker));
     // Guests on the call: general questions get a general answer; company ones get nothing.
     const [guests, muted] = await Promise.all([
@@ -1540,7 +1546,7 @@ export function createAgent(o: AgentOptions) {
         .trim();
       if (!s || !voiced() || muted || gone()) return;
       if (!isFiller(s) && firstSpokenAt === null) firstSpokenAt = now();
-      if (!isFiller(s) && id !== undefined && asking?.id === id) asking.begun = true;
+      if (!isFiller(s) && stop && asking?.stop.signal === stop) asking.begun = true;
       gap ??= waitForGap();
       if (!started_talking) {
         started_talking = true;
@@ -1577,11 +1583,11 @@ export function createAgent(o: AgentOptions) {
       // "why did sales change": the reason needs a look with tools, so the stronger model answers
       const whyNumber =
         !smallTalk && /\b(?:why|warum|za[sš]to)\b/i.test(request) && NUMBER_QUESTION.test(request);
-      const base =
-        guests || smallTalk ? [] : await (usable ? pre.sources : gather(withContext(request)));
-      // a what-if also reads past experiments and decisions
-      const sources =
-        whatIf || effect
+      const records = async () => {
+        const base =
+          guests || smallTalk ? [] : await (usable ? pre.sources : gather(withContext(request)));
+        // a what-if also reads past experiments and decisions
+        return whatIf || effect
           ? [
               ...base,
               ...(await o.brain
@@ -1592,6 +1598,9 @@ export function createAgent(o: AgentOptions) {
                 .catch(() => [] as BrainSource[])),
             ]
           : base;
+      };
+      const sources = await Promise.race([whenGone, records()]);
+      if (!sources) return void drop();
       const gatherMs = now() - gatherStart;
       const written = viaChat || CHAT_REQUEST.test(request);
       if (written) {
@@ -1624,7 +1633,7 @@ export function createAgent(o: AgentOptions) {
       // stronger model's bullet lists were read out whole)
       let streamed = "";
       let leadDone = false;
-      const a = await asker.ask(
+      const reply = asker.ask(
         answerPrompt({
           recent: recent(),
           snippets: snippetsForPrompt(sources, deepThink ? 600 : 300, written),
@@ -1671,9 +1680,10 @@ export function createAgent(o: AgentOptions) {
         },
         shot ? [shot] : undefined
       );
+      const a = await Promise.race([whenGone, reply]);
       if (filler) clearTimeout(filler);
       if (filler2) clearTimeout(filler2);
-      if (gone()) return void log({ type: "dropped", request: request.slice(0, 200) });
+      if (!a || gone()) return void drop();
       if (a.isError) {
         log({ type: "answer_error", detail: a.text });
         if (LIMIT.test(a.text)) {
@@ -2743,7 +2753,7 @@ export function createAgent(o: AgentOptions) {
     ) {
       const rest = addr.addressed ? addr.request : u.text;
       if (rest) {
-        dropped.add(asking.id);
+        asking.stop.abort();
         speechToken++;
         void o.io.stopSpeaking().catch(() => {});
         const r = asking.request.replace(/[\s?.!…]+$/, "") + " " + rest;

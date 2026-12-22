@@ -5,17 +5,32 @@ import { weatherLine } from "@features/meet/server/weather";
 const res = (body: unknown, ok = true) => ({ ok, json: async () => body }) as unknown as Response;
 const SARAJEVO = "latitude=43.86";
 
-describe("today's weather, for small talk (17 Dec)", () => {
-  it("names both cities with their temperature and sky", async () => {
+describe("the weather, for small talk (17 Dec)", () => {
+  it("names both cities with their temperature and sky, today and tomorrow", async () => {
+    // asked about tomorrow in a test call, it had only today's (22 Dec)
     const f = vi.fn(async (url: string) =>
-      res({
-        current: url.includes(SARAJEVO)
-          ? { temperature_2m: 2.6, weather_code: 73 }
-          : { temperature_2m: 5.2, weather_code: 3 },
-      })
+      res(
+        url.includes(SARAJEVO)
+          ? {
+              current: { temperature_2m: 2.6, weather_code: 73 },
+              daily: {
+                temperature_2m_min: [-1.2, -4.4],
+                temperature_2m_max: [3.1, 1.7],
+                weather_code: [73, 3],
+              },
+            }
+          : {
+              current: { temperature_2m: 5.2, weather_code: 3 },
+              daily: {
+                temperature_2m_min: [2, 0.4],
+                temperature_2m_max: [6, 4.6],
+                weather_code: [3, 61],
+              },
+            }
+      )
     );
     expect(await weatherLine(f as unknown as typeof fetch)).toBe(
-      "Weather right now, for small talk: Sarajevo 3°C, snow; Berlin 5°C, overcast."
+      "Weather right now, for small talk: Sarajevo 3°C, snow (tomorrow -4 to 2°C, overcast); Berlin 5°C, overcast (tomorrow 0 to 5°C, rain)."
     );
   });
 

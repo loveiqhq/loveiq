@@ -98,6 +98,15 @@ describe("meet addressing: the name as Meet's captions cut or spell it (20 Dec f
     });
   });
 
+  it("hears its name in Meet's 'John this' (22 Dec full suite)", () => {
+    expect(parseAddress("John this show as a chart of visitors this month.", BOT_NAMES)).toEqual({
+      addressed: true,
+      request: "show as a chart of visitors this month.",
+    });
+    expect(parseAddress("John, this is the new page.", BOT_NAMES).addressed).toBe(false);
+    expect(parseAddress("John this is the new page.", BOT_NAMES).addressed).toBe(false);
+  });
+
   it("does not take the word jar anywhere else", () => {
     expect(parseAddress("Jar of honey for the office", BOT_NAMES).addressed).toBe(false);
     expect(parseAddress("I broke the jar. Sorry.", BOT_NAMES).addressed).toBe(false);
