@@ -183,10 +183,14 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
             {PAID_NOTE}
           </p>
         )}
+        {/* A tab stop and a name, so a keyboard can scroll a story with nothing else to focus. */}
         <div
           ref={scroller}
           onClick={onTap}
-          className="relative z-[1] flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6"
+          tabIndex={0}
+          role="region"
+          aria-label={screen.title}
+          className="relative z-[1] flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#795fc8]"
         >
           <ReportScreenView
             payload={{ ...payload, requests }}
