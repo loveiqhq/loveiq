@@ -44,11 +44,13 @@ export const SOON_REQUEST = { A: "therapist", B: "stress_guide", NP: "novelty_gu
 export async function nextStepAction(a: NextStepAction): Promise<boolean> {
   if (a.kind === "guide") {
     // Its card opens the checkout. The price is the guide's own; the reader's identity never goes
-    // with the event.
-    track("libido_next_step_guide", { guide: a.guide, price: a.price });
+    // with the event. PostHog keeps one type per property name: `price` and `card` are numbers
+    // there, so a text sent under either reads as empty.
+    track("libido_next_step_guide", { guide: a.guide, amount_cents: a.cents });
   } else if (a.kind === "soon") {
-    track("libido_next_step_notify", { card: a.key, on: a.on });
-    return sendRequest({ kind: SOON_REQUEST[a.key], on: a.on });
+    const kind = SOON_REQUEST[a.key];
+    track("libido_next_step_notify", { kind, on: a.on });
+    return sendRequest({ kind, on: a.on });
   } else {
     track("libido_next_step_explore");
     window.location.assign(EXPLORE_ASSESSMENTS);
