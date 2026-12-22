@@ -98,6 +98,14 @@ describe("meet addressing: the name as Meet's captions cut or spell it (20 Dec f
     });
   });
 
+  it("hears its name in Meet's 'Chavez' (22 Dec full suite: the draft was never asked for)", () => {
+    expect(parseAddress("Chavez, can you sketch a simpler checkout?", BOT_NAMES)).toEqual({
+      addressed: true,
+      request: "can you sketch a simpler checkout?",
+    });
+    expect(parseAddress("Davis, can you take that one?", BOT_NAMES).addressed).toBe(false);
+  });
+
   it("hears its name in Meet's 'John this' (22 Dec full suite)", () => {
     expect(parseAddress("John this show as a chart of visitors this month.", BOT_NAMES)).toEqual({
       addressed: true,
