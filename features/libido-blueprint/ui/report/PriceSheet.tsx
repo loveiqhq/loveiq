@@ -439,7 +439,9 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
       </fieldset>
       {custom && typed && problem ? (
         <p id={hintId} role="status" className="-mt-2 text-[13px] leading-[18px] text-[#b42318]">
-          {own.ownRange(CHOOSE_PRICE_CUSTOM_MIN_CENTS, CHOOSE_PRICE_CUSTOM_MAX_CENTS)}
+          {/* Our own words: the gate's (`ownRange`) offer €0 first, which this sheet doesn't sell. */}
+          Your own amount can be from {euros(CHOOSE_PRICE_CUSTOM_MIN_CENTS)} to{" "}
+          {euros(CHOOSE_PRICE_CUSTOM_MAX_CENTS)}.
         </p>
       ) : null}
 
