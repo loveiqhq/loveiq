@@ -6,7 +6,7 @@
  * ONE CLOCK FOR BOTH. `claimed_at` is the hour the job sent the email or, for a reader kept back,
  * would have: a purchase counts in the GOAL_DAYS after it, in both groups. The counting is Every
  * email's (a paid purchase, a EUR 0 choice is none; only readers whose 7 days are over), so an
- * email's "Bought with it" is its Conversions there.
+ * email's "Bought" is its Conversions there.
  *
  * The team and our probes are left out, as on every AP page.
  */
@@ -161,15 +161,17 @@ function resultOf(sent: Group, held: Group): string {
 /** Sent vs. kept back: a row per email with a holdout, listed before its first send too. */
 export function holdoutTable(readers: HoldoutReader[]): Table {
   return {
+    // Short headings, so the table fits a 1280 laptop beside AP's sidebar, scrollbar and all:
+    // DataTable sizes each column by its heading (headWidth). ap-emails-ui.test.tsx pins it.
     columns: [
       { label: "Email", unit: "text" },
       { label: "Goal", unit: "text" },
       { label: "Sent", unit: "count" },
-      { label: "Bought with it", unit: "count" },
-      { label: "Rate with it", unit: "pct" },
+      { label: "Bought", unit: "count" },
+      { label: "Rate", unit: "pct" },
       { label: "Kept back", unit: "count" },
-      { label: "Bought without it", unit: "count" },
-      { label: "Rate without it", unit: "pct" },
+      { label: "Bought anyway", unit: "count" },
+      { label: "Rate anyway", unit: "pct" },
       { label: "Result", unit: "text" },
     ],
     rows: HELD_OUT_EMAILS.map((stage) => {

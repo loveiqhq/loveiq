@@ -400,9 +400,13 @@ describe("Mark's design edits of 9 Nov (Email overview canvas)", () => {
     const unlocked = `unlocked your Initial Report for you, for free (worth ${PRICE}), including your Core Archetype. No payment, no catch.`;
     expect(ALL.I3.email.html).toContain(`So we’ve ${unlocked}`);
     expect(ALL.I3.email.text).toContain(`So we've ${unlocked}`);
-    const opened = "Yesterday we opened your Initial Report for you, for free.";
-    expect(ALL.I4.email.html).toContain(opened);
-    expect(ALL.I4.email.text).toContain(opened);
+    const opened = "opened your Initial Report for you, for free.";
+    expect(ALL.I4.email.html).toContain(`We ${opened}`);
+    expect(ALL.I4.email.text).toContain(`We ${opened}`);
+    expect(ALL.I4.email.html).not.toContain("esterday");
+    const yesterday = giftUnopenedEmail({ ...reader, openedYesterday: true });
+    expect(yesterday.html).toContain(`Yesterday we ${opened}`);
+    expect(yesterday.text).toContain(`Yesterday we ${opened}`);
   });
 
   it("R1: steps 3 and 4 are I1's: the €1.99 step, then the full report with €10 off", () => {

@@ -380,6 +380,33 @@ describe("the email journeys over eight days", () => {
     expect(db.email_journey_send).toHaveLength(1); // only the seeded R1
   });
 
+  // The gift reminder goes 24 to 48 hours after the gift, so it says Yesterday only when the gift
+  // went the Berlin calendar day before, as the price reminder does (Eman, 21 Dec 2026).
+  it.each([
+    // 9 Nov 09:00 and 10 Nov 09:00, Berlin.
+    [24, "Yesterday we opened your Initial Report"],
+    // 9 Nov 09:00 and 11 Nov 01:00, Berlin: two calendar days.
+    [40, "We opened your Initial Report"],
+  ])(
+    "says Yesterday in the gift reminder only when the gift went the day before (hour %i)",
+    async (hour, line) => {
+      await runDays(2, (h) => {
+        if (h === hour) switches.add("i4");
+      });
+      expect(sentTo("gifted@example.com").map((s) => [stageOf(s), (s.at - T0) / H])).toEqual([
+        ["gift_unopened", hour],
+      ]);
+      const { text } = (
+        resend as { emails: { send: ReturnType<typeof vi.fn> } }
+      ).emails.send.mock.calls
+        .map((c) => c[0] as { to: string; text: string })
+        .filter((p) => p.to === "gifted@example.com")
+        .at(-1)!;
+      expect(text).toContain(line);
+      expect(text.includes("esterday")).toBe(hour === 24);
+    }
+  );
+
   it("sends each email once, at its hour, and stops the moment a reader converts", async () => {
     for (const k of ["i2", "i4", "r2", "c2", "s3s5", "ptsReminders"]) switches.add(k);
     await runDays(8);
