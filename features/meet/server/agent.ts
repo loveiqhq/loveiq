@@ -4,7 +4,7 @@ import { snippetsForPrompt, type BrainClient, type BrainSource } from "./brain";
 import type { Answer } from "./claude";
 import type { CaptionBlock } from "./meet-page";
 import { forecast, moved, whatMoved } from "./dashboard";
-import { parsePeriod, periodBefore } from "./period";
+import { onlyPeriod, parsePeriod, periodBefore, type Period } from "./period";
 import { createPolicy, type Delivery } from "./policy";
 import {
   catchUpPrompt,
@@ -125,7 +125,12 @@ export interface MeetIO {
 }
 
 export interface Asker {
-  ask(text: string, onText?: (t: string) => void, images?: string[]): Promise<Answer>;
+  ask(
+    text: string,
+    onText?: (t: string) => void,
+    images?: string[],
+    stop?: AbortSignal
+  ): Promise<Answer>;
 }
 
 export interface AgentOptions {
@@ -700,9 +705,8 @@ export function createAgent(o: AgentOptions) {
   let agendaList: string[] = [];
   const noted: string[] = [];
   let decisionAt = -Infinity;
-  /** The period of the last number question, for "and the month before?" (20 Dec bench). */
-  let lastPeriod: { since: string; until: string } | null = null;
-  let lastSales = false;
+  /** The number question answered last, for "and the month before?" and "in the last seven days". */
+  let counted: { text: string; period: Period } | null = null;
   /** Dashboard lookups of the last minute, by period and split. */
   const numbersSeen = new Map<string, { at: number; sources: Promise<BrainSource[]> }>();
   /** When the look for a decision is due, after its cue (0: none). */
@@ -865,6 +869,12 @@ export function createAgent(o: AgentOptions) {
       .at(-1);
     return prev ? `${request} (${prev.text})` : request;
   };
+  /** Said right after someone else's words, not Jarvis's or their own. */
+  const answersSomeone = (u: Utterance) => {
+    const lines = transcript.history();
+    const before = lines[lines.indexOf(u) - 1];
+    return !!before && before.speaker !== u.speaker && !isSelf(before.speaker);
+  };
   const preferenceFor = (speaker: string) =>
     Object.entries(o.preferences ?? {}).find(([name]) =>
       speaker.toLowerCase().startsWith(name.toLowerCase())
@@ -945,24 +955,32 @@ export function createAgent(o: AgentOptions) {
     });
   }
 
+  /** A question the dashboard answers. */
+  const counts = (text: string) =>
+    NUMBER_QUESTION.test(text) || (SALES_WORDS.test(text) && SPLITS.some(([re]) => re.test(text)));
+  /** A question without the line withContext adds to it. */
+  const own = (text: string) => text.split(" (")[0]!;
+  /** "And the month before?", "in the last seven days": the number question answered last, again. */
+  const again = (text: string) =>
+    counted && (periodBefore(own(text), counted.period) || onlyPeriod(own(text), today()))
+      ? counted
+      : null;
+  const periodOf = (text: string) =>
+    periodBefore(own(text), counted?.period ?? null) ?? parsePeriod(text, today());
+
   /** The dashboard's own figures for the period a question names (default: last 30 days). */
   async function numbers(text: string): Promise<BrainSource[]> {
-    // "and the month before?": the period before the one asked about last (20 Dec bench)
-    const before = periodBefore(text, lastPeriod);
-    const p = before ?? parsePeriod(text, today());
+    const p = periodOf(text);
     // "and the month before?" after a question about sales is about sales too
-    const sales = SALES_WORDS.test(text) || (!!before && lastSales);
-    if (p) {
-      lastPeriod = p;
-      lastSales = sales;
-    }
+    const asked = again(text)?.text ?? text;
+    const sales = SALES_WORDS.test(asked);
     const period = p ? { since: p.since, until: p.until } : { days: 30 };
     // a question about sales also gets them by plan (the journey line counts people, not sales, and
     // split from it October's 4 sales became "1 full report and 3 unlocks"), and "which country,
     // device or channel" the dashboard's own split by it (20 Dec)
     const splits = [
       ...(sales ? ["plan"] : []),
-      ...SPLITS.filter(([re]) => re.test(text)).map(([, g]) => g),
+      ...SPLITS.filter(([re]) => re.test(asked)).map(([, g]) => g),
     ].slice(0, 3);
     // the same lookup within a minute (a question asked word by word, a follow-up) is answered from
     // memory: every lookup runs heavy queries on the production database (20 Dec)
@@ -1106,11 +1124,7 @@ export function createAgent(o: AgentOptions) {
       search(text),
       // and the source it names: the people, the Board, Slack (20 Dec accuracy run)
       routedSearch(text),
-      NUMBER_QUESTION.test(text) ||
-      periodBefore(text, lastPeriod) ||
-      (SALES_WORDS.test(text) && SPLITS.some(([re]) => re.test(text)))
-        ? numbers(text)
-        : Promise.resolve([]),
+      counts(text) || again(text) ? numbers(text) : Promise.resolve([]),
       CUSTOMER_VOICE.test(text) ? feedback(text) : Promise.resolve([]),
     ]);
     const all = [
@@ -1574,6 +1588,7 @@ export function createAgent(o: AgentOptions) {
     try {
       const pre = prefetched.get(speaker);
       prefetched.delete(speaker);
+      const about = withContext(request);
       const gatherStart = now();
       // An early search counts only if it was for this exact question: the last words are often
       // the period ("...last month?"), and a search without them gets the wrong numbers.
@@ -1584,14 +1599,13 @@ export function createAgent(o: AgentOptions) {
       const whyNumber =
         !smallTalk && /\b(?:why|warum|za[sš]to)\b/i.test(request) && NUMBER_QUESTION.test(request);
       const records = async () => {
-        const base =
-          guests || smallTalk ? [] : await (usable ? pre.sources : gather(withContext(request)));
+        const base = guests || smallTalk ? [] : await (usable ? pre.sources : gather(about));
         // a what-if also reads past experiments and decisions
         return whatIf || effect
           ? [
               ...base,
               ...(await o.brain
-                .search(withContext(request), {
+                .search(about, {
                   limit: 4,
                   sources: ["decision", "research", "report", "analytics"],
                 })
@@ -1678,7 +1692,9 @@ export function createAgent(o: AgentOptions) {
           if (tail) speak(tail);
           leadDone = true;
         },
-        shot ? [shot] : undefined
+        shot ? [shot] : undefined,
+        // a dropped half's answer is cut short, so the whole question's starts at once (22 Dec)
+        stop
       );
       const a = await Promise.race([whenGone, reply]);
       if (filler) clearTimeout(filler);
@@ -1698,6 +1714,13 @@ export function createAgent(o: AgentOptions) {
         await o.io.chat("Sorry, I can't answer right now.");
         return;
       }
+      // only an answered question: a lookup starts on half a question, and would go back twice (22 Dec)
+      const same = again(about);
+      if (same || counts(about))
+        counted = {
+          text: same?.text ?? about,
+          period: periodOf(about) ?? parsePeriod("last 30 days", today())!,
+        };
       const rest = splitter.flush();
       if (rest && !written) speak(rest);
       await speech;
@@ -2169,7 +2192,10 @@ export function createAgent(o: AgentOptions) {
         seenText + " " + sources.map((s) => `${s.title} ${s.body} ${s.date ?? ""}`).join(" ")
       ) +
       " ";
-    const missing = missingFigures(report).filter((f) => !known.includes(" " + squash(f) + " "));
+    // "EUR 14.46" is the record's "€14.46" (22 Dec live)
+    const missing = missingFigures(report).filter(
+      (f) => !known.includes(" " + squash(f.replace(/^EUR/, "")) + " ")
+    );
     if (!missing.length) return;
     const list =
       missing.length === 1
@@ -2814,7 +2840,9 @@ export function createAgent(o: AgentOptions) {
           : FOLLOW_UP.test(u.text.trim()) ||
             /\?\s*$/.test(u.text) ||
             RETURN_QUESTION.test(u.text) ||
-            isSmallTalk(u.text))
+            isSmallTalk(u.text) ||
+            // "In the last seven days." after its answer (22 Dec live), not in reply to someone else
+            (again(u.text) && !answersSomeone(u)))
       )
         request = u.text;
     }

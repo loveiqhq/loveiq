@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePeriod, periodBefore } from "@features/meet/server/period";
+import { onlyPeriod, parsePeriod, periodBefore } from "@features/meet/server/period";
 
 const TODAY = "2026-12-15"; // a Tuesday
 
@@ -42,8 +42,90 @@ describe("meet period: the dates a spoken question is about", () => {
     });
   });
 
+  it("reads counts in words, weeks, months, quarters, years and since when (22 Dec)", () => {
+    const at = (s: string) => parsePeriod(s, TODAY);
+    // live: Meet wrote "in the last seven days", and the dashboard was asked for 30
+    const week = { since: "2026-12-08", until: "2026-12-14" };
+    const fortnight = { since: "2026-12-01", until: "2026-12-14" };
+    expect(at("How many surveys were finished in the last seven days?")).toEqual(week);
+    expect(at("in den letzten sieben Tagen")).toEqual(week);
+    expect(at("u posljednjih sedam dana")).toEqual(week);
+    expect(at("in the last two weeks")).toEqual(fortnight);
+    expect(at("in den letzten zwei Wochen")).toEqual(fortnight);
+    expect(at("u zadnje dvije sedmice")).toEqual(fortnight);
+    expect(at("over the past 3 months")).toEqual({ since: "2026-09-15", until: "2026-12-14" });
+    expect(at("so far this year")).toEqual({ since: "2026-01-01", until: TODAY });
+    expect(at("ove godine")).toEqual({ since: "2026-01-01", until: TODAY });
+    expect(parsePeriod("last year", "2027-01-04")).toEqual({
+      since: "2026-01-01",
+      until: "2026-12-31",
+    });
+    expect(at("this quarter")).toEqual({ since: "2026-10-01", until: TODAY });
+    expect(at("last quarter")).toEqual({ since: "2026-07-01", until: "2026-09-30" });
+    expect(parsePeriod("revenue in Q4", "2027-01-04")).toEqual({
+      since: "2026-10-01",
+      until: "2026-12-31",
+    });
+    expect(at("since October")).toEqual({ since: "2026-10-01", until: TODAY });
+    expect(at("seit Oktober")).toEqual({ since: "2026-10-01", until: TODAY });
+    expect(at("how many reports have we sold in total")).toEqual({
+      since: "2026-01-01",
+      until: TODAY,
+    });
+  });
+
+  it("reads a weekday and the weekend as the last one (22 Dec)", () => {
+    const at = (s: string) => parsePeriod(s, TODAY);
+    expect(at("how many surveys on Friday?")).toEqual({ since: "2026-12-11", until: "2026-12-11" });
+    expect(at("am Freitag")).toEqual({ since: "2026-12-11", until: "2026-12-11" });
+    expect(at("u petak")).toEqual({ since: "2026-12-11", until: "2026-12-11" });
+    expect(at("since Monday")).toEqual({ since: "2026-12-14", until: TODAY });
+    expect(at("over the weekend")).toEqual({ since: "2026-12-12", until: "2026-12-13" });
+    expect(parsePeriod("this weekend", "2026-12-19")).toEqual({
+      since: "2026-12-19",
+      until: "2026-12-19",
+    });
+    expect(at("how many come by Friday?")).toBeNull();
+  });
+
+  it("takes the period named first, and all time only when no other is named (22 Dec)", () => {
+    const at = (s: string) => parsePeriod(s, TODAY);
+    const nov = { since: "2026-11-01", until: "2026-11-30" };
+    expect(at("how many did we sell in total last month?")).toEqual(nov);
+    // the line it adds from before the question comes second
+    expect(at("And in October? (How many did we sell last month?)")).toEqual({
+      since: "2026-10-01",
+      until: "2026-10-31",
+    });
+    expect(at("on the last day of November")).toEqual(nov);
+    expect(at("the day before yesterday")).toEqual({ since: "2026-12-13", until: "2026-12-13" });
+    expect(at("in the past year")).toEqual({ since: "2025-12-15", until: "2026-12-14" });
+  });
+
+  it("knows a line that is only a period (22 Dec live)", () => {
+    const only = (s: string) => onlyPeriod(s, TODAY);
+    for (const s of [
+      "In the last seven days.",
+      "And in October?",
+      "What about last week?",
+      "Since Monday.",
+      "No, for this year.",
+      "Und in den letzten sieben Tagen?",
+      "A u posljednjih sedam dana?",
+    ])
+      expect([s, only(s)]).toEqual([s, true]);
+    for (const s of [
+      "See you on Friday.",
+      "We launched in October.",
+      "How many in October?",
+      "And the price?",
+    ])
+      expect([s, only(s)]).toEqual([s, false]);
+  });
+
   it("does not read the verb 'may' as the month", () => {
     expect(parsePeriod("we may sell more", TODAY)).toBeNull();
+    expect(parsePeriod("you may sell more", TODAY)).toBeNull();
     expect(parsePeriod("sales in May", TODAY)).toEqual({
       since: "2026-05-01",
       until: "2026-05-31",
@@ -107,6 +189,20 @@ describe("meet period: the one before the period asked about last (20 Dec bench)
     ).toEqual({
       since: "2026-11-30",
       until: "2026-12-06",
+    });
+  });
+
+  it("takes the day before a day, and the 30 days before the last 30 (22 Dec)", () => {
+    const friday = { since: "2026-12-11", until: "2026-12-11" };
+    expect(periodBefore("And the day before?", friday)).toEqual({
+      since: "2026-12-10",
+      until: "2026-12-10",
+    });
+    expect(periodBefore("How many the day before yesterday?", friday)).toBeNull();
+    const last30 = { since: "2026-11-15", until: "2026-12-14" };
+    expect(periodBefore("And the month before?", last30)).toEqual({
+      since: "2026-10-16",
+      until: "2026-11-14",
     });
   });
 

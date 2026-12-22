@@ -1334,6 +1334,17 @@ describe("meet agent: an analyst in every call (20 Dec)", () => {
     expect(h.chats.join("\n")).not.toContain("Checking my numbers");
   });
 
+  it("knows EUR 14.46 when the record writes €14.46 (22 Dec live)", async () => {
+    const h = harness({ answer: "October had 4 sales, EUR 14.46 in total." });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "check_answer"
+        ? '- "October had 4 sales, EUR 14.46 in total.": EUR 14.46 is not in decision/d1'
+        : "Sales by plan: 4 sales, €14.46.") as never);
+    h.caption("b1", "Mark", "Jarvis, how much did we make in October?");
+    await h.advance(2500);
+    expect(h.chats.join("\n")).not.toContain("Checking my numbers");
+  });
+
   it("reads the number check's report without its '(nearest there …)' note (20 Dec)", async () => {
     const h = harness({ answer: "October had 4 sales, €14.46, and a 16 day streak." });
     h.brain.call.mockImplementation((async (name: string) =>
@@ -1945,6 +1956,67 @@ describe("meet agent: the period before the one just asked about (20 Dec bench)"
     expect(asked).toContainEqual({ since: "2026-10-01", until: "2026-10-31" });
     // a follow-up to a question about sales gets the sales by plan too
     expect(asked).toContainEqual({ since: "2026-10-01", until: "2026-10-31", group_by: ["plan"] });
+  });
+});
+
+describe("meet agent: the same question for another period (22 Dec live)", () => {
+  const counted = (h: ReturnType<typeof harness>) =>
+    h.brain.call.mock.calls
+      .filter((c: unknown[]) => c[0] === "get_business_numbers")
+      .map((c: unknown[]) => c[1]);
+
+  it("takes a line that is only a period, right after its answer, without its name", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell?");
+    await h.advance(2500);
+    h.stopTalking();
+    h.caption("b2", "Mark", "In the last seven days.");
+    await h.advance(2500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(2);
+    const week = { since: "2026-12-08", until: "2026-12-14" };
+    expect(counted(h)).toContainEqual(week);
+    // still about what was sold: by plan too
+    expect(counted(h)).toContainEqual({ ...week, group_by: ["plan"] });
+  });
+
+  it("leaves a period said in reply to someone else alone", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell?");
+    await h.advance(2500);
+    h.stopTalking();
+    h.caption("b2", "Eman", "Mark, when do we launch the newsletter?");
+    await h.advance(2500);
+    h.caption("b3", "Mark", "This week.");
+    await h.advance(2500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what was asked about: the split by device for October too", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, which device brings the most sales this month?");
+    await h.advance(2500);
+    h.stopTalking();
+    h.caption("b2", "Mark", "And in October?");
+    await h.advance(2500);
+    expect(counted(h)).toContainEqual({
+      since: "2026-10-01",
+      until: "2026-10-31",
+      group_by: ["device"],
+    });
+  });
+
+  it("goes back one month for one question, however its words arrive", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell last month?");
+    await h.advance(2500);
+    h.stopTalking();
+    h.caption("b2", "Mark", "Jarvis, and the month before");
+    await h.tickOnly(500);
+    h.caption("b2", "Mark", "Jarvis, and the month before that?");
+    await h.advance(2500);
+    const months = counted(h).map((a) => (a as { since?: string }).since);
+    expect(months).toContain("2026-10-01");
+    expect(months).not.toContain("2026-09-01");
   });
 });
 

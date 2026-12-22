@@ -58,6 +58,16 @@ const KEEP_ENV = [
   "CLAUDE_CODE_OAUTH_TOKEN",
 ];
 
+/** Ends the answer being written: the binary closes the turn about 10 ms later (tried 22 Dec). */
+const INTERRUPT =
+  JSON.stringify({
+    type: "control_request",
+    request_id: "stop",
+    request: { subtype: "interrupt" },
+  }) + "\n";
+/** A session that has not stopped by then makes way for a fresh one. */
+const STOP_GRACE_MS = 2_000;
+
 /** A seat used up: its weekly or session limit, or a rate limit (20 Dec). */
 const USED_UP = /hit your .*limit|usage limit|rate limit/i;
 
@@ -163,6 +173,30 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
     next();
   }
 
+  /**
+   * Nobody waits for the answer being written any more: it is stopped, and the next question goes
+   * out once it has ended. Sent at once, that question got the late answer, and every one after it
+   * the answer before its own (22 Dec).
+   */
+  function giveUp(text: string) {
+    if (!current) return;
+    const c = current;
+    clearTimeout(c.timer);
+    c.resolve({ text, isError: true, ms: Date.now() - c.started, firstTextMs: c.first });
+    current = {
+      ...c,
+      onText: undefined,
+      resolve: () => {},
+      timer: setTimeout(() => {
+        const old = child;
+        child = null;
+        old?.kill("SIGTERM");
+        finish({ text, isError: true });
+      }, STOP_GRACE_MS),
+    };
+    child?.stdin.write(INTERRUPT);
+  }
+
   function start() {
     const c = spawn(o.binary ?? "claude", args, {
       cwd,
@@ -216,18 +250,30 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
       resolve: q.resolve,
       started: Date.now(),
       first: null,
-      timer: setTimeout(
-        () => finish({ text: "no answer in time", isError: true }),
-        o.timeoutMs ?? 45_000
-      ),
+      timer: setTimeout(() => giveUp("no answer in time"), o.timeoutMs ?? 45_000),
     };
     child.stdin.write(userMessage(q.text, q.images));
   }
 
   return {
-    ask(text: string, onText?: (t: string) => void, images?: string[]): Promise<Answer> {
+    /** `stop`: the answer is no longer needed, and is cut short (22 Dec). */
+    ask(
+      text: string,
+      onText?: (t: string) => void,
+      images?: string[],
+      stop?: AbortSignal
+    ): Promise<Answer> {
       return new Promise((resolve) => {
+        const dropped = () => resolve({ text: "dropped", isError: true, ms: 0, firstTextMs: null });
+        if (stop?.aborted) return dropped();
         queue.push({ text, images, onText, resolve });
+        stop?.addEventListener("abort", () => {
+          const waiting = queue.findIndex((q) => q.resolve === resolve);
+          if (waiting >= 0) {
+            queue.splice(waiting, 1);
+            dropped();
+          } else if (current?.resolve === resolve) giveUp("dropped");
+        });
         next();
       });
     },
