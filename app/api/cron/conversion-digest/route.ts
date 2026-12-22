@@ -110,8 +110,9 @@ export const maxDuration = 60;
 export const WINDOW_DAYS = 30;
 
 /**
- * The day the landing A/B was switched off, and the last day its result is
- * worth repeating.
+ * The day the landing A/B was called, and from which its result is worth repeating:
+ * round 4 (the video page vs the new pain-point page, registry #12) on 21 Dec 2026, for
+ * the new pain-point page, which every visitor gets from the release that ended it.
  *
  * The notice expires by ITSELF once this day falls out of the reporting window
  * — no second constant, no "remember to delete this". A result is news for as
@@ -119,7 +120,7 @@ export const WINDOW_DAYS = 30;
  * it is a line everyone has read thirty times, which is how a daily message
  * teaches people to skim it.
  */
-const LANDING_CONCLUDED_ON = "2026-09-19";
+const LANDING_CONCLUDED_ON = "2026-12-21";
 
 /**
  * Where "Midway Progress" sits, as a question index.
@@ -151,12 +152,13 @@ export const STARTED_QUESTION_INDEX = 1;
  * mistake the /admin dashboard made before it was corrected. A verdict on a test
  * nobody is running is not a verdict. `pricing` is the Pricing 3.0 test (A3 vs B3),
  * but only once the whole window lies after its current lists started (`verdictAxesFor`).
- * `landing` is live for its round 4 (V3's video page vs V4's pain-point page). Its arms
- * are new values, so its verdict can only ever count round-4 readers, and it waits like
- * pricing for a window wholly after LANDING_TEST_START_DAY, the round's first whole day
- * (round 3 waited the same way for its restart at the condensed phone hero).
+ * `landing` left when its round 4 (V3's video page vs V4's pain-point page) ended on
+ * LANDING_TEST_LAST_DAY and every visitor got the new pain-point page: its per-arm blocks
+ * give way to one line saying so (LANDING_CONCLUDED_ON). A new landing test goes back in
+ * here; its verdict waits like pricing for a window wholly after its first whole day
+ * (LANDING_TEST_START_DAY, as rounds 3 and 4 did).
  */
-const VERDICT_AXES: ExperimentAxis[] = ["pricing", "landing"];
+const VERDICT_AXES: ExperimentAxis[] = ["pricing"];
 
 /**
  * The cohorts behind a verdict span the whole window. Before the window lies wholly
@@ -1241,7 +1243,7 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
       if (stillInWindow) {
         landingStartBlocks.push(
           context(
-            `_Landing page test concluded ${LANDING_CONCLUDED_ON}. ${armLabel("landing", "white").short} now gets every visitor._`
+            `_Landing page test concluded ${LANDING_CONCLUDED_ON}. ${armLabel("landing", "pain_point_c").short} now gets every visitor._`
           )
         );
       }

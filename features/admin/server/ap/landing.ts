@@ -12,6 +12,7 @@ import {
   LANDING_HERO_VIDEO_LAUNCH_DAY,
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
+  LANDING_TEST_LAST_DAY,
   LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 
@@ -92,9 +93,9 @@ export const LANDING_TESTS: LandingTest[] = [
     name: "Pain-point page C vs. video page",
     code: "#12",
     from: LANDING_TEST_START_DAY,
-    to: null,
-    // Registry #12's: it runs on past it until the team calls it.
-    decision: "2026-12-11",
+    to: LANDING_TEST_LAST_DAY,
+    winner: "pain_point_c",
+    outcome: `Ended ${day(LANDING_TEST_LAST_DAY)}. On 21 Dec 2026 the new pain-point page was kept, ahead on finished surveys per visit but not proven, and it went to every visitor.`,
     note: "Version C asks “I'm comfortable expressing what turns me on.” where B asked about satisfaction, moves the privacy line under the film, and has v2's sections: a pain-point carousel, four tiles, stat cards and animations.",
     arms: ["video", "pain_point_c"],
   },

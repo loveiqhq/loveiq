@@ -140,9 +140,10 @@ describe("arm labels", () => {
   });
 
   it("excludes retired arms from the active set used for charts", () => {
-    // Round 4 assigns video and, since the 24 Nov 2026 sync, pain_point_c, in reading order
-    // (A, then C). B (pain_point) is paused, round 3's arms retired with it, V1 on
-    // 2026-09-19, and `white` (V2 before round 3) is no one's.
+    // Round 4's two arms in reading order (A, then C). The test ended on 21 Dec 2026, which the
+    // axis lists say, not these labels: #12's readouts still compare the two. B (pain_point)
+    // is paused, round 3's arms retired with it, V1 on 2026-09-19, and `white` (V2 before
+    // round 3) is no one's.
     expect(activeArms("landing")).toEqual(["video", "pain_point_c"]);
     expect(armLabel("landing", "pain_point").retired).toBe(true);
     expect(isKnownArm("landing", "pain_point")).toBe(true);

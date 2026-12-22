@@ -132,18 +132,17 @@ test.describe("Visual Regression", () => {
     );
   });
 
-  // The landing is a live A/B and the two arms are entirely different pages —
-  // 9,789 vs 12,195 pixels tall, different sections, different headline.
-  // proxy.ts picks one on a crypto coin flip, so a baseline captured from a bare
-  // "/" compares whichever arm the runner was dealt against whichever arm was
-  // dealt when the baseline was taken: red roughly half the time, for a reason
-  // that has nothing to do with the page changing. `?variant=` is the QA
-  // override the middleware already honours, so pin the arm and keep one
-  // baseline each — a regression in either arm is a real regression.
+  // The landing pages are entirely different pages — 9,789 vs 12,195 pixels tall,
+  // different sections, different headline. While a test runs, proxy.ts picks one on a
+  // crypto coin flip, so a baseline captured from a bare "/" compares whichever page the
+  // runner was dealt against whichever was dealt when the baseline was taken: red roughly
+  // half the time, for a reason that has nothing to do with the page changing. `?variant=`
+  // is the QA override the middleware already honours, so pin the page and keep one
+  // baseline each — a regression in any of them is a real regression.
   // `white` renders round 3's arm A page (the hero card), so its baseline also covers
   // `white_card`. `video` is round 4's arm A, the same video page as round 3's
   // `white_video`, so it keeps that baseline; `pain_point_c` is the pain-point page's version
-  // C, the live arm since #783 (B, `pain_point`, is paused). Reduced
+  // C, every visitor's since round 4 ended on 21 Dec 2026 (B, `pain_point`, is paused). Reduced
   // motion (above) keeps the video's poster on screen, so the poster is what gets compared.
   const LANDING_ARMS = [
     { variant: "white", snapshot: "landing-page.png" },
@@ -241,8 +240,7 @@ test.describe("Component Visual Regression", () => {
 
   test("nav mobile menu open state", async ({ page }) => {
     // The open menu is a floating panel, so the hero shows around and below it, and
-    // the hero is what the two landing arms differ in. Pinned like the full-page
-    // shots above: in this job's production build a bare "/" is a coin flip.
+    // the hero is what the landing pages differ in. Pinned like the full-page shots above.
     await page.goto("/?variant=white_card");
     await page.waitForLoadState("networkidle");
     await disableAnimations(page);

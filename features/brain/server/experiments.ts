@@ -359,7 +359,7 @@ export async function listExperiments(
   const unregistered = LIVE_AXES.filter((a) => !covered.has(a));
   if (unregistered.length) {
     const outcomes = await load(`${isoDay(now - 30 * DAY_MS)}T00:00:00Z`);
-    for (const r of liveReadouts(outcomes).filter((x) => !covered.has(x.axis))) {
+    for (const r of liveReadouts(outcomes, unregistered)) {
       // The cut liveReadouts tallied with, so the pace counts the same readers.
       const read = liveArmReader(r.axis, outcomes);
       const needed = read ? sampleLine(r, firstCounted(outcomes, read, r), now) : "";

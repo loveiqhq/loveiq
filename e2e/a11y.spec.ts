@@ -4,9 +4,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { buildInitialGateFixture, buildPricingQuote, mockReport } from "./fixtures/report";
 
 const criticalRoutes = [
-  // Both live landing arms by name: the video page (A) and, since 26 Nov 2026, the
-  // pain-point page's version C (B, paused, is the same page with another hero question).
-  // A bare "/" would be a coin flip in CI's production build (see playwright.config.ts).
+  // Both of round 4's pages by name: the video page, kept for `?variant=video`, and the new
+  // pain-point page, every visitor's since the test ended on 21 Dec 2026 (B, paused, is the
+  // same page with another hero question).
   "/?variant=video",
   "/?variant=pain_point_c",
   "/about",
