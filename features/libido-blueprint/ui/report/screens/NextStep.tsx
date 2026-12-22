@@ -1,11 +1,14 @@
 import Image from "next/image";
-import { useState, type FC, type ReactNode } from "react";
+import type { FC, ReactNode } from "react";
 
-import { GUIDE_PRICE_CENTS } from "@features/guide-purchase/logic/journey";
+import { BODY_CONFIDENCE_GUIDE, GUIDE_PRICE_CENTS } from "@features/guide-purchase/logic/journey";
+import { UNLOCK_COPY } from "@features/guide-purchase/ui/unlockContent";
+import { useGuideCheckout } from "@features/guide-purchase/ui/useGuideCheckout";
 import { IconTile } from "@features/survey/ui/sheets/parts";
 
 import { nextStepAction } from "../actions";
 import { Md } from "../Md";
+import { NotSaved, useSavedSwitch } from "../savedSwitch";
 import { s, type ScreenProps } from "../types";
 import { nextStepCards, type CardIds, type NextStepCard } from "./nextStepCards";
 
@@ -23,7 +26,8 @@ const GUIDE_PRICE = `€${(GUIDE_PRICE_CENTS / 100).toFixed(2)}`;
 const COMING_SOON = "Coming soon";
 const NOTIFY = "Notify me when it’s ready";
 const NOTIFIED = "Thanks. This guide is still being written. We’ll email you the day it’s ready.";
-type Act = (a: NextStepAction) => void;
+/** Answers false when a "notify me" couldn't be stored. */
+type Act = (a: NextStepAction) => void | Promise<boolean>;
 
 const CARD =
   "flex flex-col gap-2.5 rounded-[20px] border-2 border-transparent p-4 [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box]";
@@ -82,71 +86,90 @@ const Points: FC<{ ids?: string[]; t: Text }> = ({ ids = [], t }) => (
 );
 
 /**
- * "€1,99 If money is tight · €3,99 Most fair (preselected) · … · Your own amount": each price with
- * its note, the one chosen at first, and the last, with no price, the reader's own amount.
+ * Body Confidence at its one price, by its own page's checkout (Mark, 21 Dec 2026, M1): one press
+ * opens one, and a checkout that can't open says why here.
  */
-/**
- * A guide (compact guide box, 15 Dec 2026). Body Confidence sells at its one price, straight to
- * its checkout (M1). Novelty and Play isn't written yet: coming soon, with a "notify me" (M2).
- */
+const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
+  const { start, state } = useGuideCheckout({
+    guide: BODY_CONFIDENCE_GUIDE,
+    priceCents: GUIDE_PRICE_CENTS,
+  });
+  const opening = state.status === "redirecting";
+  return (
+    <>
+      <p className="mt-1 font-serif text-[22px] font-semibold leading-7 text-[#161021]">
+        {GUIDE_PRICE}
+      </p>
+      <button
+        type="button"
+        disabled={opening}
+        aria-busy={opening || undefined}
+        onClick={() => {
+          void act({ kind: "guide", guide: "BC", price: GUIDE_PRICE });
+          void start("card", "libido-report");
+        }}
+        className={BUTTON}
+      >
+        {t(ids.button).replace("{price}", GUIDE_PRICE).trim()}
+      </button>
+      <p role="status" className="sr-only">
+        {opening ? UNLOCK_COPY.checkout.starting : ""}
+      </p>
+      {state.status === "error" && (
+        <p role="alert" className="text-center text-[13px] leading-[19px] text-[#b42318]">
+          {state.message}
+        </p>
+      )}
+      <p className="text-center text-[12px] leading-[17px] text-[#6b6678]">{t(ids.foot)}</p>
+    </>
+  );
+};
+
+/** Novelty and Play isn't written yet: coming soon, with a "notify me" (M2). */
+const NotifyGuide: FC<{ act: Act }> = ({ act }) => {
+  const { on, failed, set } = useSavedSwitch((next) => act({ kind: "soon", key: "NP", on: next }));
+  return (
+    <>
+      <button
+        type="button"
+        aria-pressed={on}
+        onClick={() => void set(!on)}
+        className={`${BUTTON} mt-1`}
+      >
+        {on && (
+          <Svg size={14} stroke="#fff" width={3}>
+            {TICK}
+          </Svg>
+        )}
+        {NOTIFY}
+      </button>
+      {on && (
+        <p role="status" className="text-center text-[13px] leading-[19px] text-[#3f3a4d]">
+          {NOTIFIED}
+        </p>
+      )}
+      {failed && <NotSaved />}
+    </>
+  );
+};
+
+/** A guide (compact guide box, 15 Dec 2026): one that sells, one that is coming. */
 const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; act: Act }> = ({
   guide,
   ids,
   t,
   act,
-}) => {
-  const [notified, setNotified] = useState(false);
-  const soon = guide === "NP";
-  return (
-    <div className={CARD}>
-      <span className="self-start rounded-full bg-[#f3ecff] px-2.5 py-1 text-[10px] font-extrabold uppercase leading-[14px] tracking-[1.2px] text-[#6b5b95]">
-        {soon ? COMING_SOON : t(ids.badge)}
-      </span>
-      <h2 className={`${HEAD} text-[20px]`}>{t(ids.head)}</h2>
-      <p className={TEXT}>{t(ids.text)}</p>
-      <Points ids={ids.points} t={t} />
-      {soon ? (
-        <>
-          <button
-            type="button"
-            aria-pressed={notified}
-            onClick={() => {
-              act({ kind: "soon", key: "NP", on: !notified });
-              setNotified(!notified);
-            }}
-            className={`${BUTTON} mt-1`}
-          >
-            {notified && (
-              <Svg size={14} stroke="#fff" width={3}>
-                {TICK}
-              </Svg>
-            )}
-            {NOTIFY}
-          </button>
-          {notified && (
-            <p role="status" className="text-center text-[13px] leading-[19px] text-[#3f3a4d]">
-              {NOTIFIED}
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          <p className="mt-1 font-serif text-[22px] font-semibold leading-7 text-[#161021]">
-            {GUIDE_PRICE}
-          </p>
-          <button
-            type="button"
-            onClick={() => act({ kind: "guide", guide, price: GUIDE_PRICE })}
-            className={BUTTON}
-          >
-            {t(ids.button).replace("{price}", GUIDE_PRICE).trim()}
-          </button>
-          <p className="text-center text-[12px] leading-[17px] text-[#6b6678]">{t(ids.foot)}</p>
-        </>
-      )}
-    </div>
-  );
-};
+}) => (
+  <div className={CARD}>
+    <span className="self-start rounded-full bg-[#f3ecff] px-2.5 py-1 text-[10px] font-extrabold uppercase leading-[14px] tracking-[1.2px] text-[#6b5b95]">
+      {guide === "NP" ? COMING_SOON : t(ids.badge)}
+    </span>
+    <h2 className={`${HEAD} text-[20px]`}>{t(ids.head)}</h2>
+    <p className={TEXT}>{t(ids.text)}</p>
+    <Points ids={ids.points} t={t} />
+    {guide === "NP" ? <NotifyGuide act={act} /> : <BuyGuide ids={ids} t={t} act={act} />}
+  </div>
+);
 
 /** Mira's mark (Mark's next step board): a ring of dots, largest midway, in the brand gradient. */
 const MIRA_DOTS: [number, number, number][] = [];
@@ -226,11 +249,8 @@ const SoonCard: FC<{ which: "A" | "B"; ids: CardIds; t: Text; act: Act }> = ({
   t,
   act,
 }) => {
-  const [on, setOn] = useState(false);
-  const toggle = () => {
-    act({ kind: "soon", key: which, on: !on });
-    setOn(!on);
-  };
+  const { on, failed, set } = useSavedSwitch((next) => act({ kind: "soon", key: which, on: next }));
+  const toggle = () => void set(!on);
   if (which === "A")
     return (
       <div className={CARD}>
@@ -259,6 +279,7 @@ const SoonCard: FC<{ which: "A" | "B"; ids: CardIds; t: Text; act: Act }> = ({
           )}
           {t(ids.button)}
         </button>
+        {failed && <NotSaved />}
       </div>
     );
   // "Stress & Burnout guide · Coming soon · title · subtitle · what's in it": the cover's lines.
@@ -309,6 +330,7 @@ const SoonCard: FC<{ which: "A" | "B"; ids: CardIds; t: Text; act: Act }> = ({
             </Svg>
           </span>
         </label>
+        {failed && <NotSaved />}
       </div>
     </div>
   );
@@ -326,7 +348,7 @@ const ExploreCard: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) =
       <h2 className={HEAD}>{t(ids.head)}</h2>
     </div>
     <p className={TEXT}>{t(ids.text)}</p>
-    <button type="button" onClick={() => act({ kind: "explore" })} className={BUTTON}>
+    <button type="button" onClick={() => void act({ kind: "explore" })} className={BUTTON}>
       {t(ids.button)}
     </button>
   </div>
@@ -341,11 +363,7 @@ const Card: FC<{ card: NextStepCard; t: Text; act: Act }> = ({ card, t, act }) =
 
 /**
  * Story 14 (boards Report-Mia-14, Daniel-15, Clara-14): up to three cards, as gen.py picks them
- * (nextStepCards.ts). Every word is a C14 row of the Text Library.
- *
- * No card's button has a backend yet (buying a guide, hearing when the therapist matching or the
- * stress guide opens, exploring the other tests): each calls `onAction`, a no-op until the page
- * passes one.
+ * (nextStepCards.ts). Every word is a C14 row of the Text Library, but for the few named above.
  */
 const NextStep: FC<ScreenProps & { onAction?: Act }> = ({ payload, onAction = nextStepAction }) => {
   const t: Text = (id) => (id ? s(payload, id) : "");

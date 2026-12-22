@@ -17,10 +17,20 @@ import type { LibidoReportPayload, ScreenKey } from "@features/libido-blueprint/
 
 import { testPayload, type TestPerson } from "./reportFixture";
 
-vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
+vi.mock("@features/analytics/client", () => ({
+  track: vi.fn(),
+  getGaMeasurementContext: () => ({ clientId: "1.2", sessionId: "3", consent: true }),
+}));
+vi.mock("@shared/http/csrf-client", () => ({ getCsrfToken: () => "csrf" }));
+const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+beforeEach(() => {
+  fetchMock.mockReset().mockImplementation(async () => new Response("{}"));
+  vi.stubGlobal("fetch", fetchMock);
+});
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.location.hash = "";
 });
 
@@ -99,11 +109,12 @@ describe("Your next step (14)", () => {
     await user.click(notify);
     expect(notify).toHaveAttribute("aria-pressed", "true");
     expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "NP", on: true });
-    expect(screen.getByRole("status")).toHaveTextContent("We’ll email you the day it’s ready.");
+    const thanks = /We’ll email you the day it’s ready\./;
+    expect(screen.getByText(thanks)).toHaveAttribute("role", "status");
     // A second press takes it back, as the therapist's button does.
     await user.click(notify);
     expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "NP", on: false });
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText(thanks)).not.toBeInTheDocument();
   });
 
   it("Lena: the therapist and the stress guide, through onAction", async () => {
@@ -154,6 +165,66 @@ describe("Your next step (14)", () => {
     expect(onAction).toHaveBeenLastCalledWith({ kind: "explore" });
   });
 
+  it("a notify me that couldn't be saved is taken back, and says so", async () => {
+    const user = userEvent.setup();
+    for (const [person, role, name] of [
+      ["Mia", "button", "Notify me when it’s ready"],
+      ["Lena", "button", "C14-SOON-A-BTN"],
+      ["Lena", "checkbox", "C14-SOON-B-BTN"],
+    ] as const) {
+      const onAction = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+      render(<NextStep {...props(payloadOf(person), "next_step")} onAction={onAction} />);
+      const notify = screen.getByRole(role, { name });
+      const isOn = () =>
+        role === "checkbox"
+          ? (notify as HTMLInputElement).checked
+          : notify.getAttribute("aria-pressed") === "true";
+      await user.click(notify);
+      expect(await screen.findByRole("alert")).toHaveTextContent("That didn’t save.");
+      expect(isOn()).toBe(false);
+      expect(screen.queryByText(/We’ll email you/)).not.toBeInTheDocument();
+      // The next press saves it, and the line goes.
+      await user.click(notify);
+      expect(isOn()).toBe(true);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it("the guide's button opens the guide's own checkout: one per press, and it says when it can't", async () => {
+    const user = userEvent.setup();
+    let answer = (_: Response) => {};
+    fetchMock.mockImplementation((url) =>
+      url === "/api/stripe/guide"
+        ? new Promise<Response>((done) => (answer = done))
+        : Promise.resolve(new Response("{}"))
+    );
+    render(<NextStep {...props(payloadOf("Mia"), "next_step")} onAction={vi.fn()} />);
+    const buy = screen.getByRole("button", { name: "C14-GUIDE-BTN" });
+    await user.click(buy);
+    await user.click(buy);
+    const checkouts = fetchMock.mock.calls.filter(([url]) => url === "/api/stripe/guide");
+    expect(checkouts).toHaveLength(1);
+    expect(JSON.parse(String(checkouts[0]![1]!.body))).toMatchObject({
+      guide: "body_confidence",
+      displayedPriceCents: 399,
+      gaClientId: "1.2",
+    });
+    // The guide's events count the press as this report's.
+    const counted = fetchMock.mock.calls.find(([url]) => url === "/api/mira/event");
+    expect(JSON.parse(String(counted![1]!.body))).toEqual({
+      type: "guide",
+      name: "buy_click",
+      detail: "libido-report",
+    });
+    expect(buy).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Opening secure checkout…");
+
+    answer(new Response("{}", { status: 503 }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Please try again.");
+    expect(buy).toBeEnabled();
+  });
+
   it("in the stories, a card's button does not turn the page", async () => {
     const user = userEvent.setup();
     render(<LibidoReportStories payload={payloadOf("Mia")} />);
@@ -202,6 +273,29 @@ describe("Track your change (15)", () => {
     expect(remind).toHaveTextContent("remind me");
     await user.click(within(group).getByRole("radio", { name: "much later" }));
     expect(screen.getByText("retake on 18 June 2027")).toBeInTheDocument();
+  });
+
+  it("a reminder that couldn't be saved, or taken off, stays as it was and says so", async () => {
+    const user = userEvent.setup();
+    const onRemind = vi.fn().mockResolvedValueOnce(false);
+    render(<Track {...props(payloadOf("Mia", rows), "track")} onRemind={onRemind} />);
+    const remind = screen.getByRole("button", { name: "remind me" });
+    await user.click(remind);
+    expect(await screen.findByRole("alert")).toHaveTextContent("That didn’t save.");
+    expect(remind).toHaveTextContent("remind me");
+    expect(remind).toHaveAttribute("aria-pressed", "false");
+
+    onRemind.mockResolvedValueOnce(true);
+    await user.click(remind);
+    expect(remind).toHaveTextContent("set for 15 January 2027");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // Another time, but the first reminder couldn't be taken off: it still stands, on its own day.
+    onRemind.mockResolvedValueOnce(false);
+    await user.click(screen.getByRole("radio", { name: "later" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(remind).toHaveTextContent("set for 15 January 2027");
+    expect(screen.getByRole("radio", { name: "soon" })).toBeChecked();
   });
 
   it("counts the studies under the sources' title, and says nothing without them", () => {

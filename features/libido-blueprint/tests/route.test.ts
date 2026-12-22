@@ -16,12 +16,13 @@ vi.mock("@shared/observability/logger", () => ({
 vi.mock("@features/admin/server/supabase", () => ({ supabaseFetch: vi.fn() }));
 vi.mock("@shared/observability/slack", () => ({
   notifySlack: vi.fn().mockResolvedValue(undefined),
-  escapeSlack: (s: string) => s.replace(/[<>&]/g, ""),
 }));
+vi.mock("@shared/observability/slack-bot", () => ({ postJourneyMessage: vi.fn() }));
 
 import { createHash } from "node:crypto";
 
 import { notifySlack } from "@shared/observability/slack";
+import { postJourneyMessage } from "@shared/observability/slack-bot";
 import { POST } from "@/app/api/libido-blueprint/route";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { DESIRE_SHEET_COPY_VERSION } from "@features/survey/surveySheetsCopy";
@@ -218,19 +219,34 @@ describe("POST /api/libido-blueprint", () => {
   });
 
   it("posts one Slack line per tick, with the address to send the code to (Mark, 21 Dec, M3)", async () => {
-    vi.mocked(notifySlack).mockClear();
-    await post({ answers: MIA, consent: true, consentAt: consentAt(), stateOfDesire: true });
-    await vi.waitFor(() => expect(notifySlack).toHaveBeenCalledTimes(1));
-    const line = vi.mocked(notifySlack).mock.calls[0]![0];
-    expect(line).toMatchObject({ channel: "survey", kind: "libido_state_of_desire" });
-    expect(line.text).toContain("State of Desire");
-    expect(line.text).toContain("mia@example.com");
-
-    // No tick, no line.
-    vi.mocked(notifySlack).mockClear();
-    await post({ answers: MIA, consent: true, consentAt: consentAt() });
+    const ticked = { answers: MIA, consent: true, consentAt: consentAt(), stateOfDesire: true };
+    // By the journey bot, as the main survey's own message: it's what posts to #incoming-surveys.
+    vi.mocked(postJourneyMessage).mockResolvedValueOnce({ channel: "C1", ts: "1.1" });
+    await post(ticked);
+    await vi.waitFor(() => expect(postJourneyMessage).toHaveBeenCalledTimes(1));
+    const line = vi.mocked(postJourneyMessage).mock.calls[0]![0];
+    expect(JSON.stringify(line.blocks)).toContain("mia@example.com");
+    // A lock screen and a failed post's record show the text: it names the survey, not the address.
+    // Its id also keeps two people's lines apart, or the webhook drops the second as a repeat.
+    expect(line.text).toBe("Libido Blueprint · State of Desire ticked, survey r1");
     await new Promise((r) => setTimeout(r, 20));
     expect(notifySlack).not.toHaveBeenCalled();
+
+    // No bot, or Slack refused it: the same line by the survey webhook.
+    vi.mocked(postJourneyMessage).mockResolvedValueOnce(null);
+    await post(ticked);
+    await vi.waitFor(() => expect(notifySlack).toHaveBeenCalledTimes(1));
+    expect(notifySlack).toHaveBeenCalledWith({
+      channel: "survey",
+      kind: "libido_state_of_desire",
+      ...line,
+    });
+
+    // No tick, no line.
+    vi.mocked(postJourneyMessage).mockClear();
+    await post({ answers: MIA, consent: true, consentAt: consentAt() });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(postJourneyMessage).not.toHaveBeenCalled();
   });
 
   it("ties a retake to the earlier report of the same email", async () => {

@@ -37,7 +37,9 @@ import { scheduleAfterResponse } from "@shared/http/after-response";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
-import { escapeSlack, notifySlack } from "@shared/observability/slack";
+import { notifySlack } from "@shared/observability/slack";
+import { codeSpan, section } from "@shared/observability/slack-blocks";
+import { postJourneyMessage } from "@shared/observability/slack-bot";
 
 export const dynamic = "force-dynamic";
 
@@ -117,15 +119,22 @@ export async function POST(request: Request) {
     });
     const reportPath = `/libido-blueprint/report/${token}`;
     // State of Desire (Mark, 21 Dec 2026, M3): he sends the 5€ code by hand, so each tick posts one
-    // line where the main survey's ticks show, with the address to send it to.
+    // line where the main survey's ticks show, with the address to send it to. The journey bot posts
+    // it, as it does the main survey's own message; the webhook only where the bot can't.
     if (parsed.data.stateOfDesire === true) {
-      scheduleAfterResponse("libido-blueprint-state-of-desire", () =>
-        notifySlack({
-          channel: "survey",
-          kind: "libido_state_of_desire",
-          text: `:gift: Libido Blueprint · State of Desire ticked: send the 5€ code to ${escapeSlack(contact.email.toLowerCase())}`,
-        })
-      );
+      const line = {
+        // A lock screen and a failed post's record show this: the survey, never the address.
+        text: `Libido Blueprint · State of Desire ticked, survey ${id.slice(0, 8)}`,
+        blocks: [
+          section(
+            `:gift: Libido Blueprint · State of Desire ticked: send the 5€ code to ${codeSpan(contact.email.toLowerCase())}`
+          ),
+        ],
+      };
+      scheduleAfterResponse("libido-blueprint-state-of-desire", async () => {
+        if (!(await postJourneyMessage(line)))
+          await notifySlack({ channel: "survey", kind: "libido_state_of_desire", ...line });
+      });
     }
     // The link by email, once the reader has their answer (off unless LIBIDO_BLUEPRINT_EMAILS).
     scheduleAfterResponse("libido-blueprint-report-ready-email", async () => {
