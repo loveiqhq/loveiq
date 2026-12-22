@@ -22,10 +22,12 @@ type Text = (id?: string) => string;
 
 /** One price everywhere, the guide's own (Mark, 21 Dec 2026, M1): the report shows what its page asks. */
 const GUIDE_PRICE = `€${(GUIDE_PRICE_CENTS / 100).toFixed(2)}`;
-/** Our words, not the Text Library's: the library has no rows for a guide that isn't ready (M2). */
+/** Our words, not the Text Library's: the library has no rows for what isn't ready yet (M2). */
 const COMING_SOON = "Coming soon";
 const NOTIFY = "Notify me when it’s ready";
 const NOTIFIED = "Thanks. This guide is still being written. We’ll email you the day it’s ready.";
+const NO_MATCH_YET =
+  "Thanks. We can’t match you with a therapist just yet. We’ll email you the day we can.";
 /** Answers false when a "notify me" couldn't be stored. */
 type Act = (a: NextStepAction) => void | Promise<boolean>;
 /** Whether we hold this coming-soon card's request. */
@@ -127,10 +129,16 @@ const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
   );
 };
 
-/** Novelty and Play isn't written yet: coming soon, with a "notify me" (M2). */
-const NotifyGuide: FC<{ held: Held; act: Act }> = ({ held, act }) => {
-  const { on, failed, set } = useSavedSwitch(held("NP"), (next) =>
-    act({ kind: "soon", key: "NP", on: next })
+/** What isn't ready yet, Novelty and Play (M2) or the therapists: a press keeps the wish and says so. */
+const NotifyButton: FC<{
+  which: "NP" | "A";
+  label: string;
+  thanks: string;
+  held: Held;
+  act: Act;
+}> = ({ which, label, thanks, held, act }) => {
+  const { on, failed, set } = useSavedSwitch(held(which), (next) =>
+    act({ kind: "soon", key: which, on: next })
   );
   return (
     <>
@@ -145,11 +153,11 @@ const NotifyGuide: FC<{ held: Held; act: Act }> = ({ held, act }) => {
             {TICK}
           </Svg>
         )}
-        {NOTIFY}
+        {label}
       </button>
       {on && (
         <p role="status" className="text-center text-[13px] leading-[19px] text-[#3f3a4d]">
-          {NOTIFIED}
+          {thanks}
         </p>
       )}
       {failed && <NotSaved />}
@@ -173,7 +181,7 @@ const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; held: Held; act
     <p className={TEXT}>{t(ids.text)}</p>
     <Points ids={ids.points} t={t} />
     {guide === "NP" ? (
-      <NotifyGuide held={held} act={act} />
+      <NotifyButton which="NP" label={NOTIFY} thanks={NOTIFIED} held={held} act={act} />
     ) : (
       <BuyGuide ids={ids} t={t} act={act} />
     )}
@@ -251,49 +259,37 @@ const FACES = [
   ["/libido-blueprint/therapist-3.webp", "-ml-3 z-[1]"],
 ] as const;
 
-/** Coming soon: A the therapist (a button), B the stress guide (its cover and a "notify me" tick). */
-const SoonCard: FC<{ which: "A" | "B"; ids: CardIds; t: Text; held: Held; act: Act }> = ({
-  which,
-  ids,
-  t,
-  held,
-  act,
-}) => {
-  const { on, failed, set } = useSavedSwitch(held(which), (next) =>
-    act({ kind: "soon", key: which, on: next })
-  );
-  const toggle = () => void set(!on);
-  if (which === "A")
-    return (
-      <div className={CARD}>
-        <div className="flex items-center gap-3">
-          <div aria-hidden className="flex flex-none items-center">
-            {FACES.map(([src, place]) => (
-              <Image
-                key={src}
-                src={src}
-                alt=""
-                width={44}
-                height={44}
-                unoptimized
-                className={`relative h-11 w-11 rounded-full border-2 border-white object-cover shadow-[0_0_0_1px_#e6e3eb,0_6px_14px_-6px_rgba(60,30,110,0.35)] ${place}`}
-              />
-            ))}
-          </div>
-          <h2 className={HEAD}>{t(ids.head)}</h2>
-        </div>
-        <p className={TEXT}>{t(ids.text)}</p>
-        <button type="button" aria-pressed={on} onClick={toggle} className={BUTTON}>
-          {on && (
-            <Svg size={14} stroke="#fff" width={3}>
-              {TICK}
-            </Svg>
-          )}
-          {t(ids.button)}
-        </button>
-        {failed && <NotSaved />}
+type SoonProps = { ids: CardIds; t: Text; held: Held; act: Act };
+
+/** Coming soon, A: the therapist. */
+const TherapistCard: FC<SoonProps> = ({ ids, t, held, act }) => (
+  <div className={CARD}>
+    <div className="flex items-center gap-3">
+      <div aria-hidden className="flex flex-none items-center">
+        {FACES.map(([src, place]) => (
+          <Image
+            key={src}
+            src={src}
+            alt=""
+            width={44}
+            height={44}
+            unoptimized
+            className={`relative h-11 w-11 rounded-full border-2 border-white object-cover shadow-[0_0_0_1px_#e6e3eb,0_6px_14px_-6px_rgba(60,30,110,0.35)] ${place}`}
+          />
+        ))}
       </div>
-    );
+      <h2 className={HEAD}>{t(ids.head)}</h2>
+    </div>
+    <p className={TEXT}>{t(ids.text)}</p>
+    <NotifyButton which="A" label={t(ids.button)} thanks={NO_MATCH_YET} held={held} act={act} />
+  </div>
+);
+
+/** Coming soon, B: the stress guide, its cover and a "notify me" tick. */
+const StressCard: FC<SoonProps> = ({ ids, t, held, act }) => {
+  const { on, failed, set } = useSavedSwitch(held("B"), (next) =>
+    act({ kind: "soon", key: "B", on: next })
+  );
   // "Stress & Burnout guide · Coming soon · title · subtitle · what's in it": the cover's lines.
   const [series, soon, title, subtitle, ...inside] = t(ids.cover).split(" · ");
   return (
@@ -326,7 +322,12 @@ const SoonCard: FC<{ which: "A" | "B"; ids: CardIds; t: Text; held: Held; act: A
           <Md as="p" text={t(ids.pitch)} className="text-[13px] leading-[19px] text-[#4a4558]" />
         </div>
         <label className="flex min-h-11 cursor-pointer items-center gap-2.5 border-t border-[#efedf2] pt-3">
-          <input type="checkbox" checked={on} onChange={toggle} className="peer sr-only" />
+          <input
+            type="checkbox"
+            checked={on}
+            onChange={() => void set(!on)}
+            className="peer sr-only"
+          />
           <span
             aria-hidden
             className="flex h-5 w-5 flex-none items-center justify-center rounded-md border-[1.5px] border-[#6b5b95] bg-white text-transparent peer-checked:bg-[#6b5b95] peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-[#795fc8] peer-focus-visible:ring-offset-2"
@@ -375,8 +376,10 @@ const Card: FC<{ card: NextStepCard; t: Text; held: Held; act: Act }> = ({
   if (card.kind === "guide")
     return <GuideCard guide={card.key} ids={card.ids} t={t} held={held} act={act} />;
   if (card.kind === "mira") return <MiraCard ids={card.ids} t={t} />;
-  if (card.kind === "soon")
-    return <SoonCard which={card.key} ids={card.ids} t={t} held={held} act={act} />;
+  if (card.kind === "soon") {
+    const Soon = card.key === "A" ? TherapistCard : StressCard;
+    return <Soon ids={card.ids} t={t} held={held} act={act} />;
+  }
   return <ExploreCard ids={card.ids} t={t} act={act} />;
 };
 

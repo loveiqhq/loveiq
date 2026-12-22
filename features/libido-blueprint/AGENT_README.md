@@ -79,7 +79,9 @@ before building on any core file.
   (`ui/report/savedSwitch.tsx`): the page never promises an email we don't hold. What was stored
   stays on when the reader turns the page or comes back another day (the payload's `requests`; a
   reminder keeps its own day). `/api/cron/libido-reminders` (daily) emails each reminder once, on its
-  day (`sent_at`). Nothing sends the "notify me" emails yet: they wait for the guide or the therapists.
+  day (`sent_at`). Nothing sends the "notify me" emails yet: they wait for the guide or the therapists,
+  and a press on either says so. Open for Mark: the reasons' product rows and the therapist card
+  promise a match, and nobody does the matching yet (AP only counts the presses).
 - Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen and consent time), for
   7 days after consent; Start over and a sent survey clear it. Continue asks for consent again and
   the State of Desire tick isn't kept: on a shared device the next person gave neither.
