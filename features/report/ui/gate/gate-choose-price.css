@@ -155,8 +155,9 @@
   opacity: 1;
 }
 
-/* The board's caret, while the tile is free and its field empty: it says the box takes typing.
- * It blinks as a caret does, and holds still with "reduce motion". */
+/* The board's caret, while the box is empty, picked or not (Marcus, 21 Dec 2026: it went as the
+ * tile was picked, so nothing said to type): it says the box takes typing. It blinks as a caret
+ * does, and holds still with "reduce motion". */
 .iug-choose__caret {
   flex: none;
   width: 2px;
@@ -182,6 +183,12 @@
   .iug-choose__caret {
     animation: none;
   }
+}
+
+/* While it stands in the box, the browser's own caret is hidden: one caret blinks, where the
+ * typing goes. The first key takes the board's away, and the browser's shows after the amount. */
+.iug-choose__caret + .iug-choose__input {
+  caret-color: transparent;
 }
 
 .iug-choose__input {
