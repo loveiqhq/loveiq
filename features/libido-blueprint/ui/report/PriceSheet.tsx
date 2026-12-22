@@ -163,8 +163,8 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
   const amountRef = useRef<HTMLInputElement | null>(null);
   const [choice, setChoice] = useState<Choice>({ option: LIBIDO_DEFAULT_OPTION, amountText: "" });
   const [state, setState] = useState<CheckoutState>(IDLE);
-  // The guard a second press reads before React has drawn the first.
-  const inFlight = useRef(false);
+  // The press waiting for its answer: the guard a second one reads before React has drawn the first.
+  const inFlight = useRef<AbortController | null>(null);
   const openedAt = useRef(0);
   // Arrows through the group stay in it; only a tap on the own amount's words moves into its field.
   const viaKeys = useRef(false);
@@ -179,7 +179,7 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
   useEffect(() => {
     const onPageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      inFlight.current = false;
+      inFlight.current = null;
       setState(IDLE);
     };
     window.addEventListener("pageshow", onPageShow);
@@ -196,7 +196,15 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
   const busy = state.status === "redirecting";
   const own = GATE_CHOOSE_COPY.card;
 
+  /** Another price, or a closed sheet, ends the last press: its error goes, its wait is called off. */
+  const settle = () => {
+    inFlight.current?.abort();
+    inFlight.current = null;
+    setState(IDLE);
+  };
+
   const pick = (option: ChoosePriceOption) => {
+    settle();
     setChoice((c) => ({ ...c, option }));
     const tile = LIBIDO_MENU.find((t) => t.option === option);
     track("libido_price_picked", {
@@ -207,6 +215,7 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
 
   const close = (via: SheetDismissVia | "close") => {
     track("libido_price_sheet_closed", { via, price_option: choice.option });
+    settle();
     onClose();
   };
 
@@ -224,7 +233,7 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
     const token = path?.slice(path.lastIndexOf("/") + 1);
     const picked = { price_option: choice.option, amount_cents: cents };
     const fail = (message: string, reason: string, status?: number) => {
-      inFlight.current = false;
+      inFlight.current = null;
       setState({ status: "error", message });
       track("libido_checkout_failed", {
         place: "sheet",
@@ -235,7 +244,8 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
     };
     if (!path || !token) return fail(PRICE_SHEET_COPY.errors.missing, "no_report");
 
-    inFlight.current = true;
+    const controller = new AbortController();
+    inFlight.current = controller;
     setState({ status: "redirecting", message: null });
     const value = cents / 100;
     track("begin_checkout", {
@@ -248,7 +258,6 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
     });
     keepReturn(path, hash);
 
-    const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), CHECKOUT_TIMEOUT_MS);
     try {
       const ga = getGaMeasurementContext();
@@ -268,6 +277,7 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
         }),
       });
       const body = (await response.json().catch(() => null)) as unknown;
+      if (inFlight.current !== controller) return; // called off meanwhile
       const answer =
         body && typeof body === "object" && "state" in body
           ? (body as LibidoCheckoutResponse)
@@ -294,6 +304,7 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
       }
       window.location.assign(answer.url);
     } catch {
+      if (inFlight.current !== controller) return;
       fail(
         PRICE_SHEET_COPY.errors.unreachable,
         controller.signal.aborted ? "timeout" : "unreachable"
@@ -406,7 +417,10 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
               onFocus={() => {
                 if (!custom) pick("custom");
               }}
-              onChange={(event) => setChoice({ option: "custom", amountText: event.target.value })}
+              onChange={(event) => {
+                settle();
+                setChoice({ option: "custom", amountText: event.target.value });
+              }}
               onBlur={() => {
                 if (!typed) return;
                 track("libido_price_custom_amount", {

@@ -218,6 +218,60 @@ describe("the price sheet", () => {
     );
   });
 
+  it("a failed press is forgotten once the reader picks, types or closes: it was the last try's", async () => {
+    fetchMock.mockImplementation(() => json({ error: "Please try again later." }, 429));
+    const user = await openSheet();
+    const fail = async () => {
+      await user.click(cta());
+      await flush();
+      expect(screen.getByRole("alert")).toHaveTextContent(PRICE_SHEET_COPY.errors.tooMany);
+    };
+    await fail();
+    await user.click(screen.getByText("Support our research"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await fail();
+    await user.type(screen.getByRole("textbox"), "1000");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/Your own amount can be from/)).toBeInTheDocument();
+
+    await user.click(screen.getByText("Most fair"));
+    await fail();
+    await user.keyboard("{Escape}");
+    await flush();
+    await user.click(screen.getByRole("button", { name: "C06-BUTTON" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("another pick, or closing, calls off a press still waiting: no checkout at a price they left", async () => {
+    let answer = (_: Response) => {};
+    fetchMock.mockImplementation(() => new Promise<Response>((done) => (answer = done)));
+    const stripe = async () => {
+      answer(await json({ state: "redirect", url: "https://checkout.stripe.com/c/pay/cs_test_1" }));
+      await flush();
+    };
+    const user = await openSheet();
+    await user.click(cta());
+    expect(screen.getByRole("button", { name: "Unlock for €6.99" })).toBeDisabled();
+    await user.click(screen.getByText("If the money is tight"));
+    expect(screen.getByRole("button", { name: "Unlock for €3.99" })).toBeEnabled();
+    await stripe();
+
+    await user.click(cta());
+    await user.keyboard("{Escape}");
+    await stripe();
+    expect(assign).not.toHaveBeenCalled();
+    // Called off by the reader, so nothing failed.
+    expect(tracked("libido_checkout_failed")).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "C06-BUTTON" }));
+    clock.now += 1_000;
+    await user.click(screen.getByRole("button", { name: "Unlock for €3.99" }));
+    await stripe();
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
   it("never sends or redirects from a page that isn't a report's own path", async () => {
     fetchMock.mockReturnValue(json({ state: "paid" }));
     for (const href of [
