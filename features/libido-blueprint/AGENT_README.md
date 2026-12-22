@@ -28,9 +28,12 @@ before building on any core file.
   country's line are shown. `app/api/libido-blueprint/follow-up/route.ts` serves it.
 - `ui/LibidoBlueprintSurvey.tsx` — the screens. The questions wear the main survey's design, built from
   its own parts in `features/survey/ui` (consent screen, card, answer buttons, ring scale, progress,
-  guidance rows, Previous / Next, Auto-advance), as the team agreed on 4 Dec 2026. `ui/LibidoSheets.tsx`
-  holds the short screens (research fact after B1.2, expert quote before C.4, the report map
-  before the details screen). `ui/LibidoDetails.tsx` is the details screen, the survey's last.
+  guidance rows, Previous / Next, Auto-advance), as the team agreed on 4 Dec 2026. Start opens Mark's
+  short guide, the main survey's own cards, before the consent (Skip intro goes straight there).
+  `ui/LibidoSheets.tsx` holds the short screens: LoveIQ's reviews after the relationship question
+  (only where Trustpilot is on with its numbers set), research fact after B1.2, expert quote before
+  C.4, State of Desire after C.7, the report map before the details screen. `ui/LibidoDetails.tsx` is
+  the details screen, the survey's last.
 - `app/api/libido-blueprint/route.ts` — the submit: off unless `LIBIDO_BLUEPRINT_ENABLED=true`, scores on the
   server, keeps the details apart (`libido_blueprint_contact`), ties a retake to the same email's
   earlier report, and answers with the private report link (only its token's sha256 is stored).
@@ -62,10 +65,14 @@ before building on any core file.
   without anything that identifies the person, may be used for research and published statistics
   (`CONSENT_VERSION` libido-consent-2026-12-17).
   Mark checks those words against the privacy policy update on the canvas, which must be live first.
-- Not built yet: the review short screen (its Trustpilot words are still placeholders) and the intro
-  wizard (not designed; the official instructions stay in the survey until it has a place). Open
-  questions for Mark and Sanjin, each with what the build does until answered, are in the doc
-  "Libido Blueprint: questions for Mark and Sanjin" (19 Dec 2026).
+- Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
+  Confidence card, straight to the guide's checkout; M2 Novelty & Play is "Coming soon" with a notify
+  me, no price asked; M3 each State of Desire tick posts one line with the address in the survey
+  channel, so he can send the 5€ code; M4 the reviews; M5 the guide; M8 the board's three faces on the
+  therapist card, which are AI-made and named as nobody. Sanjin on 19 Dec 2026, S1: another gender is
+  compared with the average of women and men, and the texts say "other people".
+- Still open: Sanjin's S2 to S8 (report texts) and M6 (the components he is looking for). Until then the
+  build does what the doc "Libido Blueprint: questions for Mark and Sanjin" says for each.
 - Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen and consent time), for
   7 days after consent; Start over and a sent survey clear it. Continue asks for consent again and
   the State of Desire tick isn't kept: on a shared device the next person gave neither.

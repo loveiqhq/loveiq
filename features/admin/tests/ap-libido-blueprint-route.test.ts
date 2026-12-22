@@ -63,7 +63,7 @@ describe("GET /api/admin/ap/libido-blueprint", () => {
       expect(p).toContain("lt.2026-12-14T23%3A00%3A00.000Z");
     }
     const body = (await res.json()) as { tiles: unknown[]; compare: { from: string } | null };
-    expect(body.tiles).toHaveLength(9);
+    expect(body.tiles).toHaveLength(10);
     expect(body.compare).toMatchObject({ from: "2026-12-01" });
   });
 

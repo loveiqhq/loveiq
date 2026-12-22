@@ -1,9 +1,8 @@
 /**
  * POST /api/libido-blueprint/request — a reader's reminder or notify-me request from their report's
  * last pages (Track your change, Your next step), stored so the promise on screen can be kept: the
- * retake reminder with its day, the coming-soon cards, and the guide that isn't written yet with the
- * price they chose. Only on an unlocked report, found by its private link's token. Off (404) unless
- * LIBIDO_BLUEPRINT_ENABLED is "true".
+ * retake reminder with its day, and the coming-soon cards. Only on an unlocked report, found by its
+ * private link's token. Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true".
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -32,11 +31,6 @@ const schema = z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .nullish(),
-    price: z
-      .string()
-      .max(12)
-      .regex(/^€\s?\d{1,4}(?:[.,]\d{1,2})?$/)
-      .nullish(),
   })
   .strict();
 
@@ -64,7 +58,7 @@ export async function POST(request: Request) {
   }
   const parsed = schema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
-  const { token, kind, on, remindOn, price } = parsed.data;
+  const { token, kind, on, remindOn } = parsed.data;
   if (kind === "retake_reminder" && on && !laterDay(remindOn)) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
@@ -74,10 +68,7 @@ export async function POST(request: Request) {
     if (!stored) return NextResponse.json({ error: "Not found." }, { status: 404 });
     // These cards are on the paid pages: nothing is asked for before payment.
     if (!stored.unlocked_at) return NextResponse.json({ error: "Not found." }, { status: 403 });
-    await saveRequest(stored.id, kind, on, {
-      remindOn: kind === "retake_reminder" ? (remindOn ?? null) : null,
-      price: kind === "novelty_guide" ? (price ?? null) : null,
-    });
+    await saveRequest(stored.id, kind, on, kind === "retake_reminder" ? (remindOn ?? null) : null);
     return NextResponse.json({ ok: true });
   } catch (err) {
     logger.error({ err, kind }, "libido-blueprint: a report request was not saved");

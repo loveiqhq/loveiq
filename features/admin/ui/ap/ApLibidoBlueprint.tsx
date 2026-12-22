@@ -80,10 +80,9 @@ export default function ApLibidoBlueprint() {
                   id="h-requests"
                   title="Requests from the report"
                   info="libido.requests"
-                  description="What readers of the range's finished surveys asked for on the report's last pages, still on, and the price they chose for the Novelty and Play guide."
+                  description="What readers of the range's finished surveys asked for on the report's last pages, still on."
                 />
                 <DataTable table={data.requests} />
-                <DataTable table={data.novelty} />
               </Card>
             </>
           )}

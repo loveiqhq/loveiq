@@ -68,7 +68,7 @@ const T_RESPONSE: FieldTable = {
 const T_CONTACT: FieldTable = {
   ...PROD(
     "libido_blueprint_contact",
-    "response_id, email, newsletter_optin",
+    "response_id, email, newsletter_optin, state_of_desire_opt_in_at",
     "The details screen of each survey. The email is read only to leave the team out, and never shown.",
     "One row per survey, kept apart from the answers."
   ),
@@ -83,7 +83,7 @@ const T_PAYMENT = PROD(
 const T_REQUEST: FieldTable = {
   ...PROD(
     "libido_blueprint_request",
-    "response_id, kind, price, cancelled_at",
+    "response_id, kind, cancelled_at",
     "The requests of the range's finished surveys that are still on (cancelled_at empty).",
     "One row per report and kind. Turning one off stamps cancelled_at; turning it on again clears it."
   ),
@@ -249,6 +249,26 @@ select count(*) filter (where c.newsletter_optin) as opted_in, count(*) as finis
     },
     related: ["libido.finished"],
   },
+  "libido.state-of-desire": {
+    label: "State of Desire ticks",
+    what: 'Of the surveys finished in the range, those that ticked "Email me a 5€ off code" on the State of Desire screen. Each tick also posts the address in the survey channel, so Mark can send the code. The line under it is their share of the finished surveys.',
+    good: "up",
+    stat: "Count",
+    per: "per finished survey",
+    formula: {
+      num: "Finished surveys of the range whose details have state_of_desire_opt_in_at",
+    },
+    caveat: `It counts the ticks, not the codes sent: those go out by hand. ${LEFT_OUT}`,
+    tables: [T_RESPONSE, T_CONTACT, T_PAYMENT],
+    query: {
+      lang: "SQL",
+      text: `${FINISHED}
+select count(*) filter (where c.state_of_desire_opt_in_at is not null) as ticked, count(*) as finished
+  from finished f
+  left join libido_blueprint_contact c on c.response_id = f.id;`,
+    },
+    related: ["libido.newsletter", "libido.finished"],
+  },
   "libido.retakes": {
     label: "Retakes",
     what: "Of the surveys finished in the range, those by someone who had taken it before with the same email: their earlier report stays next to the new one. The line under it is their share.",
@@ -291,7 +311,7 @@ select price_option,
   },
   "libido.requests": {
     label: "Requests",
-    what: "What readers of the range's finished surveys asked for on the report's last pages, still on: a reminder to retake the test, word when the stress guide or the therapist card is ready, and the Novelty and Play guide, not written yet, at the price they chose.",
+    what: "What readers of the range's finished surveys asked for on the report's last pages, still on: a reminder to retake the test, and word when the stress guide, the therapist card or the Novelty and Play guide is ready.",
     good: "up",
     stat: "Count",
     per: "per report (one of each kind)",
@@ -308,31 +328,6 @@ select q.kind, count(*) as active
  group by 1
  order by 1;`,
     },
-    related: ["libido.novelty-prices", "libido.unlocked"],
-  },
-  "libido.novelty-prices": {
-    label: "Novelty and Play guide: price chosen",
-    what: "The prices readers chose when they asked for the Novelty and Play guide, which isn't written yet: how many chose each, and the average under the table.",
-    stat: "Count",
-    per: "per request",
-    formula: {
-      num: "Active novelty_guide requests of the range's finished surveys, by the price chosen",
-    },
-    caveat: `The price is kept as the reader saw it (“€3,99”, “€12”) and read as euros and cents, so €3,99 and €3.99 are one row. The average is over the requests with a price. ${LEFT_OUT}`,
-    tables: [T_RESPONSE, T_REQUEST, T_CONTACT, T_PAYMENT],
-    query: {
-      lang: "SQL",
-      text: `${FINISHED},
-  chosen as (
-    select round(replace(regexp_replace(q.price, '[^0-9,.]', '', 'g'), ',', '.')::numeric, 2) as price_eur
-      from finished f
-      join libido_blueprint_request q on q.response_id = f.id
-     where q.kind = 'novelty_guide' and q.cancelled_at is null)
-select price_eur, count(*) as requests, (select round(avg(price_eur), 2) from chosen) as average_eur
-  from chosen
- group by 1
- order by 1;`,
-    },
-    related: ["libido.requests"],
+    related: ["libido.unlocked"],
   },
 };
