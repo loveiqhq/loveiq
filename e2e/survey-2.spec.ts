@@ -534,7 +534,7 @@ test.describe("Survey 2.0's micro-rewards", () => {
     await page.waitForTimeout(500);
     await next(page).click();
     await expect(headingOf(page, after("11001"))).toBeVisible();
-    // Closed by the tap: its 8 seconds would have said "timer".
+    // Closed by the tap: its 6 seconds would have said "timer".
     await expectKept(page, "microReward2", "11001", "keep_going");
   });
 

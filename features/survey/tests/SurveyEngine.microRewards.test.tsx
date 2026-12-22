@@ -149,13 +149,13 @@ describe("an echo question in the micro-rewards half", () => {
     shows("11002");
   });
 
-  it("holds bars for 8 seconds, the most to read (Marcus and Mark, 21 Dec)", async () => {
+  it("holds bars for 6 seconds too: 8 was too long (Fatih, 22 Dec)", async () => {
     onQuestion("11001", answerFor("11001"));
     engine();
     await opened("11001");
     fakeTimers();
     fireEvent.click(next());
-    wait(7999);
+    wait(5999);
     shows("11001");
     wait(1);
     shows(after(MICRO, "11001").qId);
@@ -460,6 +460,26 @@ describe("what the statistics show", () => {
     expect(lit()).not.toContainElement(next());
   });
 
+  it("keeps Next lit: the footer rises over the grey and greys itself, Next on top (Fatih, 22 Dec)", async () => {
+    onQuestion("11003", 6);
+    engine();
+    await opened("11003");
+    const footer = document.querySelector("[data-survey-footer]")!;
+    const scrim = () => footer.querySelector("[data-echo-footer-scrim]");
+    expect(scrim()).toBeNull();
+    expect(footer.className).toContain("z-20");
+    fireEvent.click(next());
+    expect(footer.className).toContain("z-40");
+    expect(scrim()).toHaveAttribute("aria-hidden", "true");
+    expect(scrim()!.className).toContain("z-[1]");
+    expect(scrim()!.className).toContain("pointer-events-none");
+    expect(next().className).toContain("z-[2]");
+    expect(screen.getByRole("button", { name: /previous/i }).className).not.toContain("z-[");
+    fireEvent.click(screen.getByRole("button", { name: /previous/i }));
+    expect(scrim()).toBeNull();
+    expect(footer.className).toContain("z-20");
+  });
+
   it("greys out everything but Echo B's bars and the line under them", async () => {
     onQuestion("11001", answerFor("11001"));
     engine();
@@ -525,7 +545,7 @@ describe("what the statistics show", () => {
     for (const [option, share] of Object.entries(reward.shares)) {
       expect(said).toContain(`${option}: ${share}%.`);
     }
-    expect(fill()?.style.animationDuration).toBe("8000ms");
+    expect(fill()?.style.animationDuration).toBe("6000ms");
   });
 
   it("puts 02004's shares on the words it shows, not the stored answers", async () => {

@@ -174,13 +174,13 @@ export function echoBand(value: number): EchoBand {
 }
 
 /**
- * How long the statistics show before the survey moves on by itself: 6 seconds for a card's
- * sentence, 8 for bars, which have the most to read. The boards' 4 seconds were too short (sync,
- * 21 Dec 2026: Marcus, above all on the bars); Mark then asked for "6 or 8 seconds".
+ * How long the statistics show before the survey moves on by itself: 6 seconds for both kinds.
+ * The boards' 4 seconds were too short (sync, 21 Dec 2026: Marcus); Mark asked for "6 or 8
+ * seconds", and 8 on the bars was then too long (Fatih, 22 Dec).
  */
 export const MICRO_REWARD_HOLD_MS: Readonly<Record<MicroReward["kind"], number>> = {
   card: 6000,
-  bars: 8000,
+  bars: 6000,
 };
 /** Auto-advance's wait on an echo question whose echo is still to come (P3-plan: about 1 s). */
 export const MICRO_REWARD_AUTO_ADVANCE_MS = 1000;
