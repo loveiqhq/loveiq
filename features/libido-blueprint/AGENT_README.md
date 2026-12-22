@@ -76,7 +76,9 @@ before building on any core file.
 - Still open: Sanjin's S2 to S8 (report texts) and M6 (the components he is looking for). Until then the
   build does what the doc "Libido Blueprint: questions for Mark and Sanjin" says for each.
 - A "notify me" or a retake reminder that couldn't be stored is taken back and says so
-  (`ui/report/savedSwitch.tsx`): the page never promises an email we don't hold.
+  (`ui/report/savedSwitch.tsx`): the page never promises an email we don't hold. What was stored
+  stays on when the reader turns the page or comes back another day (the payload's `requests`; a
+  reminder keeps its own day).
 - Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen and consent time), for
   7 days after consent; Start over and a sent survey clear it. Continue asks for consent again and
   the State of Desire tick isn't kept: on a shared device the next person gave neither.

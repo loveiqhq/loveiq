@@ -20,7 +20,7 @@ import {
   type LibidoReport,
   type ReportTexts,
 } from "../logic/report";
-import type { StoredAi, StoredResponse } from "./store";
+import type { HeldRequest, StoredAi, StoredResponse } from "./store";
 
 export type ScreenKey =
   | "cover"
@@ -64,6 +64,8 @@ export interface LibidoReportPayload {
   sources: SourceGroup[];
   /** How many studies and books that is, each once (C15-SOURCES-COUNT's {n}); 0 before payment. */
   sourceCount: number;
+  /** The "notify me"s and the reminder this reader has on; none before payment. */
+  requests: HeldRequest[];
 }
 
 /** Chapters whose fixed texts are free (01 cover, 02 profile, 06 paywall), then the paid ones. */
@@ -84,15 +86,18 @@ const PAID_STATICS = [
 
 export function libidoReportPayload(
   stored: Pick<StoredResponse, "answers" | "result" | "unlocked_at"> &
-    Partial<Pick<StoredResponse, "ai">>,
+    Partial<Pick<StoredResponse, "ai" | "libido_blueprint_request">>,
   texts: ReportTexts
 ): LibidoReportPayload {
-  return payloadFor(
-    engineProfile(stored.answers, stored.result),
-    stored.unlocked_at !== null,
-    texts,
-    stored.ai ?? null
-  );
+  const unlocked = stored.unlocked_at !== null;
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    ...payloadFor(engineProfile(stored.answers, stored.result), unlocked, texts, stored.ai ?? null),
+    // A reminder whose day has passed is done.
+    requests: unlocked
+      ? (stored.libido_blueprint_request ?? []).filter((r) => !r.remind_on || r.remind_on > today)
+      : [],
+  };
 }
 
 /** The payload for an engine profile: the same for a stored survey and for a test person. */
@@ -157,6 +162,7 @@ export function payloadFor(
     statics,
     sources: sources.groups,
     sourceCount: sources.count,
+    requests: [],
   };
 }
 

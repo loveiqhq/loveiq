@@ -17,8 +17,14 @@ vi.mock("@features/admin/server/supabase", () => ({ supabaseFetch: vi.fn() }));
 
 import { POST } from "@/app/api/libido-blueprint/request/route";
 import { supabaseFetch } from "@features/admin/server/supabase";
+import { scoreLibidoBlueprint } from "@features/libido-blueprint/logic/score";
+import { libidoReportPayload } from "@features/libido-blueprint/server/reportView";
+import { responseByToken } from "@features/libido-blueprint/server/store";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
+
+import { MIA } from "./mia";
+import { ID_TEXTS } from "./reportFixture";
 
 const TOKEN = "A".repeat(32);
 const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -124,5 +130,35 @@ describe("POST /api/libido-blueprint/request", () => {
   it("answers 500 when the row can't be written", async () => {
     write = new Response("nope", { status: 500 });
     expect((await post({ kind: "therapist", on: true })).status).toBe(500);
+  });
+});
+
+describe("what the reader has on comes back with their report", () => {
+  it("only what they haven't taken back is read, with its day and when they asked", async () => {
+    await responseByToken(TOKEN);
+    const url = decodeURIComponent(String(vi.mocked(supabaseFetch).mock.calls[0]![0]));
+    expect(url).toContain("libido_blueprint_request(kind,remind_on,updated_at)");
+    expect(url).toContain("&libido_blueprint_request.cancelled_at=is.null&");
+  });
+
+  it("a reminder whose day has passed is done, and nothing shows before payment", () => {
+    const row = (kind: "therapist" | "retake_reminder", remind_on: string | null) => ({
+      kind,
+      remind_on,
+      updated_at: "2026-12-18T20:00:00Z",
+    });
+    const requests = (reminder: string, unlocked_at: string | null = "2026-12-18T19:00:00Z") =>
+      libidoReportPayload(
+        {
+          answers: MIA,
+          result: scoreLibidoBlueprint(MIA),
+          unlocked_at,
+          libido_blueprint_request: [row("therapist", null), row("retake_reminder", reminder)],
+        },
+        ID_TEXTS
+      ).requests.map((r) => r.kind);
+    expect(requests(inDays(1))).toEqual(["therapist", "retake_reminder"]);
+    expect(requests(inDays(0))).toEqual(["therapist"]);
+    expect(requests(inDays(1), null)).toEqual([]);
   });
 });
