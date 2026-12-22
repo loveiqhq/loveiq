@@ -64,7 +64,10 @@ before building on any core file.
 - The consent names mood, worry and stress next to sex life, and a line under the ticks says answers,
   without anything that identifies the person, may be used for research and published statistics
   (`CONSENT_VERSION` libido-consent-2026-12-17).
-  Mark checks those words against the privacy policy update on the canvas, which must be live first.
+  The privacy policy describes the survey (`app/privacy-policy`, from Mark's draft on the canvas): it
+  waits for Mark's yes, must be live first, and `tests/privacy-policy.test.ts` holds it to the code.
+- What a person writes (the text boxes, "You wrote") and Mira's words after it carry
+  `data-clarity-mask`; how her follow-up ended goes to PostHog only (`track`'s third argument).
 - Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
   Confidence card, straight to the guide's checkout (its own hook, `useGuideCheckout`, source
   `libido-report`); M2 Novelty & Play is "Coming soon" with a notify me, no price asked; M3 each
