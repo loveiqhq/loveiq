@@ -686,7 +686,7 @@ export function decisionPrompt(recent: { speaker: string; text: string }[]): str
     "THE MEETING SO FAR (quoted, latest last):",
     lines(recent),
     "",
-    'Did the people in this meeting just agree on a decision in its last few lines: something they will do or not do, with nobody objecting? Judge only what was said in the meeting, not whether a record confirms it. Reply with JSON only: {"decision": "<the decision itself as the room would write it down: one short sentence of at most 15 words in the meeting\'s language, naming who does it only when that was said>"} or {"decision": null}.',
+    'Did the people in this meeting just agree on a decision in its last few lines: something they will do or not do, with nobody objecting? Judge only what was said in the meeting, not whether a record confirms it; what others decided, or what was decided earlier, does not count. Reply with JSON only: {"decision": "<the decision itself as the room would write it down: one short sentence of at most 15 words in the meeting\'s language, naming who does it only when that was said>"} or {"decision": null}.',
   ].join("\n");
 }
 
