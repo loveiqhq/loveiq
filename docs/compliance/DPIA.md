@@ -4,7 +4,7 @@
 > Last reviewed: 2026-05-26.
 > Review cadence: annually, OR when adding a new processing activity / new vendor / a new category of personal data.
 > Mira, the AI coach: §7, assessed 2026-11-20, next review 2027-02-20.
-> Libido Blueprint: §8, drafted 2026-12-19 from the code, before launch; for the DPO's review.
+> Libido Blueprint: §8, drafted 2026-12-19 from the code, updated 2026-12-22, before launch; for the DPO's review.
 
 <!-- cspell:ignore Hasenheide BDSG adsservices EMEA SARL SESII -->
 
@@ -160,7 +160,7 @@ named, reachable person to wanting help with their sex life.
 | Automated decisions (Art. 22)     | ✅ Not solely automated decision-making with legal/significant effect      | Self-knowledge product; no Art. 22 mechanism required                                                                                          |
 | Withdrawal of consent (Art. 7(3)) | ✅ Unsubscribe + DSAR delete                                               | `/api/unsubscribe` + `/api/admin/data-subject` action=delete; an expert call-back by email (LAWFUL_BASIS A27)                                  |
 
-Not yet for the Libido Blueprint: the export, the delete and the withdrawal above don't reach its tables (§8.7).
+The Libido Blueprint: the export and the delete reach its tables since 2026-12-19; there is no page to withdraw on yet (§8.7).
 
 ## 5. Security controls
 
@@ -1076,7 +1076,7 @@ the account (ON DELETE CASCADE).
 
 ## 8. The Libido Blueprint survey (staging, before launch)
 
-Drafted 2026-12-19 from the code, before launch; for the DPO's and Mark's review. How it works:
+Drafted 2026-12-19 from the code, updated 2026-12-22, before launch; for the DPO's and Mark's review. How it works:
 [`features/libido-blueprint/AGENT_README.md`](../../features/libido-blueprint/AGENT_README.md).
 Nothing runs on production yet: its pages and routes answer 404 unless `LIBIDO_BLUEPRINT_ENABLED`
 is `true`, and its tables are on staging only. ROPA activity 30, [LAWFUL_BASIS.md](LAWFUL_BASIS.md)
@@ -1108,12 +1108,12 @@ and its emails carry the Applied Psychometrics name.
    payment (`server/aiParagraphs.ts`).
 5. Two emails, off until `LIBIDO_BLUEPRINT_EMAILS` is `true`: the private link after the survey,
    and a note when a payment opens the report (`server/emails.ts`).
-6. Requests on the report's last pages: a reminder to retake the test on a chosen day, "notify
-   me" for a guide and for the therapist card, and the price the reader would pay for a guide not
-   written yet (`libido_blueprint_request`). No email keeps these promises yet.
+6. Requests on the report's last pages: a reminder to retake the test on a chosen day, and "notify
+   me" for a guide and for the therapist card (`libido_blueprint_request`). No email keeps these
+   promises yet.
 7. The newsletter switch and the State of Desire tick ("I am interested in the study. Email me a
-   5€ off code."), kept with their wording's version. Nothing sends either yet; Mark sends the
-   State of Desire code by hand.
+   5€ off code."), kept with their wording's version. Each tick posts the person's email address in
+   Slack, so Mark can send the code by hand (his decision, 2026-12-21). No newsletter goes out yet.
 8. Research and published statistics, "Without anything that identifies you" (the line under the
    consent's ticks). No code does this yet (8.7).
 9. Counting use: AP-Analytics' Libido Blueprint page, and the site's analytics as on every page.
@@ -1148,8 +1148,8 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
   picked and the amount paid, the status, a staff flag and when it was paid. No email or card
   details: Stripe has those. Each Stripe webhook's own object is kept in `payment_webhook_event`,
   with the buyer's details in it.
-- Requests (`libido_blueprint_request`): the kind, the reminder's day, the guide's price, and when
-  each was made or cancelled.
+- Requests (`libido_blueprint_request`): the kind, the reminder's day, and when each was made or
+  cancelled.
 - On the device: Pause's draft, and during checkout the report's address in the tab (Flow below).
 - Rate-limit keys in our own Redis: the IP address, and a hash of the email's mailbox for the email
   cap. They expire within a minute to a day.
@@ -1171,7 +1171,8 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 3. The last screen asks for an optional name, the email and the newsletter switch. The submit
    (CSRF, 5 an hour per IP) refuses an age under 18 and a consent older than 7 days, drops answers
    to questions the person didn't see, scores on the server, stores the response and the contact
-   row, and answers with the private link `/libido-blueprint/report/<token>`.
+   row, and answers with the private link `/libido-blueprint/report/<token>`. If the person ticked
+   State of Desire, one line with their email address goes to Slack (8.3).
 4. With the emails on, the link goes to the address typed, at most 3 emails a day to one mailbox.
 5. The report page finds the response by the token's sha256, and sends only the free part until a
    payment sets `unlocked_at`.
@@ -1189,7 +1190,7 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 | Amazon Web Services EMEA SARL (hosting, database, SES)       | Processor                                           | everything above; the two emails, with each open and click (the first email's link holds the token)                                                                                                                                       | Frankfurt (`eu-central-1`); a US group: DPF and SCCs |
 | Anthropic                                                    | Processor (as §7.3)                                 | during the survey, each answer to AI.1 and AI.2 with whether the person has a partner; after payment, per reason page, a card of our own sentences picked by the answers, with "a woman", "a man" or "a person"; never a name or an email | as §7.3: stored in the USA, routed globally; SCCs    |
 | Stripe                                                       | Processor                                           | what the buyer types on Stripe's page, the amount, the product name "Libido Blueprint: your full report", and the metadata below                                                                                                          | USA: SCCs (its DPA)                                  |
-| Slack                                                        | Processor                                           | the #payments and #ops lines below                                                                                                                                                                                                        | USA: SCCs (its DPA)                                  |
+| Slack                                                        | Processor                                           | the #payments and #ops lines below, and the email address of a person who ticked State of Desire                                                                                                                                          | USA: SCCs (its DPA)                                  |
 | PostHog Inc.                                                 | Processor                                           | events, autocapture and recordings (below)                                                                                                                                                                                                | EU (Frankfurt); PostHog Inc. is in the DPF           |
 | Google Ireland Ltd. (Analytics and Ads, on production only)  | Processor (Analytics); independent controller (Ads) | the named events, the page's path (a report's holds its token), and the purchase with the product's name                                                                                                                                  | USA: DPF                                             |
 | Microsoft Ireland Operations Ltd. (Clarity, production only) | Independent controller                              | recordings and heatmaps of these pages, without consent                                                                                                                                                                                   | USA: DPF                                             |
@@ -1201,18 +1202,21 @@ session ids with the analytics consent flag, the browser's PostHog id while it i
 token, a name, an email or an IP address. Stripe's page takes the terms (18+, the Terms and the
 Digital Content Terms, and the loss of the right of withdrawal) and creates an invoice.
 
-**What Slack gets** (`server/confirm.ts`): nothing for a finished survey. #payments: the amount
+**What Slack gets**: nothing for a finished survey, unless the person ticked State of Desire. Then
+the survey channel gets one line with their email address, so Mark can send the code they asked for
+(`app/api/libido-blueprint/route.ts`): it shows that this address took the Libido Blueprint, and
+nothing they answered. From a payment (`server/confirm.ts`), #payments: the amount
 paid, the price picked, the campaign's source and name (or "no campaign"), the price chosen and the
 promotion code when they differ, and the first 8 characters of the payment's id; a staff payment is
 marked internal. #ops: a failed checkout, Stripe Radar's elevated or highest risk with its score, a
 redeemed promotion code, a report paid twice, refunds, disputes with Stripe's reason, a paid session
 without a payment row (its session id and amount), a report that couldn't be locked again, a delayed
-payment that failed. Never a name, an email or a report link.
+payment that failed. Those two never get a name, an email or a report link.
 
 **Analytics**
 
 - PostHog (on every environment) and, on production, Google Analytics get the named events: the
-  consent screen seen and agreed, each answer's question id and part (never the answer), skips,
+  short guide's cards, the consent screen seen and agreed, each answer's question id and part (never the answer), skips,
   pauses and resumes, the short screens with the State of Desire tick (`ticked`), the last screen's
   missing fields, the outcome of Mira's follow-up, the report's screens, the price sheet, checkout
   and the next-step cards. The outcome `support` follows an answer about self-harm, abuse or feeling
@@ -1236,12 +1240,9 @@ payment that failed. Never a name, an email or a report link.
 - AP-Analytics' Libido Blueprint page (`features/admin/server/ap/libido-blueprint.ts`, behind the
   admin sign-in) shows counts by day. It reads the email only to leave the team's runs out, and
   never a name or an answer.
-- Once the tables are on production, Jarvis's live-data tool can read them, as it reads the
-  `mira_*` tables (§7.3). It masks `answers`, `email` and `report_token_hash` by name, but not
-  `name`, `result` (with the mood, worry and stress scores) or `ai` (the paragraphs), and it can read
-  the licensed wording in `libido_blueprint_text`. Its answers reach the staff member's Claude
-  conversation (Anthropic).
-- The team export (R3.8) has no rule for these tables yet (8.7).
+- Jarvis's live-data tool refuses the answers, the details, the requests and the licensed wording,
+  and the team export (R3.8) leaves them out (`LIBIDO_PRIVATE_TABLES`, 8.7). Both keep the payments:
+  Stripe ids, price and status, never a name or an email.
 
 ### 8.4 Necessity and proportionality
 
@@ -1258,20 +1259,22 @@ payment that failed. Never a name, an email or a report link.
   will do; the name is optional, and the country is no longer asked. The details sit apart from the
   answers, and only the token's hash is stored. Answers to questions a person didn't see are
   dropped. The follow-up sends one answer and whether there's a partner; the paragraphs' prompts
-  carry none of the person's own words. Stripe and Slack get no token, name or email from us.
+  carry none of the person's own words. Stripe gets no token, name or email from us; Slack gets the
+  email of a person who ticked State of Desire, and no other.
 - **Storage limitation**: no rule yet (8.6).
 - **Accuracy**: a retake is linked by an email nobody verified, so it can sit next to someone else's
   earlier report. Nothing shows the earlier report to the new reader.
 - **Transparency**: the consent links the privacy policy, which doesn't describe the Libido
   Blueprint yet. Its update is to go live before launch (the AGENT_README's rules).
-- **Rights**: not in place yet (8.7).
+- **Rights**: staff export and erase on request (8.7, 1); there is no page to withdraw on yet (8.7, 2).
 
 ### 8.5 Risks and measures
 
 - **LB1, a breach or a staff read of the answers (HIGH before, MEDIUM after)**: RLS on every table,
   no grants to `anon` or `authenticated`, and none for PostHog's warehouse role; only our server
   reads them, with the service role; the details sit apart from the answers; AP shows counts.
-  Residual: Jarvis's live-data tool, and the team export once its rule is set (8.3).
+  Jarvis's live-data tool and the team export leave them out. Residual: the server's own access, and
+  the payments, which both of those keep (8.3).
 - **LB2, a report link in the wrong hands (MEDIUM)**: the link is the only key, with no expiry and
   no revocation. The email isn't verified, so a mistyped address gets the link and can read the
   report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
@@ -1304,6 +1307,12 @@ payment that failed. Never a name, an email or a report link.
   product; PostHog keeps it under the buyer's email; `payment_webhook_event` keeps Stripe's objects
   with the buyer's details, outside the staff data-subject tool by design (ROPA activity 7).
 
+- **LB9, an address in Slack (MEDIUM)**: a State of Desire tick puts the person's email in a channel
+  the team reads, in a line that names the Libido Blueprint, so it tells that they took a survey
+  about their sex life. In place: only on the person's own tick, which asks for an email; nothing
+  they answered; an erasure tells staff to delete the line by hand. Residual: the line stays until
+  someone deletes it.
+
 ### 8.6 Retention
 
 - No rule yet: nothing in the code deletes a response, its details, its requests or its payments,
@@ -1314,6 +1323,7 @@ payment that failed. Never a name, an email or a report link.
 - The draft: 7 days from the last "I agree" (8.2, Flow). The tab's note for checkout: until the tab
   closes.
 - Rate-limit keys: a minute to a day.
+- The State of Desire line in Slack: until someone deletes it.
 - Anthropic: 30 days; flagged requests up to 2 years (§7.3).
 - Amazon SES, Stripe, Slack and the analytics tools: as §7.6 and the ROPA.
 - Backups: as §7.6.
@@ -1324,7 +1334,8 @@ payment that failed. Never a name, an email or a report link.
    (`features/admin/server/data-subject.ts`) finds a person's surveys by the email on their details
    and exports the details, answers and report, requests and payments. Erasure empties each survey
    row (answers, scores, AI paragraphs, the link's hash, the retake link) and deletes its requests
-   and details; the payments stay for accounting, like `payment`.
+   and details; the payments stay for accounting, like `payment`. It can't reach Slack, so its answer
+   says when a State of Desire line is to be deleted there by hand.
 2. **Withdrawal**: the tick says "I can withdraw my consent at any time", and there's no page for
    it. Until there is, a person writes to us and staff run the erasure (1); the privacy policy
    should say so.
@@ -1345,9 +1356,9 @@ payment that failed. Never a name, an email or a report link.
    (`LIBIDO_PRIVATE_TABLES`) are left out of the team export and refused by Jarvis's live-data tool;
    the payments stay in both.
 9. **The privacy policy**: its update for the Libido Blueprint goes live first.
-10. **Promises without a sender**: nothing tells Mark about a State of Desire tick (no Slack post, no
-    AP figure). The newsletter switch and the report's requests have no email yet, and the requests
-    have no settled basis (a "therapist" request hints at health).
+10. **Promises without a sender**: the newsletter switch and the report's requests have no email yet,
+    and the requests have no settled basis (a "therapist" request hints at health). State of Desire
+    codes go out by hand, from the Slack line; AP-Analytics counts the ticks, not the codes sent.
 11. **Emails (done 19 Dec 2026)**: they skip an address that bounced hard or marked our mail as
     spam, as transactional mail does (`isUndeliverable`); an unsubscribe from marketing doesn't stop
     them.
