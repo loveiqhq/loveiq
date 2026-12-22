@@ -304,8 +304,9 @@ const STANDUP: Record<
     end: "Hvala svima. Sažetak stavljam u chat.",
   },
 };
-/** The rest of a question Meet cut in two comes this soon after its first half (2.6 s seen, 20 Dec). */
-const CONTINUE_MS = 4_000;
+/** The rest of a question Meet cut in two comes this soon after its first half (4.1 s seen, 22 Dec);
+ *  it joins only while nothing of the first half's answer has been said. */
+const CONTINUE_MS = 6_000;
 /** Jarvis asking for the question again: the rest that comes next still joins it (live, 20 Dec:
  *  "what do customer?" got "Sorry, I didn't catch that" before "say about the report?" came). */
 const CLARIFY =
@@ -430,12 +431,12 @@ const CHART_WORDS: [RegExp, string][] = [
 ];
 const MONEY = new Set(["revenue", "ad_spend"]);
 
-/** The chart a request asks for: one or two of show_chart's metrics and how many days, or null. */
+/** The chart a request asks for: one or two of show_chart's metrics and which days, or null. */
 export function chartFor(
   request: string,
   today: string,
   o: { asked?: boolean } = {}
-): { metrics: string[]; days: number } | null {
+): { metrics: string[]; days: number; until?: string } | null {
   // a chart is asked for by name, or "show us" with a number right after; not a draft or a chat
   // answer. Without being asked (`asked: false`): the chart of a number someone asked about.
   if ((o.asked !== false && !CHART_ASK.test(request)) || CHAT_REQUEST.test(request)) return null;
@@ -447,15 +448,15 @@ export function chartFor(
   if (!found.length) return null;
   // two numbers share one axis, so they must be the same kind
   const metrics = found.filter((m) => MONEY.has(m) === MONEY.has(found[0]!)).slice(0, 2);
-  const n = /\b(\d{1,3}) days\b/i.exec(request);
-  const days = n
-    ? Math.min(180, Math.max(7, Number(n[1])))
-    : /\bthis month\b/i.test(request)
-      ? Math.max(7, Number(today.slice(8, 10)) - 1)
-      : /\b(?:this|last) week\b/i.test(request)
-        ? 7
-        : 30;
-  return { metrics, days };
+  // the period it names, within the tool's 7 to 180 days; one still running ends yesterday, the
+  // tool's own default (22 Dec live: "sales by month this year" was drawn for the last 30 days)
+  const p = parsePeriod(request, today);
+  const day = (s: string) => Date.parse(s) / 86_400_000;
+  const until = p && p.until < today ? p.until : undefined;
+  const days = p
+    ? (until ? day(until) + 1 : day(today)) - day(p.since)
+    : Number(/\b(\d{1,3}) days\b/i.exec(request)?.[1] ?? 30);
+  return { metrics, days: Math.min(180, Math.max(7, days)), until };
 }
 const STOP_SHARE =
   /\b(?:stop (?:sharing|presenting|showing|the share)|(?:close|hide|take down) (?:it|that|the (?:screen|share|draft))|we'?re done with (?:it|that|the draft))\b/i;
@@ -888,6 +889,32 @@ export function createAgent(o: AgentOptions) {
       .join(" ");
   const isSelf = (speaker: string) =>
     o.selfLabels.some((l) => l.toLowerCase() === speaker.trim().toLowerCase());
+  /** What it said, an entry per answer. Meet's captions of its voice wrote "2,037" as "237", and the
+   *  stronger model then corrected that out loud (22 Dec). */
+  const spoken = new Map<number, Utterance>();
+  const sayOut = (s: string, onSound?: () => void) => {
+    const u = spoken.get(speechToken);
+    const at = now();
+    if (!isFiller(s))
+      spoken.set(speechToken, {
+        speaker: "Jarvis",
+        text: u ? u.text + " " + s : s,
+        startedAt: u?.startedAt ?? at,
+        endedAt: at,
+      });
+    return o.io.say(s, onSound);
+  };
+  /** The call so far, without what was said while paused; its own lines as it said them. */
+  const history = () =>
+    [...transcript.history().filter((u) => !isSelf(u.speaker)), ...spoken.values()]
+      .filter((u) => !pausedAt(u))
+      .sort((a, b) => a.startedAt - b.startedAt);
+  /** The four turns before this one, for the end-of-turn model: its own ("a"), the others' ("u"). */
+  const turnsBefore = (current?: Utterance) =>
+    history()
+      .filter((u) => u !== current)
+      .slice(-4)
+      .map((u): ["a" | "u", string] => [u.speaker === "Jarvis" ? "a" : "u", u.text]);
   const voiced = () => (o.voice ?? true) && policy.mode() !== "quiet";
   let tileState: "listening" | "thinking" | "speaking" | "paused" = "listening";
   const show = (
@@ -940,11 +967,7 @@ export function createAgent(o: AgentOptions) {
     });
   };
   const recent = () => [
-    ...transcript
-      .history()
-      .filter((u) => !pausedAt(u))
-      .slice(-12)
-      .map((u) => ({ speaker: isSelf(u.speaker) ? "Jarvis" : u.speaker, text: u.text })),
+    ...history().slice(-12),
     ...chatLines.slice(-4).map((c) => ({ speaker: c.speaker + " (in the chat)", text: c.text })),
   ];
 
@@ -1465,7 +1488,7 @@ export function createAgent(o: AgentOptions) {
     show("speaking", card);
     for (const s of sentencesOf(text)) {
       if (token !== speechToken) break;
-      await o.io.say(s);
+      await sayOut(s);
     }
     show("listening");
   }
@@ -1572,7 +1595,7 @@ export function createAgent(o: AgentOptions) {
       }
       speech = speech.then(async () => {
         if (token !== speechToken || !(await gap)) return;
-        await o.io.say(s, () => (firstHeardAt ??= now()));
+        await sayOut(s, () => (firstHeardAt ??= now()));
       });
     };
     const smallTalk = isSmallTalk(request);
@@ -1901,7 +1924,7 @@ export function createAgent(o: AgentOptions) {
 
   /** A chart on its own screen, said in one line. The board's browser reaches nothing outside, so
    *  the picture is fetched here, only from our own chart address, and goes in as data. */
-  async function showChart(c: { metrics: string[]; days: number }) {
+  async function showChart(c: NonNullable<ReturnType<typeof chartFor>>) {
     const text = await o.brain.call("show_chart", c).then(String, (err: unknown) => {
       log({ type: "chart_failed", error: String(err).slice(0, 200) });
       return "";
@@ -1933,7 +1956,7 @@ export function createAgent(o: AgentOptions) {
       // eslint-disable-next-line no-secrets/no-secrets -- page markup, not a secret
       `<!doctype html><html><head><title>${esc(title)}</title><style>html,body{margin:0;height:100%;background:#fff}body{display:flex;align-items:center;justify-content:center}img{height:92vh;width:auto;max-width:96vw}</style></head><body><img alt="${esc(title)}" src="data:image/png;base64,${Buffer.from(png).toString("base64")}"></body></html>`
     );
-    log({ type: "chart", metrics: c.metrics, days: c.days });
+    log({ type: "chart", ...c });
     await startSharing({ spoken: spoken + ".", why: [], html: "" });
   }
 
@@ -1951,7 +1974,7 @@ export function createAgent(o: AgentOptions) {
   }
 
   /** A number it answered, as a chart on its own tile for 20 s, with no screen share (20 Dec). */
-  async function tileChart(c: { metrics: string[]; days: number }) {
+  async function tileChart(c: NonNullable<ReturnType<typeof chartFor>>) {
     const text = await o.brain.call("show_chart", c).then(String, () => "");
     const pic = /Picture: (https:\/\/www\.loveiq\.org\/api\/admin\/digest-image\/\S+)/.exec(
       text
@@ -1968,7 +1991,7 @@ export function createAgent(o: AgentOptions) {
       lines: [],
       image: "data:image/png;base64," + Buffer.from(png).toString("base64"),
     });
-    log({ type: "tile_chart", metrics: c.metrics, days: c.days });
+    log({ type: "tile_chart", ...c });
   }
 
   async function startSharing(d: Draft) {
@@ -2113,15 +2136,7 @@ export function createAgent(o: AgentOptions) {
     let open: string[] = [];
     if (agendaList.length && !(await o.io.hasOutsiders?.().catch(() => true))) {
       const a = await (o.checker ?? o.answerer)
-        .ask(
-          openItemsPrompt(
-            agendaList,
-            transcript
-              .history()
-              .filter((u) => !pausedAt(u))
-              .slice(-60)
-          )
-        )
+        .ask(openItemsPrompt(agendaList, history().slice(-60)))
         .catch(() => null);
       open = a && !a.isError ? parseOpenItems(a.text, agendaList) : [];
     }
@@ -2140,14 +2155,7 @@ export function createAgent(o: AgentOptions) {
   async function noteDecision() {
     if (paused || gone || (await o.io.hasOutsiders?.().catch(() => true))) return;
     const a = await (o.checker ?? o.answerer)
-      .ask(
-        decisionPrompt(
-          transcript
-            .history()
-            .filter((u) => !pausedAt(u))
-            .slice(-12)
-        )
-      )
+      .ask(decisionPrompt(history().slice(-12)))
       .catch(() => null);
     const d = a && !a.isError ? parseDecision(a.text) : null;
     if (!d || noted.some((x) => x.toLowerCase() === d.toLowerCase())) return;
@@ -2637,12 +2645,8 @@ export function createAgent(o: AgentOptions) {
         decided: true,
       });
     else if (o.eot) {
-      const before = transcript
-        .history()
-        .slice(-5, -1)
-        .map((x): ["a" | "u", string] => [isSelf(x.speaker) ? "a" : "u", x.text]);
       const at = now();
-      void o.eot(u.text, before).then(
+      void o.eot(u.text, turnsBefore(u)).then(
         (score) =>
           log({
             type: "eot",
@@ -2999,11 +3003,9 @@ export function createAgent(o: AgentOptions) {
     /** The call's notes for Notion (20 Dec): null off the record, or when little was said. */
     async notes(meeting: string, asker?: Asker): Promise<string | null> {
       // anything overlapping a pause, not only what started in one (review, 20 Dec)
-      const said = transcript
-        .history()
-        .filter((u) => !pausedAt(u))
-        .map((u) => ({ speaker: u.speaker, text: u.text }));
-      if (offRecord || guestsSeen || said.filter((u) => !isSelf(u.speaker)).length < 6) return null;
+      const said = history();
+      if (offRecord || guestsSeen || said.filter((u) => u.speaker !== "Jarvis").length < 6)
+        return null;
       // a fresh session when given one: the call's own sessions have heard what was said in a pause
       const a = await (asker ?? o.deep ?? o.answerer)
         .ask(notesPrompt(meeting, said, noted, parked))
@@ -3036,8 +3038,8 @@ export function createAgent(o: AgentOptions) {
      * Not off the record, not what was said in a pause; a fresh session writes them, as the notes.
      */
     async followUps(asker?: Asker): Promise<string | null> {
-      const said = transcript.history().filter((u) => !pausedAt(u));
-      if (offRecord || said.filter((u) => !isSelf(u.speaker)).length < 6) return null;
+      const said = history();
+      if (offRecord || said.filter((u) => u.speaker !== "Jarvis").length < 6) return null;
       const a = await (asker ?? o.deep ?? o.answerer)
         .ask(
           followUpPrompt(
@@ -3157,12 +3159,8 @@ export function createAgent(o: AgentOptions) {
             );
           if (l) {
             scoring = true;
-            const before = transcript
-              .history()
-              .slice(-4)
-              .map((x): ["a" | "u", string] => [isSelf(x.speaker) ? "a" : "u", x.text]);
             void o
-              .eot(l.text, before)
+              .eot(l.text, turnsBefore())
               .then(
                 (s) => {
                   eotScores.set(l.text, s);
@@ -3301,6 +3299,6 @@ export function createAgent(o: AgentOptions) {
 
     mode: () => policy.mode(),
     /** What was said, without what was said while it was paused. */
-    history: () => transcript.history().filter((u) => !pausedAt(u)),
+    history,
   };
 }

@@ -511,6 +511,22 @@ describe("meet agent: a chart on its screen", () => {
       metrics: ["reports_paid"],
       days: 7,
     });
+    // the period it was asked about (22 Dec live: "sales by month this year" was drawn for 30 days);
+    // the chart goes back 180 days at most
+    expect(chartFor("show us a chart of our sales by month this year", "2026-12-15")).toEqual({
+      metrics: ["reports_paid"],
+      days: 180,
+    });
+    expect(chartFor("show us sales in November", "2026-12-15")).toEqual({
+      metrics: ["reports_paid"],
+      days: 30,
+      until: "2026-11-30",
+    });
+    expect(chartFor("chart visitors last week", "2026-12-15")).toEqual({
+      metrics: ["visitors"],
+      days: 7,
+      until: "2026-12-13",
+    });
     // a count and an amount in euros don't share an axis: the first one only
     expect(chartFor("graph visitors and revenue", "2026-12-15")).toEqual({
       metrics: ["visitors"],

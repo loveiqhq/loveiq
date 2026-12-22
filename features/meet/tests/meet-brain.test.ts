@@ -48,6 +48,17 @@ describe("meet brain: search results the bot can read in a second", () => {
     expect(text.split("\n").every((line) => line.length < 420)).toBe(true);
   });
 
+  it("gives the model the whole roster: the roles come after a long introduction (22 Dec)", () => {
+    const roster = {
+      n: 1,
+      kind: "people",
+      title: "Who works at LoveIQ",
+      id: "people/people:roster",
+      body: "Who works here and what each person does. ".repeat(12) + "- Jane Doe: Developer",
+    };
+    expect(snippetsForPrompt([roster])).toContain("Jane Doe: Developer");
+  });
+
   it("searches every source the team's Jarvis searches, with the shared token", async () => {
     const fetchImpl = vi.fn(
       async () =>

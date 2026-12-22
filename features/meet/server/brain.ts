@@ -46,9 +46,9 @@ export function snippetsForPrompt(sources: BrainSource[], maxBody = 300, withUrl
     .map((s) => {
       // the dashboard's numbers whole: cut to 300 like a search hit, its finished surveys and paid
       // rate never reached the model, which then said it had no count (20 Dec)
-      // and what customers said whole too (20 Dec: cut to 300, it had the count but not the words)
-      const cap =
-        s.kind === "numbers" || s.kind === "feedback" ? Math.max(maxBody, 2_600) : maxBody;
+      // and what customers said whole too (20 Dec: cut to 300, it had the count but not the words),
+      // and the team's roster, whose roles come after a long introduction (22 Dec)
+      const cap = /^(?:numbers|feedback|people)$/.test(s.kind) ? Math.max(maxBody, 2_600) : maxBody;
       const body = s.body.length > cap ? s.body.slice(0, cap).replace(/\s\S*$/, "") + "…" : s.body;
       return `[${s.n}] ${s.kind}${s.date ? ", " + s.date : ""}: ${s.title.slice(0, 90)}. ${body} (id ${s.id})${withUrls && s.url ? " url " + s.url : ""}`;
     })

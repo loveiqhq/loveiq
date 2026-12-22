@@ -1279,6 +1279,7 @@ describe("meet agent: an analyst in every call (20 Dec)", () => {
       expect(h.brain.call).toHaveBeenCalledWith("show_chart", {
         metrics: ["reports_paid"],
         days: 7,
+        until: "2026-12-13",
       });
       expect(h.events).toContain("card Reports sold, 7 days to 14 Dec 2026 +image");
     } finally {
@@ -1902,6 +1903,20 @@ describe("meet agent: the rest of a question Meet cut in two (20 Dec full suite)
     expect(h.chats.filter((c) => c.includes("We sold 29 reports"))).toHaveLength(1);
   });
 
+  it("joins a rest that comes 4 to 6 s later, while nothing has been said yet (22 Dec)", async () => {
+    // live: "walk us through." and, 4.1 s later, "How our pricing tests went this year."; its answer
+    // to the first half made up a topic
+    const h = harness({ answerDelayMs: 300 });
+    h.caption("b1", "Sam", "Jarvis, walk us through.");
+    await h.tickOnly(5000);
+    h.caption("b2", "Sam", "How our pricing tests went this year.");
+    await h.tickOnly(1250);
+    await h.advance(2500);
+    const asked = h.answerer.ask.mock.calls.map((c) => String(c[0]));
+    expect(asked.at(-1)).toContain("walk us through How our pricing tests went this year.");
+    expect(h.chats.filter((c) => c.includes("We sold 29 reports"))).toHaveLength(1);
+  });
+
   it("answers the whole question without waiting for its dropped half (22 Dec)", async () => {
     // live: the half's records took 8 s to time out, and the whole question waited 12 s behind it
     const h = harness();
@@ -1925,6 +1940,23 @@ describe("meet agent: the rest of a question Meet cut in two (20 Dec full suite)
     const asked = h.answerer.ask.mock.calls.map((c) => String(c[0]));
     expect(asked.every((p) => !p.includes("invoices"))).toBe(true);
     expect(h.chats.filter((c) => c.includes("We sold 29 reports"))).toHaveLength(1);
+  });
+});
+
+describe("meet agent: its own words, as it said them (22 Dec live)", () => {
+  it("remembers what it said, not what Meet's captions made of it", async () => {
+    // Meet wrote its "2,037 visitors" as "237", and the stronger model then corrected it out loud
+    const h = harness({ answer: "We had 2,037 visitors. That is a normal week." });
+    h.caption("b1", "Sam", "Jarvis, how many visitors did we have last week?");
+    await h.advance(2500);
+    h.stopTalking();
+    h.caption("b2", "You", "We had 237 visitors. That is a normal weak.");
+    await h.advance(1500);
+    h.caption("b3", "Sam", "Jarvis, is that a lot?");
+    await h.advance(2500);
+    const prompt = String(h.answerer.ask.mock.calls.at(-1)![0]);
+    expect(prompt).toContain("Jarvis: We had 2,037 visitors. That is a normal week.");
+    expect(prompt).not.toContain("237");
   });
 });
 

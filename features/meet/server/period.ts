@@ -43,7 +43,8 @@ const MONTH_BS = "mj?esec\\p{L}*";
 const DAY_BEFORE_YESTERDAY = said("day before yesterday|vorgestern|prekju[cč]er?");
 const YESTERDAY = said("yesterday|gestern|ju[cč]er?");
 const TODAY = said("today|heute|danas");
-const LAST_WEEK = said(`(?:last|past) week|${LAST_DE} woche|${LAST_BS} ${WEEK_BS}`);
+const LAST_WEEK = said(`last week|${LAST_DE} woche|${LAST_BS} ${WEEK_BS}`);
+const PAST_WEEK = said("past week|the last week");
 const THIS_WEEK = said(`this week|diese[nr]? woche|ov\\p{L}* ${WEEK_BS}`);
 const LAST_MONTH = said(`last month|${LAST_DE} monat|${LAST_BS} ${MONTH_BS}`);
 const THIS_MONTH = said(`this month|diese[nmr]? monat|ov\\p{L}* ${MONTH_BS}`);
@@ -113,13 +114,16 @@ function find(text: string, today: string): { period: Period; rest: string } | n
   });
   const on = (days: number): Period => ({ since: back(days), until: back(days) });
   const quarter = mo - (mo % 3);
+  const sinceMonday = (dow + 6) % 7;
   const sinceSaturday = (dow + 1) % 7;
   const periods: [RegExp, (m: RegExpExecArray) => Period][] = [
     [DAY_BEFORE_YESTERDAY, () => on(2)],
     [YESTERDAY, () => on(1)],
     [TODAY, () => on(0)],
-    [LAST_WEEK, () => ({ since: back(7), until: back(1) })],
-    [THIS_WEEK, () => ({ since: back((dow + 6) % 7), until: today })],
+    [PAST_WEEK, () => ({ since: back(7), until: back(1) })],
+    // Monday to Sunday, as the KPI board counts it (22 Dec live: two visitor counts for "last week")
+    [LAST_WEEK, () => ({ since: back(sinceMonday + 7), until: back(sinceMonday + 1) })],
+    [THIS_WEEK, () => ({ since: back(sinceMonday), until: today })],
     [LAST_MONTH, () => months(mo - 1, 1)],
     [THIS_MONTH, () => months(mo, 1)],
     [LAST_QUARTER, () => months(quarter - 3, 3)],

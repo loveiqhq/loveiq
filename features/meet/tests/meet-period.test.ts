@@ -24,7 +24,13 @@ describe("meet period: the dates a spoken question is about", () => {
       since: "2026-11-01",
       until: "2026-11-30",
     });
+    // Monday to Sunday, as the KPI board and the weekly review count it (22 Dec live: 2,706 visitors
+    // for the last seven days, 2,633 on the board)
     expect(parsePeriod("visitors last week", TODAY)).toEqual({
+      since: "2026-12-07",
+      until: "2026-12-13",
+    });
+    expect(parsePeriod("visitors in the past week", TODAY)).toEqual({
       since: "2026-12-08",
       until: "2026-12-14",
     });
@@ -149,13 +155,14 @@ describe("meet period: the dates a spoken question is about", () => {
       since: "2026-12-19",
       until: "2026-12-19",
     });
+    // a Sunday: this week began on the 14th
     expect(parsePeriod("Wie viele letzte Woche?", today)).toEqual({
-      since: "2026-12-13",
-      until: "2026-12-19",
+      since: "2026-12-07",
+      until: "2026-12-13",
     });
     expect(parsePeriod("Koliko prošle sedmice?", today)).toEqual({
-      since: "2026-12-13",
-      until: "2026-12-19",
+      since: "2026-12-07",
+      until: "2026-12-13",
     });
     expect(parsePeriod("Koliko u martu?", today)).toEqual({
       since: "2026-03-01",
