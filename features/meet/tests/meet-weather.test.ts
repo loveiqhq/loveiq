@@ -30,7 +30,8 @@ describe("the weather, for small talk (17 Dec)", () => {
       )
     );
     expect(await weatherLine(f as unknown as typeof fetch)).toBe(
-      "Weather right now, for small talk: Sarajevo 3°C, snow (tomorrow -4 to 2°C, overcast); Berlin 5°C, overcast (tomorrow 0 to 5°C, rain)."
+      // now and tomorrow apart: "overcast" for tomorrow was said as "overcast, with rain", now's sky
+      "Weather, for small talk. Sarajevo: now 3°C, snow; tomorrow -4 to 2°C, overcast. Berlin: now 5°C, overcast; tomorrow 0 to 5°C, rain."
     );
   });
 
@@ -41,7 +42,7 @@ describe("the weather, for small talk (17 Dec)", () => {
         : res({ current: { temperature_2m: -1.4, weather_code: 0 } })
     );
     expect(await weatherLine(half as unknown as typeof fetch)).toBe(
-      "Weather right now, for small talk: Berlin -1°C, clear sky."
+      "Weather, for small talk. Berlin: now -1°C, clear sky."
     );
     const offline = vi.fn(async () => {
       throw new Error("offline");

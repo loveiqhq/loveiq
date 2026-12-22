@@ -21,7 +21,7 @@ function sky(code: number): string {
   return "thunderstorms";
 }
 
-/** "Weather right now, for small talk: Sarajevo 3°C, snow (tomorrow -4 to 2°C, rain); …" or "" (never throws). */
+/** "Weather, for small talk. Sarajevo: now 3°C, snow; tomorrow -4 to 2°C, rain. …" or "" (never throws). */
 export async function weatherLine(f: typeof fetch = fetch): Promise<string> {
   const parts = await Promise.all(
     CITIES.map(async (c) => {
@@ -43,14 +43,14 @@ export async function weatherLine(f: typeof fetch = fetch): Promise<string> {
         );
         const tomorrow =
           typeof min === "number" && typeof max === "number" && typeof code === "number"
-            ? ` (tomorrow ${Math.round(min)} to ${Math.round(max)}°C, ${sky(code)})`
+            ? `; tomorrow ${Math.round(min)} to ${Math.round(max)}°C, ${sky(code)}`
             : "";
-        return `${c.name} ${Math.round(now.temperature_2m)}°C, ${sky(now.weather_code)}${tomorrow}`;
+        return `${c.name}: now ${Math.round(now.temperature_2m)}°C, ${sky(now.weather_code)}${tomorrow}.`;
       } catch {
         return "";
       }
     })
   );
   const known = parts.filter(Boolean);
-  return known.length ? `Weather right now, for small talk: ${known.join("; ")}.` : "";
+  return known.length ? `Weather, for small talk. ${known.join(" ")}` : "";
 }

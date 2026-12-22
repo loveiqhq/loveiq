@@ -90,7 +90,9 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   adds them after a yes from anyone.
 - An analyst in every call (20 Dec): a question about one of the chart's numbers ("how many reports did we
   sell last week?") gets that chart on Jarvis's own tile for 20 s, with no screen share, and the answer
-  adds the main reason the number moved when the records show one.
+  adds the main reason the number moved when the records show one. The chart covers the period asked
+  about, up to 180 days; "last week" is Monday to Sunday, as on the KPI board, and "the past week" the
+  last seven days (`period.ts`).
 - Decisions tied to results (20 Dec): "did the price change work?", "since we switched…" go to the stronger
   model with the decision log, which finds when it was decided and compares the number it was meant to
   move before and after, saying it is a comparison, not proof.
