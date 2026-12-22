@@ -150,6 +150,12 @@ describe("Your next step (14)", () => {
     await user.click(therapist);
     expect(therapist).toHaveAttribute("aria-pressed", "true");
     expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "A", on: true });
+    // We match nobody yet: the press says so, and what comes next, as Novelty and Play's does.
+    const notYet = /We’ll email you the day we can\./;
+    expect(screen.getByText(notYet)).toHaveAttribute("role", "status");
+    await user.click(therapist);
+    expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "A", on: false });
+    expect(screen.queryByText(notYet)).not.toBeInTheDocument();
 
     const notify = screen.getByRole("checkbox", { name: "C14-SOON-B-BTN" });
     expect(notify).not.toBeChecked();
