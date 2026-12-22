@@ -182,6 +182,23 @@ describe("Jarvis thinks things through", () => {
     expect(h.thinker.ask.mock.calls[0]![0]).toContain("They want your opinion");
   });
 
+  it("looks up what a colleague is working on (22 Dec live: 'I can't say what he's on right now')", async () => {
+    for (const q of [
+      "what does fati work on?",
+      "what has Hana been working on this week?",
+      "woran arbeitet Fatih gerade?",
+      "na čemu radi Hana?",
+    ]) {
+      const h = harness();
+      await h.say("Sam", "Jarvis, " + q);
+      expect(h.answerer.ask, q).not.toHaveBeenCalled();
+      expect(h.thinker.ask, q).toHaveBeenCalledTimes(1);
+    }
+    const h = harness();
+    await h.say("Sam", "Jarvis, what are you working on?");
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+
   it("explains at length when asked", async () => {
     const h = harness();
     await h.say("Marcus", "Jarvis, can you explain how the pre-unlock works?");

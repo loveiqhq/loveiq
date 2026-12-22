@@ -388,6 +388,9 @@ const OPINION =
 /** "Explain", "walk us through": a fuller spoken answer. */
 const LONG =
   /\b(explain|walk (?:me|us) through|in detail|elaborate|go deeper|dig deeper|take your time|tell (?:me|us) (?:more|everything)|step by step|the (?:full|whole) (?:story|picture)|break (?:it|this|that) down|deep dive|teach (?:me|us))\b/i;
+/** "What is Fatih working on?": looked up per person with the brain's tools (22 Dec). */
+const WORKLOAD =
+  /\bwhat(?:['’]s| is| are| does| has| have)\b(?! you\b).{1,40}\bwork(?:ing)? on\b|\bworan arbeite[tn]\b|\bna [cč]emu (?:trenutno )?rad[ei]\b/i;
 /** Words about how something looks: with someone presenting, a picture of the screen goes along. */
 const VISUAL =
   /\b(design|layout|looks?|colou?rs?|fonts?|button|carousel|slider|banner|header|footer|hero|page|screen|section|cards?|modal|pop-?up|form|checkout|landing|logo|icon|image|copy|headline|spacing|ui|ux|mobile|desktop|flow|chart|graph|table|dashboard|prototype)\b/i;
@@ -1652,14 +1655,14 @@ export function createAgent(o: AgentOptions) {
       const looks =
         aboutScreen || (!smallTalk && (opinion || VISUAL.test(request) || DEICTIC.test(request)));
       const shot = looks && !sharing ? ((await o.io.screen?.().catch(() => null)) ?? null) : null;
-      // Opinions, explanations, a shared screen and the draft on screen go to the thinker: the
-      // stronger model, with the brain's read-only tools. The rest stays fast.
+      // Opinions, explanations, a colleague's work, a shared screen and the draft on screen go to
+      // the thinker: the stronger model, with the brain's read-only tools. The rest stays fast.
       const deepThink =
         !guests &&
         !written &&
         !smallTalk &&
         !!o.thinker &&
-        (opinion || long || effect || whyNumber || !!shot || !!sharing);
+        (opinion || long || effect || whyNumber || WORKLOAD.test(request) || !!shot || !!sharing);
       const asker = deepThink ? o.thinker! : o.answerer;
       if (deepThink && voiced() && !muted)
         filler2 = setTimeout(() => {
