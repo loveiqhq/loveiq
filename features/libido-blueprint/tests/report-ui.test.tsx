@@ -85,6 +85,17 @@ describe("the stories", () => {
     expect(screen.getByText("1 of 16")).toBeInTheDocument();
   });
 
+  it("a story can be read with the keyboard alone: its scrolling part takes the focus, by its name", async () => {
+    const user = userEvent.setup();
+    const payload = testPayload("Mia", false);
+    render(<LibidoReportStories payload={payload} />);
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    const story = screen.getByRole("region", { name: payload.screens[2]!.title });
+    // Past the 16 bars at the top: Safari gives a scrolling area no focus of its own.
+    for (let k = 0; k <= 16; k++) await user.tab();
+    expect(story).toHaveFocus();
+  });
+
   it("a locked story shows its name and leads to the paywall, which has no bars", async () => {
     const user = userEvent.setup();
     render(<LibidoReportStories payload={testPayload("Mia", false)} />);
