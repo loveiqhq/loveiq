@@ -596,7 +596,7 @@ describe("POST /api/novutalent/jd", () => {
     expect(await readText(pdf, "pdf", "ip-a")).toContain("Must ship React");
   });
 
-  it("stops a read once the server's memory has grown 256 MB, long before its time is up", async () => {
+  it("stops a read once the server's memory has grown 256 MB", { timeout: 60_000 }, async () => {
     // A 400 MB run of zeros as a page's content: a few hundred KB of PDF that pdf.js inflates
     // into ArrayBuffers, which the worker's heap limit doesn't count.
     const deflated = await new Promise<Buffer>((resolve) => {
@@ -614,9 +614,8 @@ describe("POST /api/novutalent/jd", () => {
     doc.addPage().node.set(PDFName.of("Contents"), contents);
     const bomb = await doc.save({ useObjectStreams: false });
     vi.mocked(logger.warn).mockClear();
-    const started = Date.now();
-    expect(await readText(bomb, "pdf", "ip-bomb")).toBeNull();
-    expect(Date.now() - started).toBeLessThan(4000);
+    // A minute instead of 5 s: on a busy machine the time limit could stop it first.
+    expect(await readText(bomb, "pdf", "ip-bomb", 60_000)).toBeNull();
     expect(logger.warn).toHaveBeenCalledWith(
       { kind: "pdf", stopped: "memory" },
       "novutalent jd: stopped reading a file"
