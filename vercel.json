@@ -137,6 +137,10 @@
     {
       "path": "/api/cron/mira-session-reminders",
       "schedule": "2,17,32,47 * * * *"
+    },
+    {
+      "path": "/api/cron/libido-reminders",
+      "schedule": "24 8 * * *"
     }
   ],
   "functions": {
@@ -261,6 +265,9 @@
       "maxDuration": 300
     },
     "app/api/cron/mira-session-reminders/route.ts": {
+      "maxDuration": 60
+    },
+    "app/api/cron/libido-reminders/route.ts": {
       "maxDuration": 60
     }
   }

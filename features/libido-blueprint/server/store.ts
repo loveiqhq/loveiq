@@ -266,7 +266,10 @@ export async function saveRequest(
   remindOn: string | null
 ): Promise<void> {
   const now = new Date().toISOString();
-  const row = on ? { remind_on: remindOn, cancelled_at: null } : { cancelled_at: now };
+  // Asked for again, it is due again, whether or not an earlier one went out.
+  const row = on
+    ? { remind_on: remindOn, cancelled_at: null, sent_at: null }
+    : { cancelled_at: now };
   const res = await supabaseFetch(
     "/rest/v1/libido_blueprint_request?on_conflict=response_id,kind",
     {
@@ -276,6 +279,58 @@ export async function saveRequest(
     }
   );
   if (!res.ok) throw new Error(`libido_blueprint_request write failed: ${res.status}`);
+}
+
+/** A retake reminder whose day has come, and who to write to. */
+export interface DueReminder {
+  response_id: string;
+  remind_on: string;
+  libido_blueprint_response: { libido_blueprint_contact: { email: string; name: string | null } };
+}
+
+/**
+ * The retake reminders to email: still on, not sent, their report still open, and their day today
+ * or in the week before. A missed day is made up; an older one would come as a surprise.
+ */
+export async function dueReminders(now: Date): Promise<DueReminder[]> {
+  const day = (ago: number) =>
+    new Date(now.getTime() - ago * 86_400_000).toISOString().slice(0, 10);
+  const res = await supabaseFetch(
+    "/rest/v1/libido_blueprint_request?select=response_id,remind_on,libido_blueprint_response!inner(libido_blueprint_contact!inner(email,name))" +
+      "&kind=eq.retake_reminder&cancelled_at=is.null&sent_at=is.null" +
+      `&remind_on=gte.${day(7)}&remind_on=lte.${day(0)}` +
+      "&libido_blueprint_response.unlocked_at=not.is.null&order=remind_on.asc"
+  );
+  if (!res.ok) throw new Error(`libido_blueprint_request read failed: ${res.status}`);
+  return (await res.json()) as DueReminder[];
+}
+
+/**
+ * Marks a reminder sent, before its email goes: Amazon SES has no once-only key, so this is what
+ * keeps it to one. False when it was sent, moved to another day or turned off since it was read.
+ */
+export async function claimReminder(r: DueReminder): Promise<boolean> {
+  const res = await patchReminder(
+    `${r.response_id}&remind_on=eq.${r.remind_on}&cancelled_at=is.null&sent_at=is.null`,
+    new Date().toISOString()
+  );
+  return ((await res.json()) as unknown[]).length > 0;
+}
+
+/** Gives a claimed reminder back when its email didn't go, for the next day's run. */
+export const releaseReminder = (r: DueReminder) => patchReminder(r.response_id, null);
+
+async function patchReminder(filter: string, sentAt: string | null): Promise<Response> {
+  const res = await supabaseFetch(
+    `/rest/v1/libido_blueprint_request?select=response_id&kind=eq.retake_reminder&response_id=eq.${filter}`,
+    {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ sent_at: sentAt }),
+    }
+  );
+  if (!res.ok) throw new Error(`libido_blueprint_request sent_at write failed: ${res.status}`);
+  return res;
 }
 
 /** Stores a report's paragraphs, only while the report is unlocked (none are written before). */

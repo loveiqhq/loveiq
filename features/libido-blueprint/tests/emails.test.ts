@@ -16,8 +16,10 @@ vi.mock("@shared/emails/suppression", () => ({ isUndeliverable: undeliverable })
 import {
   reportPaidEmail,
   reportReadyEmail,
+  retakeReminderEmail,
   sendReportPaidEmail,
   sendReportReadyEmail,
+  sendRetakeReminderEmail,
 } from "@features/libido-blueprint/server/emails";
 
 const READY = {
@@ -62,6 +64,37 @@ describe("Libido Blueprint emails", () => {
     expect(payload.text).toContain(link);
     expect(payload.tags).toEqual([
       { name: "template", value: "libido_report_ready" },
+      { name: "journey", value: "libido_blueprint" },
+      { name: "sub", value: "r1" },
+    ]);
+  });
+
+  it("its link says the visit came from this email", () => {
+    const { html, text } = reportReadyEmail({ name: null, reportUrl: "https://x.org/r/abc" });
+    const tags = "?utm_source=email&utm_medium=report&utm_campaign=libido_report_ready";
+    expect(text).toContain(`https://x.org/r/abc${tags}`);
+    expect(html).toContain(`href="https://x.org/r/abc${tags.replaceAll("&", "&amp;")}"`);
+  });
+
+  it("the retake reminder: a discreet subject, the test's own link, and never the report's", async () => {
+    vi.stubEnv("LIBIDO_BLUEPRINT_EMAILS", "true");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://www.loveiq.org");
+    expect(
+      await sendRetakeReminderEmail({ to: "mia@example.com", name: "Mia", responseId: "r1" })
+    ).toBe(true);
+    const [payload] = send.mock.calls[0]!;
+    // An inbox list shows both to anyone looking at the screen.
+    expect(`${payload.subject} ${retakeReminderEmail({ name: null }).previewText}`).not.toMatch(
+      /libido|desire|sex/i
+    );
+    for (const part of [payload.html, payload.text]) {
+      expect(part).toContain("Hi Mia,");
+      expect(part).toContain("https://www.loveiq.org/libido-blueprint?utm_source=email");
+      expect(part).toContain("utm_campaign=libido_retake_reminder");
+      expect(part).not.toContain("/report/");
+    }
+    expect(payload.tags).toEqual([
+      { name: "template", value: "libido_retake_reminder" },
       { name: "journey", value: "libido_blueprint" },
       { name: "sub", value: "r1" },
     ]);

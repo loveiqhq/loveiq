@@ -1106,11 +1106,12 @@ and its emails carry the Applied Psychometrics name.
    "Not scored and not in your report": they help the team understand what brings people here.
 4. One paragraph per reason page of the paid report, written once by Anthropic's model after
    payment (`server/aiParagraphs.ts`).
-5. Two emails, off until `LIBIDO_BLUEPRINT_EMAILS` is `true`: the private link after the survey,
-   and a note when a payment opens the report (`server/emails.ts`).
-6. Requests on the report's last pages: a reminder to retake the test on a chosen day, and "notify
-   me" for a guide and for the therapist card (`libido_blueprint_request`). No email keeps these
-   promises yet.
+5. Three emails, off until `LIBIDO_BLUEPRINT_EMAILS` is `true`: the private link after the survey, a
+   note when a payment opens the report, and the retake reminder a reader asked for, on the day they
+   chose (`server/emails.ts`; the last from a daily job, `/api/cron/libido-reminders`).
+6. Requests on the report's last pages: that reminder, and "notify me" for a guide and for the
+   therapist card (`libido_blueprint_request`). Nothing sends the "notify me" emails yet: they go when
+   the guide or the therapists are ready.
 7. The newsletter switch and the State of Desire tick ("I am interested in the study. Email me a
    5€ off code."), kept with their wording's version. Each tick posts the person's email address in
    Slack, so Mark can send the code by hand (his decision, 2026-12-21). No newsletter goes out yet.
@@ -1148,8 +1149,8 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
   picked and the amount paid, the status, a staff flag and when it was paid. No email or card
   details: Stripe has those. Each Stripe webhook's own object is kept in `payment_webhook_event`,
   with the buyer's details in it.
-- Requests (`libido_blueprint_request`): the kind, the reminder's day, and when each was made or
-  cancelled.
+- Requests (`libido_blueprint_request`): the kind, the reminder's day, when each was made or
+  cancelled, and when the reminder's email went.
 - On the device: Pause's draft, and during checkout the report's address in the tab (Flow below).
 - Rate-limit keys in our own Redis: the IP address, and a hash of the email's mailbox for the email
   cap. They expire within a minute to a day.
@@ -1173,7 +1174,9 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
    to questions the person didn't see, scores on the server, stores the response and the contact
    row, and answers with the private link `/libido-blueprint/report/<token>`. If the person ticked
    State of Desire, one line with their email address goes to Slack (8.3).
-4. With the emails on, the link goes to the address typed, at most 3 emails a day to one mailbox.
+4. With the emails on, the link goes to the address typed, at most 3 emails a day to one mailbox. A
+   retake reminder goes once, on its day, while the report is open. It links to the survey, never to
+   the report.
 5. The report page finds the response by the token's sha256, and sends only the free part until a
    payment sets `unlocked_at`.
 6. The price sheet keeps the report's address in the tab (sessionStorage) and starts a Stripe
@@ -1187,7 +1190,7 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 
 | Recipient                                                    | Role                                                | What it receives                                                                                                                                                                                                                          | Where, and transfer basis                            |
 | ------------------------------------------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Amazon Web Services EMEA SARL (hosting, database, SES)       | Processor                                           | everything above; the two emails, with each open and click (the first email's link holds the token)                                                                                                                                       | Frankfurt (`eu-central-1`); a US group: DPF and SCCs |
+| Amazon Web Services EMEA SARL (hosting, database, SES)       | Processor                                           | everything above; the three emails, with each open and click (the first email's link holds the token)                                                                                                                                     | Frankfurt (`eu-central-1`); a US group: DPF and SCCs |
 | Anthropic                                                    | Processor (as §7.3)                                 | during the survey, each answer to AI.1 and AI.2 with whether the person has a partner; after payment, per reason page, a card of our own sentences picked by the answers, with "a woman", "a man" or "a person"; never a name or an email | as §7.3: stored in the USA, routed globally; SCCs    |
 | Stripe                                                       | Processor                                           | what the buyer types on Stripe's page, the amount, the product name "Libido Blueprint: your full report", and the metadata below                                                                                                          | USA: SCCs (its DPA)                                  |
 | Slack                                                        | Processor                                           | the #payments and #ops lines below, and the email address of a person who ticked State of Desire                                                                                                                                          | USA: SCCs (its DPA)                                  |
@@ -1282,7 +1285,7 @@ payment that failed. Those two never get a name, an email or a report link.
   no revocation. The email isn't verified, so a mistyped address gets the link and can read the
   report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
   isn't indexed; never sent to Stripe or Slack; at most 3 emails a day to one mailbox; a plain
-  subject ("Your report is ready"). Residual: medium, and LB3.
+  subject ("Your report is ready", "You asked us to remind you"). Residual: medium, and LB3.
 - **LB3, analytics see the report and a working link (HIGH; Eman, 19 Dec 2026: the link stays as the main report's)**: PostHog records
   the report pages, and every event there carries the token; on production Google Analytics' page
   path and Clarity carry it too, and Clarity records the screens unmasked, typed answers included.
@@ -1359,9 +1362,10 @@ payment that failed. Those two never get a name, an email or a report link.
    (`LIBIDO_PRIVATE_TABLES`) are left out of the team export and refused by Jarvis's live-data tool;
    the payments stay in both.
 9. **The privacy policy**: its update for the Libido Blueprint goes live first.
-10. **Promises without a sender**: the newsletter switch and the report's requests have no email yet,
-    and the requests have no settled basis (a "therapist" request hints at health). State of Desire
-    codes go out by hand, from the Slack line; AP-Analytics counts the ticks, not the codes sent.
+10. **Promises without a sender**: the newsletter switch and the "notify me" requests have no email
+    yet (the retake reminder has one since 22 Dec 2026), and the requests have no settled basis (a
+    "therapist" request hints at health). State of Desire codes go out by hand, from the Slack line;
+    AP-Analytics counts the ticks, not the codes sent.
 11. **Emails (done 19 Dec 2026)**: they skip an address that bounced hard or marked our mail as
     spam, as transactional mail does (`isUndeliverable`); an unsubscribe from marketing doesn't stop
     them.

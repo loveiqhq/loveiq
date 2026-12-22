@@ -32,6 +32,7 @@ import { getCsrfToken } from "@shared/http/csrf-client";
 
 import {
   FOLLOW_UP_QUESTION,
+  SURVEY_MINUTES,
   TEXT_MAX,
   WHY,
   hasPartner,
@@ -99,8 +100,6 @@ type Screen =
   | { kind: "details" };
 type Stage = "intro" | "guide" | "consent" | "survey" | "paused" | "adults" | "sending" | "error";
 
-/** How long the survey takes, as its intro and the short guide's first card say. */
-const SURVEY_MINUTES = 10;
 type OnAnswer = (value: Answers[string] | undefined, advance?: boolean) => void;
 type Notes = Partial<Record<AiItem, string>>;
 
