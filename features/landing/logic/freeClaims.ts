@@ -1,5 +1,3 @@
-import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlockGate";
-
 /**
  * What the site says is free, in one place: the home page's machine-readable data (its offer
  * and quiz), its FAQ and llms.txt all read this line (GEO/SEO phase 1, card 2, promised at the
@@ -17,14 +15,6 @@ import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlock
  * EUR 1.99 page comes back and this line must name it again. AP's status line flags the switch
  * when it is off (features/admin/server/ap/state-check.ts).
  */
-
-/**
- * The EUR 1.99 page's fixed entry price: "€1.99". The new landing page's How it works names it
- * until its test ends (18 Dec 2026), as changing one arm's step mid-test would skew the test.
- * Written out here rather than through the gate's `euros()`: the landing page renders in the
- * browser, and the gate's copy file has no business in its bundle.
- */
-export const ENTRY_PRICE = `€${(INITIAL_UNLOCK_PRICE_CENTS / 100).toFixed(2)}`;
 
 export const SURVEY_FREE_LINE =
   "The survey is free. You choose what you pay for your first result.";

@@ -84,12 +84,15 @@ const UNKNOWN: ArmLabel = {
  */
 const LABELS: Record<ExperimentAxis, Record<string, ArmLabel>> = {
   landing: {
-    // Round 4's two live arms (from LANDING_TEST_START_DAY), first so charts read them in
-    // the test's order, A then C. `video` is V3 exactly as round 3 kept it, so it takes V3's
-    // name and blue. `pain_point_c` is version C of Marcus's page (sync 24.11): V4 asking
-    // Q10003. It keeps V4's emerald, because the colour follows the page: B is
+    // Round 4's two arms (LANDING_TEST_START_DAY to LANDING_TEST_LAST_DAY), first so charts
+    // read them in the test's order, A then C. `video` is V3 exactly as round 3 kept it, so it
+    // takes V3's name and blue. `pain_point_c` is version C of Marcus's page (sync 24.11): V4
+    // asking Q10003. It keeps V4's emerald, because the colour follows the page: B is
     // retired and charts draw only live arms, so the two never share a chart, as `video`
-    // keeps V3's blue beside the retired `white_video`. Checked 24.11 with the data-viz
+    // keeps V3's blue beside the retired `white_video`. The test ended on 2026-12-21 with
+    // `pain_point_c` for every visitor, and proxy.ts no longer assigns `video`. Neither is
+    // marked retired: the axis lists (LIVE_AXES, VERDICT_AXES, CHART_AXES) say no landing test
+    // runs, and #12's own readouts still compare the two. Checked 24.11 with the data-viz
     // validator: no new hue clears blue, orange and emerald at once (violets fail against
     // blue, pinks against emerald under deutan and orange in plain sight), and emerald
     // with blue passes every check (CVD 24.9 deutan, normal vision 27.2).

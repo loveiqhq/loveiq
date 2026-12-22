@@ -122,16 +122,16 @@ const faqSchema = {
 const researchersSchema = researcherPersonsJsonLd();
 
 export default async function Page() {
-  // Round 4, 50/50: the video page ("video", the control) or Marcus's pain-point page,
-  // since the 2026-11-24 sync as version C ("pain_point_c", asking Q10003); the
-  // page as released ("pain_point", paused B) stays open for QA. The arm is decided in
-  // proxy.ts and handed over as a request header rather than read from cookies() here —
-  // on the visit that MINTS the cookie, cookies() cannot see it yet, so the first render
-  // would show the wrong arm and the second would flip. The JSON-LD below is product/site
-  // metadata, identical for both
-  // arms; crawlers are served the video page as "white_video" (see resolveLandingVariant),
-  // whose FAQ is the one the FAQPage markup repeats. "white_card" (and "white") still
-  // open the question-card page and "white_prev" round 2's V1, for QA.
+  // Since round 4 ended (2026-12-21) every visitor and crawler gets the new pain-point page
+  // ("pain_point_c", asking Q10003; see resolveLandingVariant). The video page ("video",
+  // the test's control) and the page as released ("pain_point", paused B) stay open for QA.
+  // The page is decided in proxy.ts and handed over as a request header rather than read
+  // from cookies() here — on the visit that MINTS the cookie, cookies() cannot see it yet,
+  // so the first render would show the wrong page and the second would flip. The JSON-LD
+  // below is product/site metadata, the same for every page; the FAQPage markup repeats
+  // data/faqs, which both the pain-point page (PFaq) and the video page (WFAQ) render.
+  // "white_card" (and "white") still open the question-card page and "white_prev" round
+  // 2's V1, for QA.
   const variant = normalizeLandingVariant((await headers()).get(LANDING_VARIANT_HEADER));
 
   return (

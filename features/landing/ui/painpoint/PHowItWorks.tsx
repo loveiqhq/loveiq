@@ -1,10 +1,9 @@
 import type { FC } from "react";
 import { QUESTIONS_ASKED } from "@features/report/logic/reportFacts";
-import { ENTRY_PRICE } from "@features/landing/logic/freeClaims";
 import { WIZARD_CHAPTER_COUNT } from "@features/survey/ui/wizard/wizardContent";
 import { HOW_IT_WORKS, fillFacts } from "./painPointContent";
 
-const FACTS = { questions: QUESTIONS_ASKED, price: ENTRY_PRICE, chapters: WIZARD_CHAPTER_COUNT };
+const FACTS = { questions: QUESTIONS_ASKED, chapters: WIZARD_CHAPTER_COUNT };
 
 /** The ringed numeral of the design system, 32px. */
 const NUMERAL =
@@ -12,8 +11,8 @@ const NUMERAL =
 
 /**
  * The three steps, compact, right under the band (board "How it works (moved, compact)"):
- * the time, the questions, the archetype, and what the report costs and holds. The numbers
- * come from the code that owns them, so the page cannot drift from the survey or the price.
+ * the time, the questions, the archetype (at the price the reader chooses), and what the report
+ * holds. The numbers come from the code that owns them, so the page cannot drift from the survey.
  */
 const PHowItWorks: FC = () => (
   <section

@@ -5,8 +5,8 @@ import { pageOverflow } from "./fixtures/page-width";
 /**
  * Round 4's arm B (`pain_point`): Marcus's new landing page (Claude Design "LoveIQ landing
  * page · pain-point version", boards "Desktop · Hero 3" and "Mobile · Hero 3";
- * features/landing/ui/painpoint/). Opened with `?variant=`: in a production build a bare
- * "/" is a coin flip between the two arms (playwright.config.ts).
+ * features/landing/ui/painpoint/). Opened with `?variant=`: a bare "/" is version C
+ * (landing-pain-point-c.spec.ts).
  *
  * Playback is stubbed as in landing-hero-video.spec.ts: what can break here is the wiring
  * (which element plays, with sound or not), not the codec.

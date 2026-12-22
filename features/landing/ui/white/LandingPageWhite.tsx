@@ -24,12 +24,13 @@ const WFooterSection = dynamic(() => import("./WFooterSection"));
 const WStickyBar = dynamic(() => import("./WStickyBar"));
 
 /**
- * The live landing page (Figma node 8947-7360, "Landing E — workshop build").
+ * The video page (Figma node 8947-7360, "Landing E — workshop build"). Round 4's test, this
+ * page against features/landing/ui/painpoint/, ended on 21 Dec 2026 with the new pain-point
+ * page for every visitor; this one still renders for `?variant=`.
  *
  * Round 4's control (`video`) renders this page with the presenter video in the hero's
- * right-hand slot (Figma Report-3.0 `1503:12473`), as do round 3's `white_video` and
- * crawlers (served `white_video`). `white_card` and `white` (no cookie, or a QA link) keep
- * question 1 there. Round 4's other arm is features/landing/ui/painpoint/.
+ * right-hand slot (Figma Report-3.0 `1503:12473`), as does round 3's `white_video`.
+ * `white_card` and `white` keep question 1 there.
  *
  * Section order mirrors the Figma frame top to bottom. Sections the mock marks
  * "(live)" — nav, archetypes, field reports, FAQ, footer — are the existing

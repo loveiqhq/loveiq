@@ -60,6 +60,7 @@ import {
   LANDING_HERO_VIDEO_LAUNCH_DAY,
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
+  LANDING_TEST_LAST_DAY,
   LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 
@@ -159,10 +160,12 @@ describe("landing test windows", () => {
     ]);
     // Sync 24 Nov 2026: C takes B's half from its first whole day, B keeps the days it ran.
     // Sync 25 Nov 2026: a follow-up test gets its own number, stacked on #10, same control.
+    // 21 Dec 2026: ended on its last whole day before the switch, with the new page kept.
     expect(test("pain-point-c")).toMatchObject({
       code: "#12",
       from: LANDING_TEST_START_DAY,
-      to: null,
+      to: LANDING_TEST_LAST_DAY,
+      winner: "pain_point_c",
     });
     // B's last whole day: C went live early on 26 Nov (B had 7 visits that day), in neither test.
     expect(test("pain-point")).toMatchObject({
@@ -466,8 +469,8 @@ describe("buildLanding", () => {
       engagement: null,
     });
     expect(p.rows.map((r) => [r.testKey, r.label, r.status, r.visits])).toEqual([
-      ["pain-point-c", "Control · Video page (V3)", "Running", 70],
-      ["pain-point-c", "Variant · Pain-point page C (V4 C)", "Running", 75],
+      ["pain-point-c", "Control · Video page (V3)", "Ended", 70],
+      ["pain-point-c", "Variant · Pain-point page C (V4 C)", "Winner", 75],
     ]);
   });
 
@@ -1039,19 +1042,25 @@ describe("what the page says about each test, dated", () => {
   it("names each test by its registry number, running since its first day or ended, dated", () => {
     const p = decemberPage();
     expect(p.tests).toEqual([
-      "#12 Pain-point page C vs. video page: Running since 27 Nov 2026; its decision was due 11 Dec 2026. Version C asks “I'm comfortable expressing what turns me on.” where B asked about satisfaction, moves the privacy line under the film, and has v2's sections: a pain-point carousel, four tiles, stat cards and animations.",
+      "#12 Pain-point page C vs. video page: Ended 21 Dec 2026. On 21 Dec 2026 the new pain-point page was kept, ahead on finished surveys per visit but not proven, and it went to every visitor. Version C asks “I'm comfortable expressing what turns me on.” where B asked about satisfaction, moves the privacy line under the film, and has v2's sections: a pain-point carousel, four tiles, stat cards and animations.",
       "#10 Pain-point page vs. video page: Paused on 26 Nov 2026, not called. After the 24 Nov sync, version C of the pain-point page took B's half, with an easier question, the privacy line under the film and v2's sections.",
     ]);
-    // The registry's own words: #12 runs, #10 is paused (never "Ended", never called).
+    // The registry's own words: #12 ended with the new page kept, #10 is paused (never
+    // "Ended", never called).
     expect(p.rows.map((r) => [r.testKey, r.status])).toEqual([
-      ["pain-point-c", "Running"],
-      ["pain-point-c", "Running"],
+      ["pain-point-c", "Ended"],
+      ["pain-point-c", "Winner"],
       ["pain-point", "Paused"],
       ["pain-point", "Paused"],
     ]);
-    // On or before its decision date, the decision is still due.
-    expect(testLine(test("pain-point-c"), "2026-12-11")).toContain(
+    // A running test's line: on or before its decision date the decision is still due, after
+    // it the decision was due (#12 as it ran, before 21 Dec 2026).
+    const running = { ...test("pain-point-c"), to: null, decision: "2026-12-11" };
+    expect(testLine(running, "2026-12-11")).toContain(
       "Running since 27 Nov 2026; its decision is due 11 Dec 2026."
+    );
+    expect(testLine(running, "2026-12-12")).toContain(
+      "Running since 27 Nov 2026; its decision was due 11 Dec 2026."
     );
     expect(testLine(test("hero"), "2026-12-12")).toBe(
       "#6 Video page vs. question card: Ended 11 Nov 2026. The 10 Nov 2026 sync kept the video page, which became the control of the pain-point page tests (#10, #12)."
@@ -1068,9 +1077,9 @@ describe("what the page says about each test, dated", () => {
       );
       expect(t.outcome, t.key).not.toMatch(/\b(running|live|yet|day \d|watch|needed to call)\b/i);
     }
-    // The running test has no outcome to show yet, only its dates.
-    expect(test("pain-point-c").outcome).toBeUndefined();
-    expect(test("pain-point-c").decision).toBe("2026-12-11");
+    // No test runs: #12 ended on 21 Dec 2026, so none has a decision still to come.
+    expect(LANDING_TESTS.filter((x) => x.to === null)).toEqual([]);
+    expect(test("pain-point-c").decision).toBeUndefined();
   });
 
   it("shows each test's line under the table, and a Paused pill and filter", () => {

@@ -104,13 +104,9 @@ async function crawl(request: APIRequestContext, userAgent: string) {
  * passes, or that the sitemap no longer lists, fails the test until it comes off its list. Nothing
  * here stops an entry being added, so a new one is a review finding: new pages pass these checks.
  */
-const HEADING_EXCEPTIONS = new Map<string, string>([
-  [
-    "/",
-    "The hero's two <br>s glue 'Determine Your' and 'Sexual Personality'. A space before each is " +
-      "invisible, but the home page is in the landing-page test until 18 Dec 2026, so it waits.",
-  ],
-]);
+// Empty since the landing test ended (21 Dec 2026): "/" left it when every crawler got the
+// pain-point page, whose heading reads as words.
+const HEADING_EXCEPTIONS = new Map<string, string>();
 const LINK_EXCEPTIONS = new Map<string, string>([
   [
     "/mira",

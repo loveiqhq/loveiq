@@ -701,8 +701,8 @@ describe("conversion-digest handler", () => {
     expect(funnelCaption(arg.blocks)).toContain("Biggest drop: of ");
     expect(flat).toContain("*Visits that reach the survey*");
     expect(flat).toContain("Break-even");
-    // The landing test is live again (round 3), so its block is in the message.
-    expect(flat).toContain("*Landing page → survey*");
+    // The landing test ended with round 4 (21 Dec 2026), so no per-page block is drawn.
+    expect(flat).not.toContain("*Landing page → survey*");
     // The friction table's footnote is guarded in friction-metrics.test.ts: that
     // section needs a database this suite does not mock, so it is absent here.
     for (const jargon of ["visitor-days", "visit-days", "no end date", "trailing", "per-arm"]) {
@@ -1834,25 +1834,22 @@ describe("conversion-digest handler", () => {
     expect(arg.text).not.toContain("ever paid");
   });
 
-  it("compares only round 4's two versions in the message it really sends", async () => {
+  it("says the landing test is over in the message it really sends, and compares no pages", async () => {
     /**
      * THE TEST THE OTHER LANDING TESTS CANNOT BE.
      *
      * Every one of them goes through `landingLiveBlocks()`, which reads ROUND 2 so
      * the block-building code stays covered. That leaves nobody asserting what the
-     * handler really sends: since round 4 started, production compares V3's video
-     * page with V4's pain-point page (since the 24 Nov 2026 sync its version C) — and
-     * nothing of the earlier rounds' arms.
+     * handler really sends: since round 4 ended (21 Dec 2026) every visitor gets the new
+     * pain-point page, so production compares no landing pages at all and says so once.
      *
-     * Asserted on the LIVE path, with fixtures that would happily draw round 2's
+     * Asserted on the real path, with fixtures that would happily draw round 2's
      * charts: makeStartFunnel() and makeAxisRows() carry V1 and V2, and the midway
-     * fixture below carries both plus an unattributed bucket. Round 4's versions
-     * have no data in them, which is the point.
+     * fixture below carries both plus an unattributed bucket.
      *
-     * A morning after the start (LANDING_TEST_START_DAY): before it the block says when
-     * the test starts instead ("says when the test starts, not that nobody visited").
+     * The morning after the switch.
      */
-    vi.setSystemTime(new Date(Date.parse(`${LANDING_TEST_START_DAY}T07:05:00.000Z`) + 86_400_000));
+    vi.setSystemTime(new Date("2026-12-22T07:05:00.000Z"));
     mockFetchMidwayProgress.mockResolvedValue({
       // Above the fixture's 510 finishers, so the funnel keeps the midway row.
       overall: { sessions: 1000, reached: 620 },
@@ -1874,10 +1871,13 @@ describe("conversion-digest handler", () => {
     const arg = mockNotifySlack.mock.calls[0]![0] as { blocks: SlackBlock[] };
     const json = JSON.stringify(arg.blocks);
 
-    // The landing block is there, for round 4's versions, which have no visits here.
-    expect(json).toContain("Landing page → survey");
-    expect(json).toContain("no visits recorded for either version yet");
-    // Nothing of round 2's arms: no counts, no chart legending them, no verdict.
+    // One line says the test is over and which page everyone gets; no per-page block.
+    expect(json).toContain(
+      `_Landing page test concluded 2026-12-21. ${armLabel("landing", "pain_point_c").short} now gets every visitor._`
+    );
+    expect(json).not.toContain("Landing page → survey");
+    // Nothing of any round's arms: no counts, no chart legending them, no verdict.
+    expect(json).not.toContain(armLabel("landing", "video").short);
     expect(json).not.toContain(armLabel("landing", "white_prev").short);
     expect(json).not.toContain(armLabel("landing", "white").short);
     expect(json).not.toContain(armLabel("landing", "white_card").short);
@@ -1887,13 +1887,11 @@ describe("conversion-digest handler", () => {
     expect(json).not.toContain("no clear winner yet");
     expect(landingChartPayloads(arg.blocks), "no chart may legend a landing arm").toHaveLength(0);
 
-    // No per-landing midway split of round 2's drafts, and no false start date for
-    // round 4's. The funnel's own midway row stays: it was never split by arm.
+    // No per-landing midway split. The funnel's own midway row stays: it was never split
+    // by arm.
     expect(json).toContain("Midway (question 30)");
     expect(json).not.toContain("Midway progress");
     expect(json).not.toContain("surveys reached question");
-    // And no "concluded" notice: the test is running.
-    expect(json).not.toContain("Landing page test concluded");
   });
 
   /**
@@ -2204,12 +2202,12 @@ describe("conversion-digest handler", () => {
     });
   });
 
-  it("says round 2 concluded while its days are in the window, and stops once they are not", async () => {
+  it("says round 4 concluded while its days are in the window, and stops once they are not", async () => {
     /**
-     * The notice belongs to a landing axis that is NOT live, which round 3 is not.
-     * Driven with landing switched off so it stays covered for the day round 3
-     * ends (move LANDING_CONCLUDED_ON then): present while the window still holds
-     * days the test ran, gone once it does not.
+     * The notice belongs to a landing axis that is NOT live: since 21 Dec 2026, when round
+     * 4 ended with the new pain-point page for every visitor. Present while the window still
+     * holds days the test ran, gone once it does not. Move LANDING_CONCLUDED_ON and these
+     * dates when the next landing test ends.
      */
     const build = async () => {
       const now = new Date();
@@ -2235,9 +2233,15 @@ describe("conversion-digest handler", () => {
         ).blocks
       );
     };
-    vi.setSystemTime(new Date("2026-09-24T09:05:00.000Z"));
+    // Reporting 21 Dec, the switch day, and 19 Jan, the window's last day with it in.
+    vi.setSystemTime(new Date("2026-12-22T09:05:00.000Z"));
+    expect(await build()).toContain(
+      `_Landing page test concluded 2026-12-21. ${armLabel("landing", "pain_point_c").short} now gets every visitor._`
+    );
+    vi.setSystemTime(new Date("2027-01-20T09:05:00.000Z"));
     expect(await build()).toContain("Landing page test concluded");
-    vi.setSystemTime(new Date("2026-11-30T09:05:00.000Z"));
+    // Reporting 20 Jan: 30 days on, the window holds none of the test's days.
+    vi.setSystemTime(new Date("2027-01-21T09:05:00.000Z"));
     expect(await build()).not.toContain("Landing page test concluded");
   });
 });
@@ -3327,7 +3331,9 @@ describe("the price test's verdict waits for a window wholly after its lists sta
 });
 
 describe("the landing test's verdict waits for a window wholly after its start", () => {
-  // Decisive again; the round's first day is the only thing in the way.
+  // Decisive again; the round's first day is the only thing in the way. The landing axis is
+  // declared live, as it was while round 4 ran: production's test ended on 21 Dec 2026, and
+  // the next landing test waits the same way (round 4's arms and start stand in for its own).
   const cohorts = [
     { axis: "landing", arm: "video", n: 500, conversions: 80 },
     { axis: "landing", arm: "pain_point_c", n: 500, conversions: 20 },
@@ -3342,6 +3348,7 @@ describe("the landing test's verdict waits for a window wholly after its start",
       dayKey: day,
       funnel: null,
       cohorts,
+      liveAxesOverride: ["pricing", "landing"],
       midway: null,
       paywall: null,
       unitEconomics: null,

@@ -2,9 +2,8 @@ import { test, expect } from "@playwright/test";
 
 test.describe("FAQ accordion (landing page)", () => {
   test.beforeEach(async ({ page }) => {
-    // The video page's FAQ (WFAQ), all answers closed. A bare "/" is a coin flip in a
-    // production build, and the new page opens its first answer by itself
-    // (landing-pain-point.spec.ts covers its FAQ).
+    // The video page's FAQ (WFAQ), all answers closed. A bare "/" is the new page, which
+    // opens its first answer by itself (landing-pain-point.spec.ts covers its FAQ).
     await page.goto("/?variant=video");
     // Wait for React hydration — Safari (WebKit) hydrates slower than V8 and
     // clicks on non-hydrated elements don't trigger React onClick handlers.

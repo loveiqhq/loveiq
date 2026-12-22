@@ -6,8 +6,8 @@ import { pageOverflow } from "./fixtures/page-width";
  * Round 4's version C (`pain_point_c`, LoveIQ Sync 24 Nov 2026): the pain-point page asking
  * Q10003, "I'm comfortable expressing what turns me on.", where B (`pain_point`,
  * landing-pain-point.spec.ts) asks Q01002, with the privacy line moved under the film.
- * Opened with `?variant=`: in a production build a bare "/" is a coin flip between the two
- * live arms (playwright.config.ts).
+ * Every visitor's page since round 4's test ended (21 Dec 2026). Opened with `?variant=` all
+ * the same, so this spec reads this page whatever a bare "/" serves next.
  */
 const C_QUESTION = "I'm comfortable expressing what turns me on.";
 
