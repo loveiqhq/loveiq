@@ -298,6 +298,7 @@
 | Structured logging     | `shared/observability/logger.ts`                                                    |
 | Circuit breaker        | `shared/http/circuit-breaker.ts`                                                    |
 | Fetch with timeout     | `shared/http/fetch-with-timeout.ts`                                                 |
+| reCAPTCHA check        | `shared/http/recaptcha.ts`                                                          |
 | UTM parameter handling | `shared/url/utm.ts`                                                                 |
 | Nonce provider (CSP)   | `shared/ui/NonceProvider.tsx`                                                       |
 | Hydration marker       | `shared/ui/HydrationMarker.tsx`                                                     |
