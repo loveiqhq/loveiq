@@ -351,14 +351,16 @@ async function deleteMira(emailNorm: string, result: DsrResult): Promise<void> {
 }
 
 /** The Libido Blueprint surveys this address gave (one details row each), or null if unreadable. */
-async function libidoResponseIds(emailNorm: string, result: DsrResult): Promise<string[] | null> {
+async function libidoSurveys(
+  emailNorm: string,
+  result: DsrResult
+): Promise<Array<{ response_id: string; state_of_desire_opt_in_at: string | null }> | null> {
   try {
     const res = await supabaseFetch(
-      `/rest/v1/libido_blueprint_contact?email=eq.${encodeURIComponent(emailNorm)}&select=response_id`
+      `/rest/v1/libido_blueprint_contact?email=eq.${encodeURIComponent(emailNorm)}` +
+        "&select=response_id,state_of_desire_opt_in_at"
     );
-    if (res.ok) {
-      return ((await res.json()) as Array<{ response_id: string }>).map((r) => r.response_id);
-    }
+    if (res.ok) return await res.json();
   } catch (err) {
     logger.warn({ err }, "DSR: Libido Blueprint lookup threw");
   }
@@ -369,7 +371,7 @@ async function libidoResponseIds(emailNorm: string, result: DsrResult): Promise<
 
 /** The Libido Blueprint: each survey's details, answers and report, requests and payments. */
 async function exportLibido(emailNorm: string, result: DsrResult): Promise<void> {
-  const ids = await libidoResponseIds(emailNorm, result);
+  const ids = (await libidoSurveys(emailNorm, result))?.map((s) => s.response_id);
   if (!ids) return;
   result.exportData!.libido_blueprint_contact = await fetchRows(
     `/rest/v1/libido_blueprint_contact?email=eq.${encodeURIComponent(emailNorm)}&select=*`,
@@ -393,9 +395,16 @@ async function exportLibido(emailNorm: string, result: DsrResult): Promise<void>
  * finds the rest, so a run that stops early can be run again.
  */
 async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void> {
-  const ids = await libidoResponseIds(emailNorm, result);
-  if (!ids?.length) return;
-  const inIds = `in.(${ids.join(",")})`;
+  const surveys = await libidoSurveys(emailNorm, result);
+  if (!surveys?.length) return;
+  // Each tick posted the address to Slack (Mark, 21 Dec 2026), which this delete can't reach.
+  const ticks = surveys.filter((s) => s.state_of_desire_opt_in_at).length;
+  if (ticks) {
+    result.warnings.push(
+      `Slack's survey channel: delete the "State of Desire ticked" line with this address (${ticks}) by hand`
+    );
+  }
+  const inIds = `in.(${surveys.map((s) => s.response_id).join(",")})`;
   const before = result.ok;
   result.ok = true;
   result.rowsAffected.libido_blueprint_response_emptied = await patchWhere(

@@ -19,9 +19,10 @@ const R1 = "11111111-2222-4333-8444-555555555555";
 const R2 = "66666666-7777-4888-9999-aaaaaaaaaaaa";
 const IDS = `in.(${R1},${R2})`;
 const CONTACTS = [
-  { response_id: R1, email: "mia@example.com", name: "Mia" },
-  { response_id: R2, email: "mia@example.com", name: "Mia" },
+  { response_id: R1, email: "mia@example.com", name: "Mia", state_of_desire_opt_in_at: null },
+  { response_id: R2, email: "mia@example.com", name: "Mia", state_of_desire_opt_in_at: null },
 ];
+const TICKED = "2026-12-21T15:30:00+00:00";
 const ok = (rows: unknown, count = 0) =>
   new Response(JSON.stringify(rows), {
     status: 200,
@@ -29,6 +30,11 @@ const ok = (rows: unknown, count = 0) =>
   });
 
 let contactsOk: boolean;
+let contacts: Array<
+  Omit<(typeof CONTACTS)[number], "state_of_desire_opt_in_at"> & {
+    state_of_desire_opt_in_at: string | null;
+  }
+>;
 const calls = () =>
   db.fetch.mock.calls.map(([path, init]) => ({
     method: (init?.method as string | undefined) ?? "GET",
@@ -39,15 +45,12 @@ const calls = () =>
 beforeEach(() => {
   vi.clearAllMocks();
   contactsOk = true;
+  contacts = CONTACTS;
   db.fetch.mockImplementation(async (path: string, init?: { method?: string }) => {
     const method = init?.method ?? "GET";
     if (path.startsWith("/rest/v1/libido_blueprint_contact?email=eq.mia%40example.com")) {
       if (!contactsOk) return new Response("{}", { status: 500 });
-      return ok(
-        path.includes("select=response_id")
-          ? CONTACTS.map(({ response_id }) => ({ response_id }))
-          : CONTACTS
-      );
+      return ok(contacts);
     }
     if (path.startsWith("/rest/v1/libido_blueprint_") && method === "GET") {
       return ok([{ from: path.split("?")[0] }]);
@@ -115,6 +118,18 @@ describe("DSAR erasure covers the Libido Blueprint (Art. 17)", () => {
     // Payments stay, for accounting, pointing at a survey row with nothing personal left in it.
     expect(writes.some((c) => c.path.startsWith("/rest/v1/libido_blueprint_payment"))).toBe(false);
     expect(result.rowsAffected.libido_blueprint_response_emptied).toBe(2);
+  });
+
+  it("names the State of Desire line in Slack, which holds the address, only where one was posted", async () => {
+    expect((await deleteDataSubject("mia@example.com")).warnings.join(" ")).not.toMatch(
+      /State of Desire/
+    );
+    contacts = [CONTACTS[0]!, { ...CONTACTS[1]!, state_of_desire_opt_in_at: TICKED }];
+    const result = await deleteDataSubject("mia@example.com");
+    expect(result.ok).toBe(true);
+    expect(result.warnings.join(" ")).toMatch(/survey channel.*State of Desire.*by hand/);
+    // The warning goes to staff's screen and the audit log: never the address itself.
+    expect(result.warnings.join(" ")).not.toContain("mia@example.com");
   });
 
   it("erases nothing, and says so, when the details can't be read", async () => {
