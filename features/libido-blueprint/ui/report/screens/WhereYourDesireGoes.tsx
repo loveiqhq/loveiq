@@ -28,7 +28,7 @@ const WhereYourDesireGoes: FC<ScreenProps> = ({ payload }) => {
   const num = ch4.num.replace(/\b\d+\b[^.]*/, "**$&**");
 
   return (
-    <div className="flex flex-col gap-3.5 px-0.5 pb-2">
+    <div className="flex flex-col gap-3.5 pb-2">
       <h1 className="font-serif text-[24px] font-semibold leading-[1.18] tracking-[-0.3px] text-[#161021] [text-wrap:balance]">
         {ch4.head}
       </h1>

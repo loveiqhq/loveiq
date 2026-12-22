@@ -53,7 +53,7 @@ const StopWorrying: FC<ScreenProps> = ({ payload }) => {
   // Nothing ruled out: the report has no such page.
   if (!ch || ch.skip) return null;
   return (
-    <div className="flex flex-col gap-[22px] px-0.5">
+    <div className="flex flex-col gap-[22px]">
       <h1 className="font-serif text-[24px] font-semibold leading-[1.18] tracking-[-0.3px] text-[#161021] [text-wrap:balance]">
         <Md text={ch.head} />
       </h1>

@@ -199,6 +199,8 @@ module.exports = {
           "0%": { transform: "scale(1)", opacity: "0.55" },
           "75%, 100%": { transform: "scale(1.45)", opacity: "0" },
         },
+        // The Libido Blueprint report's "Scroll" cue (its boards' cueBob).
+        "cue-bob": { "50%": { transform: "translateY(5px)" } },
         // Mira (features/mira/ui): her cloud blooms in and then breathes; words resolve out of a
         // soft blur (the welcome, each new reply); the person's message rises from the composer.
         "mira-bloom": {

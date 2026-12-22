@@ -222,7 +222,7 @@ export const Tiles: FC<ScreenProps & { ch: "ch7" | "ch8" }> = ({ payload, screen
                   <Md
                     as="p"
                     text={b.pointer}
-                    className="rounded-[14px] border-2 border-transparent px-3.5 py-3 font-serif text-[15px] italic leading-[22px] text-[#161021] [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_100%)_border-box]"
+                    className="rounded-[14px] border-2 border-transparent px-4 py-3 font-serif text-[15px] italic leading-[22px] text-[#161021] [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_100%)_border-box]"
                   />
                 </div>
               </div>

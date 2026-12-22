@@ -4,7 +4,7 @@
  * leaves the server, the stories step on taps, keys and the bar, and a locked story shows its name and
  * the way to the paywall.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -16,6 +16,7 @@ vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   window.location.hash = "";
 });
 
@@ -83,6 +84,89 @@ describe("the stories", () => {
     expect(screen.getByText("2 of 16")).toBeInTheDocument();
     await user.keyboard("{ArrowLeft}");
     expect(screen.getByText("1 of 16")).toBeInTheDocument();
+  });
+
+  it("names the chapter at the top and the next story at the bottom, as the boards do", async () => {
+    const p = testPayload("Mia");
+    expect(p.screens.map((sc) => sc.chapter ?? sc.title)).toEqual([
+      "Your results",
+      "Your profile",
+      "How your libido works",
+      "Where your desire goes",
+      "What’s getting in the way",
+      "C06-CHAPTER",
+      "Turn-ons and turn-offs",
+      "Turn-ons and turn-offs",
+      "What’s behind it",
+      "What’s behind it",
+      "What’s behind it",
+      "What it doesn’t point to",
+      "What’s in the way",
+      "Your next step",
+      "Track your change",
+      "Sources",
+    ]);
+    window.location.hash = "#7";
+    render(<LibidoReportStories payload={p} />);
+    const bar = screen.getByText("7 of 16").parentElement!;
+    expect(bar).toHaveTextContent("Turn-ons and turn-offs");
+    // Two stories share this chapter: a screen reader hears which one it is on.
+    expect(bar).toHaveAttribute("aria-live", "polite");
+    expect(bar).toHaveTextContent("What turns you on");
+    expect(screen.getByRole("img", { name: "Applied Psychometrics" })).toBeInTheDocument();
+    const footer = within(screen.getByRole("contentinfo", { name: "Chapter navigation" }));
+    expect(footer.getByText("What turns you off")).toBeInTheDocument();
+  });
+
+  it("goes back one story from the bar; the cover has nothing before it, the last story closes to it", async () => {
+    const user = userEvent.setup();
+    render(<LibidoReportStories payload={testPayload("Mia")} />);
+    expect(screen.queryByRole("button", { name: /^Previous story/ })).not.toBeInTheDocument();
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    await user.click(screen.getByRole("button", { name: "Previous story: Your profile" }));
+    expect(screen.getByText("2 of 16")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Go to story 16/ }));
+    expect(screen.getByRole("button", { name: "Previous story: Track your change" })).toBeVisible();
+    expect(screen.getByText("In chapter")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to the start of the report" }));
+    expect(screen.getByText("1 of 16")).toBeInTheDocument();
+  });
+
+  it("turns the page on a tap anywhere on the cover, then only at the edges, so reading is safe", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      width: 390,
+    } as DOMRect);
+    render(<LibidoReportStories payload={testPayload("Mia")} />);
+    const tap = (clientX: number) => {
+      fireEvent.click(screen.getByRole("region"), { clientX });
+      return screen.getByText(/^\d+ of 16$/).textContent;
+    };
+    expect([200, 200, 40, 350, 380, 10].map(tap)).toEqual([
+      "2 of 16",
+      "2 of 16",
+      "2 of 16",
+      "2 of 16",
+      "3 of 16",
+      "2 of 16",
+    ]);
+  });
+
+  it("says Scroll while a story runs on below, until it is scrolled", () => {
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1200);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    window.location.hash = "#7";
+    const { unmount } = render(<LibidoReportStories payload={testPayload("Mia")} />);
+    const cue = () => screen.getByText("Scroll").parentElement!;
+    expect(cue()).toHaveClass("opacity-100");
+    const story = screen.getByRole("region");
+    story.scrollTop = 80;
+    fireEvent.scroll(story);
+    expect(cue()).toHaveClass("opacity-0");
+    unmount();
+    height.mockReturnValue(610);
+    render(<LibidoReportStories payload={testPayload("Mia")} />);
+    expect(cue()).toHaveClass("opacity-0");
   });
 
   it("a story can be read with the keyboard alone: its scrolling part takes the focus, by its name", async () => {

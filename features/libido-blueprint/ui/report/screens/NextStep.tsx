@@ -314,6 +314,13 @@ const StressCard: FC<SoonProps> = ({ ids, t, held, act }) => {
               <span className="mt-4 border-t border-[rgba(22,16,33,0.12)] pt-3 text-[11px] font-semibold text-[#4a4558]">
                 {inside.join(" · ")}
               </span>
+              <span className="mt-[18px] flex items-center gap-1.5 text-[11px] leading-3 text-[#161021]">
+                <Image src="/libido-blueprint/mark.svg" alt="" width={20} height={20} unoptimized />
+                <span>
+                  <i className="block font-serif">applied</i>
+                  <b>psychometrics</b>
+                </span>
+              </span>
             </div>
             <span className="absolute -right-[17px] top-[9px] w-[62px] rotate-[40deg] bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)] py-0.5 text-center text-[6px] font-extrabold uppercase tracking-[0.06em] text-white">
               {t(ids.badge)}
@@ -401,7 +408,7 @@ const NextStep: FC<ScreenProps & { onAction?: Act }> = ({
   };
   const cards = nextStepCards(payload.report.shown, payload.report.fired, payload.hasPartner);
   return (
-    <div className="flex flex-col gap-[22px] px-0.5 pb-2">
+    <div className="flex flex-col gap-[22px] pb-2">
       <h1 className="font-serif text-[24px] font-semibold leading-[1.18] tracking-[-0.3px] text-[#161021] [text-wrap:balance]">
         {t("C14-HEAD")}
       </h1>

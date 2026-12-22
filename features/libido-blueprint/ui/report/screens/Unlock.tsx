@@ -8,6 +8,30 @@ import type { ScreenProps } from "../types";
 const RING =
   "[background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box]";
 
+/** One story back, in the boards' ring: in the bottom bar, and here, where there is none. */
+export const PreviousStory: FC<{ title: string; onClick: () => void }> = ({ title, onClick }) => (
+  <button
+    type="button"
+    aria-label={`Previous story: ${title}`}
+    onClick={onClick}
+    className={`flex h-11 w-11 flex-none items-center justify-center rounded-full border-[1.5px] border-transparent ${RING} focus-visible-ring`}
+  >
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="#3a2a55"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M15 18l-6-6 6-6" />
+    </svg>
+  </button>
+);
+
 /**
  * Story 6, the paywall (board Report-Mia-06c, 18 Dec 2026): one card over a stack of locked pages,
  * no top or bottom bar, so it has its own way back. The page under the card is drawn as blurred
@@ -22,27 +46,8 @@ const Unlock: FC<ScreenProps> = ({ payload, go, onUnlock }) => {
   const back = payload.screens.find((sc) => sc.key === "teaser")?.title ?? "";
 
   return (
-    <div className="-mx-6 -my-6 flex flex-1 flex-col bg-[linear-gradient(180deg,#faf8fd_0%,#f3eefb_100%)] px-5 pb-10 pt-5">
-      <button
-        type="button"
-        aria-label={`Previous story: ${back}`}
-        onClick={() => go("teaser")}
-        className={`flex h-11 w-11 flex-none items-center justify-center rounded-full border-[1.5px] border-transparent ${RING} focus-visible-ring`}
-      >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="#3a2a55"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden
-        >
-          <path d="M15 18l-6-6 6-6" />
-        </svg>
-      </button>
+    <div className="-mx-[26px] -mb-6 -mt-[35px] flex flex-1 flex-col bg-[linear-gradient(180deg,#faf8fd_0%,#f3eefb_100%)] px-5 pb-10 pt-5">
+      <PreviousStory title={back} onClick={() => go("teaser")} />
 
       <div className="relative mt-5 flex max-h-[80dvh] flex-1 flex-col pr-10">
         {/* The locked pages behind, each 8px further right and fainter (board: 0.92 to 0.60). */}
@@ -163,7 +168,7 @@ const Unlock: FC<ScreenProps> = ({ payload, go, onUnlock }) => {
             type="button"
             // 19px bold: white on the gradient reaches 3:1, AA for large text (15px fell under 4.5:1).
             onClick={() => onUnlock?.()}
-            className="relative flex h-[52px] w-full flex-none items-center justify-center rounded-full bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_100%)] px-5 text-[19px] font-extrabold text-white shadow-[0_10px_26px_-12px_rgba(191,102,217,0.75)] focus-visible-ring"
+            className="relative flex h-[52px] w-full flex-none items-center justify-center rounded-full bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_100%)] px-5 text-[19px] font-extrabold leading-6 text-white shadow-[0_10px_26px_-12px_rgba(191,102,217,0.75)] focus-visible-ring"
           >
             {ch6.button}
           </button>

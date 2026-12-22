@@ -73,7 +73,7 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void | Promise
   };
 
   return (
-    <div className="flex flex-col gap-[22px] px-0.5 pb-2">
+    <div className="flex flex-col gap-[22px] pb-2">
       <h1 className="font-serif text-[24px] font-semibold leading-[1.18] tracking-[-0.3px] text-[#161021] [text-wrap:balance]">
         {t("C15-HEAD")}
       </h1>
@@ -142,7 +142,7 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void | Promise
       >
         <h2
           id={`${uid}-help`}
-          className="text-[10.5px] font-bold uppercase leading-[14px] tracking-[0.8px] text-[#5f6675]"
+          className="font-sans text-[10.5px] font-bold uppercase leading-[14px] tracking-[0.8px] text-[#5f6675]"
         >
           {t("C15-HELP-HEAD")}
         </h2>

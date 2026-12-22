@@ -128,7 +128,8 @@ const DialMap: FC<{ payload: LibidoReportPayload }> = ({ payload }) => {
   // Far right, the name goes left of the dot so it stays on the map.
   const flip = x > 85;
   const bands = parts(s(payload, "C02-SCALE-BANDS"));
-  const arrow = <span className="text-[#795fc8]">→</span>;
+  // Manrope has no arrow: the system font's, as on the board, not the Arial of our fallback face.
+  const arrow = <span className="font-[system-ui] text-[#795fc8]">→</span>;
 
   return (
     <div className="pb-2.5 pt-1.5">

@@ -10,7 +10,7 @@ import type { ScreenProps } from "../types";
 const Teaser: FC<ScreenProps> = ({ payload }) => {
   const { ch5 } = payload.report;
   return (
-    <div className="flex flex-col gap-3.5 px-0.5 pb-2">
+    <div className="flex flex-col gap-3.5 pb-2">
       <h1 className="font-serif text-[24px] font-semibold leading-[1.18] tracking-[-0.3px] text-[#161021] [text-wrap:balance]">
         {ch5.head}
       </h1>

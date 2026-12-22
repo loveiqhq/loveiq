@@ -2,15 +2,17 @@
 
 /**
  * The Libido Blueprint report as stories (the Master File's Mia boards, 393 × 844): a bar of one
- * segment per story at the top, "Your results · k of n", the story, and a footer naming the next
- * chapter. A tap on the left third goes back, anywhere else forward (not on a link or a button), and
- * so do the arrow keys. The paywall (story 6) has no top or bottom bar since 18 Dec 2026. Locked
- * stories show their name and the way to the paywall; their texts never reach the browser.
+ * segment per story at the top, the logo with the chapter and "k of n", the story, and a footer
+ * naming the next one. The footer's buttons and the arrow keys turn the page, and so does a tap: on
+ * the cover anywhere, on the other stories only at the edges, because the rest is for reading. The
+ * paywall (story 6) has no top or bottom bar since 18 Dec 2026. Locked stories show their name and
+ * the way to the paywall; their texts never reach the browser.
  *
  * The paywall's button opens the price sheet (PriceSheet.tsx), which this owns. Paid, the same button
  * goes on to the next chapter, and a reader back from paying (?paid=1, from the page Stripe returns
  * to) lands past the paywall with a line saying the payment went through.
  */
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type FC, type MouseEvent } from "react";
 
 import { track } from "@features/analytics/client";
@@ -18,10 +20,14 @@ import { track } from "@features/analytics/client";
 import { LIBIDO_PAID_PARAM } from "../../logic/payment";
 import { LibidoPriceSheet } from "./PriceSheet";
 import { ReportScreenView } from "./screens";
+import { PreviousStory } from "./screens/Unlock";
 import type { LibidoReportPayload, ScreenKey, ScreenProps } from "./types";
 
 const INTERACTIVE =
   "a, button, input, select, textarea, label, summary, [role='button'], [role='switch'], [data-no-tap]";
+
+/** How far in from each side a tap turns the page (the boards' strips), in px. */
+const EDGE = 36;
 
 export const PAID_NOTE = "Payment complete. Your full report is open.";
 
@@ -72,6 +78,21 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
     track("libido_report_screen", { screen: sc.key, index: i + 1, of: n, locked: sc.locked });
   }, [i, n, screens]);
 
+  // The boards' scroll cue: up while the story runs on below and nobody has scrolled it yet. A story
+  // changes height by itself too (a tile opened, the phone turned), so its box and content are watched.
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = scroller.current!;
+    const check = () => setMore(el.scrollTop < 30 && el.scrollHeight - el.clientHeight > 30);
+    const ro = new ResizeObserver(check);
+    [el, ...el.children].forEach((e) => ro.observe(e));
+    el.addEventListener("scroll", check, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", check);
+    };
+  }, [i, payload]);
+
   const goTo = useCallback((k: number) => setI(Math.max(0, Math.min(n - 1, k))), [n]);
   const go = useCallback(
     (key: ScreenKey) => {
@@ -107,10 +128,13 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
     if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
     if (window.getSelection()?.toString()) return;
     const box = e.currentTarget.getBoundingClientRect();
-    goTo(e.clientX - box.left < box.width * 0.3 ? i - 1 : i + 1);
+    const x = e.clientX - box.left;
+    if (i === 0 || x > box.width - EDGE) goTo(i + 1);
+    else if (x < EDGE) goTo(i - 1);
   };
 
   const screen = screens[i]!;
+  const prev = screens[i - 1];
   const next = screens[i + 1];
   const bars = screen.key !== "unlock";
   const reasonIndex = screen.key.startsWith("reason_")
@@ -125,10 +149,12 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
       {/* The card look (margins, rounded corners) only where there is height to spare: a phone on
           its side is wide but short, and keeps the whole height for the story. */}
       <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-white [@media(min-width:640px)_and_(min-height:700px)]:my-6 [@media(min-width:640px)_and_(min-height:700px)]:h-[calc(100dvh-48px)] [@media(min-width:640px)_and_(min-height:700px)]:rounded-[28px] [@media(min-width:640px)_and_(min-height:700px)]:shadow-[0_24px_60px_rgba(22,16,33,0.12)]">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(420px_360px_at_100%_8%,rgba(254,104,57,0.14),rgba(254,104,57,0)_70%),radial-gradient(440px_420px_at_0%_62%,rgba(149,142,246,0.18),rgba(149,142,246,0)_70%)]"
-        />
+        {i === 0 && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(420px_360px_at_100%_8%,rgba(254,104,57,0.2),rgba(254,104,57,0)_70%),radial-gradient(440px_420px_at_0%_62%,rgba(149,142,246,0.26),rgba(149,142,246,0)_70%),radial-gradient(360px_320px_at_70%_52%,rgba(191,102,217,0.16),rgba(191,102,217,0)_70%)]"
+          />
+        )}
         {bars && (
           <>
             <nav
@@ -152,9 +178,20 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
               ))}
             </nav>
             <header className="relative z-10 flex items-center gap-2.5 px-4 pt-1.5">
-              <span className="flex min-w-0 flex-col">
-                <span className="text-[13px] font-bold text-[#161021]">Your results</span>
-                <span className="text-[11px] text-[#6b6678]" aria-live="polite">
+              <Image
+                src="/libido-blueprint/mark.svg"
+                alt="Applied Psychometrics"
+                width={28}
+                height={28}
+                unoptimized
+                className="flex-none"
+              />
+              <span className="flex min-w-0 flex-col" aria-live="polite">
+                <span className="text-[13px] font-bold leading-[18px] text-[#161021]">
+                  {screen.chapter ?? screen.title}
+                  {screen.chapter && <span className="sr-only">: {screen.title}</span>}
+                </span>
+                <span className="text-[11px] leading-[15px] text-[#6b6678]">
                   {i + 1} of {n}
                 </span>
               </span>
@@ -190,7 +227,7 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
           tabIndex={0}
           role="region"
           aria-label={screen.title}
-          className="relative z-[1] flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#795fc8]"
+          className="relative z-[1] flex min-h-0 flex-1 flex-col overflow-y-auto px-[26px] pb-6 pt-[35px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#795fc8]"
         >
           <ReportScreenView
             payload={{ ...payload, requests }}
@@ -206,60 +243,77 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
             aria-label="Chapter navigation"
             className="relative z-10 flex h-[86px] items-center gap-3 border-t border-[#e9e6ee] bg-white px-4 pb-[26px] pt-3"
           >
-            <button
-              type="button"
-              aria-label="Back to the start of the report"
-              onClick={() => goTo(0)}
-              className="flex h-11 w-11 flex-none items-center justify-center rounded-full border border-[#e9e6ee] bg-white focus-visible-ring"
+            <div
+              aria-hidden
+              className={`pointer-events-none absolute inset-x-0 bottom-full mb-px flex justify-center bg-gradient-to-t from-white from-60% to-transparent pb-2.5 pt-8 transition-opacity duration-300 ${more ? "opacity-100" : "opacity-0"}`}
             >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#3a2a55"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden
-              >
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
+              <span className="flex flex-col items-center gap-0.5 text-[10px] font-bold uppercase leading-3 tracking-[0.8px] text-[#5f6675] motion-safe:animate-[cue-bob_1.4s_ease-in-out_infinite]">
+                Scroll
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 15 15"
+                  fill="none"
+                  stroke="#795fc8"
+                  strokeWidth="1.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3.28 5.39L7.5 9.61L11.72 5.39" />
+                </svg>
+              </span>
+            </div>
+            {/* The cover's board has an X to a list of reports, which we don't have. */}
+            {prev ? (
+              <PreviousStory title={prev.title} onClick={() => goTo(i - 1)} />
+            ) : (
+              <span aria-hidden className="w-11 flex-none" />
+            )}
             <span className="mx-auto flex min-w-0 flex-col items-start gap-0.5">
-              {next ? (
-                <>
-                  <span className="text-[10px] font-bold uppercase leading-[14px] tracking-[0.8px] text-[#5f6675]">
-                    Next chapter
-                  </span>
-                  <span className="max-w-full truncate font-serif text-[16px] font-bold leading-5 text-[#161021]">
-                    {next.title}
-                  </span>
-                </>
-              ) : (
-                <span className="font-serif text-[16px] font-bold leading-5 text-[#161021]">
-                  The end of your report
-                </span>
-              )}
+              <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase leading-[14px] tracking-[0.8px] text-[#5f6675]">
+                {next && (
+                  <svg
+                    width="18"
+                    height="10"
+                    viewBox="0 0 18 10"
+                    fill="none"
+                    stroke="#795fc8"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d="M1 5H16.5M12.5 1.5L16.5 5L12.5 8.5" />
+                  </svg>
+                )}
+                {next ? "Next chapter" : "In chapter"}
+              </span>
+              <span className="font-serif text-[16px] font-bold leading-5 text-[#161021]">
+                {(next ?? screen).title}
+              </span>
             </span>
             <button
               type="button"
               aria-label={next ? `Next story: ${next.title}` : "Back to the start of the report"}
               onClick={() => goTo(next ? i + 1 : 0)}
-              className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-gradient-to-br from-[#fe6839] via-[#bf66d9] to-[#958ef6] shadow-[0_6px_16px_rgba(191,102,217,0.35)] focus-visible-ring"
+              className={`flex h-11 w-11 flex-none items-center justify-center rounded-full focus-visible-ring ${
+                next
+                  ? "bg-gradient-to-br from-[#fe6839] via-[#bf66d9] to-[#958ef6] text-white shadow-[0_6px_16px_rgba(191,102,217,0.35)]"
+                  : "border border-[#e9e6ee] bg-white text-[#3a2a55]"
+              }`}
             >
               <svg
                 width="16"
                 height="16"
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="#ffffff"
+                stroke="currentColor"
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden
               >
-                <path d="M9 18l6-6-6-6" />
+                <path d={next ? "M9 18l6-6-6-6" : "M6 6l12 12M18 6L6 18"} />
               </svg>
             </button>
           </footer>
