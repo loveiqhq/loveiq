@@ -23,8 +23,8 @@ const seeThroughReveals = (page: Page) =>
 test.describe("Home page — readable without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
-  // "white_video" is the page crawlers get (proxy.ts); "video" and "pain_point_c" are the
-  // landing test's two arms.
+  // "pain_point_c" is the page every visitor and crawler gets since round 4 ended (proxy.ts);
+  // "video" (the same page as "white_video", round 3's value) stays for `?variant=`.
   for (const variant of ["white_video", "video", "pain_point_c"]) {
     test(`every scroll reveal shows on ?variant=${variant}`, async ({ page }) => {
       await page.goto(`/?variant=${variant}`);

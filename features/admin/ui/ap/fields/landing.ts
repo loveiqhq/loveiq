@@ -15,6 +15,7 @@ import {
   LANDING_HERO_VIDEO_LAUNCH_DAY,
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
+  LANDING_TEST_LAST_DAY,
   LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 
@@ -204,10 +205,10 @@ ${TEAM_NETWORKS},
 ${STARTS},
 ${FINISHED},
 ${PAID},
-test_runs AS (             -- each run's versions and days inside the range; the running one to today
+test_runs AS (             -- each run's versions and days inside the range
   SELECT run, version, greatest(r_from, :from) AS r_from, least(r_to, :to) AS r_to
-    FROM (VALUES ('#12', 'video', DATE '${LANDING_TEST_START_DAY}', (now() AT TIME ZONE 'Europe/Berlin')::date),
-                 ('#12', 'pain_point_c', DATE '${LANDING_TEST_START_DAY}', (now() AT TIME ZONE 'Europe/Berlin')::date),
+    FROM (VALUES ('#12', 'video', DATE '${LANDING_TEST_START_DAY}', DATE '${LANDING_TEST_LAST_DAY}'),
+                 ('#12', 'pain_point_c', DATE '${LANDING_TEST_START_DAY}', DATE '${LANDING_TEST_LAST_DAY}'),
                  ('#10', 'video', DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}'),
                  ('#10', 'pain_point', DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}'),
                  ('#6', 'white_card', DATE '${LANDING_HERO_RESTART_DAY}', DATE '${LANDING_HERO_LAST_DAY}'),
@@ -329,11 +330,13 @@ const PH_RANGE = `properties.$host = 'www.loveiq.org'
 /**
  * A PostHog row's version: each landing test run's own, by the day it happened (none between
  * #6's last day and #10's first, nor on 26 Nov 2026, the day C took B's half: #10 stops on B's
- * last whole day and #12 starts the day after), and only for that run's own versions.
+ * last whole day and #12 starts the day after, nor after #12's last day), and only for that
+ * run's own versions.
  */
 const PH_RUN = (
   at: string
-) => `multiIf(${at} >= toDateTime('${LANDING_TEST_START_DAY}', 'Europe/Berlin'), '#12',
+) => `multiIf(${at} >= toDateTime('${addDays(LANDING_TEST_LAST_DAY, 1)}', 'Europe/Berlin'), '',
+                    ${at} >= toDateTime('${LANDING_TEST_START_DAY}', 'Europe/Berlin'), '#12',
                     ${at} >= toDateTime('${addDays(LANDING_PAIN_POINT_LAST_DAY, 1)}', 'Europe/Berlin'), '',
                     ${at} >= toDateTime('${LANDING_PAIN_POINT_START_DAY}', 'Europe/Berlin'), '#10',
                     ${at} >= toDateTime('${addDays(LANDING_HERO_LAST_DAY, 1)}', 'Europe/Berlin'), '',

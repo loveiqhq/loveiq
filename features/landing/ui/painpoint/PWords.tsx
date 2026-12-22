@@ -1,8 +1,9 @@
 import type { FC } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import PCta from "./PCta";
 import { HERO, WORDS } from "./painPointContent";
-import { PP_H2, PP_INNER } from "./ppStyles";
+import { PP_FOCUS, PP_H2, PP_INNER } from "./ppStyles";
 
 /** A page of today's report UI (the unlocked preview, captured 15 Nov at the board's
  *  composition: Spark Seeker's constellation, core archetype card and summary); 1344 × 2216.
@@ -12,10 +13,11 @@ export const REPORT_PREVIEW_SRC = "/images/painpoint/report-preview.4c05cfc1.jpg
 
 /**
  * "Sentences you can actually say." (board "The words"): the report's plain words for what
- * people feel, six of its terms as chips, the button, and a look inside a real report in a
- * browser frame that slowly scrolls the page (still under reduced motion, paused under a
- * mouse). On the lilac band; the frame sits under the words on a phone. The frame and its
- * bar are content-sized boxes, as on the board: their 1px rules add to their heights.
+ * people feel, six of its terms as chips (each links to its glossary page), the button, and a
+ * look inside a real report in a browser frame that slowly scrolls the page (still under
+ * reduced motion, paused under a mouse). On the lilac band; the frame sits under the words on
+ * a phone. The frame and its bar are content-sized boxes, as on the board: their 1px rules add
+ * to their heights.
  */
 const PWords: FC = () => (
   <section
@@ -29,16 +31,21 @@ const PWords: FC = () => (
         <p className="m-0 text-[16px] leading-[26px] text-[#3f3a4d] lg:text-[18px] lg:leading-[29px]">
           {WORDS.body}
         </p>
-        <div className="flex flex-wrap gap-[10px]">
+        {/* The whole chip is the link (a full-size tap target), styled as before. No prefetch:
+            six glossary pages would load with the home page as the chips scroll into view. */}
+        <ul className="m-0 flex list-none flex-wrap gap-[10px] p-0">
           {WORDS.chips.map((chip) => (
-            <span
-              key={chip}
-              className="rounded-full border border-solid border-[#e9e6ee] bg-white px-4 py-2 font-serif text-[15px] italic text-[#161021]"
-            >
-              {chip}
-            </span>
+            <li key={chip.slug} className="flex">
+              <Link
+                href={`/glossary/${chip.slug}`}
+                prefetch={false}
+                className={`rounded-full border border-solid border-[#e9e6ee] bg-white px-4 py-2 font-serif text-[15px] italic text-[#161021] transition-colors hover:border-[#795fc8] ${PP_FOCUS}`}
+              >
+                {chip.label}
+              </Link>
+            </li>
           ))}
-        </div>
+        </ul>
         <PCta label={HERO.ctaStart} place="words" location="words" className="self-start" />
       </div>
       <div className="flex min-w-0 flex-[1_1_min(100%,440px)] flex-col gap-[14px]">

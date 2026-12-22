@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const ph = vi.hoisted(() => ({ capture: vi.fn(), register: vi.fn() }));
 vi.mock("posthog-js", () => ({ default: ph }));
 
+import { getAllSlugs } from "@/data/glossary-data";
 import LandingPagePainPoint from "@features/landing/ui/painpoint/LandingPagePainPoint";
 import { LANDING_PREFILL_QID, SURVEY_STATE_KEY } from "@features/survey/ui/hooks/surveyStorage";
 
@@ -218,7 +219,7 @@ describe("pain-point page — trust band and the three steps", () => {
       .map((li) => li.textContent?.replace(/\s+/g, " ").trim());
     expect(steps).toEqual([
       "1Answer 62 questionsAnonymous, no account needed.",
-      "2Unlock your archetype€1.99, with your core motivation.",
+      "2Unlock your archetypeYou choose what you pay. Your core motivation comes with it.",
       "3Go deeper17 chapters with practices. 14-day money-back guarantee.",
     ]);
     // On today's EUR 1.99 page the Core Archetype is what EUR 1.99 opens: no step may put it
@@ -338,6 +339,31 @@ describe("pain-point page — sentences you can actually say", () => {
     expect(section().textContent).toContain(
       "A look inside a real LoveIQ report. Yours is written for your own pattern."
     );
+  });
+
+  // Since the landing test ended (21 Dec 2026) every visitor and crawler gets this page, so
+  // these six are the home page's only links into the glossary's term pages, as the video
+  // page's terms were (WVocab). Each goes to the fullest page for its idea.
+  it("links each term to its glossary page, so the home page links into the glossary", () => {
+    renderPage();
+    const targets = Object.fromEntries(
+      within(section())
+        .getAllByRole("link")
+        .filter((a) => a.getAttribute("href")?.startsWith("/glossary/"))
+        .map((a) => [a.textContent, a.getAttribute("href")])
+    );
+    expect(targets).toEqual({
+      "responsive desire": "/glossary/responsive-desire",
+      "accelerators and brakes": "/glossary/dual-control-model-of-sexual-response",
+      "desire discrepancy": "/glossary/desire-discrepancy",
+      "initiation style": "/glossary/initiation-pattern",
+      "novelty seeking": "/glossary/novelty",
+      aftercare: "/glossary/aftercare",
+    });
+    const live = new Set(getAllSlugs());
+    for (const href of Object.values(targets)) {
+      expect(live.has(String(href).replace("/glossary/", "")), String(href)).toBe(true);
+    }
   });
 
   it("starts the survey from its button, counted from the words", () => {

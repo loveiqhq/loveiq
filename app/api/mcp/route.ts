@@ -172,6 +172,7 @@ import {
   LANDING_HERO_RESTART_DAY,
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
+  LANDING_TEST_LAST_DAY,
   LANDING_TEST_START_DAY,
   LANDING_VARIANT_EXPERIMENT,
 } from "@shared/experiments/landingVariant";
@@ -2136,13 +2137,17 @@ export const TOOLS = [
       "under other hosts, and deploy_env is missing before 2026-08-27). Leave out our own " +
       "tests: anyone whose person.properties.email ends '@loveiq.org', and anyone who ever " +
       "opened a page with 'variant=' in properties.$current_url (the team's arm override). " +
-      "THE LANDING TEST, round 4: experiment_exposure with properties.experiment = " +
+      "THE LANDING TEST, round 4, ENDED: experiment_exposure with properties.experiment = " +
       `'${LANDING_VARIANT_EXPERIMENT}' is a visitor shown an arm (properties.variant 'video' is ` +
-      "the video page, 'pain_point_c' version C of Marcus's pain-point page, which asks " +
+      "the video page, 'pain_point_c' the new pain-point page, which asks " +
       "question 10003 where B asks 01002); events after it carry the " +
-      `arm as properties.landing_variant. Its readouts start on ${LANDING_TEST_START_DAY} (from ` +
-      `toDateTime('${LANDING_TEST_START_DAY} 00:00:00'), read in the project's Berlin time): ` +
-      "compare the arms from then. Before it, 'pain_point' (the pain-point page as released, " +
+      `arm as properties.landing_variant. Compare the arms from ${LANDING_TEST_START_DAY} to ` +
+      `${LANDING_TEST_LAST_DAY} only (from toDateTime('${LANDING_TEST_START_DAY} 00:00:00') to ` +
+      `before toDateTime('${LANDING_TEST_LAST_DAY} 00:00:00') + INTERVAL 1 DAY, read in the ` +
+      "project's Berlin time). On 2026-12-21 the new pain-point page was kept, ahead but not " +
+      "proven, and from the release that followed every visitor gets 'pain_point_c': after " +
+      `${LANDING_TEST_LAST_DAY} the event is still sent but compares nothing. ` +
+      "Before it, 'pain_point' (the pain-point page as released, " +
       `asking question 01002 beside its film) ran against 'video' from ${LANDING_PAIN_POINT_START_DAY} ` +
       `to ${LANDING_PAIN_POINT_LAST_DAY}, its last whole day: it was paused for version C early on 2026-11-26. ` +
       "Round 3 ('landing-hero-video-ab': 'white_card' question 1 " +
@@ -2190,7 +2195,7 @@ export const TOOLS = [
         query: {
           type: "string",
           description:
-            "One HogQL SELECT. For example, each landing arm's visitors and how many of them " +
+            "One HogQL SELECT. For example, each landing arm's visitors in the test's days and how many of them " +
             "played the video, our own tests left out: SELECT properties.variant AS arm, " +
             "count(DISTINCT person_id) AS visitors, count(DISTINCT if(person_id IN (SELECT " +
             "person_id FROM events WHERE event = 'hero_video_play' AND properties.$host = " +
@@ -2199,7 +2204,8 @@ export const TOOLS = [
             `'experiment_exposure' AND properties.experiment = '${LANDING_VARIANT_EXPERIMENT}' AND ` +
             "properties.variant IN ('video', 'pain_point_c') AND " +
             `properties.$host = 'www.loveiq.org' AND timestamp >= toDateTime('${LANDING_TEST_START_DAY} ` +
-            "00:00:00') AND person_id NOT IN (SELECT person_id FROM events WHERE timestamp >= " +
+            `00:00:00') AND timestamp < toDateTime('${LANDING_TEST_LAST_DAY} 00:00:00') + ` +
+            "INTERVAL 1 DAY AND person_id NOT IN (SELECT person_id FROM events WHERE timestamp >= " +
             `toDateTime('${LANDING_TEST_START_DAY} 00:00:00') AND (match(toString(properties.$current_url), ` +
             "'[?&]variant=') OR toString(person.properties.email) LIKE '%@loveiq.org')) " +
             "GROUP BY arm",

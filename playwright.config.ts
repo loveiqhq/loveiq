@@ -22,21 +22,11 @@ const isLocalTarget = targetHost === "localhost" || targetHost === "127.0.0.1";
 /**
  * Cookies every context starts with.
  *
- * Local: pin the landing A/B arm. `/` is a 50/50 split between two pages, the video page
- * and the new pain-point page (shared/experiments/landingVariant.ts), so without this every landing assertion
- * would flip arm at random. It must be a LIVE arm: proxy.ts re-rolls any other
- * value, so a `white` pin would be ignored.
- *
- * The pin reaches `next dev` only. A production build — CI's e2e job, and
- * visual-regression.yml — names the cookie `__Host-liq_lv` (below), so there a
- * bare `/` is still a coin flip. A spec whose assertions depend on the arm opens
- * `/?variant=video` or `/?variant=pain_point_c` instead, as the visual
- * baselines, the a11y list and the landing specs do.
- *
- * Remote: deliberately NO arm cookie. Deployed builds name it `__Host-liq_lv`, and
- * a `__Host-` cookie may not carry a Domain attribute, which is exactly what
- * storageState has to supply. Specs that care about the arm use the `?variant=`
- * override the middleware already honours — which is what visual-regression does.
+ * No landing page cookie. Until round 4's test ended (21 Dec 2026) a local run pinned the
+ * video page here, because `/` was a coin flip between two pages; since then proxy.ts gives
+ * every visitor the new pain-point page and never reads the cookie to choose. A spec for
+ * another page opens `/?variant=video` (or another value), the override the middleware
+ * honours on every target, as the visual baselines, the a11y list and the landing specs do.
  */
 const stagingPassword = process.env.STAGING_PASSWORD;
 const startingCookies = [
@@ -58,20 +48,6 @@ const startingCookies = [
     secure: false,
     sameSite: "Lax" as const,
   },
-  ...(isLocalTarget
-    ? [
-        {
-          name: "__liq_lv",
-          value: "video",
-          domain: targetHost,
-          path: "/",
-          expires: -1,
-          httpOnly: false,
-          secure: false,
-          sameSite: "Lax" as const,
-        },
-      ]
-    : []),
   /**
    * Past the staging gate. proxy.ts compares `staging_session` against the hex
    * SHA-256 of STAGING_PASSWORD, so the cookie can be minted directly — no login
@@ -137,9 +113,8 @@ export default defineConfig({
     trace: "retain-on-failure-and-retries",
     screenshot: "only-on-failure",
     video: "on-first-retry",
-    // See `startingCookies` above: the landing-arm pin (local only) plus the
-    // staging-gate session when a remote target needs one. To test the other arm,
-    // override storageState in that spec or use `?variant=`.
+    // See `startingCookies` above: the answered cookie banner plus the staging-gate
+    // session when a remote target needs one. For another landing page, use `?variant=`.
     storageState: { cookies: startingCookies, origins: [] },
   },
   projects: [
