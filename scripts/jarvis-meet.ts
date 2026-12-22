@@ -84,6 +84,11 @@ const occasions = ((): Occasion[] => {
     return [];
   }
 })();
+/** Records never to use, one id a line: wrong ones that are still in the brain (22 Dec). */
+const IGNORED = join(DIR, "ignored-records");
+const ignored = existsSync(IGNORED)
+  ? readFileSync(IGNORED, "utf8").split("\n").filter(Boolean)
+  : [];
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 /** The to-dos of its team calls, for the next calls' check-ins (20 Dec). */
 const LEDGER = join(LOG_DIR, "ledger.jsonl");
@@ -586,9 +591,15 @@ async function main() {
   );
   chmodSync(mcpConfig, 0o600);
   const allowedTools = READ_TOOLS.map((t) => `mcp__brain__${t}`);
+  // these two search on their own, past the brain client's ignore list
+  const thinkerPrompt =
+    thinkerSystemPrompt(today) +
+    (ignored.length
+      ? `\n\nNever use or mention these records, they are wrong: ${ignored.join(", ")}`
+      : "");
   const thinker = createClaudeSession({
     seats: claudeSeats(),
-    systemPrompt: thinkerSystemPrompt(today),
+    systemPrompt: thinkerPrompt,
     env,
     model: values["deep-model"],
     effort: "medium",
@@ -598,7 +609,7 @@ async function main() {
   });
   const drafter = createClaudeSession({
     seats: claudeSeats(),
-    systemPrompt: thinkerSystemPrompt(today),
+    systemPrompt: thinkerPrompt,
     env,
     model: values["deep-model"],
     effort: "medium",
@@ -611,7 +622,11 @@ async function main() {
   deep.warm();
   thinker.warm();
   drafter.warm();
-  const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
+  const brain = createBrainClient({
+    url: BRAIN_URL,
+    token: secret("brain-token"),
+    ignore: ignored,
+  });
   // the notes, plus today's weather in Sarajevo and Berlin for small talk (Eman, 17 Dec)
   const brief = Promise.all([
     buildBrief(brain, today, values.topic).catch(() => ""),

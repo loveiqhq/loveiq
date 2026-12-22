@@ -68,6 +68,8 @@ export function createBrainClient(o: {
   token: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Records never to use, by id: wrong ones that are still in the brain. */
+  ignore?: readonly string[];
 }): BrainClient {
   const fetchImpl = o.fetchImpl ?? fetch;
   let id = 0;
@@ -103,7 +105,9 @@ export function createBrainClient(o: {
       const args: Record<string, unknown> = { query, limit: opts.limit ?? 4 };
       if (opts.sources) args.sources = opts.sources;
       if (opts.since) args.since = opts.since;
-      return parseSources(await call("search_company_context", args));
+      return parseSources(await call("search_company_context", args)).filter(
+        (s) => !o.ignore?.includes(s.id.split("#")[0]!)
+      );
     },
   };
 }

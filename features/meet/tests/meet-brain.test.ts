@@ -85,6 +85,23 @@ describe("meet brain: search results the bot can read in a second", () => {
     expect(body.params.arguments).toEqual({ query: "pricing gate", limit: 4 });
   });
 
+  it("leaves out a record on the ignore list, whichever part of it was found (22 Dec)", async () => {
+    // a wrong record stays in the brain until someone removes it: here, "decisions" read out of notes
+    // of the bot's own test calls, which it then quoted as the team's
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ result: { content: [{ type: "text", text: RAW }] } }), {
+          status: 200,
+        })
+    );
+    const found = async (...ignore: string[]) =>
+      (await createBrainClient({ url: "u", token: "t", fetchImpl, ignore }).search("gate")).map(
+        (s) => s.n
+      );
+    expect(await found("decision/decision:2026-10-27-318e520866")).toEqual([2]);
+    expect(await found("doc/features/newsletter/AGENT_README.md")).toEqual([1]);
+  });
+
   it("says plainly when the brain refuses or fails", async () => {
     const denied = createBrainClient({
       url: "u",
