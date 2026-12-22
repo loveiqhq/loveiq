@@ -297,6 +297,31 @@ describe("POST /api/contact", () => {
     expect(res.status).toBe(400);
   });
 
+  it("lets a message through while Google can't be reached (the circuit is open)", async () => {
+    allowCsrf();
+    allowRateLimit();
+    mockEmailSend.mockResolvedValue({});
+    mockFetchWithTimeout.mockRejectedValue(new Error("Request timeout after 5000ms"));
+    for (let i = 0; i < 3; i++) expect((await POST(makeRequest())).status).toBe(400);
+    // From here Google would say no, and Slack answers: only an open circuit can let it through.
+    mockFetchWithTimeout.mockReset();
+    mockFetchWithTimeout.mockImplementation(async (url: string) =>
+      url.includes("siteverify")
+        ? { ok: true, json: async () => ({ success: false }) }
+        : { ok: true, status: 200, text: async () => "ok" }
+    );
+    expect((await POST(makeRequest())).status).toBe(200);
+    expect(mockFetchWithTimeout).not.toHaveBeenCalledWith(
+      expect.stringContaining("siteverify"),
+      expect.anything()
+    );
+    expect(mockEmailSend).toHaveBeenCalledTimes(1);
+    // 30 s on, Google is asked again and its no counts (which closes the circuit for later tests).
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 30_001 });
+    expect((await POST(makeRequest())).status).toBe(400);
+    vi.useRealTimers();
+  });
+
   it("returns 400 for captcha too short", async () => {
     allowCsrf();
     allowRateLimit();

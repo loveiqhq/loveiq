@@ -26,10 +26,10 @@
 
 **Spam Protection:**
 
-- Google reCAPTCHA - Contact form spam protection
-  - Integration method: Server-side verification via REST API
+- Google reCAPTCHA - Contact form and novutalent.com brief form spam protection
+  - Integration method: Server-side verification via REST API (`shared/http/recaptcha.ts`)
   - Auth: Secret key in `RECAPTCHA_SECRET_KEY` env var
-  - Used in: `app/api/contact/route.ts`
+  - Used in: `app/api/contact/route.ts`, `app/api/novutalent/brief/route.ts`
 
 **Notifications:**
 
