@@ -34,7 +34,10 @@ function repeats(t: string): string[] {
   return [...n].filter(([, c]) => c >= 3).map(([w, c]) => `${w} ×${c}`);
 }
 
-/** What is wrong with a paragraph for this card: an empty list means it may be shown. */
+/**
+ * What is wrong with a paragraph for this card: an empty list means it may be shown. The model reads
+ * these lines before its next try, so each says what to do.
+ */
 export function paragraphFailures(
   t: string,
   f: Pick<ReasonFacts, "shape" | "closing" | "gender" | "partner" | "card">
@@ -58,12 +61,17 @@ export function paragraphFailures(
     [!/\b(he|she|him|her|his|hers)\b/i.test(full), "no he or she"],
     [!/your (answers|results)|you scored/i.test(full), "no “your answers”"],
     [(full.match(/most (women|men|people)/g) ?? []).length <= 1, "“most women/men” at most once"],
-    [!rep.length, `repeats: ${rep.join(", ")}`],
+    [!rep.length, `no word more than twice: ${rep.join(", ")}`],
     // The AI Prompt's own list (§2) and the gaps it leaves.
     [!/\n/.test(t), "one plain paragraph"],
     [!stray, `only full stops and commas (${stray})`],
     [!/\b(SESII|SDI|PHQ|GAD|PSS)\b|Libido Blueprint/i.test(full), "no test name"],
-    [genderOk, "women or men as given, sex drive for men"],
+    [
+      genderOk,
+      f.gender === "M"
+        ? "compare with men, never women, and say “sex drive” for how much he wants sex"
+        : `compare with ${f.gender === "W" ? "women, never men" : "people, never women or men"}, and say “desire”, never “sex drive”`,
+    ],
     [!/\b(husband|wife|boyfriend|girlfriend)\b/i.test(full), "the partner never gendered"],
     [f.partner || !/\byour partner\b/i.test(full), "no “your partner” without a partner"],
   ];
@@ -86,6 +94,10 @@ export function paragraphFailures(
       [!/nothing (is )?wrong|problem/i.test(t), "no problem framing"]
     );
   }
-  if (!safety) rules.push([(t.match(SIGNPOST) ?? []).length === 1, "one signpost"]);
+  if (!safety)
+    rules.push([
+      (t.match(SIGNPOST) ?? []).length === 1,
+      "exactly one of “In short”, “In essence”, “Put simply” and “Interestingly”",
+    ]);
   return rules.filter(([ok]) => !ok).map(([, rule]) => rule);
 }

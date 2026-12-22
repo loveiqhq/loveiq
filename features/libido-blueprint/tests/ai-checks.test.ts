@@ -70,7 +70,7 @@ describe("checks.py, rule for rule", () => {
       "about looks",
       "about worry"
     );
-    expect(fails(thrice)).toContain("repeats: worry ×3");
+    expect(fails(thrice)).toContain("no word more than twice: worry ×3");
     expect(fails(GOOD.replace("about looks", "about desire, desire"))).toEqual([]);
   });
 
@@ -82,9 +82,11 @@ describe("checks.py, rule for rule", () => {
     expect(fails(`For you, it’s mostly about ${b}`, { shape: "C" })).toContain(
       "not the shape A opening"
     );
-    expect(fails(GOOD.replace("In short, ", ""))).toContain("one signpost");
+    expect(fails(GOOD.replace("In short, ", ""))).toContain(
+      "exactly one of “In short”, “In essence”, “Put simply” and “Interestingly”"
+    );
     expect(fails(GOOD.replace("Closeness can", "Put simply, closeness can"))).toContain(
-      "one signpost"
+      "exactly one of “In short”, “In essence”, “Put simply” and “Interestingly”"
     );
 
     const s = { shape: "S" as const, closing: "Fake closing line." };
@@ -127,25 +129,24 @@ describe("the AI Prompt's own checks (§2) and the gaps it leaves", () => {
   });
 
   it("women or men as given, “sex drive” for men, the partner never gendered", () => {
-    expect(fails(GOOD.replace("than with your partner", "than most men"))).toContain(
-      "women or men as given, sex drive for men"
-    );
-    expect(fails(GOOD.replace("desire is", "sex drive is"))).toContain(
-      "women or men as given, sex drive for men"
-    );
+    const W = "compare with women, never men, and say “desire”, never “sex drive”";
+    const M = "compare with men, never women, and say “sex drive” for how much he wants sex";
+    const O = "compare with people, never women or men, and say “desire”, never “sex drive”";
+    expect(fails(GOOD.replace("than with your partner", "than most men"))).toContain(W);
+    expect(fails(GOOD.replace("desire is", "sex drive is"))).toContain(W);
     const man = { gender: "M" as const, card: "Pattern: your sex drive fake" };
     expect(fails(GOOD.replace("desire is", "sex drive is"), man)).toEqual([]);
-    expect(fails(GOOD, man)).toContain("women or men as given, sex drive for men");
+    expect(fails(GOOD, man)).toContain(M);
     expect(
       fails(
         GOOD.replace("desire is", "sex drive is").replace("than with", "than most women, with"),
         man
       )
-    ).toContain("women or men as given, sex drive for men");
+    ).toContain(M);
     expect(fails(GOOD, { gender: "O" })).toEqual([]);
     expect(
       fails(GOOD.replace("than with your partner", "than most men"), { gender: "O" })
-    ).toContain("women or men as given, sex drive for men");
+    ).toContain(O);
     expect(fails(GOOD.replace("your partner", "your husband"))).toContain(
       "the partner never gendered"
     );
