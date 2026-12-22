@@ -629,11 +629,12 @@ its switch is on.
   18 Dec 2026). Off production, `?rewards=on` or `?rewards=off` previews a half wherever
   `?details=` works.
   - **What the reader sees.** After the answer, Next turns the same screen into the statistic: the
-    rest of the screen greys out in the sheets' grey, the statistic alone left bright (Mark and the
-    sync, 21 Dec 2026; `EchoSpotlight` in
-    [`MicroRewardEcho.tsx`](../features/survey/ui/MicroRewardEcho.tsx)), the answers lock and Next
-    fills from left to right, then the next question comes: after 6 seconds on a card, 8 on bars
-    (`MICRO_REWARD_HOLD_MS`; Mark's boards said 4, too short to read the bars).
+    rest of the screen greys out in the sheets' grey, the statistic and Next left bright (Mark and
+    the sync, 21 Dec 2026; Next lit, Fatih, 22 Dec; `EchoSpotlight` in
+    [`MicroRewardEcho.tsx`](../features/survey/ui/MicroRewardEcho.tsx), and the footer rising over
+    it with its own grey under Next), the answers lock and Next fills from left to right, then the
+    next question comes after 6 seconds (`MICRO_REWARD_HOLD_MS`; Mark's boards said 4, too short to
+    read the bars; 8 on the bars was too long).
     Taps go through the grey, so Next, Previous and Pause work as on any question.
     Next pressed again moves on at once, but not in the statistic's first 0.4 seconds, when a press
     is a double tap's (`OPEN_GUARD_MS`, as on the sheets), and a key held down doesn't skip it.

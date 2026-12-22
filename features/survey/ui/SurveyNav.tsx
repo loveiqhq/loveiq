@@ -74,7 +74,7 @@ const SurveyNav: FC<SurveyNavProps> = ({
       onClick={onNext}
       aria-disabled={!canGoNext || undefined}
       aria-describedby={!canGoNext ? nextHintId : undefined}
-      className={`relative flex shrink-0 items-center gap-[7.2px] overflow-hidden rounded-full bg-[#e8511f] px-6 py-[11.5px] font-sans text-[15px] font-bold leading-[21px] text-white transition-[opacity,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-white max-[390px]:px-4 ${
+      className={`relative z-[2] flex shrink-0 items-center gap-[7.2px] overflow-hidden rounded-full bg-[#e8511f] px-6 py-[11.5px] font-sans text-[15px] font-bold leading-[21px] text-white transition-[opacity,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-white max-[390px]:px-4 ${
         !canGoNext
           ? "cursor-default opacity-40 shadow-none"
           : hasAnswer
