@@ -1778,10 +1778,19 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
             <div
               ref={footerRef}
               data-survey-footer
-              className={`sticky bottom-[var(--liq-consent-h,0px)] z-20 bg-white transition-shadow duration-200 sm:rounded-b-[21px] [@media(max-height:500px)]:static ${
+              className={`sticky bottom-[var(--liq-consent-h,0px)] ${echo ? "z-40" : "z-20"} bg-white transition-shadow duration-200 sm:rounded-b-[21px] [@media(max-height:500px)]:static ${
                 footerFloating ? "shadow-[0_-12px_24px_-16px_rgba(22,16,33,0.2)]" : ""
               }`}
             >
+              {/* While a statistic shows, this footer rises over EchoSpotlight's grey and greys
+                  itself in the same colour, under Next (z-[2] in SurveyNav): Next stays lit. */}
+              {echo ? (
+                <span
+                  aria-hidden="true"
+                  data-echo-footer-scrim=""
+                  className="pointer-events-none absolute inset-0 z-[1] bg-[rgba(22,16,33,0.38)] motion-safe:animate-[survey-fade-in_0.2s_ease-out_backwards] sm:rounded-b-[21px]"
+                />
+              ) : null}
               {/* What a blocked Next is missing, next to the button the reader just tapped:
                   under a long list (58's 53 topics) the end of the answers is off screen.
                   Answering, or moving on, clears it. 20px on top: 58's "more categories"

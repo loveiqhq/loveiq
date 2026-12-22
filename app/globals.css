@@ -1286,7 +1286,7 @@ input.autofill-dark:-internal-autofill-previewed {
 
 /* Mark's micro-rewards (features/survey/survey2/microRewards.ts), as his boards move them: the
    statistics rise in (0.45s), the share bars grow from the left (0.7s), and Next fills over the
-   seconds before the survey moves on (6 on a card, 8 on bars). Used through motion-safe classes
+   seconds before the survey moves on (6). Used through motion-safe classes
    only. */
 @keyframes survey-echo-in {
   from {
