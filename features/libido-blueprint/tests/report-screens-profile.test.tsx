@@ -122,6 +122,7 @@ describe("story 2, your profile", () => {
     expect(Math.abs(pos(you.style.left) - 80.8)).toBeLessThan(0.5);
     expect(Math.abs(pos(you.style.top) - 20.2)).toBeLessThan(0.5);
 
+    expect(you).toHaveAttribute("title", "C02-MAP-HINT");
     expect(you).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("C02-SCALE-ON")).toBeNull();
     await user.click(you);
@@ -226,6 +227,7 @@ describe("story 3, how your libido works", () => {
       "C03-CARD-SPON",
       "C03-CARD-RESP",
       "C03-EXPL-S4",
+      "C03-RES-HEAD",
       "C03-RES-L3",
       "C03-RES-L2",
       "C03-PTR-S4",
@@ -236,6 +238,7 @@ describe("story 3, how your libido works", () => {
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(screen.getByRole("heading", { level: 2, name: "C02-STYLE-HEAD" })).toBeInTheDocument();
+    expect(listUnder("C03-RES-HEAD")).toBeInTheDocument();
     expect(lit()).toEqual(["name-resp"]);
   });
 

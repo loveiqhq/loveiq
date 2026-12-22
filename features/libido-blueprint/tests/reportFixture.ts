@@ -28,6 +28,7 @@ const STATIC_IDS = [
     "MAP-LEVELS",
     "MAP-CENTER",
     "MAP-YOU",
+    "MAP-HINT",
     "SCALE-ON",
     "SCALE-OFF",
     "SCALE-BANDS",
@@ -41,6 +42,7 @@ const STATIC_IDS = [
     "LINES-SCALE",
     "LINES-NORM",
   ].map((k) => `C02-${k}`),
+  "C03-RES-HEAD",
   ...["COUNT", "HEAD", "INTRO", "LIST-1", "LIST-2", "LIST-3", "LIST-4", "BUTTON", "CHAPTER"].map(
     (k) => `C06-${k}`
   ),

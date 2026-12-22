@@ -63,20 +63,25 @@ const HowYourLibidoWorks: FC<ScreenProps> = ({ payload }) => {
         <StyleCards payload={payload} />
       </section>
       <Md as="p" className={BODY} text={ch3.expl} />
-      <ul className="flex flex-col gap-2 rounded-[20px] bg-[#f7f6f9] px-4 py-3.5">
-        {ch3.research.map((t, i) => (
-          <li
-            key={i}
-            className="flex items-baseline gap-2.5 text-[13.5px] leading-[1.5] text-[#3f3a4d]"
-          >
-            <span
-              aria-hidden
-              className="h-[5px] w-[5px] flex-none -translate-y-0.5 rounded-full bg-[#795fc8]"
-            />
-            {t}
-          </li>
-        ))}
-      </ul>
+      <section className="flex flex-col gap-2 rounded-[20px] bg-[#f7f6f9] px-4 py-3.5">
+        <h2 className="font-serif text-[18px] font-bold leading-[1.2] tracking-[-0.01em] text-[#161021] [text-wrap:balance]">
+          {s(payload, "C03-RES-HEAD")}
+        </h2>
+        <ul className="flex flex-col gap-2">
+          {ch3.research.map((t, i) => (
+            <li
+              key={i}
+              className="flex items-baseline gap-2.5 text-[13.5px] leading-[1.5] text-[#3f3a4d]"
+            >
+              <span
+                aria-hidden
+                className="h-[5px] w-[5px] flex-none -translate-y-0.5 rounded-full bg-[#795fc8]"
+              />
+              {t}
+            </li>
+          ))}
+        </ul>
+      </section>
       <p className={BODY}>{ch3.pointer}</p>
       <p className="rounded-[18px] border-[1.5px] border-transparent px-4 py-3.5 font-serif text-[17px] italic leading-6 text-[#161021] [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_100%)_border-box]">
         {ch3.tip}
