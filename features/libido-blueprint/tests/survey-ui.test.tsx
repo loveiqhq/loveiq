@@ -245,10 +245,19 @@ describe("Libido Blueprint screens", () => {
     const box = await screen.findByRole("textbox", { name: AI_ITEMS[0]!.text }, { timeout: 2000 });
     await user.type(box, "We barely touch.");
     expect(screen.getByText("16/500")).toBeInTheDocument();
+    // Their own words, typed or shown back, stay out of Clarity's recordings (as in the main survey).
+    const hidden = (el: Element) => el.closest('[data-clarity-mask="true"]') !== null;
+    expect(hidden(box)).toBe(true);
     await user.click(next());
     expect(await screen.findByText("You wrote")).toBeInTheDocument();
-    expect(screen.getByText("We barely touch.")).toBeInTheDocument();
-    expect(screen.getByText("That sounds heavy to carry.")).toBeInTheDocument();
+    expect(hidden(screen.getByText("We barely touch."))).toBe(true);
+    expect(hidden(screen.getByText("That sounds heavy to carry."))).toBe(true);
+    // How it ended says something about what they wrote: PostHog only, never Google (track's third slot).
+    expect(track).toHaveBeenCalledWith(
+      "libido_blueprint_follow_up",
+      { item: "AI.1" },
+      { outcome: "question" }
+    );
     expect(
       screen.getByRole("heading", { name: "If nothing changes, where do you worry this leads?" })
     ).toBeInTheDocument();
@@ -259,6 +268,27 @@ describe("Libido Blueprint screens", () => {
     });
     await user.click(screen.getByRole("button", { name: "Skip this question" }));
     expect(screen.getByText("Why we ask this")).toBeInTheDocument();
+  });
+
+  it("an answer Mira meets with support words shows them, and only PostHog hears of it", async () => {
+    const followUp = { kind: "support", text: "You don’t have to carry this alone." };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ followUp })));
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={AI_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    await user.type(await screen.findByRole("textbox", {}, { timeout: 2000 }), "Too much.");
+    await user.click(next());
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent(followUp.text);
+    expect(note).toHaveAttribute("data-clarity-mask", "true");
+    expect(track).toHaveBeenCalledWith(
+      "libido_blueprint_follow_up",
+      { item: "AI.1" },
+      { outcome: "support" }
+    );
   });
 
   it("the closing questions: the partner option, men's words, END.7 naming the change and its skip", async () => {

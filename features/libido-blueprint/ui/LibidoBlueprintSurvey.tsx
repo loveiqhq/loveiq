@@ -486,7 +486,8 @@ export default function LibidoBlueprintSurvey({
           nextNotes = { ...notes, [source]: got.text };
           setNotes(nextNotes);
         }
-        track("libido_blueprint_follow_up", { item: source, outcome: got?.kind ?? "none" });
+        // How it ended says something about what they wrote ("support": self-harm or feeling unsafe).
+        track("libido_blueprint_follow_up", { item: source }, { outcome: got?.kind ?? "none" });
       }
       const opens = SHEET_AFTER[cur.item.id];
       // The review opens only where the main survey's would: Trustpilot on, and its numbers set.
@@ -1073,6 +1074,7 @@ function TextAnswer({
         aria-label={label}
         value={text}
         maxLength={max}
+        data-clarity-mask="true"
         placeholder="Type your answer"
         onChange={(e) => onAnswer(e.target.value.trim() ? e.target.value : undefined)}
         className="block min-h-[150px] w-full resize-y rounded-[14px] border border-[#e8e8ee] bg-[#f3f4f7] px-4 py-[14px] font-sans text-[16.5px] leading-[26px] text-[#161021] placeholder:text-[#6b6678] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#795fc8]"
@@ -1118,11 +1120,14 @@ function MiraBadge() {
   );
 }
 
-/** Mira's follow-up: what the person wrote, her warm sentence, then her question (L16). */
+/**
+ * Mira's follow-up: what the person wrote, her warm sentence, then her question (L16). Kept out of
+ * Clarity's recordings: Clarity skips what is typed in a box, but these are their words as page text.
+ */
 function MiraAsks({ wrote, text, format }: { wrote: string; text: string; format?: string }) {
   const { empathy, ask } = splitMira(text);
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col" data-clarity-mask="true">
       {wrote && (
         <div className="mb-6 flex flex-col items-end gap-1.5">
           <span className="font-sans text-[12px] font-semibold leading-4 text-[#6b6678]">
@@ -1154,7 +1159,7 @@ function MiraAsks({ wrote, text, format }: { wrote: string; text: string; format
 /** Mira asked nothing: her answer was about self-harm, abuse or feeling unsafe (AI Prompt §10). */
 function MiraNote({ text }: { text: string }) {
   return (
-    <div className="flex flex-col gap-[14px]" role="note">
+    <div className="flex flex-col gap-[14px]" role="note" data-clarity-mask="true">
       <MiraBadge />
       <p className="font-sans text-[16px] leading-[25px] text-[#161021]">{text}</p>
     </div>
