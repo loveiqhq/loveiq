@@ -18,7 +18,7 @@ import { track } from "@features/analytics/client";
 import { LIBIDO_PAID_PARAM } from "../../logic/payment";
 import { LibidoPriceSheet } from "./PriceSheet";
 import { ReportScreenView } from "./screens";
-import type { LibidoReportPayload, ScreenKey } from "./types";
+import type { LibidoReportPayload, ScreenKey, ScreenProps } from "./types";
 
 const INTERACTIVE =
   "a, button, input, select, textarea, label, summary, [role='button'], [role='switch'], [data-no-tap]";
@@ -33,6 +33,18 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
   const [sheetOpen, setSheetOpen] = useState(false);
   /** The story a reader back from paying landed on: it says the payment went through. */
   const [paidStory, setPaidStory] = useState<number | null>(null);
+  /** What the reader has on: a story is drawn anew each time they come back to it. */
+  const [requests, setRequests] = useState(payload.requests);
+  const onRequest = useCallback<NonNullable<ScreenProps["onRequest"]>>(
+    (kind, on, remindOn) =>
+      setRequests((all) => [
+        ...all.filter((r) => r.kind !== kind),
+        ...(on
+          ? [{ kind, remind_on: remindOn ?? null, updated_at: new Date().toISOString() }]
+          : []),
+      ]),
+    []
+  );
   const scroller = useRef<HTMLDivElement>(null);
 
   // A link may open a given story: #k. Back from paying, the report opens past the paywall (or on
@@ -177,11 +189,12 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
           className="relative z-[1] flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6"
         >
           <ReportScreenView
-            payload={payload}
+            payload={{ ...payload, requests }}
             screen={screen}
             reasonIndex={reasonIndex}
             go={go}
             onUnlock={onUnlock}
+            onRequest={onRequest}
           />
         </div>
         {bars && (

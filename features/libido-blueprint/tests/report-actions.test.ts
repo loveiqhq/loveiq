@@ -64,6 +64,27 @@ describe("the report's last-page buttons", () => {
     expect(track).toHaveBeenCalledWith("libido_next_step_notify", { card: "B", on: false });
   });
 
+  it("a save nobody answers has not been stored after 15 seconds; leaving the page doesn't stop one", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementationOnce(
+        ((_: string, init: RequestInit) =>
+          new Promise((_done, fail) =>
+            init.signal?.addEventListener("abort", () => fail(new DOMException("", "AbortError")))
+          )) as unknown as typeof fetchMock
+      );
+      const saved = vi.fn();
+      void nextStepAction({ kind: "soon", key: "NP", on: true }).then(saved);
+      await vi.advanceTimersByTimeAsync(14_900);
+      expect(saved).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(saved).toHaveBeenCalledWith(false);
+      expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].keepalive).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("answers whether a promise was stored, so the page can take back one that wasn't", async () => {
     const day = new Date(2027, 0, 15);
     expect(await nextStepAction({ kind: "soon", key: "NP", on: true })).toBe(true);

@@ -6,7 +6,7 @@ import { UNLOCK_COPY } from "@features/guide-purchase/ui/unlockContent";
 import { useGuideCheckout } from "@features/guide-purchase/ui/useGuideCheckout";
 import { IconTile } from "@features/survey/ui/sheets/parts";
 
-import { nextStepAction } from "../actions";
+import { nextStepAction, SOON_REQUEST } from "../actions";
 import { Md } from "../Md";
 import { NotSaved, useSavedSwitch } from "../savedSwitch";
 import { s, type ScreenProps } from "../types";
@@ -28,6 +28,8 @@ const NOTIFY = "Notify me when it’s ready";
 const NOTIFIED = "Thanks. This guide is still being written. We’ll email you the day it’s ready.";
 /** Answers false when a "notify me" couldn't be stored. */
 type Act = (a: NextStepAction) => void | Promise<boolean>;
+/** Whether we hold this coming-soon card's request. */
+type Held = (key: keyof typeof SOON_REQUEST) => boolean;
 
 const CARD =
   "flex flex-col gap-2.5 rounded-[20px] border-2 border-transparent p-4 [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box]";
@@ -126,8 +128,10 @@ const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
 };
 
 /** Novelty and Play isn't written yet: coming soon, with a "notify me" (M2). */
-const NotifyGuide: FC<{ act: Act }> = ({ act }) => {
-  const { on, failed, set } = useSavedSwitch((next) => act({ kind: "soon", key: "NP", on: next }));
+const NotifyGuide: FC<{ held: Held; act: Act }> = ({ held, act }) => {
+  const { on, failed, set } = useSavedSwitch(held("NP"), (next) =>
+    act({ kind: "soon", key: "NP", on: next })
+  );
   return (
     <>
       <button
@@ -154,10 +158,11 @@ const NotifyGuide: FC<{ act: Act }> = ({ act }) => {
 };
 
 /** A guide (compact guide box, 15 Dec 2026): one that sells, one that is coming. */
-const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; act: Act }> = ({
+const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; held: Held; act: Act }> = ({
   guide,
   ids,
   t,
+  held,
   act,
 }) => (
   <div className={CARD}>
@@ -167,7 +172,11 @@ const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; act: Act }> = (
     <h2 className={`${HEAD} text-[20px]`}>{t(ids.head)}</h2>
     <p className={TEXT}>{t(ids.text)}</p>
     <Points ids={ids.points} t={t} />
-    {guide === "NP" ? <NotifyGuide act={act} /> : <BuyGuide ids={ids} t={t} act={act} />}
+    {guide === "NP" ? (
+      <NotifyGuide held={held} act={act} />
+    ) : (
+      <BuyGuide ids={ids} t={t} act={act} />
+    )}
   </div>
 );
 
@@ -243,13 +252,16 @@ const FACES = [
 ] as const;
 
 /** Coming soon: A the therapist (a button), B the stress guide (its cover and a "notify me" tick). */
-const SoonCard: FC<{ which: "A" | "B"; ids: CardIds; t: Text; act: Act }> = ({
+const SoonCard: FC<{ which: "A" | "B"; ids: CardIds; t: Text; held: Held; act: Act }> = ({
   which,
   ids,
   t,
+  held,
   act,
 }) => {
-  const { on, failed, set } = useSavedSwitch((next) => act({ kind: "soon", key: which, on: next }));
+  const { on, failed, set } = useSavedSwitch(held(which), (next) =>
+    act({ kind: "soon", key: which, on: next })
+  );
   const toggle = () => void set(!on);
   if (which === "A")
     return (
@@ -354,10 +366,17 @@ const ExploreCard: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) =
   </div>
 );
 
-const Card: FC<{ card: NextStepCard; t: Text; act: Act }> = ({ card, t, act }) => {
-  if (card.kind === "guide") return <GuideCard guide={card.key} ids={card.ids} t={t} act={act} />;
+const Card: FC<{ card: NextStepCard; t: Text; held: Held; act: Act }> = ({
+  card,
+  t,
+  held,
+  act,
+}) => {
+  if (card.kind === "guide")
+    return <GuideCard guide={card.key} ids={card.ids} t={t} held={held} act={act} />;
   if (card.kind === "mira") return <MiraCard ids={card.ids} t={t} />;
-  if (card.kind === "soon") return <SoonCard which={card.key} ids={card.ids} t={t} act={act} />;
+  if (card.kind === "soon")
+    return <SoonCard which={card.key} ids={card.ids} t={t} held={held} act={act} />;
   return <ExploreCard ids={card.ids} t={t} act={act} />;
 };
 
@@ -365,8 +384,18 @@ const Card: FC<{ card: NextStepCard; t: Text; act: Act }> = ({ card, t, act }) =
  * Story 14 (boards Report-Mia-14, Daniel-15, Clara-14): up to three cards, as gen.py picks them
  * (nextStepCards.ts). Every word is a C14 row of the Text Library, but for the few named above.
  */
-const NextStep: FC<ScreenProps & { onAction?: Act }> = ({ payload, onAction = nextStepAction }) => {
+const NextStep: FC<ScreenProps & { onAction?: Act }> = ({
+  payload,
+  onRequest,
+  onAction = nextStepAction,
+}) => {
   const t: Text = (id) => (id ? s(payload, id) : "");
+  const held: Held = (key) => payload.requests.some((r) => r.kind === SOON_REQUEST[key]);
+  const act: Act = async (a) => {
+    const saved = (await onAction(a)) !== false;
+    if (saved && a.kind === "soon") onRequest?.(SOON_REQUEST[a.key], a.on);
+    return saved;
+  };
   const cards = nextStepCards(payload.report.shown, payload.report.fired, payload.hasPartner);
   return (
     <div className="flex flex-col gap-[22px] px-0.5 pb-2">
@@ -380,7 +409,7 @@ const NextStep: FC<ScreenProps & { onAction?: Act }> = ({ payload, onAction = ne
       <ul role="list" className="-mx-2 flex flex-col gap-4">
         {cards.map((card) => (
           <li key={`${card.kind}-${card.key}`}>
-            <Card card={card} t={t} act={onAction} />
+            <Card card={card} t={t} held={held} act={act} />
           </li>
         ))}
       </ul>

@@ -8,6 +8,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { RequestKind } from "@features/libido-blueprint/server/store";
 import LibidoReportStories from "@features/libido-blueprint/ui/report/ReportStories";
 import NextStep from "@features/libido-blueprint/ui/report/screens/NextStep";
 import { nextStepCards } from "@features/libido-blueprint/ui/report/screens/nextStepCards";
@@ -51,6 +52,13 @@ function payloadOf(name: TestPerson, rows: Record<string, string> = {}): LibidoR
     statics: { ...p.statics, ...Object.fromEntries(ids.map((id) => [id, id])), ...rows },
   };
 }
+
+/** The check-in card's rows, in the library's shape. */
+const REMIND_ROWS = {
+  "C15-CHECKIN-OPTIONS": "soon · later · much later",
+  "C15-CHECKIN-WHEN": "retake on {date}",
+  "C15-REMIND": "remind me · set for {date}",
+};
 
 const props = (payload: LibidoReportPayload, key: ScreenKey, go = vi.fn()) => ({
   payload,
@@ -191,6 +199,20 @@ describe("Your next step (14)", () => {
     }
   });
 
+  it("a second tap waits for the first one's answer: two taps on a dead line leave it off", async () => {
+    const user = userEvent.setup();
+    let answer = (_: boolean) => {};
+    const onAction = vi.fn(() => new Promise<boolean>((done) => (answer = done)));
+    render(<NextStep {...props(payloadOf("Mia"), "next_step")} onAction={onAction} />);
+    const notify = screen.getByRole("button", { name: "Notify me when it’s ready" });
+    await user.click(notify);
+    await user.click(notify);
+    expect(onAction).toHaveBeenCalledTimes(1);
+    answer(false);
+    expect(await screen.findByRole("alert")).toHaveTextContent("That didn’t save.");
+    expect(notify).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("the guide's button opens the guide's own checkout: one per press, and it says when it can't", async () => {
     const user = userEvent.setup();
     let answer = (_: Response) => {};
@@ -235,6 +257,96 @@ describe("Your next step (14)", () => {
   });
 });
 
+describe("what the reader asked for stays on", () => {
+  const go = (user: ReturnType<typeof userEvent.setup>, story: string) =>
+    user.click(screen.getByRole("button", { name: new RegExp(`^Go to story \\d+: ${story}$`) }));
+  beforeEach(() =>
+    window.history.replaceState(null, "", `/libido-blueprint/report/${"A".repeat(32)}`)
+  );
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("when they turn to another story and back", async () => {
+    const user = userEvent.setup();
+    render(<LibidoReportStories payload={payloadOf("Mia", REMIND_ROWS)} />);
+    await go(user, "Your next step");
+    await user.click(screen.getByRole("button", { name: "Notify me when it’s ready" }));
+    await go(user, "Track your change");
+    await user.click(screen.getByRole("radio", { name: "later" }));
+    await user.click(screen.getByRole("button", { name: "remind me" }));
+    await go(user, "Sources");
+    await go(user, "Track your change");
+    expect(screen.getByRole("button", { name: /^set for / })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByRole("radio", { name: "later" })).toBeChecked();
+    await go(user, "Your next step");
+    const notify = screen.getByRole("button", { name: "Notify me when it’s ready" });
+    expect(notify).toHaveAttribute("aria-pressed", "true");
+
+    // Taken back, it stays off too.
+    await user.click(notify);
+    await go(user, "Track your change");
+    await go(user, "Your next step");
+    expect(screen.getByRole("button", { name: "Notify me when it’s ready" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+  });
+
+  it("not when it couldn't be saved", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async () => new Response("{}", { status: 500 }));
+    render(<LibidoReportStories payload={payloadOf("Mia", REMIND_ROWS)} />);
+    await go(user, "Your next step");
+    await user.click(screen.getByRole("button", { name: "Notify me when it’s ready" }));
+    await screen.findByRole("alert");
+    await go(user, "Track your change");
+    await go(user, "Your next step");
+    expect(screen.getByRole("button", { name: "Notify me when it’s ready" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+  });
+
+  it("on a later visit: every notify me we hold, and the reminder on its own day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-10T12:00:00Z"));
+    try {
+      const user = userEvent.setup();
+      const held = (kind: RequestKind, remind_on: string | null = null) => ({
+        kind,
+        remind_on,
+        updated_at: "2026-12-18T20:00:00Z",
+      });
+      const lena = {
+        ...payloadOf("Lena", REMIND_ROWS),
+        requests: [held("therapist"), held("stress_guide"), held("retake_reminder", "2027-03-19")],
+      };
+      render(<NextStep {...props(lena, "next_step")} onAction={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "C14-SOON-A-BTN" })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      expect(screen.getByRole("checkbox", { name: "C14-SOON-B-BTN" })).toBeChecked();
+      cleanup();
+
+      const onRemind = vi.fn();
+      render(<Track {...props(lena, "track")} onRemind={onRemind} />);
+      const remind = screen.getByRole("button", { name: "set for 19 March 2027" });
+      expect(screen.getByText("retake on 19 March 2027")).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "later" })).toBeChecked();
+      // Off again, the date follows the choice from today.
+      await user.click(remind);
+      expect(onRemind).toHaveBeenLastCalledWith(null);
+      expect(remind).toHaveTextContent("remind me");
+      expect(screen.getByText("retake on 11 April 2027")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("Track your change (15)", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -242,11 +354,7 @@ describe("Track your change (15)", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  const rows = {
-    "C15-CHECKIN-OPTIONS": "soon · later · much later",
-    "C15-CHECKIN-WHEN": "retake on {date}",
-    "C15-REMIND": "remind me · set for {date}",
-  };
+  const rows = REMIND_ROWS;
 
   it("retakes in 4 weeks unless another option is picked, and the reminder follows the date", async () => {
     const user = userEvent.setup();

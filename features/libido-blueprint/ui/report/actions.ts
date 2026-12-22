@@ -6,6 +6,7 @@
  */
 import { track } from "@features/analytics/client";
 import { getCsrfToken } from "@shared/http/csrf-client";
+import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 
 import { safeReportPath } from "../../logic/payment";
 import type { NextStepAction } from "./screens/NextStep";
@@ -18,12 +19,17 @@ type RequestBody =
   | { kind: "retake_reminder"; on: boolean; remindOn?: string }
   | { kind: "stress_guide" | "therapist" | "novelty_guide"; on: boolean };
 
-/** Stores one request for the report on this page; false when it couldn't be (no link, offline). */
+/**
+ * Stores one request for the report on this page; false when it couldn't be (no link, offline, no
+ * answer in 15 seconds). Leaving the page doesn't stop it.
+ */
 export async function sendRequest(body: RequestBody): Promise<boolean> {
   const path = safeReportPath(window.location.pathname);
   if (!path) return false;
   const token = path.slice(path.lastIndexOf("/") + 1);
-  const res = await fetch("/api/libido-blueprint/request", {
+  const res = await fetchWithTimeout("/api/libido-blueprint/request", {
+    timeoutMs: 15_000,
+    keepalive: true,
     method: "POST",
     headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() },
     body: JSON.stringify({ token, ...body }),
@@ -31,7 +37,8 @@ export async function sendRequest(body: RequestBody): Promise<boolean> {
   return Boolean(res?.ok);
 }
 
-const SOON_REQUEST = { A: "therapist", B: "stress_guide", NP: "novelty_guide" } as const;
+/** Each coming-soon card's request. */
+export const SOON_REQUEST = { A: "therapist", B: "stress_guide", NP: "novelty_guide" } as const;
 
 /** Answers false when a "notify me" couldn't be stored. */
 export async function nextStepAction(a: NextStepAction): Promise<boolean> {
@@ -50,7 +57,7 @@ export async function nextStepAction(a: NextStepAction): Promise<boolean> {
 }
 
 /** The day as the server stores it, in the reader's own calendar. */
-const isoDay = (d: Date) =>
+export const isoDay = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** Answers false when the reminder couldn't be stored, or taken off. */

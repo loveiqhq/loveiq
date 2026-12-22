@@ -1,11 +1,17 @@
 import { useId, useState, type FC } from "react";
 
-import { remindAction } from "../actions";
+import { isoDay, remindAction } from "../actions";
 import { NotSaved, useSavedSwitch } from "../savedSwitch";
 import { s, type ScreenProps } from "../types";
 
 /** The board's retake times for its three options (4 weeks, 3 months, 6 months), in weeks. */
 const RETAKE_WEEKS = [4, 13, 26];
+const WEEK_MS = 7 * 86_400_000;
+const inWeeks = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + 7 * n);
+  return d;
+};
 
 const longDate = (d: Date) =>
   d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
@@ -38,18 +44,27 @@ const CARD =
 const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void | Promise<boolean> }> = ({
   payload,
   go,
+  onRequest,
   onRemind = remindAction,
 }) => {
   const t = (id: string) => s(payload, id);
   const uid = useId();
-  const [k, setK] = useState(0);
-  const when = new Date();
-  when.setDate(when.getDate() + 7 * (RETAKE_WEEKS[k] ?? 4));
-  const date = longDate(when);
+  const held = payload.requests.find((r) => r.kind === "retake_reminder");
+  const [k, setK] = useState(() => {
+    if (!held?.remind_on) return 0;
+    const weeks = Math.round((Date.parse(held.remind_on) - Date.parse(held.updated_at)) / WEEK_MS);
+    return Math.max(0, RETAKE_WEEKS.indexOf(weeks));
+  });
+  const next = inWeeks(RETAKE_WEEKS[k] ?? 4);
+  const { on, failed, set } = useSavedSwitch(Boolean(held), async (turnOn) => {
+    const saved = (await onRemind(turnOn ? next : null)) !== false;
+    if (saved) onRequest?.("retake_reminder", turnOn, turnOn ? isoDay(next) : undefined);
+    return saved;
+  });
+  // A reminder set on an earlier visit keeps its own day.
+  const date = longDate(on && held?.remind_on ? new Date(`${held.remind_on}T12:00:00`) : next);
   // "Remind me · Reminder set for {date} ✓": the button before and after it is pressed.
   const [remind = "", reminded = remind] = t("C15-REMIND").split(" · ");
-
-  const { on, failed, set } = useSavedSwitch((next) => onRemind(next ? when : null));
 
   const pick = async (i: number) => {
     setK(i);

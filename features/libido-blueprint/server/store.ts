@@ -235,6 +235,8 @@ export interface StoredResponse {
   result: LibidoResult;
   unlocked_at: string | null;
   ai: StoredAi | null;
+  /** What the reader asked for on the report's last pages and hasn't taken back. */
+  libido_blueprint_request?: HeldRequest[];
 }
 
 /** What a reader can ask for on the report's last pages (libido_blueprint_request.kind). */
@@ -245,6 +247,12 @@ export const REQUEST_KINDS = [
   "novelty_guide",
 ] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
+/** One that still stands: the reminder with its day, and when it was asked for. */
+export interface HeldRequest {
+  kind: RequestKind;
+  remind_on: string | null;
+  updated_at: string;
+}
 
 /**
  * A reader's reminder or notify-me request, one row per report and kind. Turning it off stamps
@@ -287,7 +295,7 @@ export async function saveReasonParagraphs(responseId: string, ai: StoredAi): Pr
 export async function responseByToken(token: string): Promise<StoredResponse | null> {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
   const res = await supabaseFetch(
-    `/rest/v1/libido_blueprint_response?select=id,created_at,answers,result,unlocked_at,ai&report_token_hash=eq.${hashToken(token)}&limit=1`
+    `/rest/v1/libido_blueprint_response?select=id,created_at,answers,result,unlocked_at,ai,libido_blueprint_request(kind,remind_on,updated_at)&libido_blueprint_request.cancelled_at=is.null&report_token_hash=eq.${hashToken(token)}&limit=1`
   );
   if (!res.ok) throw new Error(`libido_blueprint_response read failed: ${res.status}`);
   const [row] = (await res.json()) as StoredResponse[];

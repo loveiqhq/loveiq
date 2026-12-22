@@ -1,4 +1,5 @@
 import type { LibidoReportPayload, ReportScreen, ScreenKey } from "../../server/reportView";
+import type { RequestKind } from "../../server/store";
 
 export type { LibidoReportPayload, ReportScreen, ScreenKey };
 
@@ -12,6 +13,8 @@ export interface ScreenProps {
   go: (key: ScreenKey) => void;
   /** The paywall's button: opens the price choice. Set by the shell. */
   onUnlock?: () => void;
+  /** A request was stored, or taken back: the shell keeps it for when the reader comes back here. */
+  onRequest?: (kind: RequestKind, on: boolean, remindOn?: string) => void;
 }
 
 /** The fixed design text with this Text Library id, or "" if it isn't in the payload. */
