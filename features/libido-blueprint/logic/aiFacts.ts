@@ -14,6 +14,7 @@
  */
 import { ITEM } from "./items";
 import {
+  forSingles,
   REASON_NAMES,
   TURN_OFF,
   type EngineProfile,
@@ -603,11 +604,7 @@ export function aiFacts(
       return t;
     };
     const raw = (id: string) => rowText(texts, "W", id);
-    /** Without a partner, "your partner" reads "a partner" (as the engine's chapter 4 and ai.json do). */
-    const solo = (t: string | null) =>
-      t === null || P.partner
-        ? t
-        : t.split("your partner").join("a partner").split("Your partner").join("A partner");
+    const solo = (t: string | null) => (t === null || P.partner ? t : forSingles(t));
     /** A row's text with what code fills in: lists, ticks, variants and phrases. */
     const fill = (id: string): string | null => {
       const t = T(id);
