@@ -222,7 +222,7 @@ export const ReportMapSheet: FC<SheetProps> = (props) => {
             Your desire profile
           </p>
           <div className="relative mt-1 rounded-[10px] border border-[#e9e6ee] bg-[#f3ecff] py-1">
-            <span className="absolute -top-[7px] right-2 rounded-full bg-[#e3f3ea] px-1.5 py-0.5 text-[8px] font-bold leading-[11px] text-[#2e7d5b]">
+            <span className="absolute -top-[7px] right-2 rounded-full bg-[#e3f3ea] px-1.5 py-0.5 text-[8px] font-bold leading-[11px] text-[#2d7a59]">
               Free
             </span>
             <ul>
@@ -258,7 +258,7 @@ export const ReportMapSheet: FC<SheetProps> = (props) => {
             <span className="block text-[18px] leading-[23px]">12 sections</span>
           </p>
           <div className="flex flex-col gap-1.5">
-            <span className="self-start rounded-full bg-[#e3f3ea] px-2.5 py-[3px] text-[11px] font-bold text-[#2e7d5b]">
+            <span className="self-start rounded-full bg-[#e3f3ea] px-2.5 py-[3px] text-[11px] font-bold text-[#2d7a59]">
               Free
             </span>
             <p className="text-[13px] leading-[19px] text-[#4a4558]">
