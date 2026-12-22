@@ -890,7 +890,7 @@ describe("proxy middleware", () => {
   });
 });
 
-describe("proxy middleware — landing A/B (__liq_lv)", () => {
+describe("proxy middleware — landing page (__liq_lv)", () => {
   beforeEach(() => {
     mockResponseHeaders.clear();
     mockNextOpts.value = null;
@@ -903,36 +903,17 @@ describe("proxy middleware — landing A/B (__liq_lv)", () => {
   const variantHeader = () => mockNextOpts.value?.request?.headers?.get("x-landing-variant");
   const withCookie = (arm: string) =>
     makeNextRequest("http://localhost:3000/", undefined, undefined, undefined, undefined, arm);
-  // Since the 24 Nov 2026 sync: the video page against the pain-point page's version C.
-  const LIVE = ["video", "pain_point_c"];
+  // Since round 4 ended (21 Dec 2026), the new pain-point page for every visitor.
+  const PAGE = "pain_point_c";
 
-  it("assigns one of the two live arms on / and mints it as a sticky cookie", async () => {
-    await proxy(makeNextRequest("http://localhost:3000/"));
-    // Round 4 is the video page vs the pain-point page's version C, 50/50 — either is valid
-    // here, and both sides of the coin are proved reachable below.
-    expect(LIVE).toContain(variantHeader());
-    const calls = landingCookieCalls();
-    expect(calls).toHaveLength(1);
-    expect(calls[0]![1]).toBe(variantHeader());
-    expect(calls[0]![2]).toEqual(
-      expect.objectContaining({ path: "/", sameSite: "lax", maxAge: 60 * 60 * 24 * 365 })
-    );
-  });
-
-  it("flips a crypto coin, and both sides of it are reachable", async () => {
+  it("gives every visitor the new pain-point page on / and mints it as a sticky cookie", async () => {
     /**
-     * Driven through crypto.getRandomValues directly, so a coin that could only ever
-     * land on one side — the bug a hard-coded arm would be — fails here rather than
-     * passing by never being exercised. Even bytes are arm A, odd bytes arm C.
+     * Driven through crypto.getRandomValues on both sides of round 4's old coin (even bytes
+     * were the video page, odd the new page), so a coin left behind fails here.
      */
     const original = globalThis.crypto.getRandomValues;
     try {
-      for (const [byte, arm] of [
-        [0, "video"],
-        [1, "pain_point_c"],
-        [2, "video"],
-        [255, "pain_point_c"],
-      ] as const) {
+      for (const byte of [0, 1]) {
         (globalThis.crypto as { getRandomValues: (a: Uint8Array) => Uint8Array }).getRandomValues =
           (buf: Uint8Array) => {
             buf[0] = byte;
@@ -941,8 +922,13 @@ describe("proxy middleware — landing A/B (__liq_lv)", () => {
         mockNextOpts.value = null;
         mockCookiesSet.mockClear();
         await proxy(makeNextRequest("http://localhost:3000/"));
-        expect(variantHeader()).toBe(arm);
-        expect(landingCookieCalls()[0]![1]).toBe(arm);
+        expect(variantHeader()).toBe(PAGE);
+        const calls = landingCookieCalls();
+        expect(calls).toHaveLength(1);
+        expect(calls[0]![1]).toBe(PAGE);
+        expect(calls[0]![2]).toEqual(
+          expect.objectContaining({ path: "/", sameSite: "lax", maxAge: 60 * 60 * 24 * 365 })
+        );
       }
     } finally {
       (globalThis.crypto as { getRandomValues: typeof original }).getRandomValues = original;
@@ -950,11 +936,16 @@ describe("proxy middleware — landing A/B (__liq_lv)", () => {
   });
 
   it("honours a ?variant= override and makes it stick", async () => {
-    await proxy(makeNextRequest("http://localhost:3000/?variant=pain_point"));
-    expect(variantHeader()).toBe("pain_point");
-    const calls = landingCookieCalls();
-    expect(calls).toHaveLength(1);
-    expect(calls[0]![1]).toBe("pain_point");
+    // `video` is the test's old page, kept for checking; `pain_point` is B.
+    for (const arm of ["video", "pain_point"]) {
+      mockNextOpts.value = null;
+      mockCookiesSet.mockClear();
+      await proxy(makeNextRequest(`http://localhost:3000/?variant=${arm}`));
+      expect(variantHeader()).toBe(arm);
+      const calls = landingCookieCalls();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]![1]).toBe(arm);
+    }
   });
 
   it("still opens round 2's V1 through ?variant=white_prev, for QA", async () => {
@@ -964,28 +955,24 @@ describe("proxy middleware — landing A/B (__liq_lv)", () => {
 
   it("ignores an unknown ?variant= value", async () => {
     await proxy(makeNextRequest("http://localhost:3000/?variant=purple"));
-    expect(LIVE).toContain(variantHeader());
+    expect(variantHeader()).toBe(PAGE);
   });
 
-  it("keeps a live arm's cookie as-is and does not re-set it", async () => {
-    for (const arm of LIVE) {
-      mockNextOpts.value = null;
-      mockCookiesSet.mockClear();
-      await proxy(withCookie(arm));
-      expect(variantHeader()).toBe(arm);
-      expect(landingCookieCalls()).toHaveLength(0);
-    }
+  it("keeps a cookie that already holds the new page and does not re-set it", async () => {
+    await proxy(withCookie(PAGE));
+    expect(variantHeader()).toBe(PAGE);
+    expect(landingCookieCalls()).toHaveLength(0);
   });
 
-  it("re-rolls a cookie from an earlier round onto a live arm", async () => {
+  it("re-stamps a cookie from the test or an earlier round onto the new page", async () => {
     /**
-     * `white` is the one that matters: every visitor between round 2's end
-     * (2026-09-19) and this round's launch holds it for a year. Kept sticky, it would
-     * have parked every returning visitor in arm A, and only new visitors could ever
-     * reach B. `white_prev` and `control` are older still. `pain_point` is B, paused at the
-     * 24 Nov 2026 sync: its visitors get a fresh coin between A and C.
+     * `video` is the one that matters now: half of round 4's visitors hold it for a year,
+     * and kept sticky it would have shown them the old page after the test ended.
+     * `white`, `white_prev`, `control`, `white_card`, `white_video` and B's `pain_point` are
+     * earlier rounds' values.
      */
     for (const old of [
+      "video",
       "white",
       "white_prev",
       "control",
@@ -996,26 +983,24 @@ describe("proxy middleware — landing A/B (__liq_lv)", () => {
       mockNextOpts.value = null;
       mockCookiesSet.mockClear();
       await proxy(withCookie(old));
-      expect(LIVE, `a "${old}" cookie was kept`).toContain(variantHeader());
+      expect(variantHeader(), `a "${old}" cookie was kept`).toBe(PAGE);
       const calls = landingCookieCalls();
       expect(calls).toHaveLength(1);
-      expect(calls[0]![1]).toBe(variantHeader());
+      expect(calls[0]![1]).toBe(PAGE);
     }
   });
 
-  it("serves crawlers the video page as no arm, and never sets a cookie", async () => {
-    // Round 4: the card page is no longer anyone's page, so the index gets the video page
-    // that half of all visitors see. `white_video` renders it and is no live arm now.
+  it("serves crawlers the page every visitor gets, whatever the URL asks, and never sets a cookie", async () => {
+    // One canonical rendering in the index: the page people land on, and its FAQ is the one
+    // the FAQPage markup repeats (data/faqs, PFaq).
     const googlebot = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
-    for (const url of ["http://localhost:3000/", "http://localhost:3000/?variant=pain_point"]) {
+    for (const url of ["http://localhost:3000/", "http://localhost:3000/?variant=video"]) {
       mockNextOpts.value = null;
       mockCookiesSet.mockClear();
       await proxy(
         makeNextRequest(url, undefined, undefined, undefined, undefined, undefined, googlebot)
       );
-      // One canonical rendering in the index, and no crawler counted in either arm.
-      expect(variantHeader()).toBe("white_video");
-      expect(LIVE).not.toContain(variantHeader());
+      expect(variantHeader()).toBe(PAGE);
       expect(landingCookieCalls()).toHaveLength(0);
     }
   });

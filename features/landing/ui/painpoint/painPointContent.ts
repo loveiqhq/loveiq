@@ -82,18 +82,23 @@ export const TRUST_BAND = {
   ],
 } as const;
 
-/** The three steps. `{questions}`, `{price}` and `{chapters}` are filled from the code. */
+/** The three steps. `{questions}` and `{chapters}` are filled from the code. */
 export const HOW_IT_WORKS = {
   // CHANGED: the board says "~9 minutes."
   title: "~15 minutes. 14 archetypes. Your next steps.",
   steps: [
     { title: "Answer {questions} questions", body: "Anonymous, no account needed." },
     // CHANGED (Fatih, 14 and 15 Nov): the board says "Meet your archetype" before "Get your
-    // free result", but nothing personal opens before {price} today, and on today's {price}
-    // page the Core Archetype is what {price} opens; no step may put it before the price
-    // (shared/experiments/gateRevealArm.ts). And "7-day money-back guarantee", where the
-    // guarantee is 14 days (Fatih, 02.10).
-    { title: "Unlock your archetype", body: "{price}, with your core motivation." },
+    // free result", but nothing personal opens before the price page, and the Core Archetype
+    // is what it opens; no step may put it before the price (shared/experiments/gateRevealArm.ts).
+    // And "7-day money-back guarantee", where the guarantee is 14 days (Fatih, 02.10). Until
+    // the landing test ended (21 Dec 2026) the step said "€1.99, with your core motivation.":
+    // since Choose your price (#967) the reader picks the amount, so it says so in the FAQ's
+    // words (SURVEY_FREE_LINE) and names none, as the FAQ does since #1028.
+    {
+      title: "Unlock your archetype",
+      body: "You choose what you pay. Your core motivation comes with it.",
+    },
     {
       title: "Go deeper",
       body: "{chapters} chapters with practices. 14-day money-back guarantee.",
@@ -176,13 +181,17 @@ export const PROMISE = {
 export const WORDS = {
   title: "Sentences you can actually say.",
   body: "Your report turns your answers into plain language: the terms researchers use for what you feel, and the words to bring it up with a partner without it turning into a fight.",
+  // `slug`: the glossary page a chip links to, the fullest page for its idea ("novelty", not the
+  // thinner "novelty seeking"). Since the landing test ended (21 Dec 2026) these are the home
+  // page's only links into the glossary's term pages, as the video page's terms were (WVocab):
+  // they help crawlers find and rank them (e2e/glossary-crawl.spec.ts).
   chips: [
-    "responsive desire",
-    "accelerators and brakes",
-    "desire discrepancy",
-    "initiation style",
-    "novelty seeking",
-    "aftercare",
+    { label: "responsive desire", slug: "responsive-desire" },
+    { label: "accelerators and brakes", slug: "dual-control-model-of-sexual-response" },
+    { label: "desire discrepancy", slug: "desire-discrepancy" },
+    { label: "initiation style", slug: "initiation-pattern" },
+    { label: "novelty seeking", slug: "novelty" },
+    { label: "aftercare", slug: "aftercare" },
   ],
   frameUrl: "loveiq.org/report",
   imageAlt:
@@ -231,12 +240,8 @@ export const FOOTER = {
   ],
 } as const;
 
-/** Fill `{questions}`, `{price}` and `{chapters}` in a line. */
-export const fillFacts = (
-  line: string,
-  facts: { questions: number; price: string; chapters: number }
-): string =>
+/** Fill `{questions}` and `{chapters}` in a line. */
+export const fillFacts = (line: string, facts: { questions: number; chapters: number }): string =>
   line
     .replace("{questions}", String(facts.questions))
-    .replace("{price}", facts.price)
     .replace("{chapters}", String(facts.chapters));

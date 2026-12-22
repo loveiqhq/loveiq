@@ -224,6 +224,15 @@ describe("the Emails page", () => {
     }
   });
 
+  // 1280 wide with a classic scrollbar: 1280 - 17 - 248 (the sidebar) - 2 x 38.4 (the page's 3vw)
+  // - 2 x 24 (the card) - 2 (the table's border) = 888px for the table.
+  it("fits Sent vs. kept back on a 1280 laptop without scrolling sideways", () => {
+    view.payload = payload("overall", null, []);
+    render(<ApEmails scope="overall" />);
+    const card = screen.getByRole("heading", { name: "Sent vs. kept back" }).closest("section")!;
+    expect(parseFloat(within(card).getByRole("table").style.minWidth)).toBeLessThanOrEqual(888);
+  });
+
   it("lists every email by its template on the overall page, or says it couldn't be read", () => {
     const signIn: TemplateGroup = {
       template: "mira_sign_in",

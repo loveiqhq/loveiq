@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -788,9 +790,10 @@ describe("Choose your price, today's picker", () => {
   // Marcus, 9 Dec 2026 (boards "copy 3" and "copy 4": "many users don't seem to get they can
   // unlock for 0€"): the own amount is a fourth price tile. Its field is a box that reads
   // "€ –.––" (dashes since Fatih's hotfix of 19 Dec, "€ 0.00" before) above its words, "Or set
-  // your own", with the tiles' round mark; while the tile is free and empty a caret blinks in
-  // the box, to say it takes an amount.
-  it("draws the own amount as a fourth price tile: its field over its words, the round mark, a caret while free and empty", () => {
+  // your own", with the tiles' round mark; while the box is empty a caret blinks in it, to say it
+  // takes an amount: picked or not since Marcus's ask of 21 Dec 2026, when a recording showed it
+  // go as the tile was picked, so nothing said to type.
+  it("draws the own amount as a fourth price tile: its field over its words, the round mark, a caret while empty", () => {
     renderChoose();
     const tile = card().querySelector<HTMLElement>('[data-option="custom"]')!;
     const field = tile.querySelector<HTMLElement>(".iug-choose__field")!;
@@ -805,17 +808,33 @@ describe("Choose your price, today's picker", () => {
     expect(mark.querySelector("svg")).toBeNull();
     expect(tile.querySelector(".iug-choose__caret")).toHaveAttribute("aria-hidden", "true");
 
+    // Picked and still empty: the caret stays, and the browser's own caret is hidden behind it, so
+    // one caret blinks, where the typing goes.
     fireEvent.focus(amount());
     expect(tile).toHaveClass("is-checked");
     expect(mark.querySelector("svg")).not.toBeNull();
+    expect(tile.querySelector(".iug-choose__caret")).toHaveAttribute("aria-hidden", "true");
+    const css = readFileSync(
+      join(process.cwd(), "features/report/ui/gate/gate-choose-price.css"),
+      "utf8"
+    );
+    const at = css.indexOf(".iug-choose__caret + .iug-choose__input {");
+    expect(at).toBeGreaterThan(-1);
+    expect(css.slice(at, css.indexOf("}", at))).toContain("caret-color: transparent;");
+
+    // The first key takes it away: the browser's caret goes on after the amount.
+    fireEvent.change(amount(), { target: { value: "5" } });
     expect(tile.querySelector(".iug-choose__caret")).toBeNull();
 
     // Free again with an amount typed: the amount shows, and no caret stands in front of it.
-    fireEvent.change(amount(), { target: { value: "5" } });
     pick(/€6\.99/);
     expect(tile).not.toHaveClass("is-checked");
     expect(amount().value).toBe("5");
     expect(tile.querySelector(".iug-choose__caret")).toBeNull();
+
+    // Emptied again, the box asks for an amount again.
+    fireEvent.change(amount(), { target: { value: "" } });
+    expect(tile.querySelector(".iug-choose__caret")).not.toBeNull();
   });
 
   // A price tile takes a tap anywhere on it; the own amount's, drawn as one, does too: its ring

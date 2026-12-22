@@ -8,7 +8,6 @@ import {
   LANDING_VARIANT_COOKIE,
   LANDING_VARIANT_HEADER,
   isLandingVariant,
-  isLiveLandingArm,
   type LandingVariant,
 } from "@shared/experiments/landingVariant";
 import { hostOfReferrer, sanitizeUtmSource } from "@shared/url/utm";
@@ -113,31 +112,25 @@ const isProduction = process.env.NODE_ENV === "production";
 const CSRF_COOKIE_NAME = isProduction ? "__Host-csrf" : "__csrf";
 const CSRF_TOKEN_LENGTH = 32;
 
-// Crawlers are pinned to the video page as "white_video" (no longer a live arm) and never
-// given a landing cookie (see the cookie-mint block): the index keeps one canonical landing,
-// the one half of all visitors see, and no crawler visit is counted in either arm of the
-// test. The regex is shared with /api/survey.
+// Crawlers get the page every visitor gets and are never given a landing cookie (see the
+// cookie-mint block), so the index keeps one canonical landing. The regex is shared with
+// /api/survey.
 const LANDING_BOT_UA_REGEX = BOT_UA_REGEX;
 
 /**
- * Landing variant for a `/` request. **Round 4: a 50/50 split between "video" (round 3's
- * video page, the control) and, since the 2026-11-24 sync, "pain_point_c" (Marcus's
- * pain-point page asking Q10003).** "pain_point" (the page as released, B)
- * is paused: never assigned, and re-rolled like an earlier round's value.
- * See shared/experiments/landingVariant.ts for all four rounds.
+ * Landing variant for a `/` request. **Since round 4 ended (called on 2026-12-21), every
+ * visitor gets "pain_point_c", the new pain-point page asking Q10003.** Round 4 was a 50/50
+ * split between it and "video" (round 3's video page, the control); see
+ * shared/experiments/landingVariant.ts for all four rounds.
  *
  * Order matters:
- *   - crawlers get "white_video" — the video page, but no longer an arm — so the index
- *     keeps one canonical landing (the one half of all visitors see) and no crawler is
- *     counted in either arm;
- *   - `?variant=` is a QA override for any valid value (it also re-stamps the cookie
- *     below, so the arm sticks for the rest of the session);
- *   - an existing cookie wins only when it holds a LIVE arm, so a returning visitor
- *     keeps theirs. "pain_point" (paused B), "white_card", "white_video", "white",
- *     "white_prev" and "control" are re-rolled: B's returning visitors get a fresh coin
- *     flip between A and C, and round 3's two would have parked every returning
- *     round-3 visitor;
- *   - otherwise a coin flip from crypto, not Math.random.
+ *   - crawlers get "pain_point_c" whatever the URL says, so the index shows the page
+ *     everyone sees. Its FAQ renders the same data/faqs as the FAQPage markup in
+ *     app/page.tsx;
+ *   - `?variant=` is a QA override for any valid value ("video" opens the old page), and
+ *     it re-stamps the cookie below, so the survey that follows carries it;
+ *   - everyone else gets "pain_point_c". A cookie from the test ("video") or an earlier
+ *     round is re-stamped on the next visit to `/`.
  *
  * Round 2 (V2 "white" vs V1 "white_prev"), for the record:
  *
@@ -156,17 +149,12 @@ const LANDING_BOT_UA_REGEX = BOT_UA_REGEX;
  */
 function resolveLandingVariant(request: NextRequest): LandingVariant {
   const ua = request.headers.get("user-agent") || "";
-  if (LANDING_BOT_UA_REGEX.test(ua)) return "white_video";
+  if (LANDING_BOT_UA_REGEX.test(ua)) return "pain_point_c";
 
   const override = request.nextUrl.searchParams.get("variant");
   if (isLandingVariant(override)) return override;
 
-  const existing = request.cookies.get(LANDING_VARIANT_COOKIE)?.value;
-  if (isLiveLandingArm(existing)) return existing;
-
-  const buf = new Uint8Array(1);
-  crypto.getRandomValues(buf);
-  return (buf[0]! & 1) === 0 ? "video" : "pain_point_c";
+  return "pain_point_c";
 }
 
 // Daily dedup flag for the consent-independent unique-visit count (the
@@ -1096,9 +1084,9 @@ export async function proxy(request: NextRequest) {
   }
 
   // Landing variant cookie, (re)minted on `/` for non-bots whenever it differs from
-  // the resolved arm: a first visit's coin flip, a `?variant=` override that should
-  // stick, or an earlier round's cookie ("white", "white_prev", "control") re-rolled
-  // onto a live arm. FUNCTIONAL cookie — stores only the variant, no PII — set
+  // the resolved page: a first visit, a `?variant=` override that should stick, or a
+  // cookie from round 4's test ("video") or an earlier round re-stamped onto the page
+  // everyone gets. FUNCTIONAL cookie — stores only the variant, no PII — set
   // regardless of analytics consent, like the CSRF cookie. Bots are never given one.
   if (isLandingRoute && landingVariant) {
     const ua = request.headers.get("user-agent") || "";

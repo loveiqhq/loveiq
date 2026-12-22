@@ -252,8 +252,9 @@ boards win.
   `free` from the address before the gate's Back catch copies it, so a reload, Back or Forward
   opens nothing; on the EUR 1.99 page (switch off) it opens nothing either.
 - **The own amount (both halves):** drawn as a fourth price tile: its radio top right, a framed
-  "€ –.––" box (a caret blinks in it while it is empty and not picked, and holds still under
-  reduced motion) and "Or set your own" under it, which is the radio's name. The field keeps its label, "Your
+  "€ –.––" box (a caret blinks in it while it is empty, picked or not since Marcus's ask of 21 Dec
+  2026, in place of the browser's own, and holds still under reduced motion) and "Or set your
+  own" under it, which is the radio's name. The field keeps its label, "Your
   own amount in euros". Picking, the limits (EUR 0.50 to 100, or 0) and the sheet for 0 are
   unchanged.
 - **"€0 is a valid price too." (both halves, Fatih's hotfix of 19 Dec 2026):** a grey line under
