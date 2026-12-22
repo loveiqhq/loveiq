@@ -1076,10 +1076,11 @@ the account (ON DELETE CASCADE).
 
 ## 8. The Libido Blueprint survey (staging, before launch)
 
-Drafted 2026-12-19 from the code, updated 2026-12-22, before launch; for the DPO's and Mark's review. How it works:
+Drafted 2026-12-19 from the code, updated 2026-12-22, before launch; for the DPO's and Mark's
+review. How it works:
 [`features/libido-blueprint/AGENT_README.md`](../../features/libido-blueprint/AGENT_README.md).
-Nothing runs on production yet: its pages and routes answer 404 unless `LIBIDO_BLUEPRINT_ENABLED`
-is `true`, and its tables are on staging only. ROPA activity 31, [LAWFUL_BASIS.md](LAWFUL_BASIS.md)
+Nothing runs on production yet: its pages and routes answer 404 unless `LIBIDO_BLUEPRINT_ENABLED` is
+`true`, and its tables are on staging only. ROPA activity 31, [LAWFUL_BASIS.md](LAWFUL_BASIS.md)
 A28. The licensed questionnaires' wording and the report's texts stay out of this repo, so this
 section names what is asked by topic only.
 
@@ -1219,16 +1220,18 @@ payment that failed. Those two never get a name, an email or a report link.
 **Analytics**
 
 - PostHog (on every environment) and, on production, Google Analytics get the named events: the
-  short guide's cards, the consent screen seen and agreed, each answer's question id and part (never the answer), skips,
-  pauses and resumes, the short screens with the State of Desire tick (`ticked`), the last screen's
-  missing fields, the outcome of Mira's follow-up, the report's screens, the price sheet, checkout
-  and the next-step cards. The outcome `support` follows an answer about self-harm, abuse or feeling
-  unsafe.
+  short guide's cards, the consent screen seen and agreed, each answer's question id and part (never
+  the answer), skips, pauses and resumes, the short screens with the State of Desire tick
+  (`ticked`), the last screen's missing fields, Mira's follow-up, the report's screens, the price
+  sheet, checkout and the next-step cards. How the follow-up ended goes to PostHog only (since
+  2026-12-22): `support` follows an answer about self-harm, abuse or feeling unsafe.
 - The question area carries `ph-no-capture`, so PostHog keeps its taps, the typed words, Mira's
   words and the details out of autocapture and blanks them in recordings. Nothing else on these
   pages is masked: PostHog records the consent screen, the short screens and the report (the free
-  part, and all of it once paid). On production Clarity records these screens unmasked: no element
-  carries `data-clarity-mask`, the two text boxes included (the main survey masks its own, ROPA §4).
+  part, and all of it once paid). On production Clarity records these screens and the answers
+  tapped, but no words of the person's: it never sends what is typed in a field, and the text boxes,
+  "You wrote" with their answer, and Mira's words after it carry `data-clarity-mask` (since
+  2026-12-22), as the main survey's boxes do (ROPA §4).
 - The report's address carries its token, so every PostHog event on a report page holds a working
   link, and on production so do Google Analytics' page path (`app/layout.tsx`) and Clarity's
   recordings (8.7).
@@ -1267,12 +1270,14 @@ payment that failed. Those two never get a name, an email or a report link.
   dropped. The follow-up sends one answer and whether there's a partner; the paragraphs' prompts
   carry none of the person's own words. Stripe gets no token, name or email from us; Slack gets the
   email of a person who ticked State of Desire, and no other.
-- **Storage limitation**: no rule yet (8.6).
+- **Storage limitation**: until the person asks; no fixed period (8.6).
 - **Accuracy**: a retake is linked by an email nobody verified, so it can sit next to someone else's
   earlier report. Nothing shows the earlier report to the new reader.
-- **Transparency**: the consent links the privacy policy, which doesn't describe the Libido
-  Blueprint yet. Its update is to go live before launch (the AGENT_README's rules).
-- **Rights**: staff export and erase on request (8.7, 1); there is no page to withdraw on yet (8.7, 2).
+- **Transparency**: the consent links the privacy policy, whose Libido Blueprint parts (§3.7, §5,
+  §5a, §6, §7.4, §7.7, §7.9 and §9) are written from Mark's draft of 2026-12-17 and wait for Mark's
+  yes. They go live before launch.
+- **Rights**: staff export and erase on request (8.7, 1); there is no page to withdraw on, so the
+  policy gives the addresses to write to (8.7, 2).
 
 ### 8.5 Risks and measures
 
@@ -1286,13 +1291,13 @@ payment that failed. Those two never get a name, an email or a report link.
   report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
   isn't indexed; never sent to Stripe or Slack; at most 3 emails a day to one mailbox; a plain
   subject ("Your report is ready", "You asked us to remind you"). Residual: medium, and LB3.
-- **LB3, analytics see the report and a working link (HIGH; Eman, 19 Dec 2026: the link stays as the main report's)**: PostHog records
-  the report pages, and every event there carries the token; on production Google Analytics' page
-  path and Clarity carry it too, and Clarity records the screens unmasked, typed answers included.
-  Clarity runs without consent (owner decision 2026-08-10, §6), and Microsoft is an independent
-  controller in the USA. In place: `ph-no-capture` on the question area. What would lower it:
-  masking the report pages and the text boxes, or keeping the token out of the page's address
-  (8.7).
+- **LB3, analytics see the report and a working link (HIGH; Eman, 19 Dec 2026: the link stays as the
+  main report's)**: PostHog records the report pages, and every event there carries the token; on
+  production Google Analytics' page path and Clarity carry it too, and Clarity records the report
+  and the answers tapped. Clarity runs without consent (owner decision 2026-08-10, §6), and
+  Microsoft is an independent controller in the USA. In place: `ph-no-capture` on the question area,
+  and the person's own words masked from Clarity. What would lower it: masking the report pages, or
+  keeping the token out of the page's address (8.7).
 - **LB4, the person's own words go to a language model (MEDIUM)**: the free-text answers can hold
   anything about a person's sex life, and they go to Anthropic in the USA during the survey. In
   place: self-harm words never reach the model; one answer at a time, with no name; a fixed prompt;
@@ -1305,8 +1310,8 @@ payment that failed. Those two never get a name, an email or a report link.
   agree". Residual: a draft 7 days old stays in the browser until the survey opens again or the
   site's data is cleared.
 - **LB6, crisis words (MEDIUM)**: an answer about self-harm or suicide gets fixed support words and
-  a support line without a model call; no person follows up. Its outcome reaches PostHog and, on
-  production, Google Analytics as an event (8.3).
+  a support line without a model call; no person follows up. Its outcome reaches PostHog as an
+  event, and no other tool (8.3).
 - **LB7, minors (MEDIUM)**: the 18+ tick and the age question; an age under 18 ends the survey,
   keeps nothing, and the server refuses it. Age is self-declared.
 - **LB8, a purchase that tells (LOW)**: Stripe's page and receipt, PostHog and Google name the
@@ -1321,8 +1326,9 @@ payment that failed. Those two never get a name, an email or a report link.
 
 ### 8.6 Retention
 
-- No rule yet: nothing in the code deletes a response, its details, its requests or its payments,
-  and the retention purge (postponed) doesn't name these tables.
+- Until the person asks, as the privacy policy says (§9): nothing in the code deletes a response,
+  its details, its requests or its payments, and the retention purge (postponed) doesn't name these
+  tables.
 - Erasure doesn't delete a survey row: the staff tool empties it (8.7, 1), so its payments, kept for
   accounting, stay. Deleting a survey row by hand would still take its payments with it
   (`ON DELETE CASCADE`).
@@ -1343,29 +1349,35 @@ payment that failed. Those two never get a name, an email or a report link.
    and details; the payments stay for accounting, like `payment`. It can't reach Slack, so its answer
    says when a State of Desire line is to be deleted there by hand.
 2. **Withdrawal**: the tick says "I can withdraw my consent at any time", and there's no page for
-   it. Until there is, a person writes to us and staff run the erasure (1); the privacy policy
-   should say so.
-3. **Retention**: a period for responses, contacts, requests and payments (8.6).
-4. **The research use**: which basis covers it (a tick of its own under Art. 9(2)(a), or research
-   under Art. 9(2)(j) with Art. 89(1) safeguards), who does it, how "Without anything that
+   it. A person writes to us and staff run the erasure (1); the privacy policy says so (§5, §10).
+3. **Retention**: the policy says "until you ask us to delete it" (8.6). Whether a fixed period is
+   needed is still open.
+4. **The research use**: the policy rests it on explicit consent. Anonymising Art. 9 data needs an
+   Art. 9(2) ground of its own beside Art. 6 (EDPB Guidelines 02/2026, point 38), and § 27 BDSG would
+   need our interest to outweigh the person's substantially, so a legitimate interest alone (Mark's
+   draft) doesn't carry it. The line under the ticks has to become an optional tick of its own first:
+   Mark's to decide. Also open: who does it, how "Without anything that
    identifies you" is reached (the answers sit beside an email, and free text can name people), and
    how small groups stay out of published statistics.
 5. **Purposes past the report**: the two free-text answers, Mira's follow-up on them and the closing
    questions; the tick names the report only.
-6. **Analytics**: the working report link stays in PostHog, Google Analytics and Clarity as the
-   main report's (Eman, 19 Dec 2026). Still open: masking the report pages and the text boxes in
-   Clarity (the main survey is left unmasked by the owner decision of 2026-08-10, §6, but this
-   survey also shows licensed wording), and whether the follow-up's `support` outcome may go to them.
+6. **Analytics**: the working report link stays in PostHog, Google Analytics and Clarity as the main
+   report's (Eman, 19 Dec 2026). The person's own words are masked from Clarity, and the follow-up's
+   outcome no longer goes to Google (both 2026-12-22). Still open: masking the report pages and the
+   licensed questions in Clarity (the main survey is left unmasked by the owner decision of
+   2026-08-10, §6).
 7. **Anthropic**: its DPA lists no special categories, and the key is Mira's, on Eman's own
    organization (§7.7, items 4 and 5; §7.9, point 1).
 8. **Staff access (done 19 Dec 2026)**: the answers, details, requests and licensed wording
    (`LIBIDO_PRIVATE_TABLES`) are left out of the team export and refused by Jarvis's live-data tool;
    the payments stay in both.
-9. **The privacy policy**: its update for the Libido Blueprint goes live first.
+9. **The privacy policy**: written on 2026-12-22 from Mark's draft of 2026-12-17, with what the draft
+   had wrong put right (the model does get sentences built from answers and scores) and the research
+   basis changed (4). It waits for Mark's yes and goes live first.
 10. **Promises without a sender**: the newsletter switch and the "notify me" requests have no email
-    yet (the retake reminder has one since 22 Dec 2026), and the requests have no settled basis (a
-    "therapist" request hints at health). State of Desire codes go out by hand, from the Slack line;
-    AP-Analytics counts the ticks, not the codes sent.
+    yet (the retake reminder has one since 22 Dec 2026). The policy rests the requests on explicit
+    consent (a "therapist" request hints at health). State of Desire codes go out by hand, from the
+    Slack line; AP-Analytics counts the ticks, not the codes sent.
 11. **Emails (done 19 Dec 2026)**: they skip an address that bounced hard or marked our mail as
     spam, as transactional mail does (`isUndeliverable`); an unsubscribe from marketing doesn't stop
     them.

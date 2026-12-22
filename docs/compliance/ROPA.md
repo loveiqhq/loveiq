@@ -133,11 +133,12 @@ description, the recipients, the risks and the open points to settle before laun
   channel, so Mark can send the code they asked for (since 2026-12-21); nothing else for a finished
   survey. #payments gets the amount, the price picked and the campaign; #ops gets the payment
   problems. Those two never get a name, an email or a report link.
-- **Analytics** (activity 9): the events carry question ids, not answers, though one says when an
-  answer drew Mira's support words. PostHog leaves the question area out but records the report
-  pages, and every event there holds the report's address
-  with its token; on production Google Analytics and Clarity get it too. A first payment names the
-  browser in PostHog by the buyer's Stripe email. An open decision ([DPIA.md](DPIA.md) §8.7).
+- **Analytics** (activity 9): the events carry question ids, not answers, though one, for PostHog
+  only, says when an answer drew Mira's support words. PostHog leaves the question area out, and
+  Clarity what a person writes and Mira's reply; both record the report pages, and every event there
+  holds the report's address with its token; on production Google Analytics and Clarity get it too.
+  A first payment names the browser in PostHog by the buyer's Stripe email. An open decision
+  ([DPIA.md](DPIA.md) §8.7).
 - **Data requests and retention**: the staff data-subject tool exports a person's surveys, and erases
   them on request (since 2026-12-19); payments stay for accounting, and the State of Desire line in
   Slack is deleted by hand. Nothing limits yet how long the rows are kept ([DPIA.md](DPIA.md) §8.7).
@@ -424,6 +425,7 @@ Detailed implementation lives in `docs/runbooks/SECURITY.md` and the residual-ri
 
 ## 7. Change log
 
+- 2026-12-22: the privacy policy describes activity 31, the Libido Blueprint (§3.7, §5, §5a, §6, §7.4, §7.7, §7.9, §9), from Mark's draft of 2026-12-17, and waits for Mark's yes. Research rests on explicit consent there, not on a legitimate interest alone. Clarity no longer records what a person writes in that survey or Mira's reply to it, and how her follow-up ended goes to PostHog only. DPIA §8 and LAWFUL_BASIS A28 updated.
 - 2026-12-22: activity 31, the Libido Blueprint: a State of Desire tick posts the person's email address in Slack's survey channel, so Mark can send the code by hand (his decision, 2026-12-21). The staff data-subject tool covers its tables (since 2026-12-19) and names that line to delete by hand. The report no longer asks what price a reader would pay for the Novelty and Play guide. A retake reminder a reader asks for now has its email, sent once on the day they chose (off with the other Libido emails). DPIA §8 (LB9) and LAWFUL_BASIS A28 updated.
 - 2026-12-22: activity 30, novutalent.com's brief form, live since today. The brief reaches the team by email and our server keeps no copy; Claude reads uploaded job descriptions and writes the team notes on a brief; reCAPTCHA keeps spam out. The processors table gains Google reCAPTCHA, which also guards loveiq.org's contact form (Google acts as our processor for it since 2026-04-02). Activity 18 follows the site's moves: Google handles its mail since 2026-11-25, and AWS hosts it since 2026-12-06, without access logs. The processors table stood in §3 twice since 2026-10-15 and the copies had drifted; the one left has the edits of both.
 - 2026-12-19: activity 31, the Libido Blueprint (Applied Psychometrics' survey and paid report, staging only until launch): Art. 9 answers on explicit consent, the details kept apart from them, Anthropic for Mira's follow-up during the survey and the reason paragraphs after payment, Stripe, Amazon SES (off), Slack. Anthropic's and Stripe's processor rows name it. DPIA §8 and LAWFUL_BASIS A28 list what is open before launch: export and erasure, withdrawal, retention, the research use, and the report's address in analytics.
