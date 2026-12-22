@@ -154,12 +154,13 @@ export const LANDING_TEST_START_AT = "2026-11-26T23:00:00Z";
 
 /**
  * The test's last whole (Berlin) day, registry #12's end. On 2026-12-21 the new pain-point page
- * was kept (ahead, not proven), and every visitor gets it from the release that follows. Set
- * for that release reaching production on 21 Dec: the release day is part split, part everyone
- * on C, so it is in no readout, as B's last day was not. If the release goes live on a later
- * day, this may move up to the day before it, never onto the day it went live.
+ * was kept (ahead, not proven), and every visitor gets it from the release that follows, which
+ * reaches production on 22 Dec at the earliest: 21 Dec was still a whole day of the split. The
+ * release day is part split, part everyone on C, so it is in no readout, as B's last day was
+ * not. If the release goes live after 22 Dec, this may move up to the day before it, never onto
+ * the day it went live.
  */
-export const LANDING_TEST_LAST_DAY = "2026-12-20";
+export const LANDING_TEST_LAST_DAY = "2026-12-21";
 
 /**
  * Sticky assignment cookie. `__Host-` prefix in production (requires Secure +

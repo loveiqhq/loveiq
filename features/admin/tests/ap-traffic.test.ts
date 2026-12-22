@@ -290,19 +290,19 @@ describe("Traffic page builder", () => {
     });
     const c = p.experiments.arms.filter((a) => a.test === "Pain-point page C vs. video page");
     expect(c.map((a) => [a.arm, a.control, a.visitors, a.note, a.ended ?? false])).toEqual([
-      // Ended on 20 Dec 2026 with the new page kept: read over its own days, as #6 is.
+      // Ended on 21 Dec 2026 with the new page kept: read over its own days, as #6 is.
       [
         "Video page (V3)",
         true,
         30,
-        "#12 · Ended 20 Dec 2026: the new pain-point page stayed, not a proven result",
+        "#12 · Ended 21 Dec 2026: the new pain-point page stayed, not a proven result",
         true,
       ],
       [
         "Pain-point page C (V4 C)",
         false,
         35,
-        "#12 · Ended 20 Dec 2026: the new pain-point page stayed, not a proven result",
+        "#12 · Ended 21 Dec 2026: the new pain-point page stayed, not a proven result",
         true,
       ],
     ]);

@@ -1042,7 +1042,7 @@ describe("what the page says about each test, dated", () => {
   it("names each test by its registry number, running since its first day or ended, dated", () => {
     const p = decemberPage();
     expect(p.tests).toEqual([
-      "#12 Pain-point page C vs. video page: Ended 20 Dec 2026. On 21 Dec 2026 the new pain-point page was kept, ahead on finished surveys per visit but not proven, and it went to every visitor. Version C asks “I'm comfortable expressing what turns me on.” where B asked about satisfaction, moves the privacy line under the film, and has v2's sections: a pain-point carousel, four tiles, stat cards and animations.",
+      "#12 Pain-point page C vs. video page: Ended 21 Dec 2026. On 21 Dec 2026 the new pain-point page was kept, ahead on finished surveys per visit but not proven, and it went to every visitor. Version C asks “I'm comfortable expressing what turns me on.” where B asked about satisfaction, moves the privacy line under the film, and has v2's sections: a pain-point carousel, four tiles, stat cards and animations.",
       "#10 Pain-point page vs. video page: Paused on 26 Nov 2026, not called. After the 24 Nov sync, version C of the pain-point page took B's half, with an easier question, the privacy line under the film and v2's sections.",
     ]);
     // The registry's own words: #12 ended with the new page kept, #10 is paused (never
@@ -1077,7 +1077,7 @@ describe("what the page says about each test, dated", () => {
       );
       expect(t.outcome, t.key).not.toMatch(/\b(running|live|yet|day \d|watch|needed to call)\b/i);
     }
-    // No test runs: #12 ended on 20 Dec 2026, so none has a decision still to come.
+    // No test runs: #12 ended on 21 Dec 2026, so none has a decision still to come.
     expect(LANDING_TESTS.filter((x) => x.to === null)).toEqual([]);
     expect(test("pain-point-c").decision).toBeUndefined();
   });

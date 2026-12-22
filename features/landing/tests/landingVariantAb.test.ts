@@ -77,9 +77,10 @@ describe("landing A/B — the two arms", () => {
   });
 
   it("ends A against C on the last whole day before every visitor got C", () => {
-    // Set for the release on Mon 21 Dec 2026: that day is part test, part everyone on C, so
-    // the test's last day is Sun 20 Dec.
-    expect(LANDING_TEST_LAST_DAY).toBe("2026-12-20");
+    // The release reaches production on Tue 22 Dec 2026 at the earliest: that day is part
+    // test, part everyone on C, so the test's last day is Mon 21 Dec, the last whole day of
+    // the split.
+    expect(LANDING_TEST_LAST_DAY).toBe("2026-12-21");
     expect(LANDING_TEST_LAST_DAY > LANDING_TEST_START_DAY).toBe(true);
   });
 
