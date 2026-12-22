@@ -141,6 +141,16 @@ describe("a finished survey into the engine", () => {
     expect(r.ch4.rel).toBeNull();
   });
 
+  it("without a partner, every text says a partner, not your partner", () => {
+    const say = "With your partner. Your partner’s touch, or your partner.";
+    const all = { ...IDS, blocks: { get: () => ({ w: say, m: null }) } as unknown as Ids };
+    const report = (name: "Sara" | "Mia") =>
+      JSON.stringify(buildReport(PEOPLE[name].input as EngineProfile, all));
+    expect(report("Mia")).toContain(say);
+    expect(report("Sara")).not.toMatch(/your partner/i);
+    expect(report("Sara")).toContain("With a partner. A partner’s touch, or a partner.");
+  });
+
   it("wanting sex as much as the partner leaves R3 and R4 empty, and nothing breaks", () => {
     const same = { ...MIA, R2: "same" };
     delete (same as Record<string, unknown>).R3;

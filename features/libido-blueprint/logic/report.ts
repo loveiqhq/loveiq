@@ -329,6 +329,9 @@ function wants(R: EngineProfile["R"]): "less" | "more" | "same" | null {
 }
 const gte = (v: number | null | undefined, n: number) => typeof v === "number" && v >= n;
 const replaceAll = (s: string, a: string, b: string) => s.split(a).join(b);
+/** For a reader without a partner: "your partner" reads "a partner" (the Manual's chapter 4 rule). */
+export const forSingles = (t: string): string =>
+  replaceAll(replaceAll(t, "your partner", "a partner"), "Your partner", "A partner");
 function joinAnd(xs: readonly string[]): string {
   if (xs.length === 1) return xs[0]!;
   if (xs.length === 2) return `${xs[0]} and ${xs[1]}`;
@@ -378,7 +381,10 @@ export function stylePool(P: Pick<EngineProfile, "style" | "gender">): string[] 
 
 export function buildReport(P: EngineProfile, texts: ReportTexts) {
   const people = peopleWord(P.gender);
-  const T = (id: string, vars: Vars = {}): string => resolveText(P.gender, texts, id, vars);
+  const T = (id: string, vars: Vars = {}): string => {
+    const t = resolveText(P.gender, texts, id, vars);
+    return P.partner ? t : forSingles(t);
+  };
 
   // ---------- scores to results (engine.py score) ----------
   const z = P.z;
@@ -630,8 +636,7 @@ export function buildReport(P: EngineProfile, texts: ReportTexts) {
 
   // ---------- chapter 4 ----------
   const pt = pattern(z);
-  let head = T(`C04-HEAD-P${pt}`);
-  if (!partner) head = replaceAll(head, "your partner", "a partner");
+  const head = T(`C04-HEAD-P${pt}`);
   const pb = (["low", "low", "middle", "high", "high"] as const)[band5i(Pz)]!;
   // "10 in 10" can't be right (Fatih's fix list, item 5): the count stops at 9.
   const nIn10 = (zz: number) => Math.min(9, zz < 0 ? rhu((100 - pct(zz)) / 10) : rhu(pct(zz) / 10));
@@ -657,7 +662,6 @@ export function buildReport(P: EngineProfile, texts: ReportTexts) {
       others = T("C04-OTHERS-DIFF", { level_others: too(lo, Oz), level_solo: lsTxt });
     }
   }
-  if (!partner) num = replaceAll(num, "With your partner", "With a partner");
   const chgId = new Map([
     ["always", "C04-CHG-ALWAYS"],
     ["past_year", "C04-CHG-YEAR"],
@@ -754,7 +758,6 @@ export function buildReport(P: EngineProfile, texts: ReportTexts) {
       let ptr: string;
       if (prefix === "C07") {
         ptr = s === "A1" ? T(`C07-PTR-MIND-${table[k1]![2]}`) : T(`C07-PTR-${SRC_KEY[s]}`);
-        if (s === "A2" && !partner) ptr = replaceAll(ptr, "your partner", "a partner");
       } else {
         ptr = T(`C08-PTR-${SRC_KEY[s]}`);
         const link = i === 0 ? LINK_PAIRS.get(`${topOnKind}|${topOffKind}`) : undefined;
