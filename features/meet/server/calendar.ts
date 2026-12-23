@@ -6,7 +6,7 @@
  * clock changes. Covers what Google Calendar writes: DAILY, WEEKLY (BYDAY), MONTHLY (BYDAY
  * nth or last, or BYMONTHDAY) and YEARLY, with INTERVAL, COUNT and UNTIL.
  */
-export type Attendee = { email: string; status: string };
+export type Attendee = { email: string; status: string; name?: string };
 export type Meeting = {
   uid: string;
   start: Date;
@@ -220,7 +220,11 @@ export function meetingsBetween(ics: string, from: Date, to: Date, self?: string
     if (!meetUrl) continue;
     const attendees = e
       .filter((p) => p.name === "ATTENDEE")
-      .map((p) => ({ email: email(p.value), status: p.params.PARTSTAT ?? "NEEDS-ACTION" }));
+      .map((p) => ({
+        email: email(p.value),
+        status: p.params.PARTSTAT ?? "NEEDS-ACTION",
+        ...(p.params.CN && !p.params.CN.includes("@") ? { name: p.params.CN } : {}),
+      }));
     if (self && attendees.some((a) => a.email === self.toLowerCase() && a.status === "DECLINED"))
       continue;
 

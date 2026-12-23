@@ -11,6 +11,8 @@ export interface VoiceOptions {
   apiKey: string;
   voiceId: string;
   model?: string;
+  /** The language to speak (ISO 639-1, e.g. "de"; "hr" for Bosnian), when it isn't left to the model. */
+  languageCode?: string;
   fetchImpl?: typeof fetch;
 }
 
@@ -21,9 +23,16 @@ export async function* speechStream(text: string, o: VoiceOptions): AsyncGenerat
     headers: { "xi-api-key": o.apiKey, "content-type": "application/json" },
     // no speed setting: slowing the voice down here made it choppy and robotic (16 Dec); the
     // calmer pace comes from how Jarvis phrases things
-    body: JSON.stringify({ text, model_id: o.model ?? "eleven_flash_v2_5" }),
+    body: JSON.stringify({
+      text,
+      model_id: o.model ?? "eleven_flash_v2_5",
+      ...(o.languageCode ? { language_code: o.languageCode } : {}),
+    }),
   });
-  if (!res.ok || !res.body) throw new Error(`ElevenLabs text to speech: HTTP ${res.status}`);
+  if (!res.ok || !res.body)
+    throw new Error(
+      `ElevenLabs text to speech: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`
+    );
   let carry: Uint8Array | null = null;
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
     let bytes = chunk;

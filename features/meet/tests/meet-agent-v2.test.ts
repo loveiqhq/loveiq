@@ -163,11 +163,13 @@ describe("Jarvis has a personality", () => {
     expect(h.said.join(" ")).toContain("Hi! What can I do for you?");
   });
 
-  it("keeps facts with the fast answerer", async () => {
+  it("keeps facts with the fast answerer; the thinker only looks for why, afterwards (20 Dec)", async () => {
     const h = harness();
     await h.say("Eman", "Jarvis, how many reports did we sell in November?");
     expect(h.answerer.ask).toHaveBeenCalled();
-    expect(h.thinker.ask).not.toHaveBeenCalled();
+    // the thinker never gives the spoken answer here: only the look for why, or a deeper look
+    const asked = h.thinker.ask.mock.calls.map((c: unknown[]) => String(c[0]));
+    expect(asked.every((p: string) => !p.startsWith("THE MEETING SO FAR"))).toBe(true);
   });
 });
 
@@ -178,6 +180,23 @@ describe("Jarvis thinks things through", () => {
     expect(h.thinker.ask).toHaveBeenCalledTimes(1);
     expect(h.answerer.ask).not.toHaveBeenCalled();
     expect(h.thinker.ask.mock.calls[0]![0]).toContain("They want your opinion");
+  });
+
+  it("looks up what a colleague is working on (22 Dec live: 'I can't say what he's on right now')", async () => {
+    for (const q of [
+      "what does fati work on?",
+      "what has Hana been working on this week?",
+      "woran arbeitet Fatih gerade?",
+      "na čemu radi Hana?",
+    ]) {
+      const h = harness();
+      await h.say("Sam", "Jarvis, " + q);
+      expect(h.answerer.ask, q).not.toHaveBeenCalled();
+      expect(h.thinker.ask, q).toHaveBeenCalledTimes(1);
+    }
+    const h = harness();
+    await h.say("Sam", "Jarvis, what are you working on?");
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
   });
 
   it("explains at length when asked", async () => {
@@ -509,6 +528,22 @@ describe("meet agent: a chart on its screen", () => {
       metrics: ["reports_paid"],
       days: 7,
     });
+    // the period it was asked about (22 Dec live: "sales by month this year" was drawn for 30 days);
+    // the chart goes back 180 days at most
+    expect(chartFor("show us a chart of our sales by month this year", "2026-12-15")).toEqual({
+      metrics: ["reports_paid"],
+      days: 180,
+    });
+    expect(chartFor("show us sales in November", "2026-12-15")).toEqual({
+      metrics: ["reports_paid"],
+      days: 30,
+      until: "2026-11-30",
+    });
+    expect(chartFor("chart visitors last week", "2026-12-15")).toEqual({
+      metrics: ["visitors"],
+      days: 7,
+      until: "2026-12-13",
+    });
     // a count and an amount in euros don't share an axis: the first one only
     expect(chartFor("graph visitors and revenue", "2026-12-15")).toEqual({
       metrics: ["visitors"],
@@ -567,5 +602,46 @@ describe("meet agent: a chart on its screen", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("three versions and a vote (20 Dec)", () => {
+  it("asks for three versions side by side, then counts the votes", async () => {
+    const h = harness();
+    h.joins("Marcus");
+    h.joins("Mark");
+    await h.say("Eman", "Jarvis, sketch three versions of the pricing page and show us");
+    expect(h.drafter.ask.mock.calls.at(-1)![0]).toContain(
+      "labelled Version 1, Version 2 and Version 3"
+    );
+    expect(h.events).toContain("present");
+    expect(h.said.join(" ")).toContain("version one, two or three");
+    await h.say("Marcus", "Version two.");
+    await h.say("Eman", "I'd go with two");
+    await h.say("Mark", "Option three.");
+    // ordinary talk in the window is not a vote
+    await h.say("Marcus", "Our number one problem is the checkout.");
+    await h.wait(46_000);
+    expect(h.chats.join("\n")).toContain("Votes: version 1: 0, version 2: 2, version 3: 1.");
+    expect(h.said.join(" ")).toContain("Version 2 has it, with 2 of 3 votes.");
+  });
+
+  it("asks no vote for a single draft", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, sketch a pricing page and show us");
+    expect(h.said.join(" ")).not.toContain("version one, two or three");
+  });
+});
+
+describe("the month's forecast, when asked (20 Dec)", () => {
+  it("projects the month from the dashboard", async () => {
+    const h = harness();
+    h.brain.call.mockImplementation(async (...args: unknown[]) =>
+      args[0] === "get_business_numbers" && (args[1] as { since: string }).since === "2026-12-01"
+        ? "Revenue: €40.00 · Avg. payment: €1.99 · 20 sales · Visitors: 1,900 · 60 submissions"
+        : "Revenue: €57.71 · Avg. payment: €1.99 · 29 sales · Visitors: 4,000 · 81 submissions"
+    );
+    await h.say("Eman", "Jarvis, how will the month end?");
+    expect(h.chats.join("\n")).toContain("At this month's pace so far (14 of 31 days)");
   });
 });

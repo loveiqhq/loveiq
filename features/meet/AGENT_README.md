@@ -37,10 +37,33 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   while the call's audio says someone is still talking (`__jm.voice()`, WebRTC levels, when Meet
   sends them), and 1.6 s when it stops on a word nobody ends on ("the", "to", "How's").
 - `server/eot.ts`: the end-of-turn model, anyreach-ai/semantic-turn-taking at `e3a3738` (Apache-2.0,
-  int8 ONNX), in shadow: each finished turn's score goes to the call's log as `eot`, so its thresholds
-  can be set on our own calls before it decides anything. It runs only on the Studio, which needs
+  int8 ONNX). Since 20 Dec it decides, in English calls only: words that stop for 0.1 s get a score; at
+  0.9 or more the turn ends 0.2 s after the last word, at 0.15 or less it waits 1.6 s, and a word nobody
+  ends on still wins (it scored Meet's mid-sentence "how many?" 0.99). Each turn's score goes to the
+  call's log as `eot`, for tuning the thresholds on our own calls. A question for our records gets its
+  filler ("One sec.") at once instead of after 0.45 s. It runs only on the Studio, which needs
   `npm install onnxruntime-node @huggingface/transformers` in `~/jarvis-meet` and the model's files in
   `~/.cache/jarvis-meet/eot/anyreach`. About 2 s to load, 0.1 to 0.3 s a turn.
+- `server/face.ts`: its face on the camera tile, a visi figure (github.com/joshkim456/visi, MIT, pinned
+  to 0.2.0). It listens, tilts its head while it thinks, moves with its own voice while it speaks, is
+  delighted to greet someone, warm at a thanks and unsure when it doesn't know, and nods along to a
+  longer point now and then. Only visi's renderer is used, not its React component. visi is installed
+  only on the Studio (`npm i visi-react@0.2.0 --ignore-scripts` in `~/jarvis-meet`): without it, or
+  without WebGL, the tile keeps its orb, so removing that folder turns the face off. Its frames are
+  drawn by the tile's own timer, because requestAnimationFrame stops while the Studio's screen sleeps.
+- `server/language.ts`: English, German and Bosnian (20 Dec). Meet's live captions follow one language at
+  a time, chosen per viewer: "Jarvis, German" (spoken or typed; "auf Deutsch", "na bosanskom", "back to
+  English" too) switches Jarvis's own captions, and a meeting titled "[DE]", "(BS)" or "auf Deutsch" starts
+  in that language. Every other call is set to English as it starts, because Meet keeps the last choice
+  for the account. Meet has no Bosnian or Croatian captions, so Bosnian goes through "Serbian (beta)", whose
+  Cyrillic is read back in Latin letters. Answers, fillers and the voice (ElevenLabs `language_code`, "hr"
+  for Bosnian) follow the call's language. Meet's speech translation could detect languages by itself, but
+  needs the organiser's plan, each speaker's consent and stops after 90 minutes. Sources:
+  `research_notes/Jarvis multilingual hearing` (Eman's machine).
+- **Batch of 20 Dec afternoon:** "Jarvis, park that" (or "park the …") keeps a topic for later: listed at the end and in the notes. "Jarvis, what did I miss?" posts what was said before the asker joined (never with a guest). "Note that as a decision" and "make that a task for …" now ask first and save only on the same person's yes, and never with someone from outside on the call. Its tile shows "Off the record" while it takes no notes, the dashboard and period under a number answer, the agenda when it's suggested and what isn't covered at 5 minutes left. The recap at the end is followed by its first two lines out loud.
+- **A wrong record in the brain:** put its id (`decision/…`, `drive/doc:…`) on a line of `~/.config/jarvis-meet/ignored-records` and Jarvis leaves it out from the next call on, until someone removes the record itself.
+- **Claude seats:** every `~/.config/jarvis-meet/claude-token.*` file is another seat. A session whose seat is used up asks the same question again on the next one.
+- **A lost sign-in:** when Meet asks for a name, the bot's Google sign-in is gone: it stops and AP alerts ("its Google sign-in is gone"). After every passing self-test the profile is copied to `chrome-profile.backup`. To restore: stop `org.loveiq.jarvis-meet`, then `rm -rf ~/.config/jarvis-meet/chrome-profile && cp -R ~/.config/jarvis-meet/chrome-profile.backup ~/.config/jarvis-meet/chrome-profile`, and run the quick self-test from its LaunchAgent (never Chrome over SSH: the keychain isn't there).
 - `server/addressing.ts`: is the bot being spoken to, and is it a command.
 - `server/policy.ts`: when a correction may be said: two turns for the group to fix it,
   2 s of silence, 3 minutes between interruptions, at most 5 a call; stop after 0.5 s of
@@ -66,6 +89,26 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   team's Board backlog, by id (two Notion databases are called "Board"), and the chat says so only
   when Notion took it. After a recap, Jarvis lists the call's to-dos and decisions in the chat and
   adds them after a yes from anyone.
+- An analyst in every call (20 Dec): a question about one of the chart's numbers ("how many reports did we
+  sell last week?") gets that chart on Jarvis's own tile for 20 s, with no screen share, and the answer
+  adds the main reason the number moved when the records show one. The chart covers the period asked
+  about, up to 180 days; "last week" is Monday to Sunday, as on the KPI board, and "the past week" the
+  last seven days (`period.ts`).
+- Decisions tied to results (20 Dec): "did the price change work?", "since we switched…" go to the stronger
+  model with the decision log, which finds when it was decided and compares the number it was meant to
+  move before and after, saying it is a comparison, not proof.
+- From idea to experiment (20 Dec): at the end-of-call offer, tests the meeting wants to run are listed as
+  specs (hypothesis, change, deciding metric, AP axis, days) and, after a yes, written to Notion's Test
+  Repository as "Planned", with how AP will read them; registering one (record_experiment) stays a
+  person's call.
+- Chairing (20 Dec), in the chat only: when 5 minutes are left it names the agenda items not covered yet,
+  and a decision the meeting just made gets one "Decision noted" line (a cue such as "let's go with",
+  "agreed" or "dogovoreno" asks the fast model, at most every 45 s; never with guests).
+- Its own notes (20 Dec, with write-back): after a team call Jarvis files topics, decisions, to-dos,
+  open questions and numbers below "Jarvis call notes" in Notion (Core Links), where the brain indexes
+  them. Never for a test call, with a guest seen at any point (checked every 10 s, a failed check counts
+  as a guest), or after "Jarvis, off the record"; the intro chat says so. What was said while it was
+  paused stays out, and so does anything personal or sensitive.
 - `scripts/jarvis-work.ts` (`--work`, on when `runner.json` has `"work": true`, never with guests): "Jarvis,
   fix the typo on the landing page" gets "Shall I open a pull request?", and after a yes Claude Code
   makes the change in its own clone (`~/jarvis-work/loveiq`) with file tools only, no shell and no

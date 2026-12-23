@@ -27,6 +27,39 @@ describe("meet transcript: caption snapshots become finished utterances", () => 
     expect(t.tick(1600).map((u) => u.text)).toEqual(["We sold 29 reports."]);
   });
 
+  it("lets the end-of-turn model end a sure turn sooner and hold an unsure one (20 Dec)", () => {
+    const scores: Record<string, number> = {
+      "Tell me about the pricing test.": 0.97,
+      "So the price": 0.02,
+      "Jarvis, how many?": 0.99,
+    };
+    const t = createTranscript({
+      settleMs: 900,
+      questionSettleMs: 450,
+      endOfTurn: (text) => scores[text],
+    });
+    t.push(snap("b1", "Mark", "Tell me about the pricing test.", 0));
+    expect(t.tick(250).map((u) => u.text)).toEqual(["Tell me about the pricing test."]);
+    t.push(snap("b2", "Eman", "So the price", 1000));
+    expect(t.tick(2000)).toEqual([]);
+    expect(t.tick(2700).map((u) => u.text)).toEqual(["So the price"]);
+    // a question mark after "many" is Meet's guess mid-sentence: a sure score does not end it
+    t.push(snap("b3", "Mark", "Jarvis, how many?", 3000));
+    expect(t.tick(3500)).toEqual([]);
+  });
+
+  it("waits for the rest of a German or Bosnian sentence left on a joining word (20 Dec)", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Marcus", "Wir haben die Preise geändert und die", 0));
+    expect(t.tick(1000)).toEqual([]);
+    expect(t.tick(1600).map((u) => u.text)).toEqual(["Wir haben die Preise geändert und die"]);
+    t.push(snap("b2", "Eman", "Mislim da bi trebalo jer", 2000));
+    expect(t.tick(3000)).toEqual([]);
+    expect(t.tick(3600).map((u) => u.text)).toEqual(["Mislim da bi trebalo jer"]);
+    t.push(snap("b3", "Eman", "Koliko smo prodali?", 4000));
+    expect(t.tick(4500).map((u) => u.text)).toEqual(["Koliko smo prodali?"]);
+  });
+
   it("emits only the new words when a turn continues after a pause", () => {
     const t = createTranscript({ settleMs: 1000 });
     t.push(snap("b1", "Mark", "We sold 29 reports.", 0));
@@ -75,8 +108,10 @@ describe("meet transcript: caption snapshots become finished utterances", () => 
   it("reports who is talking right now, before their words settle", () => {
     const t = createTranscript({ settleMs: 1000 });
     t.push(snap("b1", "Mark", "Jarvis, what was", 0));
-    expect(t.live()).toEqual([{ speaker: "Mark", text: "Jarvis, what was", changedAt: 0 }]);
-    t.tick(1000);
+    expect(t.live()).toEqual([
+      { id: "b1", speaker: "Mark", text: "Jarvis, what was", changedAt: 0 },
+    ]);
+    t.tick(1600);
     expect(t.live()).toEqual([]);
   });
 });
@@ -143,6 +178,23 @@ describe("meet transcript: split sentences and old text in new blocks (15 Dec li
     expect(t.tick(5000).map((u) => u.text)).toEqual(["Jarvis, how many reports did we sell?"]);
   });
 
+  it("does not hear a short line again when Meet shows it in a new block (review, 23 Dec)", () => {
+    const t = createTranscript({ settleMs: 1000 });
+    t.push(snap("b1", "Mark", "Jarvis, how are you?", 0));
+    expect(t.tick(2000)).toHaveLength(1);
+    t.push(snap("b2", "Mark", "Jarvis, how are you?", 3000));
+    expect(t.live()).toEqual([]);
+    expect(t.tick(6000)).toEqual([]);
+  });
+
+  it("hears a word said twice as said twice (review, 23 Dec)", () => {
+    const t = createTranscript({ settleMs: 1000 });
+    t.push(snap("b1", "Mark", "Stop.", 0));
+    expect(t.tick(2000)).toHaveLength(1);
+    t.push(snap("b1", "Mark", "Stop. Stop.", 3000));
+    expect(t.live().map((l) => l.text)).toEqual(["Stop."]);
+  });
+
   it("joins one sentence that Meet split across two blocks", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Eman", "Jarvis, what do you think", 0));
@@ -203,7 +255,7 @@ describe("meet transcript: Meet's late fixes to words already said (19 Dec debug
   it("keeps the rest of a sentence said after a short pause", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Mark", "Jarvis, what was", 0));
-    expect(t.tick(1000).map((u) => u.text)).toEqual(["Jarvis, what was"]);
+    expect(t.tick(1600).map((u) => u.text)).toEqual(["Jarvis, what was"]);
     t.push(snap("b1", "Mark", "Jarvis, what was the revenue?", 2500));
     expect(t.tick(3000).map((u) => u.text)).toEqual(["the revenue?"]);
   });
@@ -251,6 +303,26 @@ describe("meet transcript: the call's audio says when a turn is over", () => {
     expect(t.tick(2500, 0).map((u) => u.text)).toEqual(["What did we sell"]);
   });
 
+  it("waits for the rest when the voice ran on past the words on screen (23 Dec live)", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450, endOfTurn: () => 0.94 });
+    // they spoke until 760 ms; Meet showed the rest 4.9 s after these words
+    t.push(snap("b1", "Sam", "Jarvis, what was?", 0));
+    for (const at of [1_260, 2_600, 4_800]) expect(t.tick(at, at - 760)).toEqual([]);
+    t.push(snap("b1", "Sam", "Jarvis, what was our revenue last month?", 4_900));
+    expect(t.tick(5_400, 4_640).map((u) => u.text)).toEqual([
+      "Jarvis, what was our revenue last month?",
+    ]);
+  });
+
+  it("gives up on the rest after six seconds, and sooner when the voice stopped with the words", () => {
+    const t = createTranscript({ settleMs: 900 });
+    t.push(snap("b1", "Sam", "Jarvis, what was?", 0));
+    expect(t.tick(5_900, 5_140)).toEqual([]);
+    expect(t.tick(6_000, 5_240).map((u) => u.text)).toEqual(["Jarvis, what was?"]);
+    t.push(snap("b2", "Ana", "So I'd go with the", 10_000));
+    expect(t.tick(11_600, 1_200).map((u) => u.text)).toEqual(["So I'd go with the"]);
+  });
+
   it("without the call's audio, the captions alone decide", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Sam", "How many reports did we sell?", 0));
@@ -291,5 +363,39 @@ describe("meet transcript: a sentence left open waits longer", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Sam", "Jarvis, how many?", 0));
     expect(t.tick(1600).map((u) => u.text)).toEqual(["Jarvis, how many?"]);
+  });
+});
+
+describe("meet transcript: the bot's name alone opens a turn (20 Dec full suite)", () => {
+  it("waits for the question after a name Meet cut short, however sure the end-of-turn model is", () => {
+    // "Jar." went out alone in 200 ms and the question after it lost its name
+    const t = createTranscript({
+      settleMs: 900,
+      questionSettleMs: 450,
+      endOfTurn: () => 0.99,
+      opensTurn: (words) => /^jar\W*$/i.test(words),
+    });
+    t.push(snap("b1", "Sam", "Jar.", 0));
+    expect(t.tick(300)).toEqual([]);
+    t.push(snap("b1", "Sam", "Jar. What do you think about this page?", 900));
+    expect(t.tick(1200).map((u) => u.text)).toEqual(["Jar. What do you think about this page?"]);
+  });
+
+  it("still lets the name go out alone when nothing follows", () => {
+    const t = createTranscript({ settleMs: 900, opensTurn: (words) => /^jarvis\W*$/i.test(words) });
+    t.push(snap("b1", "Sam", "Jarvis.", 0));
+    expect(t.tick(1000)).toEqual([]);
+    expect(t.tick(1700).map((u) => u.text)).toEqual(["Jarvis."]);
+  });
+
+  it("waits on an article Meet closed with a question mark", () => {
+    // "what's the?" was answered as a whole question; "weather in Sarajevo tomorrow?" followed
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450, endOfTurn: () => 0.99 });
+    t.push(snap("b1", "Sam", "Jarvis, what's the?", 0));
+    expect(t.tick(500)).toEqual([]);
+    t.push(snap("b1", "Sam", "Jarvis, what's the weather in Sarajevo tomorrow?", 1100));
+    expect(t.tick(1400).map((u) => u.text)).toEqual([
+      "Jarvis, what's the weather in Sarajevo tomorrow?",
+    ]);
   });
 });
