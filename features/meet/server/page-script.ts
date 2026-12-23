@@ -1,11 +1,18 @@
 /**
  * Meet's label that says someone from outside is in the call, "" when none does (one label a line).
- * A count of guests is the waiting room: they can't hear the call yet (22 Dec).
+ * A guest in the waiting room can't hear it yet (22 Dec). Any other guest counts: it fails closed.
  */
 export const outsideLabel = (labels: string) =>
-  /^.*(?:outside (?:your|the) organi[sz]ation|\(external\)|\bguest\b).*$|^\s*external\s*$/im
-    .exec(labels.replace(/\b\d+\s+guests?\b/gi, ""))?.[0]
-    .trim() ?? "";
+  /outside (?:your|the) organi[sz]ation/i.exec(labels.replace(/\s+/g, " "))?.[0] ??
+  labels
+    .split("\n")
+    .map((l) => l.trim())
+    .find(
+      (l) =>
+        /\(external\)|^external$|\bguest\b/i.test(l) &&
+        !/^(?:(?:\d+\s+)?guests?\s+waiting|admit\s+\d+\s+guests?)$/i.test(l)
+    ) ??
+  "";
 
 /**
  * Runs inside the Meet tab before Meet's own code (Playwright addInitScript).

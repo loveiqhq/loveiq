@@ -57,12 +57,14 @@ it.each([
   ["LoveIQ Sync\n1 guest waiting\nGemini is taking notes", ""],
   ["Admit 1 guest", ""],
   ["2 guests waiting", ""],
+  ["1\nguest waiting", ""],
+  // a number beside a guest is no waiting room: anything unclear counts as a guest in the call
+  ["LoveIQ Sync\n5\nGuest", "Guest"],
+  ["Ana 2\nGuest", "Guest"],
+  ["1 guest has joined", "1 guest has joined"],
   ["External drive budget", ""],
   ["LoveIQ Sync\n External \n5", "External"],
-  [
-    "LoveIQ Sync\nSomeone outside your organization has joined",
-    "Someone outside your organization has joined",
-  ],
+  ["Someone outside\nyour organization has joined", "outside your organization"],
   ["Ana (External)", "Ana (External)"],
   ["1 guest waiting\nAna, guest", "Ana, guest"],
 ])("knows who's in the call from who's in the waiting room (22 Dec): %j", (text, label) => {
