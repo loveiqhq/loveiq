@@ -1232,9 +1232,12 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   (`ticked`), the last screen's missing fields, Mira's follow-up, the report's screens, the price
   sheet, checkout and the next-step cards. How the follow-up ended goes to PostHog only (since
   2026-12-22): `support` follows an answer about self-harm, abuse or feeling unsafe.
-- The question area carries `ph-no-capture`, so PostHog keeps its taps, the typed words, Mira's
-  words and the details out of autocapture and blanks them in recordings. It does record the consent
-  screen, the short screens and the report (the free part, and all of it once paid).
+- The question area and the screen reader's copy of each question carry `ph-no-capture`, so PostHog
+  keeps the questions, the taps on their answers, the typed words, Mira's words and the details out of
+  autocapture and blanks them in recordings. Checked on 2026-12-23 with PostHog's own recorder
+  (1.458.8), its uploads caught on our side: no text of 15 questions, no typed name and no email. It
+  does record the consent screen, the short screens and the report (the free part, and all of it once
+  paid).
 - Clarity (production only) stops at "I agree", before the first question, until the next full page
   load (`stopClarity`, `shared/consent/browser.ts`, since 2026-12-23), so it gets no question, no
   answer and no details. A mask alone wouldn't do: it hides words, not which answer is tapped. The
