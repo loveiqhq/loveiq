@@ -204,6 +204,16 @@ what an operator compares `dig` output with during an incident.
   is relaxed (the default), so the `loveiq.org` signature and the `bounce.loveiq.org` MAIL FROM
   both align with a sender on `loveiq.org` or one of its subdomains.
 
+**Amazon SES, `appliedpsychometrics.org` (the Libido Blueprint's emails, set up 23 Dec 2026):**
+
+- DKIM: the three Easy DKIM CNAMEs of that identity, in the same form. They alone let its email
+  through: the root's SPF is `v=spf1 -all` and DMARC is `p=reject; sp=reject; adkim=s; aspf=s`, so an
+  email without that signature is refused.
+- No MAIL FROM of its own: with `aspf=s` a subdomain would not align.
+- Sender: only `hello@appliedpsychometrics.org`. Both stages' SES users name that one address in their
+  policy, next to `*@loveiq.org`; anything else on the domain is denied. Nobody reads that address,
+  so the emails set Reply-To to `hello@loveiq.org`.
+
 **Resend's, to delete (the Resend account was closed on 6 Dec 2026):**
 
 - `send.loveiq.org`: MX `10 feedback-smtp.eu-west-1.amazonses.com` and TXT
@@ -212,7 +222,8 @@ what an operator compares `dig` output with during an incident.
 
 Nothing sends from `send.loveiq.org` any more: both stages set `RESEND_FROM` to
 `LoveIQ <hello@loveiq.org>`, and the code falls back to the same address (`fromAddress()` in
-`shared/emails/mailer.ts`). Amazon SES sends only from `@loveiq.org`.
+`shared/emails/mailer.ts`). Amazon SES sends only from `@loveiq.org` and, for the Libido Blueprint, from
+`hello@appliedpsychometrics.org`.
 
 To check from a shell:
 

@@ -58,7 +58,9 @@ describe("Libido Blueprint emails", () => {
     expect(await sendReportReadyEmail(READY)).toBe(true);
     const [payload] = send.mock.calls[0]!;
     expect(payload.to).toBe("mia@example.com");
-    expect(payload.from).toBe("Applied Psychometrics <hello@loveiq.org>");
+    expect(payload.from).toBe("Applied Psychometrics <hello@appliedpsychometrics.org>");
+    // Nobody reads that address: an answer goes to our own inbox.
+    expect(payload.replyTo).toBe("hello@loveiq.org");
     const link = "https://staging.loveiq.org/libido-blueprint/report/abc123abc123abc123abc123";
     expect(payload.html).toContain(link);
     expect(payload.text).toContain(link);
