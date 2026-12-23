@@ -1,6 +1,5 @@
-import { supabaseFetch } from "@features/admin/server/supabase";
-
 import { sendReportPaidEmail } from "./emails";
+import { contactFor } from "./store";
 
 /**
  * The email a reader gets once their payment opens the full Libido Blueprint report. This is the
@@ -22,18 +21,6 @@ export interface LibidoUnlockedEmail {
   /** The site the checkout was made on, for the email's links. */
   origin: string | null;
   isTest: boolean;
-}
-
-/** The details screen's address and name for this report, or null. */
-async function contactFor(
-  responseId: string
-): Promise<{ email: string; name: string | null } | null> {
-  const res = await supabaseFetch(
-    `/rest/v1/libido_blueprint_contact?select=email,name&response_id=eq.${encodeURIComponent(responseId)}&limit=1`
-  );
-  if (!res.ok) return null;
-  const [row] = (await res.json()) as { email: string; name: string | null }[];
-  return row ?? null;
 }
 
 export async function sendLibidoUnlockedEmail(email: LibidoUnlockedEmail): Promise<void> {

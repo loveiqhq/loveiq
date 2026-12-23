@@ -30,6 +30,8 @@ const ok = (rows: unknown, count = 0) =>
   });
 
 let contactsOk: boolean;
+/** The surveys that ever asked for a therapist, or null when that can't be read. */
+let asked: string[] | null;
 let contacts: Array<
   Omit<(typeof CONTACTS)[number], "state_of_desire_opt_in_at"> & {
     state_of_desire_opt_in_at: string | null;
@@ -46,11 +48,17 @@ beforeEach(() => {
   vi.clearAllMocks();
   contactsOk = true;
   contacts = CONTACTS;
+  asked = [];
   db.fetch.mockImplementation(async (path: string, init?: { method?: string }) => {
     const method = init?.method ?? "GET";
     if (path.startsWith("/rest/v1/libido_blueprint_contact?email=eq.mia%40example.com")) {
       if (!contactsOk) return new Response("{}", { status: 500 });
       return ok(contacts);
+    }
+    if (path.includes("&kind=eq.therapist")) {
+      return asked
+        ? ok(asked.map((response_id) => ({ response_id })))
+        : new Response("{}", { status: 500 });
     }
     if (path.startsWith("/rest/v1/libido_blueprint_") && method === "GET") {
       return ok([{ from: path.split("?")[0] }]);
@@ -130,6 +138,27 @@ describe("DSAR erasure covers the Libido Blueprint (Art. 17)", () => {
     expect(result.warnings.join(" ")).toMatch(/survey channel.*State of Desire.*by hand/);
     // The warning goes to staff's screen and the audit log: never the address itself.
     expect(result.warnings.join(" ")).not.toContain("mia@example.com");
+  });
+
+  it("names the #expert-talks post of a therapist request, which holds the name and address", async () => {
+    const posts = async () =>
+      (await deleteDataSubject("mia@example.com")).warnings.filter((w) =>
+        w.startsWith("#expert-talks")
+      );
+    expect(await posts()).toEqual([]);
+    asked = [R2];
+    expect(await posts()).toEqual([
+      "#expert-talks: delete the therapist request of Libido Blueprint survey 66666666 by hand",
+    ]);
+    // Read before the requests go: they are what tells a survey that asked.
+    const paths = calls().map((c) => `${c.method} ${c.path}`);
+    expect(paths.findLastIndex((p) => p.includes("&kind=eq.therapist"))).toBeLessThan(
+      paths.findLastIndex((p) => p.startsWith("DELETE /rest/v1/libido_blueprint_request"))
+    );
+    asked = null;
+    expect(await posts()).toEqual([
+      "#expert-talks: couldn't check for a post; search the channel for Libido Blueprint survey 11111111, 66666666",
+    ]);
   });
 
   it("erases nothing, and says so, when the details can't be read", async () => {

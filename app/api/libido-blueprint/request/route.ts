@@ -1,8 +1,9 @@
 /**
  * POST /api/libido-blueprint/request — a reader's reminder or notify-me request from their report's
  * last pages (Track your change, Your next step), stored so the promise on screen can be kept: the
- * retake reminder with its day, and the coming-soon cards. Only on an unlocked report, found by its
- * private link's token. Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true".
+ * retake reminder with its day, the coming-soon cards, and the therapist, whom the team looks for by
+ * hand (one post in #expert-talks). Only on an unlocked report, found by its private link's token.
+ * Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true".
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -14,6 +15,8 @@ import {
   responseByToken,
   saveRequest,
 } from "@features/libido-blueprint/server/store";
+import { postTherapistRequest } from "@features/libido-blueprint/server/therapistRequest";
+import { scheduleAfterResponse } from "@shared/http/after-response";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -68,7 +71,26 @@ export async function POST(request: Request) {
     if (!stored) return NextResponse.json({ error: "Not found." }, { status: 404 });
     // These cards are on the paid pages: nothing is asked for before payment.
     if (!stored.unlocked_at) return NextResponse.json({ error: "Not found." }, { status: 403 });
+    // The team looks for a therapist by hand (Mark, 23 Dec 2026, M15): it hears of each change once.
+    const held = stored.libido_blueprint_request?.some((r) => r.kind === kind) ?? false;
+    const tellTeam = kind === "therapist" && on !== held;
+    // One report can't fill their channel; taking a request back is never refused.
+    if (tellTeam && on) {
+      const asks = await checkRateLimit(stored.id, {
+        bucket: "libido-blueprint-therapist",
+        limit: 5,
+        windowMs: DAY_MS,
+      });
+      if (!asks.allowed) {
+        return NextResponse.json({ error: "Please try again later." }, { status: 429 });
+      }
+    }
     await saveRequest(stored.id, kind, on, kind === "retake_reminder" ? (remindOn ?? null) : null);
+    if (tellTeam) {
+      scheduleAfterResponse("libido-blueprint-therapist-request", () =>
+        postTherapistRequest(stored.id, on)
+      );
+    }
     return NextResponse.json({ ok: true });
   } catch (err) {
     logger.error({ err, kind }, "libido-blueprint: a report request was not saved");

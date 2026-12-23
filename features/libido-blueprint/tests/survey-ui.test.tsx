@@ -96,16 +96,13 @@ async function start(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: /start/i }));
   // Mark's short guide comes first (21 Dec, M5); these runs skip it.
   await user.click(screen.getByRole("button", { name: /skip intro/i }));
-  // The consent screen: two ticks, then "I agree", and the research line under the ticks
-  // (Survey Spec v1.5, Flow step 1).
+  // The consent screen: two ticks, then "I agree". Research is in the privacy policy only, not the
+  // spec's line under the ticks (Mark, 23 Dec 2026, M13).
   expect(
     screen.getByText(/including answers about my sex life and my mood, worry and stress/)
   ).toBeInTheDocument();
-  expect(
-    screen.getByText(
-      "Without anything that identifies you, your answers may also be used for research and published statistics."
-    )
-  ).toBeInTheDocument();
+  expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+  expect(screen.queryByText(/research|statistics/)).not.toBeInTheDocument();
   const agree = screen.getByRole("button", { name: "I agree" });
   expect(agree).toBeDisabled();
   for (const box of screen.getAllByRole("checkbox")) await user.click(box);

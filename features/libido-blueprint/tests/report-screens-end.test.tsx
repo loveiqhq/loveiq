@@ -150,12 +150,12 @@ describe("Your next step (14)", () => {
     await user.click(therapist);
     expect(therapist).toHaveAttribute("aria-pressed", "true");
     expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "A", on: true });
-    // We match nobody yet: the press says so, and what comes next, as Novelty and Play's does.
-    const notYet = /We’ll email you the day we can\./;
-    expect(screen.getByText(notYet)).toHaveAttribute("role", "status");
+    // Mark, 23 Dec 2026 (M15): the team looks for one by hand, so nothing here says "not yet".
+    const thanks = "Thanks. We’ll look for a therapist who fits you and email you.";
+    expect(screen.getByText(thanks)).toHaveAttribute("role", "status");
     await user.click(therapist);
     expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "A", on: false });
-    expect(screen.queryByText(notYet)).not.toBeInTheDocument();
+    expect(screen.queryByText(thanks)).not.toBeInTheDocument();
 
     const notify = screen.getByRole("checkbox", { name: "C14-SOON-B-BTN" });
     expect(notify).not.toBeChecked();
@@ -196,7 +196,7 @@ describe("Your next step (14)", () => {
       await user.click(notify);
       expect(await screen.findByRole("alert")).toHaveTextContent("That didn’t save.");
       expect(isOn()).toBe(false);
-      expect(screen.queryByText(/We’ll email you/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Thanks\./)).not.toBeInTheDocument();
       // The next press saves it, and the line goes.
       await user.click(notify);
       expect(isOn()).toBe(true);

@@ -26,8 +26,8 @@ const GUIDE_PRICE = `€${(GUIDE_PRICE_CENTS / 100).toFixed(2)}`;
 const COMING_SOON = "Coming soon";
 const NOTIFY = "Notify me when it’s ready";
 const NOTIFIED = "Thanks. This guide is still being written. We’ll email you the day it’s ready.";
-const NO_MATCH_YET =
-  "Thanks. We can’t match you with a therapist just yet. We’ll email you the day we can.";
+/** The team looks for one by hand (Mark, 23 Dec 2026, M15; server/therapistRequest.ts). */
+const THERAPIST_ASKED = "Thanks. We’ll look for a therapist who fits you and email you.";
 /** Answers false when a "notify me" couldn't be stored. */
 type Act = (a: NextStepAction) => void | Promise<boolean>;
 /** Whether we hold this coming-soon card's request. */
@@ -129,7 +129,7 @@ const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
   );
 };
 
-/** What isn't ready yet, Novelty and Play (M2) or the therapists: a press keeps the wish and says so. */
+/** Novelty and Play, which isn't written yet (M2), or a therapist: a press keeps the wish and says so. */
 const NotifyButton: FC<{
   which: "NP" | "A";
   label: string;
@@ -261,7 +261,7 @@ const FACES = [
 
 type SoonProps = { ids: CardIds; t: Text; held: Held; act: Act };
 
-/** Coming soon, A: the therapist. */
+/** The therapist (gen.py's "soon" card A, open since Mark's M15). */
 const TherapistCard: FC<SoonProps> = ({ ids, t, held, act }) => (
   <div className={CARD}>
     <div className="flex items-center gap-3">
@@ -281,7 +281,7 @@ const TherapistCard: FC<SoonProps> = ({ ids, t, held, act }) => (
       <h2 className={HEAD}>{t(ids.head)}</h2>
     </div>
     <p className={TEXT}>{t(ids.text)}</p>
-    <NotifyButton which="A" label={t(ids.button)} thanks={NO_MATCH_YET} held={held} act={act} />
+    <NotifyButton which="A" label={t(ids.button)} thanks={THERAPIST_ASKED} held={held} act={act} />
   </div>
 );
 

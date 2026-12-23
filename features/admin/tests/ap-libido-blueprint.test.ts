@@ -356,7 +356,7 @@ describe("buildLibidoBlueprintPage", () => {
     expect(build().requests.rows.map((r) => [r.label, ...r.values])).toEqual([
       ["Retake reminder", 1],
       ["Stress guide, notify me", 1],
-      ["Therapist card, notify me", 1],
+      ["Help finding a therapist", 1],
       ["Novelty and Play guide, notify me", 3],
     ]);
   });

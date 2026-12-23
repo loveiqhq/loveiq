@@ -14,6 +14,11 @@ vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@features/admin/server/supabase", () => ({ supabaseFetch: vi.fn() }));
+// Never Slack from a test.
+vi.mock("@shared/observability/slack-bot", () => ({
+  isSlackBotConfigured: () => true,
+  postJourneyMessage: vi.fn(),
+}));
 
 import { POST } from "@/app/api/libido-blueprint/request/route";
 import { supabaseFetch } from "@features/admin/server/supabase";
@@ -22,6 +27,8 @@ import { libidoReportPayload } from "@features/libido-blueprint/server/reportVie
 import { responseByToken } from "@features/libido-blueprint/server/store";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
+import logger from "@shared/observability/logger";
+import { postJourneyMessage } from "@shared/observability/slack-bot";
 
 import { MIA } from "./mia";
 import { ID_TEXTS } from "./reportFixture";
@@ -39,8 +46,13 @@ const post = (body: Record<string, unknown>) =>
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-let report: { id: string; unlocked_at: string | null }[] = [];
+let report: {
+  id: string;
+  unlocked_at: string | null;
+  libido_blueprint_request?: { kind: string; remind_on: null; updated_at: string }[];
+}[] = [];
 let write: Response;
+let contact: Response;
 const upsert = () =>
   vi
     .mocked(supabaseFetch)
@@ -51,9 +63,15 @@ beforeEach(() => {
   vi.stubEnv("LIBIDO_BLUEPRINT_ENABLED", "true");
   report = [{ id: "r1", unlocked_at: "2026-12-18T19:00:00Z" }];
   write = new Response(null, { status: 201 });
+  contact = json([{ email: "mia@example.com", name: "Mia <!here>" }]);
   vi.mocked(supabaseFetch).mockImplementation(async (url) =>
-    String(url).includes("/libido_blueprint_request") ? write : json(report)
+    String(url).includes("/libido_blueprint_request")
+      ? write
+      : String(url).includes("/libido_blueprint_contact")
+        ? contact
+        : json(report)
   );
+  vi.mocked(postJourneyMessage).mockResolvedValue({ channel: "C0EXPERT", ts: "1.1" });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -140,6 +158,86 @@ describe("POST /api/libido-blueprint/request", () => {
     write = new Response("nope", { status: 500 });
     expect((await post({ kind: "therapist", on: true })).status).toBe(500);
   });
+});
+
+describe("a therapist request reaches the people who match by hand (Mark, 23 Dec 2026, M15)", () => {
+  const held = [{ kind: "therapist", remind_on: null, updated_at: "2026-12-23T10:00:00Z" }];
+  const sent = () => vi.mocked(postJourneyMessage).mock.calls.map(([message]) => message);
+  beforeEach(() => vi.stubEnv("SLACK_EXPERT_TALKS_CHANNEL_ID", "C0EXPERT"));
+
+  it("posts the name and the address to the private #expert-talks, and no answer", async () => {
+    expect((await post({ kind: "therapist", on: true })).status).toBe(200);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]!.channel).toBe("C0EXPERT");
+    // A lock screen shows `text`: the survey, never the person.
+    expect(sent()[0]!.text).toBe("Libido Blueprint: a reader asks for a therapist, survey r1");
+    const blocks = JSON.stringify(sent()[0]!.blocks);
+    expect(blocks).toContain("`mia@example.com`");
+    // A name can't call the channel.
+    expect(blocks).toContain("Mia &lt;!here&gt;");
+    const read = vi.mocked(supabaseFetch).mock.calls.map(([url]) => String(url));
+    expect(read).toContain(
+      "/rest/v1/libido_blueprint_contact?select=email,name&response_id=eq.r1&limit=1"
+    );
+  });
+
+  it("says when it is taken back, so nobody writes, without the address", async () => {
+    report[0]!.libido_blueprint_request = held;
+    expect((await post({ kind: "therapist", on: false })).status).toBe(200);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]!.text).toBe("Libido Blueprint: a therapist request was taken back, survey r1");
+    expect(JSON.stringify(sent()[0])).not.toContain("mia@example.com");
+  });
+
+  it("lets one report ask five times a day, so it can't fill the channel, and always take it back", async () => {
+    vi.mocked(checkRateLimit).mockImplementation(async (key, { bucket, limit, windowMs }) => ({
+      allowed: !(bucket === "libido-blueprint-therapist" && key === "r1"),
+      remaining: limit,
+      resetAt: new Date(windowMs),
+    }));
+    expect((await post({ kind: "therapist", on: true })).status).toBe(429);
+    expect(upsert()).toBeUndefined();
+    expect(vi.mocked(checkRateLimit).mock.calls.at(-1)?.[1]).toMatchObject({
+      limit: 5,
+      windowMs: 86_400_000,
+    });
+    report[0]!.libido_blueprint_request = held;
+    expect((await post({ kind: "therapist", on: false })).status).toBe(200);
+    expect((await post({ kind: "stress_guide", on: true })).status).toBe(200);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    vi.mocked(checkRateLimit).mockResolvedValue({
+      allowed: true,
+      remaining: 1,
+      resetAt: new Date(),
+    });
+  });
+
+  it("posts nothing for a press that changes nothing, for a guide, or for a row not stored", async () => {
+    await post({ kind: "therapist", on: false });
+    await post({ kind: "novelty_guide", on: true });
+    report[0]!.libido_blueprint_request = held;
+    await post({ kind: "therapist", on: true });
+    report[0]!.libido_blueprint_request = [];
+    write = new Response("nope", { status: 500 });
+    await post({ kind: "therapist", on: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(postJourneyMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Slack refuses it", () => vi.mocked(postJourneyMessage).mockResolvedValue(null)],
+    ["the details can't be read", () => void (contact = json({}, 500))],
+  ])(
+    "keeps the request when %s, and alerts with the survey, never the person",
+    async (_n, fail) => {
+      fail();
+      expect((await post({ kind: "therapist", on: true })).status).toBe(200);
+      await vi.waitFor(() => expect(logger.error).toHaveBeenCalledTimes(1));
+      const logged = JSON.stringify(vi.mocked(logger.error).mock.calls);
+      expect(logged).toContain("Therapist request from Libido Blueprint survey r1 not posted");
+      expect(logged).not.toMatch(/mia/i);
+    }
+  );
 });
 
 describe("what the reader has on comes back with their report", () => {
