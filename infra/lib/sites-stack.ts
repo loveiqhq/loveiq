@@ -41,7 +41,7 @@ export const COMPANY_SITES: readonly StaticSite[] = [
     id: "AppliedPsychometrics",
     domain: "appliedpsychometrics.org",
     githubSubject: deploySubject("appliedpsychometrics-website", 1396336448),
-    csp: "default-src 'none'; script-src 'sha256-dHewNfEodVhp5pDBNopFqpdgXvOpF3bSzMCwB+Gt1dc=' 'self' https://cdn-cookieyes.com https://www.googletagmanager.com https://*.posthog.com https://*.clarity.ms; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self'; img-src 'self' data: blob: https://cdn-cookieyes.com https://*.google-analytics.com https://www.googletagmanager.com; connect-src 'self' https://cdn-cookieyes.com https://*.cookieyes.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://*.posthog.com https://*.clarity.ms; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    csp: "default-src 'none'; script-src 'sha256-dHewNfEodVhp5pDBNopFqpdgXvOpF3bSzMCwB+Gt1dc=' 'self' https://cdn-cookieyes.com https://www.googletagmanager.com https://*.posthog.com https://*.clarity.ms; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self'; img-src 'self' data: blob: https://cdn-cookieyes.com https://*.google-analytics.com https://www.googletagmanager.com; media-src 'self'; connect-src 'self' https://cdn-cookieyes.com https://*.cookieyes.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://*.posthog.com https://*.clarity.ms; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     redirects: {
       "/impressum": { to: "/imprint", status: 308 },
       "/legal": { to: "/imprint", status: 308 },
