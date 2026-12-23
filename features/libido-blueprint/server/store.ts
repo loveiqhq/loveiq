@@ -54,8 +54,9 @@ export interface TextDbRow {
 }
 
 const TTL_MS = 5 * 60_000;
-const PAGE = 500;
-/** Far above the ~900 rows there are; an API that ignored the offset would otherwise page forever. */
+/** The API's own cap: only at this size does supabaseFetch take a full page for paging, not a cut-short read. */
+const PAGE = 1_000;
+/** Far above the ~1,300 rows there are; an API that ignored the offset would otherwise page forever. */
 const MAX_ROWS = 20_000;
 
 /** Every matching row, page by page, so a row cap on the API can never cut the texts short. */

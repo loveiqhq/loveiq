@@ -25,6 +25,8 @@ import {
   unlockResponse,
   voidPaymentByIntent,
 } from "@features/libido-blueprint/server/payment";
+import { reportTexts } from "@features/libido-blueprint/server/store";
+import logger from "@shared/observability/logger";
 
 const TOKEN = `Tk_${"q".repeat(29)}`;
 const RESPONSE_ID = "5f0e2b1c-3a4d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -131,5 +133,25 @@ describe("libido_blueprint_payment and unlocked_at", () => {
     expect(patch.body).toEqual({ status: "refunded" });
     mockFetch.mockResolvedValue(answer({}, false));
     await expect(voidPaymentByIntent("pi_1")).rejects.toThrow("libido_payment_void_failed");
+  });
+});
+
+describe("libido_blueprint_text", () => {
+  it("reads every text past the API's 1,000-row cap, and never trips its cut-short alarm", async () => {
+    const rows = Array.from({ length: 1_600 }, (_, i) => ({
+      key: `report:T${String(i).padStart(4, "0")}`,
+      text: "x",
+      labels: null,
+    }));
+    // As PostgREST answers: at most 1,000 rows, from the offset.
+    mockFetch.mockImplementation(async (url: string) => {
+      const q = new URL(url).searchParams;
+      const from = Number(q.get("offset") ?? 0);
+      const page = rows.slice(from, from + Math.min(Number(q.get("limit") ?? 1_000), 1_000));
+      const span = page.length ? `${from}-${from + page.length - 1}` : "*";
+      return new Response(JSON.stringify(page), { headers: { "content-range": `${span}/*` } });
+    });
+    expect((await reportTexts()).blocks.size).toBe(1_600);
+    expect(logger.error).not.toHaveBeenCalled();
   });
 });
