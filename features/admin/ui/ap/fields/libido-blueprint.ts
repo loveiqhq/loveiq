@@ -311,7 +311,7 @@ select price_option,
   },
   "libido.requests": {
     label: "Requests",
-    what: "What readers of the range's finished surveys asked for on the report's last pages, still on: a reminder to retake the test, and word when the stress guide, the therapist card or the Novelty and Play guide is ready.",
+    what: "What readers of the range's finished surveys asked for on the report's last pages, still on: a reminder to retake the test, help finding a therapist (each also posts in #expert-talks), and word when the stress guide or the Novelty and Play guide is ready.",
     good: "up",
     stat: "Count",
     per: "per report (one of each kind)",

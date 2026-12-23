@@ -34,11 +34,11 @@ export const libidoBlueprintEnabled = (): boolean =>
 export const SPEC_VERSION = "1.5";
 /**
  * The consent screen's wording, stored as `consent_version` with the time it was given (L14). Bump
- * when the words change: 17 Dec 2026, "Applied Psychometrics processes my answers, including
- * answers about my sex life and my mood, worry and stress, to create my report. I can withdraw my
- * consent at any time.", and under the ticks the research line (Flow, step 1).
+ * when the words change: "Applied Psychometrics processes my answers, including answers about my
+ * sex life and my mood, worry and stress, to create my report. I can withdraw my consent at any
+ * time." Since 23 Dec 2026 (Mark, M13) no line about research follows it: the privacy policy has it.
  */
-export const CONSENT_VERSION = "libido-consent-2026-12-17";
+export const CONSENT_VERSION = "libido-consent-2026-12-23";
 /** The newsletter switch's wording (DET.OPTIN, Applied Psychometrics since 16 Dec 2026), kept with a yes. */
 export const OPTIN_TERMS_VERSION = "libido-optin-2026-12-16";
 
@@ -201,6 +201,18 @@ export async function saveContact(responseId: string, c: Contact): Promise<void>
     }),
   });
   if (!res.ok) throw new Error(`libido_blueprint_contact insert failed: ${res.status}`);
+}
+
+/** The details screen's address and name for this report, or null. */
+export async function contactFor(
+  responseId: string
+): Promise<{ email: string; name: string | null } | null> {
+  const res = await supabaseFetch(
+    `/rest/v1/libido_blueprint_contact?select=email,name&response_id=eq.${encodeURIComponent(responseId)}&limit=1`
+  );
+  if (!res.ok) return null;
+  const [row] = (await res.json()) as { email: string; name: string | null }[];
+  return row ?? null;
 }
 
 /** The newest earlier report for this email, so a retake sits next to it (Fatih's table: Retake). */

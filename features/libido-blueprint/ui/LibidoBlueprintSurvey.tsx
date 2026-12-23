@@ -652,7 +652,6 @@ export default function LibidoBlueprintSurvey({
             </ConsentLink>
           </>
         }
-        note="Without anything that identifies you, your answers may also be used for research and published statistics."
         onView={() => track("libido_blueprint_consent_view")}
         onAgree={() => {
           setConsentAt(new Date().toISOString());

@@ -61,11 +61,12 @@ before building on any core file.
   choice and is skipped after "Nothing, I’m just curious" (L17); END.6's partner option needs a
   partner, and men read "Have more sex drive" (L18). END.2, END.4 (with its phone number) and END.5
   are gone. Scoring never needs them.
-- The consent names mood, worry and stress next to sex life, and a line under the ticks says answers,
-  without anything that identifies the person, may be used for research and published statistics
-  (`CONSENT_VERSION` libido-consent-2026-12-17).
-  The privacy policy describes the survey (`app/privacy-policy`, from Mark's draft on the canvas): it
-  waits for Mark's yes, must be live first, and `tests/privacy-policy.test.ts` holds it to the code.
+- The consent names mood, worry and stress next to sex life (`CONSENT_VERSION`
+  libido-consent-2026-12-23) and says nothing about research: Mark wants that in the privacy policy
+  only (23 Dec 2026, M13), so it rests on § 27 BDSG, not on consent, and no answer is used for it
+  before the DPO signs the balancing (DPIA §8.7, 4).
+  The privacy policy describes the survey (`app/privacy-policy`, from Mark's draft on the canvas, with
+  Mark's yes since 23 Dec 2026): it must be live first, and `tests/privacy-policy.test.ts` holds it to the code.
 - What a person writes (the text boxes, "You wrote") and Mira's words after it carry
   `data-clarity-mask`; how her follow-up ended goes to PostHog only (`track`'s third argument).
 - Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
@@ -73,23 +74,25 @@ before building on any core file.
   `libido-report`); M2 Novelty & Play is "Coming soon" with a notify me, no price asked; M3 each
   State of Desire tick posts one line with the address in the survey channel, so he can send the 5€
   code (the journey bot's, the webhook only where the bot can't); M4 the reviews; M5 the guide; M8
-  the board's three faces on the therapist card, which are AI-made and named as nobody. Sanjin on 19
+  the board's three faces on the therapist card, which are AI-made and named as nobody. On 23 Dec
+  2026: M12 the privacy policy; M13 above; M14 the sentence a buyer accepts at checkout; M15 the
+  therapist card keeps the board's words, because the team looks for a therapist by hand. Sanjin on 19
   Dec 2026, S1: another gender is compared with the average of women and men, and the texts say
   "other people".
-- Still open: Sanjin's S2, S3 and S9 (report texts) and M6 (the guide cards' components). Until then the
-  build does what the doc "Libido Blueprint: questions for Mark and Sanjin" says for each.
+- Still open: Sanjin's S2, S3, S9, S10 and S11 (report texts) and M6 (the guide cards' components),
+  on the page "Libido Blueprint: what's still open". Until then the build shows the texts as they are.
 - A "notify me" or a retake reminder that couldn't be stored is taken back and says so
   (`ui/report/savedSwitch.tsx`): the page never promises an email we don't hold. What was stored
   stays on when the reader turns the page or comes back another day (the payload's `requests`; a
   reminder keeps its own day). `/api/cron/libido-reminders` (daily) emails each reminder once, on its
-  day (`sent_at`). Nothing sends the "notify me" emails yet: they wait for the guide or the therapists,
-  and a press on either says so. Open for Mark: the reasons' product rows and the therapist card
-  promise a match, and nobody does the matching yet (AP only counts the presses).
+  day (`sent_at`). Nothing sends the "notify me" emails yet: they wait for the guides, and a press
+  says so. "Find the right therapist" is answered by a person: the press posts the name and email in
+  the private #expert-talks, and taking it back posts that too (`server/therapistRequest.ts`; needs
+  `SLACK_EXPERT_TALKS_CHANNEL_ID`, else an alert says which survey's request nobody saw).
 - Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen and consent time), for
   7 days after consent; Start over and a sent survey clear it. Continue asks for consent again and
   the State of Desire tick isn't kept: on a shared device the next person gave neither.
 - Mira's prompt still says "LoveIQ's AI" (Sanjin's fix list asks for Applied Psychometrics): kept word
   for word until the AI Prompt changes.
 - Before production: load the wording into its table there, and settle the open points of the
-  survey's DPIA section (`docs/compliance/DPIA.md` §8: export and erasure, withdrawal, retention, the
-  research use). It is activity 30 in `docs/compliance/ROPA.md`.
+  survey's DPIA section (`docs/compliance/DPIA.md` §8.7). It is activity 31 in `docs/compliance/ROPA.md`.

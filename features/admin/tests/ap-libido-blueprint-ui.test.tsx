@@ -120,7 +120,7 @@ describe("the Libido Blueprint page", () => {
     expect(rowsOf("Request")).toEqual([
       ["Retake reminder", "0"],
       ["Stress guide, notify me", "0"],
-      ["Therapist card, notify me", "0"],
+      ["Help finding a therapist", "0"],
       ["Novelty and Play guide, notify me", "1"],
     ]);
   });

@@ -405,6 +405,26 @@ async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void>
     );
   }
   const inIds = `in.(${surveys.map((s) => s.response_id).join(",")})`;
+  // A therapist request, taken back or not, put the name and address in #expert-talks (Mark, 23 Dec
+  // 2026). Read before the requests go: they are what tells which surveys asked.
+  const short = (ids: string[]) => ids.map((id) => id.slice(0, 8)).join(", ");
+  try {
+    const res = await supabaseFetch(
+      `/rest/v1/libido_blueprint_request?response_id=${inIds}&kind=eq.therapist&select=response_id`
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const asked = ((await res.json()) as { response_id: string }[]).map((r) => r.response_id);
+    if (asked.length) {
+      result.warnings.push(
+        `#expert-talks: delete the therapist request of Libido Blueprint survey ${short(asked)} by hand`
+      );
+    }
+  } catch (err) {
+    logger.warn({ err }, "DSR: Libido Blueprint therapist request lookup failed");
+    result.warnings.push(
+      `#expert-talks: couldn't check for a post; search the channel for Libido Blueprint survey ${short(surveys.map((s) => s.response_id))}`
+    );
+  }
   const before = result.ok;
   result.ok = true;
   result.rowsAffected.libido_blueprint_response_emptied = await patchWhere(

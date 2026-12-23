@@ -276,7 +276,7 @@ const PRICE_COLUMNS: Column[] = [
 const KIND_LABEL: Record<RequestKind, string> = {
   retake_reminder: "Retake reminder",
   stress_guide: "Stress guide, notify me",
-  therapist: "Therapist card, notify me",
+  therapist: "Help finding a therapist",
   novelty_guide: "Novelty and Play guide, notify me",
 };
 const REQUEST_COLUMNS: Column[] = [

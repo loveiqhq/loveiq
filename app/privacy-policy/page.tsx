@@ -228,10 +228,15 @@ export default function PrivacyPolicyPage() {
                 <li>When you gave your consent, and its wording</li>
                 <li>
                   What you ask us for: our newsletter, a State of Desire code, a reminder to take
-                  the survey again, or a note when a guide or a therapist is ready
+                  the survey again, help finding a therapist, or a note when a guide is ready
                 </li>
                 <li>Which report came before, if you took it before with the same email address</li>
               </ul>
+              <p className="mb-4">
+                If you ask us for a therapist, a few people on our team look for one who fits you
+                and write to you by email. A therapist gets nothing about you unless you agree
+                first.
+              </p>
               <p>
                 If you press Pause, your answers stay in that browser, so you can continue within 7
                 days. &quot;Start over&quot; removes them. The survey is only for adults: if you
@@ -280,13 +285,14 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li>
                   Making your Libido Blueprint answers anonymous for research and statistics
-                  (section 5a): Art. 6(1)(a) and Art. 9(2)(a) GDPR (explicit consent). Once
-                  anonymous, the data is no longer personal data.
+                  (section 5a): Art. 6(1)(f) GDPR (legitimate interest in research on desire and
+                  relationships) and Art. 9(2)(j) GDPR with § 27 BDSG. Once anonymous, the data is
+                  no longer personal data.
                 </li>
                 <li>
                   What you ask us for in the Libido Blueprint (a State of Desire code, a reminder,
-                  or a note when a guide or a therapist is ready): Art. 6(1)(a) and Art. 9(2)(a)
-                  GDPR (explicit consent)
+                  help finding a therapist, or a note when a guide is ready): Art. 6(1)(a) and Art.
+                  9(2)(a) GDPR (explicit consent)
                 </li>
                 <li>
                   Mira: coaching on what you share about your sex life and health, and keeping the
@@ -314,7 +320,9 @@ export default function PrivacyPolicyPage() {
                 describe groups, not single people.
               </p>
               <p>
-                You can say no to this at any time by writing to{" "}
+                We don&apos;t ask for your consent for this. German law allows it for research and
+                statistics, under strict conditions (§ 27 BDSG). You can say no at any time by
+                writing to{" "}
                 <a
                   href="mailto:ec@loveiq.org"
                   className="text-[#C2410C] underline hover:text-[#fe6839] transition-colors"
@@ -511,9 +519,9 @@ export default function PrivacyPolicyPage() {
                   Slack Technologies Ltd. (IE) - our team&apos;s messaging. It receives alerts about
                   technical problems, and posts that let the team follow sign-ups and returns: one
                   for each finished survey, and a note when a reader comes back to their report. It
-                  also receives your request if you ask for a free talk with one of our experts.
-                  Slack can process this data in the USA, under the EU-US Data Privacy Framework and
-                  the EU Standard Contractual Clauses.
+                  also receives your request if you ask for a free talk with one of our experts or
+                  for a therapist. Slack can process this data in the USA, under the EU-US Data
+                  Privacy Framework and the EU Standard Contractual Clauses.
                 </li>
               </ul>
               <p className="mb-4">
@@ -531,6 +539,11 @@ export default function PrivacyPolicyPage() {
                 you. It goes to a private channel that only a few people on our team can read, with
                 your first name, phone number and country, and your email address masked. Its legal
                 basis is your consent (section 5).
+              </p>
+              <p className="mb-4">
+                If you ask us for a therapist in the Libido Blueprint, your name and email address
+                go to that private channel, so we can write to you. The post says nothing about your
+                answers. Its legal basis is your consent (section 5).
               </p>
               <p className="mb-4">
                 If you ask for a State of Desire code in the Libido Blueprint, your email address
@@ -618,9 +631,9 @@ export default function PrivacyPolicyPage() {
               </p>
               <p className="mb-4">
                 The Libido Blueprint: we keep what section 3.7 lists until you ask us to delete it.
-                When you do, we also delete your State of Desire request in Slack. We then keep only
-                your payment records, for as long as tax law requires, and when you gave your
-                consent.
+                When you do, we also delete your State of Desire and therapist requests in Slack. We
+                then keep only your payment records, for as long as tax law requires, and when you
+                gave your consent.
               </p>
               <p className="mb-4">
                 Mira: without an account, your chat stays in your browser and, once you agree to it,

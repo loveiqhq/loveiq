@@ -4,7 +4,7 @@
 > Last reviewed: 2026-05-26.
 > Review cadence: annually, OR when adding a new processing activity / new vendor / a new category of personal data.
 > Mira, the AI coach: §7, assessed 2026-11-20, next review 2027-02-20.
-> Libido Blueprint: §8, drafted 2026-12-19 from the code, updated 2026-12-22, before launch; for the DPO's review.
+> Libido Blueprint: §8, drafted 2026-12-19 from the code, updated 2026-12-23, before launch; for the DPO's review.
 
 <!-- cspell:ignore Hasenheide BDSG adsservices EMEA SARL SESII -->
 
@@ -26,7 +26,7 @@ GDPR Art. 35 requires a DPIA when processing involves "systematic monitoring of 
 | Admin operations                  | admin email, action, IP, target resource                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | legitimate interest (operational forensics)                                                                                                                                                                                                                                                                                                                    | AWS (`admin_action_log`)                                                                             |
 | GDPR DSAR                         | email, action (export/delete), admin email, IP, rows_affected JSON                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | legal obligation (Art. 17 / Art. 20)                                                                                                                                                                                                                                                                                                                           | AWS (`data_subject_request_log`)                                                                     |
 | Mira, the AI coach (beta, §7)     | what people write about their sex life and health, Mira's replies, account data, labels, ratings, feedback, body check answers, nudge records, a random browser id; IP and email in rate-limit counters; from 2026-11-21 weekly sessions and from 2026-11-22 goals, journal, self-checks, voice sessions, passkeys and devices                                                                                                                                                                                                                                                             | explicit consent (Art. 6(1)(a), 9(2)(a)) for coaching and the Art. 9 features; contract for the account and its emails; legitimate interest for steps, ratings, email opens and clicks and abuse prevention                                                                                                                                                    | AWS (Frankfurt; from 2026-11-24 also chats without an account), the browser, Anthropic (30 days)     |
-| Libido Blueprint (staging, §8)    | answers about arousal, desire, body worry, guilt and shame, mood, worry and stress, health and life factors and the relationship; two free-text answers with Mira's follow-up; gender, age and relationship; the computed result and, after payment, AI paragraphs; apart from them, the email, an optional name and the newsletter and State of Desire choices; payments; the report's requests                                                                                                                                                                                           | explicit consent (Art. 6(1)(a), 9(2)(a)) for the answers and the report; contract for the payment and its emails; consent for the newsletter and State of Desire ticks; the research use is open (§8.7)                                                                                                                                                        | AWS (`libido_blueprint_*`), the browser (Pause's draft), Anthropic (30 days)                         |
+| Libido Blueprint (staging, §8)    | answers about arousal, desire, body worry, guilt and shame, mood, worry and stress, health and life factors and the relationship; two free-text answers with Mira's follow-up; gender, age and relationship; the computed result and, after payment, AI paragraphs; apart from them, the email, an optional name and the newsletter and State of Desire choices; payments; the report's requests                                                                                                                                                                                           | explicit consent (Art. 6(1)(a), 9(2)(a)) for the answers and the report; contract for the payment and its emails; consent for the newsletter and State of Desire ticks and the therapist request; research on § 27 BDSG, not started (§8.7)                                                                                                                    | AWS (`libido_blueprint_*`), the browser (Pause's draft), Anthropic (30 days)                         |
 
 ## 2. Categories of data subjects
 
@@ -140,11 +140,13 @@ named, reachable person to wanting help with their sex life.
   the call needs of the answers, in the admin (§3.6); the talk is free, with no strings attached;
   experts outside LoveIQ take calls only after signing a processor agreement (Art. 28 GDPR), and
   are never added to the channel.
+- **Since 2026-12-23** the channel also gets the Libido Blueprint's therapist requests, once that
+  survey is live, with the name and the whole email (§8.7, 10).
 - **How the call is made, decided by the data protection officer, 2026-11-28**: Mark and Marcus
   call (or an outside expert under a processor agreement), from a work phone. The caller gives
   their first name and LoveIQ, and names the talk only once they know it's the reader. A voicemail
   says only "LoveIQ, we'll try again". The number is never saved as a contact, and a note of the
-  call keeps only the date and the outcome, never what was said. Every #expert-talks post carries
+  call keeps only the date and the outcome, never what was said. Every expert talk's post carries
   these rules ("How we call", `features/survey/server/expertTalkPost.ts`).
 
 ## 4. Data subject rights: how we handle a deletion request, a data export, a DSAR, unsubscribe and the right to be forgotten
@@ -179,7 +181,7 @@ Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the re
 
 ## 6. Outstanding gaps (re-review when these change)
 
-- **The Libido Blueprint (staging, §8)**: the open points in §8.7 are to settle before launch, among them no retention rule for its tables, the research use, and what the analytics tools record (export and erasure since 19 Dec 2026).
+- **The Libido Blueprint (staging, §8)**: the open points in §8.7 are to settle before launch, among them the uses past the report. Its answers are not used for research before the balancing in §8.7 (4) is signed.
 - **Mira's on-device voice downloads from Hugging Face (2026-11-30)**: for English, when ElevenLabs' voice isn't used, the browser fetches Phonon's model files (about 65 MB) from Hugging Face's servers, which see the IP address and user agent. Named on /mira/privacy; self-hosting the files on our own domain removes the recipient.
 - **Off-Supabase backup — CLOSED 2026-10-29**: a weekly encrypted copy, since 6 Dec 2026 in an S3 bucket with Object Lock in AWS Frankfurt (management account), kept 30 days ([DISASTER_RECOVERY.md](../runbooks/DISASTER_RECOVERY.md) §1).
 - **F-09 pre-consent third-party loads — PARTIALLY CLOSED (2026-08-10).** Session
@@ -1110,14 +1112,17 @@ and its emails carry the Applied Psychometrics name.
 5. Three emails, off until `LIBIDO_BLUEPRINT_EMAILS` is `true`: the private link after the survey, a
    note when a payment opens the report, and the retake reminder a reader asked for, on the day they
    chose (`server/emails.ts`; the last from a daily job, `/api/cron/libido-reminders`).
-6. Requests on the report's last pages: that reminder, and "notify me" for a guide and for the
-   therapist card (`libido_blueprint_request`). Nothing sends the "notify me" emails yet: they go when
-   the guide or the therapists are ready.
+6. Requests on the report's last pages (`libido_blueprint_request`): that reminder, "notify me" for a
+   guide, and help finding a therapist. Nothing sends the "notify me" emails yet: they go when the
+   guides are ready. The team looks for a therapist by hand (Mark, 2026-12-23): each request posts
+   the person's name and email in the private Slack channel #expert-talks, and taking it back posts
+   that too (`server/therapistRequest.ts`).
 7. The newsletter switch and the State of Desire tick ("I am interested in the study. Email me a
    5€ off code."), kept with their wording's version. Each tick posts the person's email address in
    Slack, so Mark can send the code by hand (his decision, 2026-12-21). No newsletter goes out yet.
-8. Research and published statistics, "Without anything that identifies you" (the line under the
-   consent's ticks). No code does this yet (8.7).
+8. Research and published statistics, once what identifies the person is removed. Only the privacy
+   policy says so (§5a): the consent screen no longer mentions it (Mark, 2026-12-23). No code does
+   this yet (8.7).
 9. Counting use: AP-Analytics' Libido Blueprint page, and the site's analytics as on every page.
 
 **Data subjects**: adults (18+) who take the survey and give an email, and those who pay for the
@@ -1138,7 +1143,7 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 - Derived (Art. 9): the result the server computes (`result`: the desire profile, the mood, worry
   and stress scores with their flags, and more), the report built from it, and after payment the
   reason paragraphs (`ai`, with the model and the time).
-- With the answers: the consent wording's version (`consent_version`, `libido-consent-2026-12-17`)
+- With the answers: the consent wording's version (`consent_version`, `libido-consent-2026-12-23`)
   and when "I agree" was pressed (`consent_at`); a sha256 of the report link's token, never the
   token; the report's rules version; `unlocked_at`; and for a retake, a link to the newest earlier
   report under the same email (`previous_response_id`).
@@ -1194,7 +1199,7 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 | Amazon Web Services EMEA SARL (hosting, database, SES)       | Processor                                           | everything above; the three emails, with each open and click (the first email's link holds the token)                                                                                                                                                                                                         | Frankfurt (`eu-central-1`); a US group: DPF and SCCs |
 | Anthropic                                                    | Processor (as §7.3)                                 | during the survey, each answer to AI.1 and AI.2 with whether the person has a partner; after payment, per reason page, a card of our own sentences picked by the answers, with "a woman", "a man" or "a person" (on a new try also the model's last version and the rules it broke); never a name or an email | as §7.3: stored in the USA, routed globally; SCCs    |
 | Stripe                                                       | Processor                                           | what the buyer types on Stripe's page, the amount, the product name "Libido Blueprint: your full report", and the metadata below                                                                                                                                                                              | USA: SCCs (its DPA)                                  |
-| Slack                                                        | Processor                                           | the #payments and #ops lines below, and the email address of a person who ticked State of Desire                                                                                                                                                                                                              | USA: SCCs (its DPA)                                  |
+| Slack                                                        | Processor                                           | the #payments and #ops lines below, the email address of a person who ticked State of Desire, and the name and email of one who asks for a therapist                                                                                                                                                          | USA: SCCs (its DPA)                                  |
 | PostHog Inc.                                                 | Processor                                           | events, autocapture and recordings (below)                                                                                                                                                                                                                                                                    | EU (Frankfurt); PostHog Inc. is in the DPF           |
 | Google Ireland Ltd. (Analytics and Ads, on production only)  | Processor (Analytics); independent controller (Ads) | the named events, the page's path (a report's holds its token), and the purchase with the product's name                                                                                                                                                                                                      | USA: DPF                                             |
 | Microsoft Ireland Operations Ltd. (Clarity, production only) | Independent controller                              | recordings and heatmaps of these pages, without consent                                                                                                                                                                                                                                                       | USA: DPF                                             |
@@ -1209,13 +1214,15 @@ Digital Content Terms, and the loss of the right of withdrawal) and creates an i
 **What Slack gets**: nothing for a finished survey, unless the person ticked State of Desire. Then
 the survey channel gets one line with their email address, so Mark can send the code they asked for
 (`app/api/libido-blueprint/route.ts`): it shows that this address took the Libido Blueprint, and
-nothing they answered. From a payment (`server/confirm.ts`), #payments: the amount
+nothing they answered. The private #expert-talks gets the name and email of a reader who asks for a
+therapist on the report's last pages, and a line when they take it back
+(`server/therapistRequest.ts`). From a payment (`server/confirm.ts`), #payments: the amount
 paid, the price picked, the campaign's source and name (or "no campaign"), the price chosen and the
 promotion code when they differ, and the first 8 characters of the payment's id; a staff payment is
 marked internal. #ops: a failed checkout, Stripe Radar's elevated or highest risk with its score, a
 redeemed promotion code, a report paid twice, refunds, disputes with Stripe's reason, a paid session
 without a payment row (its session id and amount), a report that couldn't be locked again, a delayed
-payment that failed. Those two never get a name, an email or a report link.
+payment that failed. #payments and #ops never get a name, an email or a report link.
 
 **Analytics**
 
@@ -1263,19 +1270,20 @@ payment that failed. Those two never get a name, an email or a report link.
   (Art. 6(1)(b)).
 - **Purpose limitation**: the tick names one purpose, the report. Three uses reach past it: the two
   free-text answers and the closing questions, which the report never reads; Mira's follow-up on
-  those answers; and research, which is a line under the ticks, not a tick (8.7).
+  those answers; and research, which rests on § 27 BDSG, not on the consent (8.7).
 - **Data minimisation**: an email is the only detail required, and the screen says an anonymous one
   will do; the name is optional, and the country is no longer asked. The details sit apart from the
   answers, and only the token's hash is stored. Answers to questions a person didn't see are
   dropped. The follow-up sends one answer and whether there's a partner; the paragraphs' prompts
   carry none of the person's own words. Stripe gets no token, name or email from us; Slack gets the
-  email of a person who ticked State of Desire, and no other.
+  email of a person who ticked State of Desire, the name and email of one who asks for a
+  therapist, and no other.
 - **Storage limitation**: until the person asks; no fixed period (8.6).
 - **Accuracy**: a retake is linked by an email nobody verified, so it can sit next to someone else's
   earlier report. Nothing shows the earlier report to the new reader.
 - **Transparency**: the consent links the privacy policy, whose Libido Blueprint parts (§3.7, §5,
-  §5a, §6, §7.4, §7.7, §7.9 and §9) are written from Mark's draft of 2026-12-17 and wait for Mark's
-  yes. They go live before launch.
+  §5a, §6, §7.4, §7.7, §7.9 and §9) are written from Mark's draft of 2026-12-17 and have Mark's
+  yes (2026-12-23). They go live before launch.
 - **Rights**: staff export and erase on request (8.7, 1); there is no page to withdraw on, so the
   policy gives the addresses to write to (8.7, 2).
 
@@ -1320,9 +1328,11 @@ payment that failed. Those two never get a name, an email or a report link.
 
 - **LB9, an address in Slack (MEDIUM)**: a State of Desire tick puts the person's email in a channel
   the team reads, in a line that names the Libido Blueprint, so it tells that they took a survey
-  about their sex life. In place: only on the person's own tick, which asks for an email; nothing
-  they answered; an erasure tells staff to delete the line by hand. Residual: the line stays until
-  someone deletes it.
+  about their sex life. A therapist request tells more: it puts the name and email in #expert-talks,
+  next to a wish for help. In place: only on the person's own press, which asks for an email; nothing
+  they answered; the therapist request only in the private channel, which Jarvis never indexes, with
+  no name or email in its notification text or in our logs; an erasure tells staff to delete either by
+  hand, and taking a request back asks for the same. Residual: a post stays until someone deletes it.
 
 ### 8.6 Retention
 
@@ -1335,7 +1345,7 @@ payment that failed. Those two never get a name, an email or a report link.
 - The draft: 7 days from the last "I agree" (8.2, Flow). The tab's note for checkout: until the tab
   closes.
 - Rate-limit keys: a minute to a day.
-- The State of Desire line in Slack: until someone deletes it.
+- The State of Desire line and a therapist request in Slack: until someone deletes them.
 - Anthropic: 30 days; flagged requests up to 2 years (§7.3).
 - Amazon SES, Stripe, Slack and the analytics tools: as §7.6 and the ROPA.
 - Backups: as §7.6.
@@ -1347,23 +1357,28 @@ payment that failed. Those two never get a name, an email or a report link.
    and exports the details, answers and report, requests and payments. Erasure empties each survey
    row (answers, scores, AI paragraphs, the link's hash, the retake link) and deletes its requests
    and details; the payments stay for accounting, like `payment`. It can't reach Slack, so its answer
-   says when a State of Desire line is to be deleted there by hand.
+   says when a State of Desire line or a therapist request is to be deleted there by hand.
 2. **Withdrawal**: the tick says "I can withdraw my consent at any time", and there's no page for
-   it. A person writes to us and staff run the erasure (1); the privacy policy says so (§5, §10).
-3. **Retention**: the policy says "until you ask us to delete it" (8.6). Whether a fixed period is
-   needed is still open.
-4. **The research use**: the policy rests it on explicit consent. Anonymising Art. 9 data needs an
-   Art. 9(2) ground of its own beside Art. 6 (EDPB Guidelines 02/2026, point 38), and § 27 BDSG would
-   need our interest to outweigh the person's substantially, so a legitimate interest alone (Mark's
-   draft) doesn't carry it. The line under the ticks has to become an optional tick of its own first:
-   Mark's to decide. Also open: who does it, how "Without anything that
-   identifies you" is reached (the answers sit beside an email, and free text can name people), and
-   how small groups stay out of published statistics.
+   it. A person writes to us and staff run the erasure (1); the privacy policy says so (§5, §10),
+   with Mark's yes (2026-12-23).
+3. **Retention**: the policy says "until you ask us to delete it" (8.6), with Mark's yes
+   (2026-12-23). Whether a fixed period is needed is for the DPO.
+4. **The research use (doesn't hold the launch; holds the first use)**: Mark keeps the consent screen
+   to the report and wants research in the privacy policy only (2026-12-23). So it can't rest on
+   consent. Anonymising Art. 9 data needs an Art. 9(2) ground of its own beside Art. 6 (EDPB
+   Guidelines 02/2026, point 38): the policy names Art. 6(1)(f), and Art. 9(2)(j) with § 27 BDSG,
+   says that nobody is asked first, and lets anyone say no without a reason. § 27(1) BDSG only
+   allows it where it is necessary and our interest **substantially** outweighs the person's. Before
+   any answer is used, the DPO signs that balancing, and it is settled who does the work, how the
+   answers are taken apart from the email and the free text (§ 27(3)), where a "no" is recorded, and
+   the smallest group a published number may describe. If the balancing fails, research needs an
+   optional tick; the details screen has room for one and the consent screen stays as it is.
 5. **Purposes past the report**: the two free-text answers, Mira's follow-up on them and the closing
    questions; the tick names the report only.
 6. **Analytics**: the working report link stays in PostHog, Google Analytics and Clarity as the main
    report's (Eman, 19 Dec 2026). The person's own words are masked from Clarity, and the follow-up's
-   outcome no longer goes to Google (both 2026-12-22). Still open: masking the report pages and the
+   outcome no longer goes to Google (both 2026-12-22). The policy names what PostHog and Clarity see
+   (Mark's yes, 2026-12-23). Still open: masking the report pages and the
    licensed questions in Clarity (the main survey is left unmasked by the owner decision of
    2026-08-10, §6).
 7. **Anthropic**: its DPA lists no special categories, and the key is Mira's, on Eman's own
@@ -1372,12 +1387,18 @@ payment that failed. Those two never get a name, an email or a report link.
    (`LIBIDO_PRIVATE_TABLES`) are left out of the team export and refused by Jarvis's live-data tool;
    the payments stay in both.
 9. **The privacy policy**: written on 2026-12-22 from Mark's draft of 2026-12-17, with what the draft
-   had wrong put right (the model does get sentences built from answers and scores) and the research
-   basis changed (4). It waits for Mark's yes and goes live first.
-10. **Promises without a sender**: the newsletter switch and the "notify me" requests have no email
-    yet (the retake reminder has one since 22 Dec 2026). The policy rests the requests on explicit
-    consent (a "therapist" request hints at health). State of Desire codes go out by hand, from the
-    Slack line; AP-Analytics counts the ticks, not the codes sent.
+   had wrong put right (the model does get sentences built from answers and scores). Mark said yes on
+   2026-12-23. Mark's other answers of that day changed the research basis (4) and the therapist
+   request (10). It goes live first.
+10. **Promises without a sender**: the newsletter switch and the "notify me" requests for the guides
+    have no email yet (the retake reminder has one since 22 Dec 2026). A therapist request is
+    answered by a person (Mark, 2026-12-23): the #expert-talks post carries the name and email,
+    never an answer or a result, names only the survey in its notification text, and ends with "How
+    we match": write from a work email with a plain subject, ask the reader what they need, and tell
+    a therapist about them only once they've said yes. A therapist who then gets their details is a
+    controller of their own. The policy rests the requests on explicit consent (a "therapist"
+    request hints at health). State of Desire codes go out by hand, from the Slack line;
+    AP-Analytics counts the ticks, not the codes sent.
 11. **Emails (done 19 Dec 2026)**: they skip an address that bounced hard or marked our mail as
     spam, as transactional mail does (`isUndeliverable`); an unsubscribe from marketing doesn't stop
     them.

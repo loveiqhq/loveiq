@@ -27,10 +27,19 @@ describe("the privacy policy on the Libido Blueprint", () => {
     );
   });
 
-  it("rests research on consent, which anonymising sex-life answers needs too", () => {
+  it("rests research on the research law, and says nobody is asked first (Mark, 23 Dec 2026, M13)", () => {
+    // The consent screen doesn't mention research, so the policy can't call it consent.
     expect(text).toMatch(
-      /anonymous for research and statistics \(section 5a\): Art\. 6\(1\)\(a\) and Art\. 9\(2\)\(a\) GDPR/
+      /anonymous for research and statistics \(section 5a\): Art\. 6\(1\)\(f\) GDPR \(.*?\) and Art\. 9\(2\)\(j\) GDPR with § 27 BDSG/
     );
+    expect(text).toMatch(/We don(&apos;|')t ask for your consent for this\. German law allows it/);
+    expect(text).toMatch(/You can say no at any time by writing to/);
+  });
+
+  it("says who looks for a therapist, and what they and a therapist get (therapistRequest.ts)", () => {
+    expect(text).toContain("help finding a therapist");
+    expect(text).toContain("your name and email address go to that private channel");
+    expect(text).toContain("A therapist gets nothing about you unless you agree first");
   });
 
   it("says how long a paused draft and the answers stay, and that Slack gets one address in full", () => {
