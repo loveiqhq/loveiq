@@ -832,7 +832,7 @@ export async function openMeet(o: MeetPageOptions) {
           // open People panel marks who waits outside like who is in: they can't hear it yet (23 Dec)
           const skip = Array.from(
             document.querySelectorAll(
-              '[role="region"][aria-label*="aption" i], [data-message-id], [aria-label="Waiting to be admitted"]'
+              '[role="region"][aria-label*="aption" i], [data-message-id], [role="region"][aria-label="Waiting to be admitted"]'
             )
           );
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
