@@ -119,9 +119,7 @@ export function toJoin(
     if (setting && MODES.includes(setting)) args.push("--mode", setting);
     const outsiders = m.attendees.some(
       (a) =>
-        a.status !== "DECLINED" &&
-        !NOT_A_PERSON.test(a.email) &&
-        !cfg.companyDomains.includes(a.email.split("@")[1] ?? "")
+        !NOT_A_PERSON.test(a.email) && !cfg.companyDomains.includes(a.email.split("@")[1] ?? "")
     );
     if (outsiders) args.push("--outsiders");
     if (cfg.writeback && !outsiders) args.push("--write-back");

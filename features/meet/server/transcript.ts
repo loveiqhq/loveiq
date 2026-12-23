@@ -135,15 +135,18 @@ const NOISY_ROOM_MS = 2_500;
 /**
  * A turn that stops on a word nobody ends on ("How's", "the", "to", "Jarvis,"), or on a question mark
  * after "many", "last" or an article (Meet's guess while the sentence goes on), waits longer for the
- * rest: Meet showed "How's" and "how many?" for a second mid-sentence (19 Dec self-tests), and "what's
- * the?" before "weather in Sarajevo tomorrow?" (20 Dec).
+ * rest: Meet showed "How's" and "how many?" for a second mid-sentence (19 Dec self-tests), "what's
+ * the?" before "weather in Sarajevo tomorrow?" (20 Dec), and "what was?" for five (23 Dec).
  */
 const OPEN_END =
-  /(?:,|\b(?:to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if)|\w['’](?:s|re|ve|ll|d|m))\s*$|\b(?:the|a|an|every|each|my|your|our|their|many|last)\W*\s*$/i;
+  /(?:,|\b(?:to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if)|\w['’](?:s|re|ve|ll|d|m))\s*$|\b(?:the|a|an|every|each|my|your|our|their|many|last|(?:what|how|who|where|when|why|which)\W+(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have))\W*\s*$/i;
 /** The same in German and Bosnian: an article, a joining word or a preposition left at the end (20 Dec). */
 const OPEN_END_DE_BS =
   /(?:^|[\s,])(?:der|die|das|den|dem|des|ein|eine|einen|einem|einer|und|oder|aber|weil|dass|wenn|ob|zu|von|mit|für|auf|bei|über|nach|vom|zum|zur|unser|unsere|i|ili|ali|jer|da|u|na|za|sa|od|o|po|kod|prema|koji|koja|koje|kao|što|šta|naš|naša)\s*$/iu;
 const OPEN_SETTLE_MS = 1_600;
+/** A voice that ran on this long past such a word: Meet is behind with the rest, which gets longer. */
+const RAN_ON_MS = 600;
+const RAN_ON_SETTLE_MS = 6_000;
 const ENDS_SENTENCE = /[.?!…]["')\]]*\s*$/;
 
 /**
@@ -260,8 +263,11 @@ export function createTranscript(opts: {
         const openEnd =
           OPEN_END.test(b.text) || OPEN_END_DE_BS.test(b.text) || !!opts.opensTurn?.(words);
         const eot = openEnd ? undefined : opts.endOfTurn?.(words);
+        const ranOn = othersQuietMs != null && now - othersQuietMs - b.changedAt > RAN_ON_MS;
         const settle = openEnd
-          ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
+          ? ranOn
+            ? RAN_ON_SETTLE_MS
+            : Math.max(OPEN_SETTLE_MS, opts.settleMs)
           : eot !== undefined && eot >= EOT_DONE
             ? EOT_FAST_MS
             : eot !== undefined && eot <= EOT_OPEN

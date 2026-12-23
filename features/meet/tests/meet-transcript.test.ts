@@ -111,7 +111,7 @@ describe("meet transcript: caption snapshots become finished utterances", () => 
     expect(t.live()).toEqual([
       { id: "b1", speaker: "Mark", text: "Jarvis, what was", changedAt: 0 },
     ]);
-    t.tick(1000);
+    t.tick(1600);
     expect(t.live()).toEqual([]);
   });
 });
@@ -255,7 +255,7 @@ describe("meet transcript: Meet's late fixes to words already said (19 Dec debug
   it("keeps the rest of a sentence said after a short pause", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Mark", "Jarvis, what was", 0));
-    expect(t.tick(1000).map((u) => u.text)).toEqual(["Jarvis, what was"]);
+    expect(t.tick(1600).map((u) => u.text)).toEqual(["Jarvis, what was"]);
     t.push(snap("b1", "Mark", "Jarvis, what was the revenue?", 2500));
     expect(t.tick(3000).map((u) => u.text)).toEqual(["the revenue?"]);
   });
@@ -301,6 +301,26 @@ describe("meet transcript: the call's audio says when a turn is over", () => {
     t.push(snap("b1", "Sam", "What did we sell", 0));
     expect(t.tick(2000, 0)).toEqual([]);
     expect(t.tick(2500, 0).map((u) => u.text)).toEqual(["What did we sell"]);
+  });
+
+  it("waits for the rest when the voice ran on past the words on screen (23 Dec live)", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450, endOfTurn: () => 0.94 });
+    // they spoke until 760 ms; Meet showed the rest 4.9 s after these words
+    t.push(snap("b1", "Sam", "Jarvis, what was?", 0));
+    for (const at of [1_260, 2_600, 4_800]) expect(t.tick(at, at - 760)).toEqual([]);
+    t.push(snap("b1", "Sam", "Jarvis, what was our revenue last month?", 4_900));
+    expect(t.tick(5_400, 4_640).map((u) => u.text)).toEqual([
+      "Jarvis, what was our revenue last month?",
+    ]);
+  });
+
+  it("gives up on the rest after six seconds, and sooner when the voice stopped with the words", () => {
+    const t = createTranscript({ settleMs: 900 });
+    t.push(snap("b1", "Sam", "Jarvis, what was?", 0));
+    expect(t.tick(5_900, 5_140)).toEqual([]);
+    expect(t.tick(6_000, 5_240).map((u) => u.text)).toEqual(["Jarvis, what was?"]);
+    t.push(snap("b2", "Ana", "So I'd go with the", 10_000));
+    expect(t.tick(11_600, 1_200).map((u) => u.text)).toEqual(["So I'd go with the"]);
   });
 
   it("without the call's audio, the captions alone decide", () => {
