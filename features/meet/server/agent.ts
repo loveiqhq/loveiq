@@ -92,6 +92,8 @@ export interface MeetIO {
   react?(emoji: string): Promise<void>;
   /** True when someone from outside the company is on the call: no company records are shared then. */
   hasOutsiders?(): Promise<boolean>;
+  /** What Meet shows for them ("Ana (External)"), as last read. */
+  outsideLabel?(): string;
   /** A picture of what someone is sharing (base64 JPEG), or null when nobody shares. */
   screen?(): Promise<string | null>;
   /** One participant's camera picture, found by their name (base64 JPEG), or null. */
@@ -500,8 +502,6 @@ const EFFECT =
   /\b(?:did (?:it|that|this|the [\w-]+(?: [\w-]+){0,3}) (?:work|help|pay off|change anything|make a difference)|since we (?:decided|changed|switched|launched|started|moved)|after we (?:decided|changed|switched|launched|started|moved)|(?:effect|impact|result)s? of (?:the|our|that|this))\b/i;
 /** Words still this long get an end-of-turn score. */
 const EOT_STILL_MS = 100;
-/** What Meet shows, not who they are: it can be a colleague on a private account (22 Dec). */
-const OUTSIDE = "Meet says someone here isn't on a LoveIQ account";
 /** One word that means "stop talking", said over it. */
 const INTERRUPTS =
   /^(?:stop+|wait|hold on|hang on|hey|no|sorry|jarvis|halt|warte|moment|nein|stani|(?:sa)?čekaj|ne)(?![\p{L}])/iu;
@@ -728,6 +728,11 @@ export function createAgent(o: AgentOptions) {
   let guestsSeen = false;
   let guestNow = false;
   let guestCheckAt = -Infinity;
+  /** What Meet shows, not who they are: it can be a colleague on a private account (22 Dec). */
+  const outside = () => {
+    const label = o.io.outsideLabel?.();
+    return `Meet says someone here isn't on a LoveIQ account${label ? ` ("${label}")` : ""}`;
+  };
   /** When it was paused: what was said then stays out of its notes, checks and prompts. */
   const pauses: [number, number][] = [];
   const pausedAt = (u: { startedAt: number; endedAt: number }) =>
@@ -1550,7 +1555,7 @@ export function createAgent(o: AgentOptions) {
     ]);
     // a guest on the call: company questions get nothing; in German or Bosnian, only small talk (review)
     if (guests && (COMPANY.test(request) || (lang !== "en" && !isSmallTalk(request)))) {
-      await o.io.chat(`${OUTSIDE}, so I won't share company records here.`);
+      await o.io.chat(`${outside()}, so I won't share company records here.`);
       log({ type: "refused_outsiders", speaker });
       return;
     }
@@ -2018,7 +2023,7 @@ export function createAgent(o: AgentOptions) {
   async function startSharing(d: Draft) {
     pendingShare = null;
     if (await o.io.hasOutsiders?.().catch(() => true)) {
-      await o.io.chat(`${OUTSIDE}, so I'll keep the draft off screen.`);
+      await o.io.chat(`${outside()}, so I'll keep the draft off screen.`);
       return;
     }
     const ok = o.share === false ? false : ((await o.io.present?.().catch(() => false)) ?? false);
@@ -2243,7 +2248,7 @@ export function createAgent(o: AgentOptions) {
     }
     // never with someone from outside on the call (fail closed), and only on its asker's yes (20 Dec)
     if (await o.io.hasOutsiders?.().catch(() => true)) {
-      await o.io.chat(`${OUTSIDE}, so I won't save that now.`);
+      await o.io.chat(`${outside()}, so I won't save that now.`);
       return;
     }
     const said = recent()
@@ -2281,7 +2286,7 @@ export function createAgent(o: AgentOptions) {
 
   async function saveWriteback(speaker: string, item: Writeback) {
     if (await o.io.hasOutsiders?.().catch(() => true)) {
-      await o.io.chat(`${OUTSIDE}, so I won't save that now.`);
+      await o.io.chat(`${outside()}, so I won't save that now.`);
       return;
     }
     if (item.kind === "decision") {
@@ -2333,7 +2338,7 @@ export function createAgent(o: AgentOptions) {
     // never with guests on the call: the change and its context are company work
     if (await o.io.hasOutsiders?.().catch(() => true)) {
       pendingWork = null;
-      await sayOrChat(`${OUTSIDE}, so I'll leave code changes for later.`);
+      await sayOrChat(`${outside()}, so I'll leave code changes for later.`);
       return;
     }
     await sayOrChat(`Shall I open a pull request for this: ${request}?`);
@@ -2403,7 +2408,7 @@ export function createAgent(o: AgentOptions) {
   async function addFollowUps(speaker: string, f: FollowUps) {
     // a guest may have joined since the question
     if (await o.io.hasOutsiders?.().catch(() => true)) {
-      await o.io.chat(`${OUTSIDE}, so I'll leave them for now.`);
+      await o.io.chat(`${outside()}, so I'll leave them for now.`);
       return;
     }
     const added: string[] = [];

@@ -850,6 +850,7 @@ export async function openMeet(o: MeetPageOptions) {
         })
         .catch(() => true);
     },
+    outsideLabel: () => outside.slice(0, 60),
     /** True when the host has muted the bot. */
     async isMuted(): Promise<boolean> {
       return isVisible('[aria-label="Turn on microphone"]');

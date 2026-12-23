@@ -1573,12 +1573,16 @@ describe("meet agent: privacy and pauses (review, 20 Dec)", () => {
 
   it("refuses company questions in German when a guest is on the call", async () => {
     const h = harness({ guests: () => true });
+    (h.io as unknown as { outsideLabel: () => string }).outsideLabel = () => "Ana (External)";
     h.caption("b0", "Marcus", "Jarvis, German please.");
     await h.advance(1500);
     h.stopTalking();
     h.caption("b1", "Guest", "Jarvis, wie viel Umsatz hattet ihr im November?");
     await h.advance(2500);
-    expect(h.chats.join("\n")).toContain("someone here isn't on a LoveIQ account");
+    // with what Meet shows, so the team can see who it means (22 Dec: "Tell us who it is")
+    expect(h.chats.join("\n")).toContain(
+      `someone here isn't on a LoveIQ account ("Ana (External)"), so I won't share`
+    );
     expect(h.answerer.ask).not.toHaveBeenCalled();
   });
 

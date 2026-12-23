@@ -720,6 +720,7 @@ async function main() {
       react: (e) => meet.react(e),
       isMuted: () => meet.isMuted(),
       hasOutsiders: values.outsiders ? async () => true : () => meet.hasOutsiders(),
+      outsideLabel: () => meet.outsideLabel(),
       screen: () => meet.screen(),
       tile: (n) => meet.tile(n),
     },
