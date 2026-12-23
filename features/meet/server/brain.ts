@@ -63,9 +63,16 @@ export interface BrainClient {
   ): Promise<BrainSource[]>;
 }
 
+/** A signed call to the brain. A test's is marked, or its made-up questions count as the team's. */
+export const brainHeaders = (token: string, test = false): Record<string, string> => ({
+  authorization: `Bearer ${token}`,
+  ...(test ? { "x-loveiq-mcp-client": "battery" } : {}),
+});
+
 export function createBrainClient(o: {
   url: string;
   token: string;
+  test?: boolean;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   /** Records never to use, by id: wrong ones that are still in the brain. */
@@ -79,7 +86,7 @@ export function createBrainClient(o: {
       headers: {
         "content-type": "application/json",
         accept: "application/json",
-        authorization: `Bearer ${o.token}`,
+        ...brainHeaders(o.token, o.test),
       },
       body: JSON.stringify({
         jsonrpc: "2.0",

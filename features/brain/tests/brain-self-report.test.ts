@@ -255,6 +255,19 @@ describe("selfReport", () => {
     expect(usage).toContain("query:args->>query");
   });
 
+  it("reads a busy fortnight whole, past 20,000 calls (23 Dec)", async () => {
+    // one watcher asking every few minutes brought two weeks to 36,000 calls, and the report said
+    // the usage log "could not be read"
+    route();
+    const quiet = mockSupabaseFetch.getMockImplementation()!;
+    mockSupabaseFetch.mockImplementation(async (path: string) => {
+      const offset = path.match(/brain_query\?select=created_at.*&offset=(\d+)$/)?.[1];
+      if (!offset) return quiet(path);
+      return ok(Array.from({ length: Number(offset) < 36_000 ? 1000 : 500 }, () => row()));
+    });
+    expect((await selfReport(7, FLOOR, NOW)).now?.calls).toBe(36_500);
+  });
+
   it("says a part could not be read instead of reporting it as zero", async () => {
     route({ calls: down, runs: down, batteries: down });
     const r = await selfReport(7, FLOOR, NOW);

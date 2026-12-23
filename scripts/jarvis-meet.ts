@@ -38,7 +38,7 @@ import { parseArgs } from "node:util";
 import type { Mode } from "@features/meet/server/addressing";
 import { BOT_NAMES } from "@features/meet/server/addressing";
 import { NOTES_PAGE, createAgent } from "@features/meet/server/agent";
-import { createBrainClient } from "@features/meet/server/brain";
+import { brainHeaders, createBrainClient } from "@features/meet/server/brain";
 import {
   buildBrief,
   ledgerFromFollowUps,
@@ -227,7 +227,11 @@ async function selfCheck(apiKey: string, profileDir: string): Promise<boolean> {
     [
       "brain",
       async () => {
-        const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
+        const brain = createBrainClient({
+          url: BRAIN_URL,
+          token: secret("brain-token"),
+          test: true,
+        });
         return `${(await brain.search("pricing", { limit: 1 })).length} result(s)`;
       },
     ],
@@ -574,8 +578,9 @@ async function main() {
     effort: "medium",
   });
   // The thinker (opinions, explanations, a shared screen) and the drafter (pages to show) read
-  // the brain through its MCP server, read-only tools only; the token stays in 0600 files.
-  const mcpConfig = join(DIR, "mcp-brain.json");
+  // the brain through its MCP server, read-only tools only; the token stays in 0600 files. A test
+  // call has a file of its own, marked as a test, which the bench reads too.
+  const mcpConfig = join(DIR, url === "new" ? "mcp-brain-test.json" : "mcp-brain.json");
   writeFileSync(
     mcpConfig,
     JSON.stringify({
@@ -583,7 +588,7 @@ async function main() {
         brain: {
           type: "http",
           url: BRAIN_URL,
-          headers: { Authorization: `Bearer ${secret("brain-token")}` },
+          headers: brainHeaders(secret("brain-token"), url === "new"),
         },
       },
     }),
@@ -625,6 +630,7 @@ async function main() {
   const brain = createBrainClient({
     url: BRAIN_URL,
     token: secret("brain-token"),
+    test: url === "new",
     ignore: ignored,
   });
   // the notes, plus today's weather in Sarajevo and Berlin for small talk (Eman, 17 Dec)

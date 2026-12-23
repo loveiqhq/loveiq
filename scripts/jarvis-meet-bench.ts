@@ -192,8 +192,8 @@ async function main() {
     model: "sonnet",
     effort: "medium",
   });
-  // the thinker reads the brain through the MCP config the bot keeps (0600); none: no thinker
-  const mcpConfig = join(DIR, "mcp-brain.json");
+  // the thinker reads the brain through the MCP config the bot's test calls keep (0600); none: no thinker
+  const mcpConfig = join(DIR, "mcp-brain-test.json");
   const thinker = existsSync(mcpConfig)
     ? createClaudeSession({
         seats: claudeSeats(),
@@ -213,6 +213,7 @@ async function main() {
   const brain = createBrainClient({
     url: "https://www.loveiq.org/api/mcp",
     token: secret("brain-token"),
+    test: true,
   });
   const said: string[] = [];
   const chats: string[] = [];
