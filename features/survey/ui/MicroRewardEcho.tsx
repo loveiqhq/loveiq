@@ -56,17 +56,19 @@ export const echoLineText = (line: EchoLine): string => `${line.before}${line.sh
 export const BARS_HEADING_TEXT = `${BARS_HEADING.before}${BARS_HEADING.people}${BARS_HEADING.after}`;
 
 /**
- * Echo A (P3-E1, E4, E8): 26px under the answers (20 of them the question's gap), the only thing
- * not greyed out, the hole hugging its frame.
+ * Echo A (P3-E1, E4, E8): 26px under the answers (20 of them the question's gap), under the same
+ * "How 2,960 people answered this" as the bars (Mark, 23 Dec 2026), 12px above the card. Heading
+ * and card are the only thing not greyed out, in a hole 12px around them.
  */
 export const EchoCard: FC<{ line: EchoLine }> = ({ line }) => {
   const ref = useInView<HTMLDivElement>();
   return (
     <div className="relative mt-[6px]">
-      <EchoSpotlight className="inset-0 rounded-[20px]" />
+      <EchoSpotlight className="-inset-3 rounded-[24px]" />
+      <BarsHeading className="" />
       <div
         ref={ref}
-        className={`flex rounded-[20px] border-[1.5px] border-solid border-transparent px-[18px] py-4 ${RISE}`}
+        className={`mt-3 flex rounded-[20px] border-[1.5px] border-solid border-transparent px-[18px] py-4 ${RISE}`}
         style={GRADIENT_FRAME}
       >
         <p className="flex-1 text-balance text-center font-serif text-[19px] leading-[27px] text-[#161021]">
@@ -82,16 +84,16 @@ export const EchoCard: FC<{ line: EchoLine }> = ({ line }) => {
 };
 
 /**
- * Echo B's line under the bars (P3-E2, E5, E6): the boards' h2, one level under the question's
+ * Echo B's line under the bars (P3-E2, E5, E6), and Echo A's above its card: the boards' h2, one level under the question's
  * own heading here, 18px under the answers (20 of them their wrapper's gap). Drawn by
  * SingleChoiceQuestion, so the bars and this line share one hole in the grey.
  */
-export const BarsHeading: FC = () => {
+export const BarsHeading: FC<{ className?: string }> = ({ className = "-mt-[2px]" }) => {
   const ref = useInView<HTMLHeadingElement>();
   return (
     <h3
       ref={ref}
-      className={`-mt-[2px] font-serif text-[20px] font-medium leading-[26px] text-[#161021] ${RISE}`}
+      className={`${className} font-serif text-[20px] font-medium leading-[26px] text-[#161021] ${RISE}`}
     >
       {BARS_HEADING.before}
       <GradientText>{BARS_HEADING.people}</GradientText>

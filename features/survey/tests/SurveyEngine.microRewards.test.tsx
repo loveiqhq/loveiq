@@ -453,6 +453,13 @@ describe("what the statistics show", () => {
     fireEvent.click(next());
     expect(hole()).toHaveAttribute("aria-hidden", "true");
     expect(lit()).toContainElement(card("64% put their partner’s pleasure first too."));
+    // Mark, 23 Dec: the 1-7 questions say how many people answered too, above the card.
+    const count = screen.getByRole("heading", { level: 3, name: "How 2,960 people answered this" });
+    expect(lit()).toContainElement(count);
+    expect(
+      count.compareDocumentPosition(card("64% put their partner’s pleasure first too.")!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(lit()).not.toContainElement(
       screen.getByRole("heading", { level: 2, name: title("11003") })
     );
