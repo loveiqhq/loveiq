@@ -646,9 +646,10 @@ its switch is on.
     as it does the sheets. Under reduced motion nothing moves and the seconds still run.
   - **The six** ([`microRewards.ts`](../features/survey/survey2/microRewards.ts), drawn by
     [`MicroRewardEcho.tsx`](../features/survey/ui/MicroRewardEcho.tsx)): on the scale questions
-    11003, 01002 and 09013, a card under the answers, its words picked by the answer (5 to 7, 4, or
-    1 to 3); on 11001, 02004 and 03010, each answer's share as a bar and a %, the picked one darker,
-    under "How **2,960 people** answered this".
+    11003, 01002 and 09013, "How **2,960 people** answered this" and under it a card, its words
+    picked by the answer (5 to 7, 4, or 1 to 3; the line added by Mark on 23 Dec 2026, so the card
+    says whose numbers they are); on 11001, 02004 and 03010, each answer's share as a bar and a %,
+    the picked one darker, with the same line under them.
   - **Order.** Three questions come later in that half, as on Mark's plan board: 01002 after 08005,
     03010 after 15006 and 09013 after 16016 (`SURVEY_2_MICRO_REWARDS_ORDER` in
     [`order.ts`](../features/survey/survey2/order.ts)). The statistics follow questions 2, 4, 12,
