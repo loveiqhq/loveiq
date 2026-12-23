@@ -20,45 +20,36 @@ export const titled = (text: string): [string, string] | null => {
 /**
  * The meter (Mia's reason boards): the label, a pale-to-violet track with the reader's dot at
  * Medium (partly) or High (clearly), and the three level words under it, the reader's in bold.
- * `words` are Low, Medium and High as the payload has them; a screen reader hears "label, level".
+ * `words` are Low, Medium and High as the payload has them; a screen reader hears "label, level",
+ * from the words themselves: an aria-value attribute would reach Clarity past the report's mask.
  */
-export const Meter: FC<{ label: string; at: 1 | 2; words: string[] }> = ({ label, at, words }) => {
-  const id = useId();
-  return (
-    <div className="flex flex-col rounded-[20px] border border-[#e9e6ee] bg-white px-4 py-3.5 shadow-[0_2px_5px_rgba(20,15,33,0.05)]">
-      <p id={id} className="font-serif text-[18px] font-bold leading-[21.6px] text-[#161021]">
-        <Md text={label} />
-      </p>
-      <div
-        role="meter"
-        aria-labelledby={id}
-        aria-valuemin={0}
-        aria-valuemax={2}
-        aria-valuenow={at}
-        aria-valuetext={words[at]}
-        className="relative mt-3 h-4"
-      >
-        <span className="absolute inset-x-0 top-1.5 h-1 rounded-sm bg-gradient-to-r from-[#f3ecff] via-[#ddd0f7] to-[#bfaaf0]" />
-        <span
-          className="absolute top-0 -ml-2 h-4 w-4 rounded-full border-[2.5px] border-white bg-[#795fc8] shadow-[0_0_0_4px_rgba(121,95,200,0.18)]"
-          style={{ left: `${((2 * at + 1) * 100) / 6}%` }}
-        />
-      </div>
-      <div aria-hidden className="mt-2.5 flex text-[12px] leading-4">
-        {words.map((w, k) => (
-          <span
-            key={k}
-            className={`flex-1 ${["text-left", "text-center", "text-right"][k]} ${
-              k === at ? "font-bold text-[#161021]" : "text-[#6b6678]"
-            }`}
-          >
-            {w}
-          </span>
-        ))}
-      </div>
+export const Meter: FC<{ label: string; at: 1 | 2; words: string[] }> = ({ label, at, words }) => (
+  <div className="flex flex-col rounded-[20px] border border-[#e9e6ee] bg-white px-4 py-3.5 shadow-[0_2px_5px_rgba(20,15,33,0.05)]">
+    <p className="font-serif text-[18px] font-bold leading-[21.6px] text-[#161021]">
+      <Md text={label} />
+    </p>
+    <div aria-hidden className="relative mt-3 h-4">
+      <span className="absolute inset-x-0 top-1.5 h-1 rounded-sm bg-gradient-to-r from-[#f3ecff] via-[#ddd0f7] to-[#bfaaf0]" />
+      <span
+        className="absolute top-0 -ml-2 h-4 w-4 rounded-full border-[2.5px] border-white bg-[#795fc8] shadow-[0_0_0_4px_rgba(121,95,200,0.18)]"
+        style={{ left: `${((2 * at + 1) * 100) / 6}%` }}
+      />
     </div>
-  );
-};
+    <div className="mt-2.5 flex text-[12px] leading-4">
+      {words.map((w, k) => (
+        <span
+          key={k}
+          aria-hidden={k !== at || undefined}
+          className={`flex-1 ${["text-left", "text-center", "text-right"][k]} ${
+            k === at ? "font-bold text-[#161021]" : "text-[#6b6678]"
+          }`}
+        >
+          {w}
+        </span>
+      ))}
+    </div>
+  </div>
+);
 
 // Mark's curves (board Report-Mia-10-R2-D7, viewBox 341 × 170), sampled at 101 points from x 8
 // to 333: desire settles as things grow familiar, familiarity rises, and each new experience

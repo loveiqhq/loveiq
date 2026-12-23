@@ -28,6 +28,7 @@ import AlertCircleIcon from "@features/survey/ui/questions/AlertCircleIcon";
 import ChoiceCard from "@features/survey/ui/questions/ChoiceCard";
 import QuestionHeading from "@features/survey/ui/questions/QuestionHeading";
 import ScaleQuestion from "@features/survey/ui/questions/ScaleQuestion";
+import { stopClarity } from "@shared/consent/browser";
 import { getCsrfToken } from "@shared/http/csrf-client";
 
 import {
@@ -654,6 +655,8 @@ export default function LibidoBlueprintSurvey({
         }
         onView={() => track("libido_blueprint_consent_view")}
         onAgree={() => {
+          // Before the first question: Clarity would see which answer is tapped, masked or not.
+          stopClarity();
           setConsentAt(new Date().toISOString());
           if (resumeFrom) {
             pickUp(resumeFrom);
@@ -699,6 +702,7 @@ export default function LibidoBlueprintSurvey({
           <section
             ref={cardRef}
             aria-label={item ? `Question ${done + 1} of ${total}` : label}
+            data-clarity-mask="true"
             className="relative flex flex-1 flex-col bg-white sm:rounded-[22px] sm:border sm:border-[rgba(22,16,33,0.09)]"
           >
             <p className="sr-only" aria-live="polite">
@@ -1073,7 +1077,6 @@ function TextAnswer({
         aria-label={label}
         value={text}
         maxLength={max}
-        data-clarity-mask="true"
         placeholder="Type your answer"
         onChange={(e) => onAnswer(e.target.value.trim() ? e.target.value : undefined)}
         className="block min-h-[150px] w-full resize-y rounded-[14px] border border-[#e8e8ee] bg-[#f3f4f7] px-4 py-[14px] font-sans text-[16.5px] leading-[26px] text-[#161021] placeholder:text-[#6b6678] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#795fc8]"
@@ -1119,14 +1122,11 @@ function MiraBadge() {
   );
 }
 
-/**
- * Mira's follow-up: what the person wrote, her warm sentence, then her question (L16). Kept out of
- * Clarity's recordings: Clarity skips what is typed in a box, but these are their words as page text.
- */
+/** Mira's follow-up: what the person wrote, her warm sentence, then her question (L16). */
 function MiraAsks({ wrote, text, format }: { wrote: string; text: string; format?: string }) {
   const { empathy, ask } = splitMira(text);
   return (
-    <div className="flex flex-col" data-clarity-mask="true">
+    <div className="flex flex-col">
       {wrote && (
         <div className="mb-6 flex flex-col items-end gap-1.5">
           <span className="font-sans text-[12px] font-semibold leading-4 text-[#6b6678]">
@@ -1158,7 +1158,7 @@ function MiraAsks({ wrote, text, format }: { wrote: string; text: string; format
 /** Mira asked nothing: her answer was about self-harm, abuse or feeling unsafe (AI Prompt §10). */
 function MiraNote({ text }: { text: string }) {
   return (
-    <div className="flex flex-col gap-[14px]" role="note" data-clarity-mask="true">
+    <div className="flex flex-col gap-[14px]" role="note">
       <MiraBadge />
       <p className="font-sans text-[16px] leading-[25px] text-[#161021]">{text}</p>
     </div>

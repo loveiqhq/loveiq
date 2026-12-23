@@ -144,6 +144,7 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
   return (
     <main
       id="main-content"
+      data-clarity-mask="true"
       className="flex h-dvh justify-center overflow-hidden bg-[#f6f3fb] font-sans text-[#3f3a4d]"
     >
       {/* The card look (margins, rounded corners) only where there is height to spare: a phone on

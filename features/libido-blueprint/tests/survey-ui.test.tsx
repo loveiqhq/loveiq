@@ -267,6 +267,30 @@ describe("Libido Blueprint screens", () => {
     expect(screen.getByText("Why we ask this")).toBeInTheDocument();
   });
 
+  it("Clarity stops before the first question, and the card is masked if it can't (DPIA §8.9)", async () => {
+    const calls: unknown[] = [];
+    vi.stubGlobal("clarity", (call: string) => {
+      calls.push([call, screen.queryAllByRole("radio").length]);
+      throw new Error("Clarity's script changed");
+    });
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    expect(calls).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    // The heading, the line a screen reader hears, an option and the counter.
+    const shown = [
+      ...(await screen.findAllByText(/How do you describe your gender\?/, {}, { timeout: 2000 })),
+      screen.getByRole("radio", { name: "Woman" }),
+      screen.getByRole("progressbar"),
+    ];
+    expect(shown).toHaveLength(4);
+    for (const el of shown) expect(el.closest('[data-clarity-mask="true"]')).not.toBeNull();
+    expect(calls).toEqual([["stop", 0]]);
+  });
+
   it("an answer Mira meets with support words shows them, and only PostHog hears of it", async () => {
     const followUp = { kind: "support", text: "You don’t have to carry this alone." };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ followUp })));
@@ -280,7 +304,7 @@ describe("Libido Blueprint screens", () => {
     await user.click(next());
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent(followUp.text);
-    expect(note).toHaveAttribute("data-clarity-mask", "true");
+    expect(note.closest('[data-clarity-mask="true"]')).not.toBeNull();
     expect(track).toHaveBeenCalledWith(
       "libido_blueprint_follow_up",
       { item: "AI.1" },

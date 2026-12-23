@@ -70,6 +70,18 @@ export function tellClarity(categories: ConsentCategories): void {
   if (typeof clarity === "function") clarity("consentv2", clarityConsent(categories));
 }
 
+/**
+ * Ends Clarity's recording until the next page load. Its `stop` isn't in Microsoft's documented API,
+ * so a page that calls this masks its content too (`data-clarity-mask`), and an error stays here.
+ */
+export function stopClarity(): void {
+  try {
+    win().clarity?.("stop");
+  } catch {
+    // Clarity's script changed: the page goes on, and its mask still hides every word.
+  }
+}
+
 function expireCookie(name: string): void {
   const gone = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
   document.cookie = gone;
