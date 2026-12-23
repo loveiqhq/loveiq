@@ -67,8 +67,10 @@ before building on any core file.
   before the DPO signs the balancing (DPIA §8.7, 4).
   The privacy policy describes the survey (`app/privacy-policy`, from Mark's draft on the canvas, with
   Mark's yes since 23 Dec 2026): it must be live first, and `tests/privacy-policy.test.ts` holds it to the code.
-- What a person writes (the text boxes, "You wrote") and Mira's words after it carry
-  `data-clarity-mask`; how her follow-up ended goes to PostHog only (`track`'s third argument).
+- Clarity gets no question, answer or word of the report (DPIA §8.3, §8.9): `stopClarity()` at "I
+  agree", with a mask on the question card behind it, and `data-clarity-mask` on the whole report. The
+  mask empties text, not every attribute: keep a result out of `aria-valuetext` and the like. How Mira's
+  follow-up ended goes to PostHog only (`track`'s third argument).
 - Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
   Confidence card, straight to the guide's checkout (its own hook, `useGuideCheckout`, source
   `libido-report`); M2 Novelty & Play is "Coming soon" with a notify me, no price asked; M3 each

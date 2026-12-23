@@ -42,6 +42,13 @@ describe("the privacy policy on the Libido Blueprint", () => {
     expect(text).toContain("A therapist gets nothing about you unless you agree first");
   });
 
+  it("says what the recordings leave out (stopClarity, and the report's mask)", () => {
+    expect(text).toContain("their recordings leave out the questions, your answers, your name");
+    expect(text).toMatch(
+      /Microsoft Clarity records the layout of your report .*?, but not its words/
+    );
+  });
+
   it("says how long a paused draft and the answers stay, and that Slack gets one address in full", () => {
     expect(text).toContain(`continue within ${CONSENT_MAX_AGE_MS / 86_400_000} days`);
     expect(text).toContain("until you ask us to delete");

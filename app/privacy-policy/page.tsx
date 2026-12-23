@@ -484,11 +484,11 @@ export default function PrivacyPolicyPage() {
                 a cookie on your browser links it and counts your free messages.
               </p>
               <p className="mb-4">
-                On the Libido Blueprint&apos;s pages, PostHog and Microsoft Clarity also see your
-                report as it appears on the page, and Clarity sees which answers you tap. What you
-                write in your own words, your name and your email address are hidden in their
-                recordings. Mira&apos;s log also counts presses on the guide&apos;s button in your
-                report.
+                On the Libido Blueprint&apos;s pages, their recordings leave out the questions, your
+                answers, your name and your email address. PostHog also records your report as it
+                appears on the page. Microsoft Clarity records the layout of your report and where
+                you tap and scroll, but not its words. Mira&apos;s log also counts presses on the
+                guide&apos;s button in your report.
               </p>
 
               <h3 className="text-gray-900 font-medium mb-2">7.5 Advertising and attribution</h3>

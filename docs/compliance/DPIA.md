@@ -1078,8 +1078,8 @@ the account (ON DELETE CASCADE).
 
 ## 8. The Libido Blueprint survey (staging, before launch)
 
-Drafted 2026-12-19 from the code, updated 2026-12-22, before launch; for the DPO's and Mark's
-review. How it works:
+Drafted 2026-12-19 from the code, updated 2026-12-23, before launch. The DPO's opinion is in 8.9.
+How it works:
 [`features/libido-blueprint/AGENT_README.md`](../../features/libido-blueprint/AGENT_README.md).
 Nothing runs on production yet: its pages and routes answer 404 unless `LIBIDO_BLUEPRINT_ENABLED` is
 `true`, and its tables are on staging only. ROPA activity 31, [LAWFUL_BASIS.md](LAWFUL_BASIS.md)
@@ -1202,7 +1202,7 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 | Slack                                                        | Processor                                           | the #payments and #ops lines below, the email address of a person who ticked State of Desire, and the name and email of one who asks for a therapist                                                                                                                                                          | USA: SCCs (its DPA)                                  |
 | PostHog Inc.                                                 | Processor                                           | events, autocapture and recordings (below)                                                                                                                                                                                                                                                                    | EU (Frankfurt); PostHog Inc. is in the DPF           |
 | Google Ireland Ltd. (Analytics and Ads, on production only)  | Processor (Analytics); independent controller (Ads) | the named events, the page's path (a report's holds its token), and the purchase with the product's name                                                                                                                                                                                                      | USA: DPF                                             |
-| Microsoft Ireland Operations Ltd. (Clarity, production only) | Independent controller                              | recordings and heatmaps of these pages, without consent                                                                                                                                                                                                                                                       | USA: DPF                                             |
+| Microsoft Ireland Operations Ltd. (Clarity, production only) | Independent controller                              | recordings and heatmaps, without consent: the pages before the first question and the report with its words masked, never a question or an answer (below)                                                                                                                                                     | USA: DPF                                             |
 
 **What Stripe gets** (`server/checkout.ts`): the Checkout Session's metadata is `journey`
 (`libido_blueprint`), `paymentId`, `priceOption`, `listPriceCents`, `origin`, the GA4 client and
@@ -1233,12 +1233,16 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   sheet, checkout and the next-step cards. How the follow-up ended goes to PostHog only (since
   2026-12-22): `support` follows an answer about self-harm, abuse or feeling unsafe.
 - The question area carries `ph-no-capture`, so PostHog keeps its taps, the typed words, Mira's
-  words and the details out of autocapture and blanks them in recordings. Nothing else on these
-  pages is masked: PostHog records the consent screen, the short screens and the report (the free
-  part, and all of it once paid). On production Clarity records these screens and the answers
-  tapped, but no words of the person's: it never sends what is typed in a field, and the text boxes,
-  "You wrote" with their answer, and Mira's words after it carry `data-clarity-mask` (since
-  2026-12-22), as the main survey's boxes do (ROPA §4).
+  words and the details out of autocapture and blanks them in recordings. It does record the consent
+  screen, the short screens and the report (the free part, and all of it once paid).
+- Clarity (production only) stops at "I agree", before the first question, until the next full page
+  load (`stopClarity`, `shared/consent/browser.ts`, since 2026-12-23), so it gets no question, no
+  answer and no details. A mask alone wouldn't do: it hides words, not which answer is tapped. The
+  question card has one all the same (`data-clarity-mask`), because Microsoft doesn't document the
+  stop. The report is masked as a whole: Clarity gets its layout, the shape of its charts, taps,
+  scrolling and a tapped link's address, but none of its words. Checked on 2026-12-23 with Clarity's
+  own production script (0.8.78), its uploads caught on our side: no text of 13 questions or of five
+  whole reports was in them.
 - The report's address carries its token, so every PostHog event on a report page holds a working
   link, and on production so do Google Analytics' page path (`app/layout.tsx`) and Clarity's
   recordings (8.7).
@@ -1299,13 +1303,15 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
   isn't indexed; never sent to Stripe or Slack; at most 3 emails a day to one mailbox; a plain
   subject ("Your report is ready", "You asked us to remind you"). Residual: medium, and LB3.
-- **LB3, analytics see the report and a working link (HIGH; Eman, 19 Dec 2026: the link stays as the
-  main report's)**: PostHog records the report pages, and every event there carries the token; on
-  production Google Analytics' page path and Clarity carry it too, and Clarity records the report
-  and the answers tapped. Clarity runs without consent (owner decision 2026-08-10, §6), and
-  Microsoft is an independent controller in the USA. In place: `ph-no-capture` on the question area,
-  and the person's own words masked from Clarity. What would lower it: masking the report pages, or
-  keeping the token out of the page's address (8.7).
+- **LB3, analytics see the report and a working link (HIGH before, MEDIUM after; Eman, 19 Dec 2026:
+  the link stays as the main report's)**: PostHog records the report pages, and every event there
+  carries the token; on production Google Analytics' page path and Clarity carry it too. Clarity runs
+  without consent (owner decision 2026-08-10, §6), and Microsoft is an independent controller in the
+  USA. In place: `ph-no-capture` on the question area; since 2026-12-23 Clarity stops before the
+  first question and gets none of the report's words (8.3; the DPO's condition 1, 8.9). Residual:
+  whoever can open a recording can open the report by its link, and a masked chart's shape can still
+  tell something to a person who knows the report. What would lower it further: keeping the token out
+  of the page's address (8.7).
 - **LB4, the person's own words go to a language model (MEDIUM)**: the free-text answers can hold
   anything about a person's sex life, and they go to Anthropic in the USA during the survey. In
   place: self-harm words never reach the model; one answer at a time, with no name; a fixed prompt;
@@ -1362,7 +1368,7 @@ payment that failed. #payments and #ops never get a name, an email or a report l
    it. A person writes to us and staff run the erasure (1); the privacy policy says so (§5, §10),
    with Mark's yes (2026-12-23).
 3. **Retention**: the policy says "until you ask us to delete it" (8.6), with Mark's yes
-   (2026-12-23). Whether a fixed period is needed is for the DPO.
+   (2026-12-23). No fixed period at launch; the DPO sets one at the review (8.9, condition 6).
 4. **The research use (doesn't hold the launch; holds the first use)**: Mark keeps the consent screen
    to the report and wants research in the privacy policy only (2026-12-23). So it can't rest on
    consent. Anonymising Art. 9 data needs an Art. 9(2) ground of its own beside Art. 6 (EDPB
@@ -1374,15 +1380,15 @@ payment that failed. #payments and #ops never get a name, an email or a report l
    the smallest group a published number may describe. If the balancing fails, research needs an
    optional tick; the details screen has room for one and the consent screen stays as it is.
 5. **Purposes past the report**: the two free-text answers, Mira's follow-up on them and the closing
-   questions; the tick names the report only.
+   questions; the tick names the report only. **Before launch** the closing questions say what they
+   are for (8.9, condition 2); Sanjin has the wording.
 6. **Analytics**: the working report link stays in PostHog, Google Analytics and Clarity as the main
-   report's (Eman, 19 Dec 2026). The person's own words are masked from Clarity, and the follow-up's
-   outcome no longer goes to Google (both 2026-12-22). The policy names what PostHog and Clarity see
-   (Mark's yes, 2026-12-23). Still open: masking the report pages and the
-   licensed questions in Clarity (the main survey is left unmasked by the owner decision of
-   2026-08-10, §6).
+   report's (Eman, 19 Dec 2026). The follow-up's outcome no longer goes to Google (2026-12-22), and
+   Clarity gets no question, no answer and none of the report's words (2026-12-23, 8.3). The policy
+   names what PostHog and Clarity see (Mark's yes, 2026-12-23, given before Clarity's part shrank).
+   The main survey stays unmasked by the owner decision of 2026-08-10 (§6).
 7. **Anthropic**: its DPA lists no special categories, and the key is Mira's, on Eman's own
-   organization (§7.7, items 4 and 5; §7.9, point 1).
+   organization (§7.7, items 4 and 5; §7.9, point 1). The DPO's view: 8.9, condition 5.
 8. **Staff access (done 19 Dec 2026)**: the answers, details, requests and licensed wording
    (`LIBIDO_PRIVATE_TABLES`) are left out of the team export and refused by Jarvis's live-data tool;
    the payments stay in both.
@@ -1402,14 +1408,43 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 11. **Emails (done 19 Dec 2026)**: they skip an address that bounced hard or marked our mail as
     spam, as transactional mail does (`isUndeliverable`); an unsubscribe from marketing doesn't stop
     them.
-12. **The report link**: no expiry or revocation; deleting the response is the only way.
+12. **The report link**: no expiry or revocation; deleting the response is the only way. The DPO
+    accepts it (8.9, condition 7).
 13. **Medical device question**: the survey uses the PHQ-2 and GAD-2, and its intro says "This test
-    screens and describes."; §7.16's question applies here too.
+    screens and describes."; §7.16's question applies here too. **Before launch** "screens" goes
+    (8.9, condition 3); Mark has the wording.
 
 ### 8.8 Review
 
-Before launch, with the DPO's opinion (Art. 35(2)) on this section, and again when the survey, its
-recipients, the model or the consent wording change.
+By 2027-02-20, together with Mira's (7.11), and earlier when the survey, its recipients, the model or
+the consent wording change.
+
+### 8.9 DPO's opinion (Art. 35(2))
+
+Eman Čičkušić, data protection officer:
+
+- [ ] I agree with this assessment.
+- [x] I agree on these conditions:
+  1. LB3 is still high after the measures, so Art. 36(1) applies. Before launch, hide the report and
+     the answers tapped from Clarity's recordings, or consult the Berlin Commissioner.
+  2. The four closing questions are required, the report doesn't use them, and they don't say so.
+     Before launch they carry the same kind of note as the two free-text questions: not scored, not
+     in your report, and what we use them for.
+  3. The intro says "This test screens and describes." Before launch it says only that it describes:
+     software meant for screening can count as a medical device. Mira's self-checks already say they
+     aren't meant to screen (§7.16).
+  4. Research (8.7, item 4): no answer is used before I have signed why our interest substantially
+     outweighs the person's (§ 27(1) BDSG).
+  5. Anthropic's terms (8.7, item 7): my advice for Mira stands (7.10, condition 2), and so does the
+     controller's answer to it, until the review in 7.11.
+  6. Retention (8.7, item 3): no fixed period at launch; I set one at the review.
+  7. The report link without an end (8.7, item 12): accepted, as for the main report.
+- [ ] I disagree, because: …
+
+Date: 2026-12-23
+
+Where the conditions stand: 1 is met since 2026-12-23 (8.3; LB3). 2 and 3 wait for the wording, which
+Sanjin and Mark have since 2026-12-23, and hold the launch. 4 holds the first research use.
 
 ## 9. Sign-off
 

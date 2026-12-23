@@ -119,7 +119,7 @@ export the journal (`mira_journal_entry`), and deleting the account deletes it.
 
 Applied Psychometrics' own survey and paid report (`features/libido-blueprint`), off until
 `LIBIDO_BLUEPRINT_ENABLED` is `true`, and on staging only. [DPIA.md](DPIA.md) §8 has the
-description, the recipients, the risks and the open points to settle before launch;
+description, the recipients, the risks, the open points to settle before launch and the DPO's opinion;
 [LAWFUL_BASIS.md](LAWFUL_BASIS.md) A28 has the bases. What the row leaves out:
 
 - **Anthropic**, through Mira's key and the model `claude-sonnet-4-6`, gets two things. During the
@@ -134,14 +134,15 @@ description, the recipients, the risks and the open points to settle before laun
   survey. #payments gets the amount, the price picked and the campaign; #ops gets the payment
   problems. Those two never get a name, an email or a report link.
 - **Analytics** (activity 9): the events carry question ids, not answers, though one, for PostHog
-  only, says when an answer drew Mira's support words. PostHog leaves the question area out, and
-  Clarity what a person writes and Mira's reply; both record the report pages, and every event there
-  holds the report's address with its token; on production Google Analytics and Clarity get it too.
-  A first payment names the browser in PostHog by the buyer's Stripe email. An open decision
-  ([DPIA.md](DPIA.md) §8.7).
+  only, says when an answer drew Mira's support words. PostHog leaves the question area out and
+  records the report pages. Clarity stops before the first question and gets none of the report's
+  words (since 2026-12-23). Every event on a report page holds its address with the token; on
+  production Google Analytics and Clarity get it too, as for the main report (Eman, 2026-12-19;
+  [DPIA.md](DPIA.md) §8.3). A first payment names the browser in PostHog by the buyer's Stripe email.
 - **Data requests and retention**: the staff data-subject tool exports a person's surveys, and erases
   them on request (since 2026-12-19); payments stay for accounting, and the State of Desire line in
-  Slack is deleted by hand. Nothing limits yet how long the rows are kept ([DPIA.md](DPIA.md) §8.7).
+  Slack is deleted by hand. The rows have no fixed period at launch; the DPO sets one at the review
+  ([DPIA.md](DPIA.md) §8.9).
 
 ## 3. Processors / sub-processors
 
@@ -425,6 +426,7 @@ Detailed implementation lives in `docs/runbooks/SECURITY.md` and the residual-ri
 
 ## 7. Change log
 
+- 2026-12-23: activity 31, the Libido Blueprint: the DPO's opinion (DPIA §8.9), an agreement on conditions. The first is met: Microsoft Clarity stops before the survey's first question and gets none of the report's words, and the privacy policy says so (§7.4). Two wait for their wording and hold the launch: a note on the closing questions, and an intro that no longer says "screens".
 - 2026-12-23: activity 31, the Libido Blueprint, after Mark's answers of the day. The privacy policy has Mark's yes. The consent screen no longer mentions research (`libido-consent-2026-12-23`): it is in the policy only (§5, §5a), on Art. 6(1)(f) and Art. 9(2)(j) GDPR with § 27 BDSG, and no answer is used for it before the DPO has signed the balancing. The team looks for a therapist by hand, so a therapist request posts the reader's name and email in the private #expert-talks, and the data-subject tool names that post. DPIA R3.9 and §8, and LAWFUL_BASIS A28 updated.
 - 2026-12-22: the privacy policy describes activity 31, the Libido Blueprint (§3.7, §5, §5a, §6, §7.4, §7.7, §7.9, §9), from Mark's draft of 2026-12-17, and waits for Mark's yes. Research rests on explicit consent there, not on a legitimate interest alone. Clarity no longer records what a person writes in that survey or Mira's reply to it, and how her follow-up ended goes to PostHog only. DPIA §8 and LAWFUL_BASIS A28 updated.
 - 2026-12-22: activity 31, the Libido Blueprint: a State of Desire tick posts the person's email address in Slack's survey channel, so Mark can send the code by hand (his decision, 2026-12-21). The staff data-subject tool covers its tables (since 2026-12-19) and names that line to delete by hand. The report no longer asks what price a reader would pay for the Novelty and Play guide. A retake reminder a reader asks for now has its email, sent once on the day they chose (off with the other Libido emails). DPIA §8 (LB9) and LAWFUL_BASIS A28 updated.

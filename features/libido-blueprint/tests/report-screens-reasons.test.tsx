@@ -40,6 +40,16 @@ function draw(p: LibidoReportPayload, key: ScreenKey, reasonIndex?: number) {
 const drawReason = (p: LibidoReportPayload, k: number) => draw(p, `reason_${k + 1}`, k);
 
 const h1 = () => screen.getAllByRole("heading", { level: 1 });
+/** The level a screen reader hears under a meter's label: as text, never in an attribute, which
+ *  Clarity's mask would let through (DPIA §8.9). */
+const level = (label: string) => {
+  const card = screen.getAllByText(label)[0]!.closest("div")!;
+  expect(card.innerHTML).not.toMatch(/aria-value/);
+  return within(card)
+    .getAllByText(/^(Low|Medium|High|lo|mid|hi)$/)
+    .filter((el) => !el.closest("[aria-hidden]"))
+    .map((el) => el.textContent);
+};
 
 describe("a reason page", () => {
   it("Mia, reason 1 (D1): every slot in its place, the meter at High, the three headings", () => {
@@ -48,8 +58,7 @@ describe("a reason page", () => {
     expect(h1().map((h) => h.textContent)).toEqual([p.report.reason_pages[0]!.name]);
     for (const slot of ["WH", "WI", "WHY", "R1", "R2", "NUDGE", "HR", "PROD"])
       expect(screen.getByText(`C09-D1-${slot}`)).toBeInTheDocument();
-    const meter = screen.getByRole("meter", { name: "C09-D1-MTR" });
-    expect(meter).toHaveAttribute("aria-valuetext", "High");
+    expect(level("C09-D1-MTR")).toEqual(["High"]);
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "What it is",
       "Why it happens",
@@ -123,10 +132,7 @@ describe("a reason page", () => {
     const { go } = drawReason(p, 0);
     expect(screen.getByText("R 1/3")).toBeInTheDocument();
     expect(screen.getByText("AI-PARAGRAPH")).toBeInTheDocument();
-    expect(screen.getByRole("meter", { name: "C09-D1-MTR" })).toHaveAttribute(
-      "aria-valuetext",
-      "hi"
-    );
+    expect(level("C09-D1-MTR")).toEqual(["hi"]);
     for (const w of ["lo", "mid", "hi"]) expect(screen.getByText(w)).toBeInTheDocument();
     // The guide's name stands on its own (set in Lora italic), inside its line.
     expect(screen.getByText(guide).tagName).toBe("SPAN");
@@ -146,7 +152,7 @@ describe("a reason page", () => {
     expect(h1()).toHaveLength(1);
     expect(screen.getByText("R 4/4")).toBeInTheDocument();
     expect(screen.getByText("C09-D10-PROD")).toBeInTheDocument();
-    expect(screen.getByRole("meter", { name: "C09-D10-MTR" })).toBeInTheDocument();
+    expect(level("C09-D10-MTR")).toHaveLength(1);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -163,16 +169,10 @@ describe("a reason page", () => {
     drawReason(p, 1);
     expect(h1()[0]).toHaveTextContent(p.report.reason_pages[1]!.name);
     expect(screen.getByText("C09-D8-WH:men")).toBeInTheDocument();
-    expect(screen.getByRole("meter", { name: "C09-D8-MTR:men" })).toHaveAttribute(
-      "aria-valuetext",
-      "High"
-    );
+    expect(level("C09-D8-MTR:men")).toEqual(["High"]);
     cleanup();
     drawReason(p, 2);
-    expect(screen.getByRole("meter", { name: "C09-D7-MTR:men" })).toHaveAttribute(
-      "aria-valuetext",
-      "Medium"
-    );
+    expect(level("C09-D7-MTR:men")).toEqual(["Medium"]);
     expect(screen.getByRole("img", { name: "C09-D7-DIAG:men" })).toBeInTheDocument();
   });
 
@@ -181,7 +181,7 @@ describe("a reason page", () => {
     drawReason(p, 0);
     expect(h1()).toHaveLength(1);
     expect(screen.queryByText(/^R /)).not.toBeInTheDocument();
-    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    expect(screen.queryByText("Medium")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Why it matters" })).toBeInTheDocument();
     expect(screen.getByText("C09-D0-WH")).toBeInTheDocument();
   });

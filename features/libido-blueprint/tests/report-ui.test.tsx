@@ -118,6 +118,11 @@ describe("the stories", () => {
     expect(footer.getByText("What turns you off")).toBeInTheDocument();
   });
 
+  it("Clarity records none of its words: the whole report is masked (DPIA §8.9)", () => {
+    render(<LibidoReportStories payload={testPayload("Mia", true)} />);
+    expect(screen.getByRole("main")).toHaveAttribute("data-clarity-mask", "true");
+  });
+
   it("goes back one story from the bar; the cover has nothing before it, the last story closes to it", async () => {
     const user = userEvent.setup();
     render(<LibidoReportStories payload={testPayload("Mia")} />);
