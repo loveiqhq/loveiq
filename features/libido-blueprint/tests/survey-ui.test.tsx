@@ -267,7 +267,7 @@ describe("Libido Blueprint screens", () => {
     expect(screen.getByText("Why we ask this")).toBeInTheDocument();
   });
 
-  it("Clarity stops before the first question, and the card is masked if it can't (DPIA §8.9)", async () => {
+  it("Clarity stops before the first question, with a mask behind it, and PostHog blocks the question (DPIA §8.3)", async () => {
     const calls: unknown[] = [];
     vi.stubGlobal("clarity", (call: string) => {
       calls.push([call, screen.queryAllByRole("radio").length]);
@@ -289,6 +289,9 @@ describe("Libido Blueprint screens", () => {
     expect(shown).toHaveLength(4);
     for (const el of shown) expect(el.closest('[data-clarity-mask="true"]')).not.toBeNull();
     expect(calls).toEqual([["stop", 0]]);
+    // PostHog's recordings leave out every copy of the question, the screen reader's line included.
+    for (const el of screen.getAllByText(/How do you describe your gender\?/))
+      expect(el.closest(".ph-no-capture")).not.toBeNull();
   });
 
   it("an answer Mira meets with support words shows them, and only PostHog hears of it", async () => {

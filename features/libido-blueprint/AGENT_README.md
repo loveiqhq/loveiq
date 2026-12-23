@@ -69,8 +69,9 @@ before building on any core file.
   Mark's yes since 23 Dec 2026): it must be live first, and `tests/privacy-policy.test.ts` holds it to the code.
 - Clarity gets no question, answer or word of the report (DPIA §8.3, §8.9): `stopClarity()` at "I
   agree", with a mask on the question card behind it, and `data-clarity-mask` on the whole report. The
-  mask empties text, not every attribute: keep a result out of `aria-valuetext` and the like. How Mira's
-  follow-up ended goes to PostHog only (`track`'s third argument).
+  mask empties text, not every attribute: keep a result out of `aria-valuetext` and the like. PostHog
+  records the report, but every copy of a question sits in `ph-no-capture`, the `sr-only` one too. How
+  Mira's follow-up ended goes to PostHog only (`track`'s third argument).
 - Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
   Confidence card, straight to the guide's checkout (its own hook, `useGuideCheckout`, source
   `libido-report`); M2 Novelty & Play is "Coming soon" with a notify me, no price asked; M3 each

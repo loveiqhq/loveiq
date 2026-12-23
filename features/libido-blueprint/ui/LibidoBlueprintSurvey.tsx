@@ -705,7 +705,8 @@ export default function LibidoBlueprintSurvey({
             data-clarity-mask="true"
             className="relative flex flex-1 flex-col bg-white sm:rounded-[22px] sm:border sm:border-[rgba(22,16,33,0.09)]"
           >
-            <p className="sr-only" aria-live="polite">
+            {/* PostHog leaves this copy of the question out too: END.7's names the END.6 answer. */}
+            <p className="ph-no-capture sr-only" aria-live="polite">
               {item ? `Question ${done + 1} of ${total}: ${spoken}` : label}
             </p>
             <div className="px-[18.4px] pt-3 sm:px-[35px] sm:pt-[22px]">
