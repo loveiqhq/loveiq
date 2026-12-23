@@ -375,16 +375,23 @@ export function giftEmail({
   return { subject, html, text };
 }
 
-/** I4, a day after I3, to a gifted reader who hasn't opened their report since. */
+export interface GiftUnopenedParams extends ReaderEmailParams {
+  /** The gift went the calendar day before: only then does it say "Yesterday". */
+  openedYesterday?: boolean;
+}
+
+/** I4, a day after I3 (at most two), to a gifted reader who hasn't opened their report since. */
 export function giftUnopenedEmail({
   firstName,
   reportUrl,
   siteUrl,
   unsubscribeUrl,
-}: ReaderEmailParams): KitEmail {
+  openedYesterday = false,
+}: GiftUnopenedParams): KitEmail {
   const name = greetingName(firstName);
   const subject = "Your Core Archetype is still unopened";
-  const previewText = "We unlocked it for you yesterday. It’s one tap away.";
+  const previewText = `We unlocked it for you${openedYesterday ? " yesterday" : ""}. It’s one tap away.`;
+  const we = openedYesterday ? "Yesterday we" : "We";
   const html = shell({
     siteUrl,
     title: subject,
@@ -394,7 +401,7 @@ export function giftUnopenedEmail({
     rows: [
       heading("Your Core Archetype is still waiting."),
       paragraphs([
-        `${e(hiLine(name))}<br>Yesterday we opened your Initial Report for you, for free. It looks like you haven’t read it yet.`,
+        `${e(hiLine(name))}<br>${we} opened your Initial Report for you, for free. It looks like you haven’t read it yet.`,
       ]),
       archetypeCard(siteUrl),
       button({ href: reportUrl, label: "Read my Core Archetype" }),
@@ -405,7 +412,7 @@ export function giftUnopenedEmail({
   const text = joinText([
     "Your Core Archetype is still waiting.",
     hiLine(name),
-    "Yesterday we opened your Initial Report for you, for free. It looks like you haven't read it yet.",
+    `${we} opened your Initial Report for you, for free. It looks like you haven't read it yet.`,
     ["Read my Core Archetype:", reportUrl],
     textSteps(GIFT_STEPS),
     textFooter(FINISHED_REASON, unsubscribeUrl),

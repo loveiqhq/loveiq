@@ -65,11 +65,11 @@
 
 ## Landing Page
 
-> The landing page is a 50/50 A/B (round 4, `shared/experiments/landingVariant.ts`): the
-> white design at `features/landing/ui/white/` with the presenter video in the hero (arm A,
-> `video`) against Marcus's pain-point page at `features/landing/ui/painpoint/`: since the
-> 2026-11-24 sync its version C (`pain_point_c`: Q10003, the privacy line under the film), with B (`pain_point`)
-> paused. Round 3's question-card page (`white_card`) still renders for
+> Every visitor gets Marcus's new pain-point page at `features/landing/ui/painpoint/`
+> (`pain_point_c`: Q10003, the privacy line under the film), the winner of round 4's 50/50 test
+> (`shared/experiments/landingVariant.ts`, ended `LANDING_TEST_LAST_DAY`) against the white
+> design at `features/landing/ui/white/` with the presenter video in the hero (`video`, still
+> rendered for `?variant=video`); B (`pain_point`) was paused on 2026-11-26. Round 3's question-card page (`white_card`) still renders for
 > `?variant=white_card`. `features/landing/ui/white-v1/` is the white landing from before the
 > 2026-08-10 rebuild, round 2's retired arm (round 1, white-vs-dark, concluded
 > 2026-06-19 and the dark sections were deleted). `S06Archetypes.tsx`
@@ -298,6 +298,7 @@
 | Structured logging     | `shared/observability/logger.ts`                                                    |
 | Circuit breaker        | `shared/http/circuit-breaker.ts`                                                    |
 | Fetch with timeout     | `shared/http/fetch-with-timeout.ts`                                                 |
+| reCAPTCHA check        | `shared/http/recaptcha.ts`                                                          |
 | UTM parameter handling | `shared/url/utm.ts`                                                                 |
 | Nonce provider (CSP)   | `shared/ui/NonceProvider.tsx`                                                       |
 | Hydration marker       | `shared/ui/HydrationMarker.tsx`                                                     |

@@ -56,6 +56,13 @@
  * earlier round's, and still rendered for `?variant=pain_point`. The experiment id stays
  * the same, as A does. C's readouts start at LANDING_TEST_START_DAY.
  *
+ * ROUND 4 ENDED (called on 2026-12-21 for C, the new pain-point page): over 27 Nov to 19 Dec,
+ * 6.2% of its visits finished the survey against the video page's 5.3% (+15%, 76% confidence:
+ * ahead, not proven; the #all-loveiq readout of 20 Dec 2026). From the release that followed,
+ * every visitor gets `"pain_point_c"`, crawlers included, and nobody is dealt `"video"` any
+ * more. `"video"` stays valid for stored rows and still renders for `?variant=video`. The
+ * test's days are LANDING_TEST_START_DAY to LANDING_TEST_LAST_DAY.
+ *
  * The variant flows through the funnel for attribution:
  *   - `LandingPageTracker` sets it as a GA4 user property and PostHog
  *     super-property, and fires `experiment_exposure` for LANDING_VARIANT_EXPERIMENT.
@@ -126,7 +133,7 @@ export const LANDING_PAIN_POINT_START_DAY = "2026-11-18";
 export const LANDING_PAIN_POINT_LAST_DAY = "2026-11-25";
 
 /**
- * The first whole (Berlin) reporting day of the CURRENT landing comparison, where its
+ * The first whole (Berlin) reporting day of the last landing comparison (#12), where its
  * readouts start: version C (the pain-point page asking Q10003) against the
  * video page. A against B kept its own days (LANDING_PAIN_POINT_START_DAY to
  * LANDING_PAIN_POINT_LAST_DAY); round 3's restart is LANDING_HERO_RESTART_DAY.
@@ -144,6 +151,16 @@ export const LANDING_TEST_START_DAY = "2026-11-27";
  * few hours late loses a few hours of readers, a cut too early would count B's.
  */
 export const LANDING_TEST_START_AT = "2026-11-26T23:00:00Z";
+
+/**
+ * The test's last whole (Berlin) day, registry #12's end. On 2026-12-21 the new pain-point page
+ * was kept (ahead, not proven), and every visitor gets it from the release that follows, which
+ * reaches production on 22 Dec at the earliest: 21 Dec was still a whole day of the split. The
+ * release day is part split, part everyone on C, so it is in no readout, as B's last day was
+ * not. If the release goes live after 22 Dec, this may move up to the day before it, never onto
+ * the day it went live.
+ */
+export const LANDING_TEST_LAST_DAY = "2026-12-21";
 
 /**
  * Sticky assignment cookie. `__Host-` prefix in production (requires Secure +
@@ -173,21 +190,15 @@ export function isLandingVariant(value: string | null | undefined): value is Lan
 }
 
 /**
- * The two arms currently in the test, in reading order (A, then C). `pain_point` (B, paused
- * on 2026-11-26), `control`, `white`, `white_prev`, `white_card` and `white_video` are
- * history: valid on stored rows and for `?variant=`, never assigned.
+ * The two arms of the last test (#12), in reading order (A, then C). It ended on
+ * LANDING_TEST_LAST_DAY: since then every visitor is dealt `pain_point_c` (proxy.ts), and
+ * `video` is history like `pain_point` (B, paused on 2026-11-26), `control`, `white`,
+ * `white_prev`, `white_card` and `white_video`: valid on stored rows and for `?variant=`.
  */
 export const LANDING_VARIANT_ARMS = [
   "video",
   "pain_point_c",
 ] as const satisfies readonly LandingVariant[];
-
-export type LiveLandingArm = (typeof LANDING_VARIANT_ARMS)[number];
-
-/** True only for an arm the current test assigns — not for a valid but retired value. */
-export function isLiveLandingArm(value: string | null | undefined): value is LiveLandingArm {
-  return value === "video" || value === "pain_point_c";
-}
 
 /**
  * Normalize any raw value to a variant. Defaults to `"white"`: it renders the question-card

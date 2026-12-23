@@ -83,6 +83,14 @@ describe("glossary data integrity", () => {
     expect(unresolved).toEqual([]);
   });
 
+  // Term names are Title Case with the small words in lowercase ("Trust and Safety Insecurity").
+  // Related-term lists repeat the names, and the page shows them as link labels.
+  it("writes the small words in term names in lowercase", () => {
+    const smallWord = / (And|Or|Of|The|Vs|In|For|To|With|On|At)(?= )/;
+    const names = glossaryTerms.flatMap((t) => [t.term, ...t.relatedTerms]);
+    expect([...new Set(names.filter((name) => smallWord.test(name)))]).toEqual([]);
+  });
+
   it("keeps at least two related terms per page, without repeats or self-links", () => {
     const problems = glossaryTerms.flatMap((t) => {
       const names = t.relatedTerms.map((n) => n.toLowerCase());
@@ -91,6 +99,37 @@ describe("glossary data integrity", () => {
       if (new Set(names).size !== names.length) issues.push(`${t.slug}: repeated related term`);
       if (names.includes(t.term.toLowerCase())) issues.push(`${t.slug}: lists itself`);
       return issues;
+    });
+    expect(problems).toEqual([]);
+  });
+
+  // In the GEO run of 17 Dec 2026 the pages ChatGPT linked name their questionnaire, its
+  // authors and the studies. These nine explain the same ideas and named none of them.
+  it("lists its sources on the pages about turn-ons, turn-offs and desire", () => {
+    const pages = [
+      "dual-control-model-of-sexual-response",
+      "sexual-excitation-system-ses",
+      "sexual-inhibition-system-sis",
+      "arousal-accelerator",
+      "arousal-brake",
+      "responsive-desire",
+      "spontaneous-desire",
+      "desire-discrepancy",
+      "libido",
+    ];
+    const bySlug = new Map(glossaryTerms.map((t) => [t.slug, t]));
+    expect(pages.filter((slug) => !bySlug.get(slug)?.sources?.length)).toEqual([]);
+  });
+
+  it("names a study's year only when the reader can open that study", () => {
+    const problems = glossaryTerms.flatMap((t) => {
+      const sources = t.sources ?? [];
+      const text = [t.definition, t.extendedNotes, ...t.examples, ...t.reality].join(" ");
+      const years = text.match(/\b(19|20)\d{2}\b/g) ?? [];
+      return [
+        ...years.filter((year) => !sources.some((s) => String(s.year) === year)),
+        ...sources.filter((s) => !s.url.startsWith("https://")).map((s) => s.title),
+      ].map((what) => `${t.slug}: ${what}`);
     });
     expect(problems).toEqual([]);
   });
@@ -161,5 +200,257 @@ describe("glossary data integrity", () => {
       )
       .map(({ slug, updated }) => `${slug}: ${updated}`);
     expect(badDays).toEqual([]);
+  });
+});
+
+// "Common Misunderstandings" pairs each myth with a "Reality" line. The lines that came with the
+// glossary sheet in February 2026 were made from templates: the definition pasted in (often cut
+// off mid-sentence), the myth repeated back, or one filler sentence with only the term's name
+// swapped ("…, and context still matters"). On 20 Dec 2026 that was 1,031 of the 1,076 lines.
+// These checks keep every answer written for its own myth and its own page.
+describe("glossary myths and realities", () => {
+  const words = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/’/g, "'")
+      .match(/[a-z0-9']+/g) ?? [];
+  const runs = (list: readonly string[], size: number) =>
+    Array.from({ length: Math.max(0, list.length - size + 1) }, (_, at) =>
+      list.slice(at, at + size).join(" ")
+    );
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // The term's name, and the name without its brackets ("Autonomic Nervous System (ANS)").
+  const withoutName = (text: string, term: string) =>
+    [term, term.replace(/\s*\(.*?\)\s*/g, " ").trim()]
+      .sort((a, b) => b.length - a.length)
+      .reduce((out, name) => out.replace(new RegExp(escape(name), "gi"), " TERM "), text);
+  const pairs = glossaryTerms.flatMap(({ slug, term, definition, misinterpretations, reality }) =>
+    reality.map((answer, at) => ({ slug, term, definition, myth: misinterpretations[at], answer }))
+  );
+
+  it("pairs every myth with exactly one reality", () => {
+    const uneven = glossaryTerms
+      .filter(({ misinterpretations, reality }) => misinterpretations.length !== reality.length)
+      .map(({ slug }) => slug);
+    expect(uneven).toEqual([]);
+  });
+
+  it("answers a myth in its own words, never with the definition pasted in", () => {
+    const pasted = pairs
+      .filter(({ definition, answer }) => {
+        const fromDefinition = new Set(runs(words(definition), 7));
+        return runs(words(answer), 7).some((run) => fromDefinition.has(run));
+      })
+      .map(({ slug, answer }) => `${slug}: ${answer}`);
+    expect(pasted).toEqual([]);
+  });
+
+  it("never answers a myth by repeating it back", () => {
+    const echoed = pairs
+      .filter(({ myth, answer }) => {
+        const fromMyth = new Set(runs(words(myth), 5));
+        return runs(words(answer), 5).some((run) => fromMyth.has(run));
+      })
+      .map(({ slug, answer }) => `${slug}: ${answer}`);
+    expect(echoed).toEqual([]);
+  });
+
+  it("writes each answer for its own page, not one sentence with the name swapped", () => {
+    const pagesByRun = new Map<string, Set<string>>();
+    for (const { slug, term, answer } of pairs) {
+      for (const run of new Set(runs(words(withoutName(answer, term)), 6))) {
+        pagesByRun.set(run, (pagesByRun.get(run) ?? new Set()).add(slug));
+      }
+    }
+    const shared = pairs
+      .filter(({ term, answer }) =>
+        runs(words(withoutName(answer, term)), 6).some(
+          (run) => (pagesByRun.get(run)?.size ?? 0) >= 3
+        )
+      )
+      .map(({ slug, answer }) => `${slug}: ${answer}`);
+    expect(shared).toEqual([]);
+  });
+
+  it("keeps the templates' stock phrases out", () => {
+    // Each filled hundreds of lines in February 2026 with only the name or the myth changed.
+    const stock = [
+      "more accurately,",
+      "doesn't follow from that",
+      "is a misunderstanding",
+      "it doesn't imply that",
+      "context still matters",
+      "with context and timing",
+      "all-the-time rule",
+      "won't look the same every time",
+      "conditions like safety and stress",
+      "when those are respected",
+      "safety stays the priority",
+      "is secondary to that",
+      "claims don't hold up",
+      "is in the picture",
+      "clear boundaries still apply",
+      "limits should be respected",
+      "guarantee outcomes like that",
+      "doesn't prove that result",
+      "can influence experiences, but",
+    ];
+    const stale = pairs
+      .filter(({ answer }) => {
+        const text = answer.toLowerCase().replace(/’/g, "'");
+        return stock.some((phrase) => text.includes(phrase));
+      })
+      .map(({ slug, answer }) => `${slug}: ${answer}`);
+    expect(stale).toEqual([]);
+  });
+
+  // The page prints each myth after "Myth:" and each example on its own card, like list items,
+  // so all of them read the same way.
+  const listItems = glossaryTerms.flatMap(({ slug, misinterpretations, examples }) =>
+    [...misinterpretations, ...examples].map((text) => ({ slug, text }))
+  );
+
+  it("starts every myth and example with a capital letter", () => {
+    const lower = listItems.filter(({ text }) => /^[a-z]/.test(text));
+    expect(lower.map(({ slug, text }) => `${slug}: ${text}`)).toEqual([]);
+  });
+
+  it("ends no myth or example with a full stop", () => {
+    const stopped = listItems.filter(({ text }) => /\.["”’']?$/.test(text.trim()));
+    expect(stopped.map(({ slug, text }) => `${slug}: ${text}`)).toEqual([]);
+  });
+
+  it("uses curly quotes and apostrophes in every myth, answer and example", () => {
+    const straight = glossaryTerms.flatMap(({ slug, misinterpretations, reality, examples }) =>
+      [...misinterpretations, ...reality, ...examples]
+        .filter((text) => /["']/.test(text))
+        .map((text) => `${slug}: ${text}`)
+    );
+    expect(straight).toEqual([]);
+  });
+
+  // The sheet pasted the same few myths onto unrelated pages ("It can’t change" on 12 of them).
+  it("keeps each myth to two pages at most", () => {
+    const pagesByMyth = new Map<string, string[]>();
+    for (const { slug, misinterpretations } of glossaryTerms) {
+      for (const myth of misinterpretations) {
+        const key = myth.toLowerCase();
+        pagesByMyth.set(key, [...(pagesByMyth.get(key) ?? []), slug]);
+      }
+    }
+    const copied = [...pagesByMyth]
+      .filter(([, slugs]) => slugs.length > 2)
+      .map(([myth, slugs]) => `${myth}: ${slugs.join(", ")}`);
+    expect(copied).toEqual([]);
+  });
+
+  it("ends every answer as a whole sentence", () => {
+    const cutOff = pairs
+      .filter(
+        ({ answer }) =>
+          !/[.!?]["”’)]?$/.test(answer.trim()) ||
+          /\b(such as|for|and|or|the|of|to|with|in|a|an)[.!?]$/i.test(answer.trim())
+      )
+      .map(({ slug, answer }) => `${slug}: ${answer}`);
+    expect(cutOff).toEqual([]);
+  });
+});
+
+// The notes paragraph under each definition came with the same sheet. On 20 Dec 2026, 142 pages
+// carried sentences meant for our report writers ("Reports should…"), product framing ("Within a
+// relationship assessment platform, … is inferred from…") or one sentence repeated across dozens
+// of pages ("The concept helps explain compatibility dynamics by…").
+describe("glossary notes", () => {
+  const words = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/’/g, "'")
+      .match(/[a-z0-9']+/g) ?? [];
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const withoutName = (text: string, term: string) =>
+    [term, term.replace(/\s*\(.*?\)\s*/g, " ").trim()]
+      .sort((a, b) => b.length - a.length)
+      .reduce((out, name) => out.replace(new RegExp(escape(name), "gi"), " TERM "), text);
+
+  it("keeps text written for our team off the page", () => {
+    const forTheTeam =
+      /(?<!self-)(?<!you )(?<!your )(?<!people )(?<!they )(?<!we )\b(reports?|reporting)\b|assessment platform|\bgeo\b|geo-|\bseo\b|\bllms?\b|copywriting|should be framed|compatibility dynamics/i;
+    const leaks = glossaryTerms
+      .filter(({ extendedNotes }) => forTheTeam.test(extendedNotes))
+      .map(({ slug, extendedNotes }) => `${slug}: …${extendedNotes.match(forTheTeam)?.[0]}…`);
+    expect(leaks).toEqual([]);
+  });
+
+  // The sheet's filler sentences, some broken ("It often improves when responsiveness, conflict
+  // repair, and daily habits.") and some on pages they don't fit (a privacy term "changes how it
+  // feels"). On 20 Dec 2026 they were on 46 pages.
+  it("keeps the sheet's template sentences out of the notes", () => {
+    const stock = [
+      "changes how it feels",
+      "it often improves when",
+      "it tends to shift with",
+      "relationship insights",
+      "supports understanding relationship patterns",
+      "tailor recommendations",
+      "medically neutral language",
+      "consent-relevant",
+    ];
+    const templated = glossaryTerms.flatMap(({ slug, extendedNotes }) => {
+      const notes = extendedNotes.toLowerCase().replace(/’/g, "'");
+      return stock.filter((phrase) => notes.includes(phrase)).map((phrase) => `${slug}: ${phrase}`);
+    });
+    expect(templated).toEqual([]);
+  });
+
+  it("writes each page's notes for that page, not one paragraph with the name swapped", () => {
+    const runsOf = ({ term, extendedNotes }: (typeof glossaryTerms)[number]) => {
+      const list = words(withoutName(extendedNotes, term));
+      return new Set(
+        list.slice(0, Math.max(0, list.length - 6)).map((_, at) => list.slice(at, at + 7).join(" "))
+      );
+    };
+    const pagesByRun = new Map<string, Set<string>>();
+    for (const term of glossaryTerms) {
+      for (const run of runsOf(term))
+        pagesByRun.set(run, (pagesByRun.get(run) ?? new Set()).add(term.slug));
+    }
+    const templated = glossaryTerms
+      .filter((term) => [...runsOf(term)].some((run) => (pagesByRun.get(run)?.size ?? 0) >= 6))
+      .map(({ slug }) => slug);
+    expect(templated).toEqual([]);
+  });
+});
+
+describe("glossary examples", () => {
+  // On 20 Dec 2026, 61 pages had an example about our product ("A relationship report highlights…").
+  it("shows moments from life, not our product", () => {
+    const product = /relationship report|^(a|an) (report|assessment)\b|\ba user\b/i;
+    const fromProduct = glossaryTerms.flatMap(({ slug, examples }) =>
+      examples.filter((example) => product.test(example)).map((example) => `${slug}: ${example}`)
+    );
+    expect(fromProduct).toEqual([]);
+  });
+});
+
+describe("glossary punctuation", () => {
+  // House style: a full stop, comma, colon or brackets where a long dash would go. Every field
+  // counts, names too: a related term's name is a link label on the pages that list it.
+  it("writes no long dashes anywhere on a term's page", () => {
+    const dashed = glossaryTerms
+      .filter((term) => /[—–]/.test(JSON.stringify(term)))
+      .map(({ slug }) => slug);
+    expect(dashed).toEqual([]);
+  });
+
+  // The page's own words, such as its closing line, appear on every term page. Comments don't.
+  it("writes no long dashes in the term page's own words", () => {
+    const source = readFileSync(
+      path.join(process.cwd(), "features/glossary/ui/GlossaryTermPage.tsx"),
+      "utf8"
+    )
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    expect(source.match(/^.*[—–].*$/gm) ?? []).toEqual([]);
   });
 });

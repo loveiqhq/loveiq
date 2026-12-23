@@ -275,18 +275,22 @@ describe("the corporate website's traffic and searches", () => {
     expect(day?.body).toContain("recruiting brand of Applied Psychometrics");
     expect(day?.body).toContain("not LoveIQ");
     expect(day?.body).toContain("Sessions: 4 · Users: 3");
-    expect(day?.body).toContain("Leads (clicks on an email link to hr@novutalent.com): 2");
+    expect(day?.body).toContain(
+      "Leads (briefs sent from the form, and clicks on an email link to hr@novutalent.com): 2"
+    );
     expect(day?.body).toContain("accepted analytics cookies");
     // No lead that day is a zero, not a missing line.
     expect(byId("novutalent.com/ga4-day:2026-11-10")?.body).toContain(
-      "Leads (clicks on an email link to hr@novutalent.com): 0"
+      "Leads (briefs sent from the form, and clicks on an email link to hr@novutalent.com): 0"
     );
     expect(byId("novutalent.com/ga4-week:2026-W46")?.body).toContain(
-      "Leads (clicks on an email link to hr@novutalent.com): 2"
+      "Leads (briefs sent from the form, and clicks on an email link to hr@novutalent.com): 2"
     );
     const month = byId("novutalent.com/ga4-month:2026-11");
     expect(month?.body).toContain("Most-viewed pages: / 10 views, /privacy 1 view");
-    expect(month?.body).toContain("Leads (clicks on an email link to hr@novutalent.com): 2");
+    expect(month?.body).toContain(
+      "Leads (briefs sent from the form, and clicks on an email link to hr@novutalent.com): 2"
+    );
     const search = byId("novutalent.com/gsc-day:2026-11-11");
     expect(search?.title).toBe("novutalent.com Google searches — Wednesday 11 November 2026");
     expect(search?.body).toContain("Impressions: 4");

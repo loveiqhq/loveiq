@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -757,7 +759,7 @@ describe("Choose your price, today's picker", () => {
     expect(sticky().textContent).toContain("Unlock for €4.50 now");
     fireEvent.change(amount(), { target: { value: "0.30" } });
     expect(cta().textContent).toContain("Enter your amount");
-    expect(pageText()).toContain("Your own amount can be from €0.50 to €100.");
+    expect(pageText()).toContain("Your own amount can be €0, or from €0.50 to €100.");
     expect(amount()).toHaveAttribute("aria-invalid", "true");
     fireEvent.change(amount(), { target: { value: "699" } });
     expect(cta().textContent).toContain("Enter your amount");
@@ -765,7 +767,7 @@ describe("Choose your price, today's picker", () => {
     fireEvent.change(amount(), { target: { value: "0,00" } });
     expect(cta().textContent).toContain("Get my result for free");
     expect(sticky().textContent).toContain("Get my result for free");
-    expect(pageText()).not.toContain("Your own amount can be from");
+    expect(pageText()).not.toContain("Your own amount can be");
     expect(amount()).not.toHaveAttribute("aria-invalid");
   });
 
@@ -787,9 +789,11 @@ describe("Choose your price, today's picker", () => {
 
   // Marcus, 9 Dec 2026 (boards "copy 3" and "copy 4": "many users don't seem to get they can
   // unlock for 0€"): the own amount is a fourth price tile. Its field is a box that reads
-  // "€ 0.00" above its words, "Or set your own", with the tiles' round mark; while the tile is
-  // free and empty a caret blinks in the box, to say it takes an amount.
-  it("draws the own amount as a fourth price tile: its field over its words, the round mark, a caret while free and empty", () => {
+  // "€ –.––" (dashes since Fatih's hotfix of 19 Dec, "€ 0.00" before) above its words, "Or set
+  // your own", with the tiles' round mark; while the box is empty a caret blinks in it, to say it
+  // takes an amount: picked or not since Marcus's ask of 21 Dec 2026, when a recording showed it
+  // go as the tile was picked, so nothing said to type.
+  it("draws the own amount as a fourth price tile: its field over its words, the round mark, a caret while empty", () => {
     renderChoose();
     const tile = card().querySelector<HTMLElement>('[data-option="custom"]')!;
     const field = tile.querySelector<HTMLElement>(".iug-choose__field")!;
@@ -797,24 +801,40 @@ describe("Choose your price, today's picker", () => {
     // The field comes first in the page, as on the screen.
     expect(field.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(field.textContent).toBe("€");
-    expect(amount().placeholder).toBe("0.00");
+    expect(amount().placeholder).toBe("–.––");
     expect(words.textContent).toBe("Or set your own");
     const mark = tile.querySelector<HTMLElement>(".iug-choose__mark")!;
     expect(mark).toHaveAttribute("aria-hidden", "true");
     expect(mark.querySelector("svg")).toBeNull();
     expect(tile.querySelector(".iug-choose__caret")).toHaveAttribute("aria-hidden", "true");
 
+    // Picked and still empty: the caret stays, and the browser's own caret is hidden behind it, so
+    // one caret blinks, where the typing goes.
     fireEvent.focus(amount());
     expect(tile).toHaveClass("is-checked");
     expect(mark.querySelector("svg")).not.toBeNull();
+    expect(tile.querySelector(".iug-choose__caret")).toHaveAttribute("aria-hidden", "true");
+    const css = readFileSync(
+      join(process.cwd(), "features/report/ui/gate/gate-choose-price.css"),
+      "utf8"
+    );
+    const at = css.indexOf(".iug-choose__caret + .iug-choose__input {");
+    expect(at).toBeGreaterThan(-1);
+    expect(css.slice(at, css.indexOf("}", at))).toContain("caret-color: transparent;");
+
+    // The first key takes it away: the browser's caret goes on after the amount.
+    fireEvent.change(amount(), { target: { value: "5" } });
     expect(tile.querySelector(".iug-choose__caret")).toBeNull();
 
     // Free again with an amount typed: the amount shows, and no caret stands in front of it.
-    fireEvent.change(amount(), { target: { value: "5" } });
     pick(/€6\.99/);
     expect(tile).not.toHaveClass("is-checked");
     expect(amount().value).toBe("5");
     expect(tile.querySelector(".iug-choose__caret")).toBeNull();
+
+    // Emptied again, the box asks for an amount again.
+    fireEvent.change(amount(), { target: { value: "" } });
+    expect(tile.querySelector(".iug-choose__caret")).not.toBeNull();
   });
 
   // A price tile takes a tap anywhere on it; the own amount's, drawn as one, does too: its ring
@@ -833,6 +853,51 @@ describe("Choose your price, today's picker", () => {
     expect(document.activeElement).toBe(amount());
     expect(own).toBeChecked();
   });
+
+  // Fatih's hotfix, 19 Dec 2026 (board "copy 2" in Claude Design's "Paygate journey"): on both
+  // halves a line under the tiles, over the button, says EUR 0 is a valid price, and the own
+  // amount's field reads dashes.
+  it.each(["choose_199", "choose_399"] as const)(
+    "says under the tiles that €0 is a valid price, the own amount in dashes (%s)",
+    (priceArm) => {
+      renderGate({ ...GATE, priceArm });
+      const note = card().querySelector<HTMLElement>(".iug-choose__zero-note")!;
+      expect(note.textContent).toBe("€0 is a valid price too.");
+      const tiles = screen.getByRole("group", { name: "Choose your price" });
+      expect(tiles.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(note.compareDocumentPosition(cta()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(amount().placeholder).toBe("–.––");
+    }
+  );
+
+  // Tabbing from the prices to the field and on to the button passes the line under the tiles, so
+  // the field says it too: after the range, while a typed amount can't be charged.
+  it("has the own amount's field say that €0 is a valid price, after the range when that shows", () => {
+    renderChoose();
+    expect(amount()).toHaveAccessibleDescription("€0 is a valid price too.");
+    fireEvent.change(amount(), { target: { value: "0.30" } });
+    const hint = card().querySelector<HTMLElement>(".iug-choose__hint")!;
+    const note = card().querySelector<HTMLElement>(".iug-choose__zero-note")!;
+    expect(hint.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(amount()).toHaveAccessibleDescription(
+      "Your own amount can be €0, or from €0.50 to €100. €0 is a valid price too."
+    );
+  });
+
+  // Eman, 21 Dec 2026: over "€0 is a valid price too.", a red "can be from €0.50" read as if
+  // EUR 0 were refused, so the range an own amount out of it shows names EUR 0 first, on both
+  // halves, below the lowest charge and above the highest.
+  it.each(["choose_199", "choose_399"] as const)(
+    "names €0 first in the range an own amount out of it shows (%s)",
+    (priceArm) => {
+      renderGate({ ...GATE, priceArm });
+      for (const value of ["0,20", "150"]) {
+        fireEvent.change(amount(), { target: { value } });
+        const hint = card().querySelector<HTMLElement>(".iug-choose__hint")!;
+        expect(hint.textContent).toBe("Your own amount can be €0, or from €0.50 to €100.");
+      }
+    }
+  );
 
   // Marcus, 9 Dec 2026 (boards "copy 3" and "copy 4"): Trustpilot under the card, before the box
   // that says why, on both halves; as on the exit page, only with the site's switch on and both
