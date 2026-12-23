@@ -298,6 +298,30 @@ describe("meet agent: answers when its name is said", () => {
     expect(h.events).toContain("stop");
   });
 
+  it.each(["Okay, stop.", "Please stop.", "That's enough.", "Einen Moment."])(
+    "stops for a short %s (review, 23 Dec)",
+    async (words) => {
+      const h = harness();
+      h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+      await h.advance(2000);
+      h.caption("b2", "Ana", words);
+      await h.advance(250);
+      expect(h.events).toContain("stop");
+    }
+  );
+
+  it("survives its window closing while it works out an answer (review, 23 Dec)", async () => {
+    const stray = vi.fn();
+    process.on("unhandledRejection", stray);
+    const h = harness({ answerDelayMs: 50 });
+    h.io.say.mockRejectedValue(new Error("Target page, context or browser has been closed"));
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    await new Promise((r) => setTimeout(r, 20));
+    process.off("unhandledRejection", stray);
+    expect(stray).not.toHaveBeenCalled();
+  });
+
   it("pauses and resumes on command", async () => {
     const h = harness();
     h.caption("b1", "Mark", "Jarvis, stop.");
@@ -2290,7 +2314,7 @@ describe("meet agent: saving only after a yes, never with guests (20 Dec batch 1
     await h.advance(2000);
     expect(writes(h)).toEqual([]);
     expect(h.chats).toContain(
-      "Meet says someone here isn't on a LoveIQ account, so I won't save that now."
+      "Someone on this call or its invite isn't on a LoveIQ account, so I won't save that now."
     );
   });
 });

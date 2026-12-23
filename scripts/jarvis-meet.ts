@@ -1010,7 +1010,9 @@ async function main() {
       if (!leftOnPurpose && why === "dropped" && timeLeft && rejoins < 3) {
         rejoins++;
         log({ type: "rejoin", try: rejoins });
-        if (await meet.rejoin()) return;
+        // still out: the next look, 5 s on, takes the next try (one failed try gave up, 23 Dec review)
+        await meet.rejoin();
+        return;
       }
       // left or closed at its own window: someone wants it out, so it stays out (22 Dec)
       if (why === "left") return void stop("its window was closed by hand");
@@ -1022,6 +1024,9 @@ async function main() {
 }
 
 main().catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exitCode = 1;
+  const why = err instanceof Error ? err.message : String(err);
+  console.error(why);
+  // exit, not exitCode: its timers kept it alive, and the runner's one slot taken (23 Dec review).
+  // A window closed by hand is no crash, so it stays out (0); a Chrome that never started is one.
+  process.exit(/has been closed/.test(why) && !/launch/.test(why) ? 0 : 1);
 });

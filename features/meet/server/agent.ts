@@ -502,9 +502,9 @@ const EFFECT =
   /\b(?:did (?:it|that|this|the [\w-]+(?: [\w-]+){0,3}) (?:work|help|pay off|change anything|make a difference)|since we (?:decided|changed|switched|launched|started|moved)|after we (?:decided|changed|switched|launched|started|moved)|(?:effect|impact|result)s? of (?:the|our|that|this))\b/i;
 /** Words still this long get an end-of-turn score. */
 const EOT_STILL_MS = 100;
-/** One word that means "stop talking", said over it. */
+/** A word that means "stop talking", in the first two said over it (a third stops it anyway). */
 const INTERRUPTS =
-  /^(?:stop+|wait|hold on|hang on|hey|no|sorry|jarvis|halt|warte|moment|nein|stani|(?:sa)?čekaj|ne)(?![\p{L}])/iu;
+  /(?<!\p{L})(?:stop+|enough|wait|hold on|hang on|hey|no|sorry|jarvis|genug|halt|warte|moment|nein|dosta|stani|(?:sa)?čekaj|ne)(?!\p{L})/iu;
 /** The same words, ignoring case and punctuation. */
 const sameWords = (a: string, b: string) => squashWords(a) === squashWords(b);
 const squashWords = (s: string) =>
@@ -731,7 +731,9 @@ export function createAgent(o: AgentOptions) {
   /** What Meet shows, not who they are: it can be a colleague on a private account (22 Dec). */
   const outside = () => {
     const label = o.io.outsideLabel?.();
-    return `Meet says someone here isn't on a LoveIQ account${label ? ` ("${label}")` : ""}`;
+    return label
+      ? `Meet says someone here isn't on a LoveIQ account ("${label}")`
+      : "Someone on this call or its invite isn't on a LoveIQ account";
   };
   /** When it was paused: what was said then stays out of its notes, checks and prompts. */
   const pauses: [number, number][] = [];
@@ -1624,6 +1626,8 @@ export function createAgent(o: AgentOptions) {
         if (token !== speechToken || !(await gap)) return;
         await sayOut(s, () => (firstHeardAt ??= now()));
       });
+      // its window can close before the answer waits for this: that ended the whole program (23 Dec)
+      speech.catch(() => {});
     };
     const smallTalk = isSmallTalk(request);
     // small talk needs no "one sec": its answer comes about as soon as a filler would (19 Dec)

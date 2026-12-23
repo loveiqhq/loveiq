@@ -178,6 +178,23 @@ describe("meet transcript: split sentences and old text in new blocks (15 Dec li
     expect(t.tick(5000).map((u) => u.text)).toEqual(["Jarvis, how many reports did we sell?"]);
   });
 
+  it("does not hear a short line again when Meet shows it in a new block (review, 23 Dec)", () => {
+    const t = createTranscript({ settleMs: 1000 });
+    t.push(snap("b1", "Mark", "Jarvis, how are you?", 0));
+    expect(t.tick(2000)).toHaveLength(1);
+    t.push(snap("b2", "Mark", "Jarvis, how are you?", 3000));
+    expect(t.live()).toEqual([]);
+    expect(t.tick(6000)).toEqual([]);
+  });
+
+  it("hears a word said twice as said twice (review, 23 Dec)", () => {
+    const t = createTranscript({ settleMs: 1000 });
+    t.push(snap("b1", "Mark", "Stop.", 0));
+    expect(t.tick(2000)).toHaveLength(1);
+    t.push(snap("b1", "Mark", "Stop. Stop.", 3000));
+    expect(t.live().map((l) => l.text)).toEqual(["Stop."]);
+  });
+
   it("joins one sentence that Meet split across two blocks", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Eman", "Jarvis, what do you think", 0));
