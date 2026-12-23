@@ -172,10 +172,13 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
       })
     : a("Ideal start date");
   const mode = a("Where they work");
+  const place = a("Your location");
+  /** A remote role's shared hours need the client's place: the form asks for no time zone. */
   const location = dot(
     mode,
-    mode !== "Remote" && a("Your location"),
-    a("Working hours overlap").replace("Central European Time", "CET")
+    mode !== "Remote" && place,
+    a("Working hours overlap"),
+    mode === "Remote" && place && `Team in ${place}`
   );
   const approved = { Yes: "approved", Pending: "approval pending", "Not yet": "not yet approved" }[
     a("Budget approved")

@@ -213,6 +213,22 @@ describe("profileBriefPdf keeps every answer on the page", () => {
   });
 });
 
+describe("profileBriefPdf names the client's place for a remote role", () => {
+  it("next to the shared hours, which say no time zone", async () => {
+    const { texts } = await read({
+      company: "Acme GmbH",
+      answers: [
+        A("Where they work", "Remote"),
+        A("Your location", "Berlin, Germany"),
+        A("Working hours overlap", "6+ shared hours a day"),
+      ],
+    });
+    expect(texts.map((t) => t.s).join(" ")).toContain(
+      "Remote · 6+ shared hours a day · Team in Berlin, Germany"
+    );
+  });
+});
+
 describe("profileBriefPdf prices a full-time hire as a direct hire", () => {
   /** All of a brief's text, in the order it is drawn, for one way of working. */
   async function shown(way?: string) {
