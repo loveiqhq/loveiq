@@ -783,6 +783,7 @@ export function createAgent(o: AgentOptions) {
   const prefetched = new Map<string, Prefetch>();
   /** Others' open captions as it began to speak: only words after those are talking over it. */
   let onScreen: Map<string, string> | null = null;
+  let begunAt = 0;
   const toReview: { u: Utterance; kind: "claim" | "proposal" }[] = [];
   let paused = false;
   let gone = false;
@@ -3257,7 +3258,10 @@ export function createAgent(o: AgentOptions) {
         }
         if ((await o.io.speakingFor()) > 0) {
           const lines = transcript.live().filter((l) => !isSelf(l.speaker));
+          if (!onScreen) begunAt = t;
           onScreen ??= new Map(lines.map((l) => [l.id, l.text]));
+          // not a sound from anyone since it began: Meet is rewriting what was said before (23 Dec)
+          const silent = !!voice && voice.quietMs < 60_000 && voice.quietMs > t - begunAt;
           for (const l of lines) {
             // three words or a "wait" since it began, not a sentence already over or an "okay": those
             // stopped it as it began (22 Dec sync). Their voice, when Meet gives it, says so sooner.
@@ -3265,7 +3269,7 @@ export function createAgent(o: AgentOptions) {
             const words = over.split(/\s+/).filter(Boolean).length;
             const humanSpeechMs = voice?.speakingMs ?? 0;
             if (
-              words >= 3 ||
+              (words >= 3 && !silent) ||
               INTERRUPTS.test(over) ||
               (words > 0 && policy.shouldYield({ humanSpeechMs }))
             ) {

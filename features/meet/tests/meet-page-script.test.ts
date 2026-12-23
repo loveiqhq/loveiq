@@ -52,21 +52,66 @@ it("tells when someone clicks Leave in its window (22 Dec)", () => {
   expect(seen).toContain("left");
 });
 
-// what Meet shows, one label a line, and the one that says someone from outside is in the call
+it("hears the others where Meet plays them, since it decodes their sound itself (23 Dec)", () => {
+  vi.useFakeTimers();
+  let level = 0;
+  class Node {
+    context = {
+      state: "running",
+      createAnalyser: () => ({
+        fftSize: 0,
+        context: this.context,
+        getFloatTimeDomainData: (b: Float32Array) => b.fill(level),
+      }),
+    };
+    connect(to: unknown) {
+      return to;
+    }
+  }
+  class Speakers extends Node {}
+  vi.stubGlobal("AudioNode", Node);
+  vi.stubGlobal("AudioDestinationNode", Speakers);
+  vi.stubGlobal("AudioBufferSourceNode", class extends Node {});
+  const w = window as unknown as { __jm?: { voice: () => unknown } };
+  delete w.__jm;
+  new Function(PAGE_SCRIPT)();
+  expect(w.__jm!.voice()).toBeNull();
+  const speakers = new Speakers();
+  expect(new Node().connect(speakers)).toBe(speakers);
+  const after = (ms: number, sound: number) => {
+    level = sound;
+    vi.advanceTimersByTime(ms);
+    return w.__jm!.voice();
+  };
+  // nobody has spoken yet, then a sentence, then the room
+  expect(after(500, 0.003)).toBeNull();
+  expect(after(1_200, 0.3)).toMatchObject({ speakingMs: expect.closeTo(1_100, -3), quietMs: 0 });
+  expect(after(700, 0.003)).toMatchObject({ speakingMs: 0, quietMs: 700 });
+  vi.useRealTimers();
+});
+
+// what Meet shows, one label a line, and the one that says someone from outside is in the call; the
+// first five as read off a live test call on 23 Dec
 it.each([
-  ["LoveIQ Sync\n1 guest waiting\nGemini is taking notes", ""],
-  ["Admit 1 guest", ""],
-  ["2 guests waiting", ""],
-  ["1\nguest waiting", ""],
-  // a number beside a guest is no waiting room: anything unclear counts as a guest in the call
-  ["LoveIQ Sync\n5\nGuest", "Guest"],
-  ["Ana 2\nGuest", "Guest"],
-  ["1 guest has joined", "1 guest has joined"],
-  ["External drive budget", ""],
+  [
+    '2\n1 guest waiting\nperson_add\nSomeone wants to join this call. Use "People" to admit or deny.',
+    "",
+  ],
+  [
+    "External participants joined\ndomain_disabled\n3\nAna Test (outside LoveIQ) joined",
+    "Ana Test (outside LoveIQ) joined",
+  ],
+  ["External participants joined\ndomain_disabled\n2", "External participants joined"],
+  ["2\nVisitor\ndomain_disabled", "Visitor"],
+  ["2\nAna Test has left the meeting", ""],
+  // the crossed-out building alone: its name is the same in every language
+  ["Externe Teilnehmer beigetreten\ndomain_disabled\n2", "External participants"],
+  ["Ana Test (outside your organization) joined", "Ana Test (outside your organization) joined"],
   ["LoveIQ Sync\n External \n5", "External"],
-  ["Someone outside\nyour organization has joined", "outside your organization"],
   ["Ana (External)", "Ana (External)"],
-  ["1 guest waiting\nAna, guest", "Ana, guest"],
+  // a title is no label
+  ["Guest posts and visitors from outside the US\n5", ""],
+  ["External drive budget", ""],
 ])("knows who's in the call from who's in the waiting room (22 Dec): %j", (text, label) => {
   expect(outsideLabel(text)).toBe(label);
 });

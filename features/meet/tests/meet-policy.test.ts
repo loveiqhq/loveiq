@@ -124,9 +124,9 @@ describe("meet policy: challenges", () => {
 });
 
 describe("meet policy: stop talking when someone talks over the bot", () => {
-  it("yields after half a second of someone else's speech", () => {
+  it("yields after a second of someone else's speech, not for an okay", () => {
     const p = createPolicy({ mode: "answer" });
-    expect(p.shouldYield({ humanSpeechMs: 300 })).toBe(false);
-    expect(p.shouldYield({ humanSpeechMs: 600 })).toBe(true);
+    expect(p.shouldYield({ humanSpeechMs: 600 })).toBe(false);
+    expect(p.shouldYield({ humanSpeechMs: 1_100 })).toBe(true);
   });
 });

@@ -207,7 +207,8 @@ export async function openMeet(o: MeetPageOptions) {
       .then((texts) => {
         const now = new Set(texts);
         for (const s of now) {
-          const m = /^(.+?) joined$/.exec(s);
+          // someone from outside joins as "Ana (outside LoveIQ)" (23 Dec)
+          const m = /^(.+?)(?: \(outside [^)]+\))? joined$/.exec(s);
           if (m && !lastLive.has(s)) o.onJoined?.(m[1]!);
         }
         lastLive = now;
@@ -579,7 +580,7 @@ export async function openMeet(o: MeetPageOptions) {
     async queuedSeconds(): Promise<number> {
       return page.evaluate(() => (window as unknown as { __jm: Jm }).__jm.queued()).catch(() => 0);
     },
-    /** How long since anyone else on the call made a sound (WebRTC stats); null: can't tell. */
+    /** How long since anyone else on the call made a sound; null: it has heard nobody yet. */
     async othersVoice(): Promise<{ quietMs: number; speakingMs: number; peak: number } | null> {
       return page
         .evaluate(() => (window as unknown as { __jm: Jm }).__jm.voice())
@@ -821,15 +822,18 @@ export async function openMeet(o: MeetPageOptions) {
         }, name)
         .catch(() => null);
     },
-    /** Meet's notice when people from outside the organization join (unverified live). */
+    /** Whether Meet shows someone from outside in the call (seen live on 23 Dec). */
     async hasOutsiders(): Promise<boolean> {
       return page
         .evaluate(() => {
           // Meet's own notices and labels, not what people say (review, 20 Dec): the visible text
           // outside the captions and the chat, read node by node, so nobody can say Meet's notice
-          // away by repeating its words ("guest checkout" in a caption no longer counts either)
+          // away by repeating its words ("guest checkout" in a caption no longer counts either). The
+          // open People panel marks who waits outside like who is in: they can't hear it yet (23 Dec)
           const skip = Array.from(
-            document.querySelectorAll('[role="region"][aria-label*="aption" i], [data-message-id]')
+            document.querySelectorAll(
+              '[role="region"][aria-label*="aption" i], [data-message-id], [aria-label="Waiting to be admitted"]'
+            )
           );
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
           const parts: string[] = [];

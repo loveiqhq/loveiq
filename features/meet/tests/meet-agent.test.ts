@@ -287,6 +287,44 @@ describe("meet agent: answers when its name is said", () => {
     expect(h.events).not.toContain("stop");
   });
 
+  // the call's own sound: how long since anyone else was heard, and for how long they've been talking
+  const hears = (h: ReturnType<typeof harness>, quietMs: number, speakingMs: number) =>
+    ((h.io as unknown as { othersVoice: () => Promise<object> }).othersVoice = async () => ({
+      quietMs,
+      speakingMs,
+      peak: 0.3,
+    }));
+
+  it("isn't cut off by captions that change while nobody speaks (23 Dec)", async () => {
+    const h = harness();
+    hears(h, 20_000, 0);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.caption("b1", "Mark", "Jarvis, how many reports for 1.99 did we sell in November?");
+    h.caption("b2", "Mark", "And how many reports for 1.99 did we sell");
+    await h.advance(750);
+    expect(h.said).not.toEqual([]);
+    expect(h.events).not.toContain("stop");
+    // a mic too quiet to hear still gets its way
+    h.caption("b3", "Ana", "Stop, please.");
+    await h.advance(250);
+    expect(h.events).toContain("stop");
+  });
+
+  it.each([
+    [700, false],
+    [1_200, true],
+  ])("after %i ms of a voice and one word over it, stops: %s (23 Dec)", async (ms, stops) => {
+    const h = harness();
+    hears(h, 20_000, 0);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    hears(h, 0, ms);
+    h.caption("b2", "Ana", "Okay");
+    await h.advance(500);
+    expect(h.events.includes("stop")).toBe(stops);
+  });
+
   it("stops for someone who keeps talking, a word at a time", async () => {
     const h = harness();
     h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");

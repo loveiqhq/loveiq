@@ -78,6 +78,11 @@ describe("meet runner: which calendar meetings to join", () => {
       toJoin([meeting({ attendees: [...meeting().attendees, guest] })], now, new Set(), CFG)[0]!
         .args
     ).toContain("--outsiders");
+    // someone who said no isn't coming (23 Dec)
+    const no = { ...guest, status: "DECLINED" };
+    expect(
+      toJoin([meeting({ attendees: [...meeting().attendees, no] })], now, new Set(), CFG)[0]!.args
+    ).not.toContain("--outsiders");
   });
 });
 
