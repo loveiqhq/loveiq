@@ -20,10 +20,11 @@ export const libidoEmailsEnabled = (): boolean =>
   process.env.LIBIDO_BLUEPRINT_EMAILS === "true" && sesKeysSet();
 
 /**
- * The sender. Amazon SES sends only from @loveiq.org addresses; an Applied Psychometrics address is
- * still to be set up (Fatih's "Before the switch goes on"), so the name says who it is from.
+ * The sender (Mark, 21 Dec 2026): the one address on its domain that SES may send from. Nobody reads
+ * it, so an answer goes to our own inbox (replyTo). Setup: docs/runbooks/SECURITY.md, "DNS
+ * email-authentication records".
  */
-const from = () => process.env.LIBIDO_BLUEPRINT_FROM || "Applied Psychometrics <hello@loveiq.org>";
+const FROM = "Applied Psychometrics <hello@appliedpsychometrics.org>";
 
 const P = `margin:0 0 16px 0; font-family:${EMAIL_FONT}; font-size:17px; line-height:1.55; color:#000000;`;
 const H1 = `margin:0; font-family:${EMAIL_FONT}; font-size:26px; font-weight:600; line-height:1.35; color:#000000; letter-spacing:-0.3px;`;
@@ -166,7 +167,7 @@ async function send(
   }
   const { error } = await getMailer().emails.send(
     {
-      from: from(),
+      from: FROM,
       to,
       replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
       subject: tpl.subject,
