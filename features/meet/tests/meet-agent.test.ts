@@ -262,6 +262,42 @@ describe("meet agent: answers when its name is said", () => {
     expect(h.events).toContain("stop");
   });
 
+  it("isn't cut off by a sentence that was over before it spoke (22 Dec sync)", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.tickOnly(250);
+    // words that sound unfinished stay open for 1.6 s after their speaker went quiet, two lines here
+    h.caption("b2", "Ana", "I'll send them the new invoice and");
+    h.caption("b3", "Ana", "the other one because");
+    await h.tickOnly(750);
+    await new Promise((r) => setTimeout(r, 250)); // the answer finds its pause and starts
+    await h.tickOnly(250);
+    expect(h.said).not.toEqual([]);
+    expect(h.events).not.toContain("stop");
+  });
+
+  it("goes on through a short yeah or okay (22 Dec sync)", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.caption("b2", "Ana", "Okay");
+    await h.advance(250);
+    h.caption("b2", "Ana", "Okay.");
+    await h.advance(1000);
+    expect(h.events).not.toContain("stop");
+  });
+
+  it("stops for someone who keeps talking, a word at a time", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    for (const said of ["No", "No, wait", "No, wait, sorry"]) {
+      h.caption("b2", "Eman", said);
+      await h.advance(250);
+    }
+    expect(h.events).toContain("stop");
+  });
+
   it("pauses and resumes on command", async () => {
     const h = harness();
     h.caption("b1", "Mark", "Jarvis, stop.");
@@ -511,6 +547,35 @@ describe("meet agent: manners", () => {
     expect(h.events).toContain("hand down");
   });
 
+  it("keeps its hand down when a guest means it can't speak up (22 Dec)", async () => {
+    const h = harness({
+      mode: "correct",
+      check: CONTRADICTION,
+      hand: true,
+      guests: () => true,
+    });
+    await plant(h);
+    await h.advance(4000);
+    expect(h.said).toEqual([]);
+    expect(h.events).not.toContain("hand up");
+  });
+
+  it("takes its hand down when a guest joins before it speaks (22 Dec)", async () => {
+    let guest = false;
+    const h = harness({
+      mode: "correct",
+      check: CONTRADICTION,
+      hand: true,
+      guests: () => guest,
+    });
+    await plant(h);
+    expect(h.events).toContain("hand up");
+    guest = true;
+    await h.advance(4000);
+    expect(h.said).toEqual([]);
+    expect(h.events).toContain("hand down");
+  });
+
   it("speaks after a pause when nobody gives the floor", async () => {
     const h = harness({ mode: "correct", check: CONTRADICTION, hand: true });
     await plant(h);
@@ -548,7 +613,7 @@ describe("meet agent: company records stay in the company", () => {
     h.caption("b1", "Guest", "Jarvis, how many reports did we sell in November?");
     await h.advance(2000);
     expect(h.answerer.ask).not.toHaveBeenCalled();
-    expect(h.chats.at(-1)).toContain("outside LoveIQ");
+    expect(h.chats.at(-1)).toContain("isn't on a LoveIQ account");
   });
 });
 
@@ -886,7 +951,7 @@ describe("meet agent: client-safe with guests on the call", () => {
     h.caption("b1", "Guest", "Jarvis, how many reports did LoveIQ sell?");
     await h.advance(2000);
     expect(h.answerer.ask).not.toHaveBeenCalled();
-    expect(h.chats.at(-1)).toContain("outside LoveIQ");
+    expect(h.chats.at(-1)).toContain("isn't on a LoveIQ account");
   });
 });
 
@@ -1513,7 +1578,7 @@ describe("meet agent: privacy and pauses (review, 20 Dec)", () => {
     h.stopTalking();
     h.caption("b1", "Guest", "Jarvis, wie viel Umsatz hattet ihr im November?");
     await h.advance(2500);
-    expect(h.chats.join("\n")).toContain("Someone from outside LoveIQ is on this call");
+    expect(h.chats.join("\n")).toContain("someone here isn't on a LoveIQ account");
     expect(h.answerer.ask).not.toHaveBeenCalled();
   });
 
@@ -2221,7 +2286,7 @@ describe("meet agent: saving only after a yes, never with guests (20 Dec batch 1
     await h.advance(2000);
     expect(writes(h)).toEqual([]);
     expect(h.chats).toContain(
-      "Someone from outside LoveIQ is on this call, so I won't save that now."
+      "Meet says someone here isn't on a LoveIQ account, so I won't save that now."
     );
   });
 });

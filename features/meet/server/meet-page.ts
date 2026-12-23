@@ -1,5 +1,5 @@
 import { chromium, type Browser, type Page } from "@playwright/test";
-import { PAGE_SCRIPT } from "./page-script";
+import { outsideLabel, PAGE_SCRIPT } from "./page-script";
 
 /**
  * Google Meet in a real Chrome window, driven like a person would: join (signed in when
@@ -113,6 +113,9 @@ const languageCheck = (page: Page) =>
 export async function openMeet(o: MeetPageOptions) {
   const context = await launch(o.profileDir, o.headless);
   const page: Page = context.pages()[0] ?? (await context.newPage());
+  let leftByHand = false;
+  /** Meet's label for someone from outside, as last read. */
+  let outside = "";
   await page.exposeBinding("__jmEvent", (_source, raw: string) => {
     try {
       const m = JSON.parse(raw) as {
@@ -126,6 +129,7 @@ export async function openMeet(o: MeetPageOptions) {
       if (m.type === "face") o.log(m.ok ? "face drawn" : "face failed, orb instead: " + m.error);
       if (m.type === "captions" && Array.isArray(m.blocks)) o.onCaptions(m.blocks, Date.now());
       if (m.type === "chat" && typeof m.text === "string") o.onChat?.(m.sender ?? "", m.text);
+      if (m.type === "left") leftByHand = true;
     } catch {
       // a malformed message from the page is dropped
     }
@@ -835,7 +839,14 @@ export async function openMeet(o: MeetPageOptions) {
             if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true })) continue;
             parts.push(n.nodeValue ?? "");
           }
-          return /outside (your|the) organi[sz]ation|\(external\)|\bguest\b/i.test(parts.join(" "));
+          return parts.join("\n");
+        })
+        .then((labels) => {
+          const label = outsideLabel(labels);
+          // which label it was, once: on 22 Dec nobody could tell why it refused
+          if (label && label !== outside) o.log(`someone from outside: Meet shows "${label}"`);
+          outside = label;
+          return !!label;
         })
         .catch(() => true);
     },
@@ -846,8 +857,9 @@ export async function openMeet(o: MeetPageOptions) {
     async inCall(): Promise<boolean> {
       return isVisible('[aria-label="Leave call"]');
     },
-    /** Why the bot is out of the call: removed by the host, the call ended, or dropped. */
-    async whyOut(): Promise<"removed" | "ended" | "dropped"> {
+    /** Why the bot is out of the call: closed at its window, removed by the host, the call ended, or dropped. */
+    async whyOut(): Promise<"left" | "removed" | "ended" | "dropped"> {
+      if (leftByHand || page.isClosed()) return "left";
       const text = await bodyText();
       if (/removed from (the|this) (meeting|call)/i.test(text)) return "removed";
       if (/(call|meeting) (has )?ended|ended (the call )?for everyone/i.test(text)) return "ended";
@@ -856,9 +868,10 @@ export async function openMeet(o: MeetPageOptions) {
     /** Meet's Rejoin button, then wait (up to a minute) to be back in. */
     async rejoin(): Promise<boolean> {
       if (!(await clickIfVisible('button:has-text("Rejoin")'))) return false;
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 60 && !page.isClosed(); i++) {
         if (await isVisible('[aria-label="Leave call"]')) return true;
-        await page.waitForTimeout(1_000);
+        // the window can close while it waits: that error ended the whole program (22 Dec)
+        await page.waitForTimeout(1_000).catch(() => {});
       }
       return false;
     },

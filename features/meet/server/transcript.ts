@@ -312,10 +312,11 @@ export function createTranscript(opts: {
     },
 
     /** Words being spoken right now that have not settled yet, for talk-over detection. */
-    live(): { speaker: string; text: string; changedAt: number }[] {
-      return [...blocks.values()]
-        .filter((b) => b.text !== b.emitted)
-        .map((b) => ({
+    live(): { id: string; speaker: string; text: string; changedAt: number }[] {
+      return [...blocks]
+        .filter(([, b]) => b.text !== b.emitted)
+        .map(([id, b]) => ({
+          id,
           speaker: b.speaker,
           text: newWords(b.emitted, b.text),
           changedAt: b.changedAt,

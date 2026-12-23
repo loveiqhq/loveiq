@@ -1011,6 +1011,8 @@ async function main() {
         log({ type: "rejoin", try: rejoins });
         if (await meet.rejoin()) return;
       }
+      // left or closed at its own window: someone wants it out, so it stays out (22 Dec)
+      if (why === "left") return void stop("its window was closed by hand");
       void stop(why === "dropped" ? "the bot left or dropped out" : "the call: " + why);
     })().finally(() => (checkingCall = false));
   }, 5_000);

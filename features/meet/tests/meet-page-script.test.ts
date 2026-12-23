@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
-import { PAGE_SCRIPT } from "@features/meet/server/page-script";
+import { outsideLabel, PAGE_SCRIPT } from "@features/meet/server/page-script";
 
 // Meet's message list as it stood on 22 Dec 2026: a group opens with its sender's name and the time,
 // the bot's own with the time alone. jsdom has no innerText, so every text node counts as a line.
@@ -37,4 +37,34 @@ it("knows who typed each chat message, and which are the bot's own (22 Dec)", as
       ["Hana Test", "And a second line"],
     ])
   );
+});
+
+it("tells when someone clicks Leave in its window (22 Dec)", () => {
+  const seen: string[] = [];
+  vi.stubGlobal("__jmEvent", (raw: string) =>
+    seen.push((JSON.parse(raw) as { type: string }).type)
+  );
+  new Function(PAGE_SCRIPT)();
+  document.body.innerHTML = `<button aria-label="Turn off microphone"></button><button aria-label="Leave call"><i>call_end</i></button>`;
+  document.querySelector("button")!.click();
+  expect(seen).not.toContain("left");
+  document.querySelector("i")!.click();
+  expect(seen).toContain("left");
+});
+
+// what Meet shows, one label a line, and the one that says someone from outside is in the call
+it.each([
+  ["LoveIQ Sync\n1 guest waiting\nGemini is taking notes", ""],
+  ["Admit 1 guest", ""],
+  ["2 guests waiting", ""],
+  ["External drive budget", ""],
+  ["LoveIQ Sync\n External \n5", "External"],
+  [
+    "LoveIQ Sync\nSomeone outside your organization has joined",
+    "Someone outside your organization has joined",
+  ],
+  ["Ana (External)", "Ana (External)"],
+  ["1 guest waiting\nAna, guest", "Ana, guest"],
+])("knows who's in the call from who's in the waiting room (22 Dec): %j", (text, label) => {
+  expect(outsideLabel(text)).toBe(label);
 });

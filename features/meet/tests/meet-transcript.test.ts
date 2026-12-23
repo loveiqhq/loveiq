@@ -108,7 +108,9 @@ describe("meet transcript: caption snapshots become finished utterances", () => 
   it("reports who is talking right now, before their words settle", () => {
     const t = createTranscript({ settleMs: 1000 });
     t.push(snap("b1", "Mark", "Jarvis, what was", 0));
-    expect(t.live()).toEqual([{ speaker: "Mark", text: "Jarvis, what was", changedAt: 0 }]);
+    expect(t.live()).toEqual([
+      { id: "b1", speaker: "Mark", text: "Jarvis, what was", changedAt: 0 },
+    ]);
     t.tick(1000);
     expect(t.live()).toEqual([]);
   });
