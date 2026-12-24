@@ -1333,8 +1333,15 @@ a new writing tool is on neither.
   the next night and stops spending the seat.
 - **Model.** The `sonnet` alias. `BRAIN_RESEARCH_MODEL=opus` in the workflow buys deeper
   research at a higher cost to the seat's allowance.
+- **Two questions come back every month.** The night queues them itself (`STANDING_QUESTIONS`):
+  the handover map from the first Monday (what only one person knows, and which document to
+  write first) and the clear-out from the 1st (ten things to delete, proposals only). Each
+  stays due for a week, so a night that was skipped, full or failed is made up for. The month
+  is in the question, so each month is a new record. Colleagues' waiting questions go first,
+  and `cron_run` names a standing question that found the queue full (`waiting=`).
 - **Running it by hand.** Run the workflow with `job: brain-night-shift`. `cron_run` records
-  `queued=N answered=N failed=N`, and says "error" only when the agent itself failed.
+  `queued=N answered=N failed=N`, and says "error" only when the agent itself failed or a
+  standing question could not be written.
 
 ### Mondays: the test batteries, then the brain's report on itself
 
