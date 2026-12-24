@@ -132,6 +132,14 @@ afterEach(() => {
 });
 
 describe("Libido Blueprint screens", () => {
+  it("the first page says the test describes, never that it screens (DPIA §8.9; Mark, 24 Dec, M16)", () => {
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    expect(
+      screen.getByText("This test describes how your desire works. It’s not a diagnosis.")
+    ).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/screen/i);
+  });
+
   it("walks Next and Previous, says what is missing, skips the optional and sends at the end", async () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));
     vi.stubGlobal("fetch", fetchMock);

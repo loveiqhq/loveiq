@@ -1413,9 +1413,9 @@ payment that failed. #payments and #ops never get a name, an email or a report l
     them.
 12. **The report link**: no expiry or revocation; deleting the response is the only way. The DPO
     accepts it (8.9, condition 7).
-13. **Medical device question**: the survey uses the PHQ-2 and GAD-2, and its intro says "This test
-    screens and describes."; §7.16's question applies here too. **Before launch** "screens" goes
-    (8.9, condition 3); Mark has the wording.
+13. **Medical device question**: the survey uses the PHQ-2 and GAD-2, so §7.16's question applies
+    here too. Since 24 Dec 2026 its intro says only what it describes (8.9, condition 3): "This test
+    describes how your desire works. It's not a diagnosis."
 
 ### 8.8 Review
 
@@ -1446,8 +1446,9 @@ Eman Čičkušić, data protection officer:
 
 Date: 2026-12-23
 
-Where the conditions stand: 1 is met since 2026-12-23 (8.3; LB3). 2 and 3 wait for the wording, which
-Sanjin and Mark have since 2026-12-23, and hold the launch. 4 holds the first research use.
+Where the conditions stand: 1 is met since 2026-12-23 (8.3; LB3), 3 since 2026-12-24 (8.7, item 13).
+2 waits for the wording, which Sanjin has since 2026-12-23, and holds the launch. 4 holds the first
+research use.
 
 ## 9. Sign-off
 
