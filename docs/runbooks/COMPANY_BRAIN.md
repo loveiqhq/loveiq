@@ -2355,7 +2355,8 @@ boundary was drawn by the people in them rather than by the company.
 - **~~Bulk email outranks conversation on broad questions.~~ FIXED 2026-09-14.**
   Two halves of this entry were already stale when it was read: `List-Unsubscribe`
   IS captured at ingest and is the first clause of `machineSent`, alongside
-  `Auto-Submitted` and `Precedence`. The real defect was finer. A flat -0.25 on all
+  `Auto-Submitted`, `Precedence` and, since 2026-12-24, a "newsletter" address. The real
+  defect was finer. A flat -0.25 on all
   bulk mail treats an OpenAI pricing newsletter and our own `[JIRA] (SCRUM-922)`
   ticket as the same thing, which is exactly why raising it had been measured and
   rejected. The penalty now splits on whether the message is about US — 0.25 when

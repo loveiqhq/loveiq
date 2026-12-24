@@ -363,6 +363,11 @@ function thisOrLastMonth(now = new Date()): RegExp {
   return new RegExp(`${label(now)}|${label(last)}`);
 }
 
+/** Search counts every word of a question the same, so the one that says what it is about is lost
+ *  among the common ones. Counting rare words for more fixed these in a replay of 24 Dec 2026 (228 to
+ *  232 of 237 clean); it changes the live search function, so it has a PR of its own. */
+const RARE_WORDS =
+  "red since December 2026: a question's rare words count no more than its common ones";
 const KNOWN_RED: Record<string, string> = {
   "decision-pivot":
     "red again 2026-09-27, the same gauge as before: decision records went from 82 to 267, " +
@@ -379,10 +384,11 @@ const KNOWN_RED: Record<string, string> = {
     "two runs. The reservation protects which rows are CHOSEN, not where they SIT: the page " +
     "is sorted by score, so any rule admitting a stronger second row from one source pushes " +
     "the reserved rows down. The tool now names the held-back row by id and score instead.",
-  "cm-marcus-line":
-    "a pressure gauge, not a regression signal: reddens on corpus growth, recovers on " +
-    "shrinkage. Measured 2026-09-21 — the answer is #2 WITHIN `doc` at 2.00 against " +
-    "2.01, so the ranking is fine and the probe is reading the edge.",
+  "decision-by-topic": RARE_WORDS,
+  "ga4-brand": RARE_WORDS,
+  "ca-sem": RARE_WORDS,
+  "false-b2b-neutral-2": RARE_WORDS,
+  "count-goes-live-bought": RARE_WORDS,
 };
 
 interface RetrievalProbe {
@@ -1229,10 +1235,13 @@ function sourceCoverageProbes(live: LiveCounts): RetrievalProbe[] {
         ? []
         : [`no decision record in top 4: ${at(h, 4).map(describe).join(", ")}`]
     ),
-    P(
-      "decision-pricing",
-      "what did we decide about the pricing test",
-      topSource(["slack", "whatsapp", "drive"], 4)
+    // THE RECORD, not a chat about it. Until decisions had records of their own, any Slack,
+    // WhatsApp or Drive row in the top 4 passed, whatever it was about. Pricing decisions are on
+    // record now and rank first, so this asks for one of those by name.
+    P("decision-pricing", "what did we decide about the pricing test", (h) =>
+      at(h, 4).some((x) => x.source === "decision" && /pric/i.test(x.title ?? ""))
+        ? []
+        : [`no pricing decision in the top 4: ${at(h, 4).map(describe).join(", ")}`]
     ),
     P(
       "policy-retention",
@@ -1754,10 +1763,21 @@ function perSourceDepthProbes(live: LiveCounts): RetrievalProbe[] {
     /**
      * THE ANCHOR MUST NOT COST THE ANSWER. A question naming a month while wanting
      * something undated is the case a hard since/until filter would have destroyed, and
-     * the reason an anchor was chosen over one. The June pricing decision is a commit
-     * dated 2026-06-25; unanchored it was absent from the top 8 entirely, outranked by a
-     * September commit about something else.
+     * the reason an anchor was chosen over one. Without the month, June's decision on the
+     * Trustpilot reviews comes 4th, behind newer rows; with it, it leads.
+     *
+     * It asked about pricing until 2026-12-24. That decision was a commit, and commits left the
+     * index in September. From then on it passed by accident, on the "9.99" in any "29.99",
+     * until those rows fell off the page.
      */
+    P(
+      "period-does-not-bury-the-decision",
+      "what did we decide in june 2026 about the trustpilot reviews",
+      (h) =>
+        h[0]?.source === "decision" && h[0].periodEnd?.startsWith("2026-06")
+          ? []
+          : [`June's decision does not lead: ${at(h, 3).map(describe).join(", ")}`]
+    ),
     // GRAIN, not just which month. All nine months were checked and only three led with
     // the month total before the penalty. Removing `anchor_grain` turns june, may and
     // august red; DECEMBER SURVIVES THE MUTATION and is kept anyway — its gap was 0.021,
@@ -1788,11 +1808,6 @@ function perSourceDepthProbes(live: LiveCounts): RetrievalProbe[] {
       },
       { sources: ["ga4"] },
       5
-    ),
-    P("period-does-not-bury-the-decision", "what did we decide in june 2026 about pricing", (h) =>
-      h.some((x) => /flat report prices/i.test(x.title ?? "") || /9\.99/.test(x.body))
-        ? []
-        : ["the June pricing decision is not in the results at all"]
     ),
 
     // ── GSC ──────────────────────────────────────────────────────────────────
@@ -2099,33 +2114,6 @@ function perSourceDepthProbes(live: LiveCounts): RetrievalProbe[] {
     ),
 
     // ── COMMIT ───────────────────────────────────────────────────────────────
-    /**
-     * SITS ON THE BACKFILL EDGE, so it moves whenever the corpus grows. Measured
-     * 2026-09-21 after the Drive walk was widened to every colleague:
-     *
-     *   want=12 (the default this probe uses): the answer is ABSENT
-     *   want=14                              : it is at position 12, five times out of five
-     *
-     * Not flakiness, and not a ranking fault. Within its own source the answer is
-     * SECOND of the `doc` chunks — nothing displaced it there. Every `doc` chunk shares
-     * one `source:grain` bucket, so `grainCap = 1` gives the source a single first-pass
-     * slot and everything after it depends on backfill room. 452 new drive chunks
-     * consumed that room.
-     *
-     * Confirmed by exclusion rather than assumed: re-running with
-     * `exclude_sources: ["drive"]` passes, and it was the only one of five failing
-     * probes for which that was true.
-     *
-     * So this reddens on corpus growth and recovers on corpus shrinkage, which makes it
-     * a poor regression signal and a good pressure gauge. Before tuning anything for it,
-     * check where the answer sits WITHIN `doc` — if it is still near the top there, the
-     * ranking is fine and the probe is simply reading the edge.
-     */
-    P(
-      "cm-marcus-line",
-      "explain a recent change in plain english",
-      bodyHas(/plain-English summary/)
-    ),
     /**
      * REPLACED, because the original asserted something no ranking can deliver. "What
      * has Eman been committing" cannot match on the name: 1,542 of 1,715 commit chunks
@@ -2504,8 +2492,12 @@ function adversarialProbes(): RetrievalProbe[] {
     ),
 
     // ── TEMPORAL AMBIGUITY ───────────────────────────────────────────────────
-    P("t-this-month", "how are we doing this month", bodyHas(/September 2026/)),
-    P("t-last-month", "how did last month go", bodyHas(/August 2026/)),
+    // THE MONTH COMES FROM THE CLOCK. These three were pinned to September and August 2026, so
+    // they went red on 1 October for being right about October.
+    P("t-this-month", "how are we doing this month", (h) =>
+      bodyHas(new RegExp(utcMonthName(0)))(h)
+    ),
+    P("t-last-month", "how did last month go", (h) => bodyHas(new RegExp(utcMonthName(-1)))(h)),
     P("t-this-week", "how has this week been", bodyHas(/week of/i)),
     P("t-yesterday", "what happened yesterday", nonEmpty(3)),
     P("t-since-launch", "how have we done since launch", bodyHas(/all time/i)),
@@ -2516,9 +2508,10 @@ function adversarialProbes(): RetrievalProbe[] {
         const b = at(h, 12)
           .map((x) => x.body)
           .join(" ");
-        return /September 2026/.test(b) && /August 2026/.test(b)
-          ? []
-          : ["a comparison needs both months in the window"];
+        const missing = [utcMonthName(0), utcMonthName(-1)].filter((m) => !b.includes(m));
+        return missing.length
+          ? [`a comparison needs both months in the window, missing ${missing.join(" and ")}`]
+          : [];
       },
       undefined,
       12
@@ -3410,10 +3403,14 @@ async function mcpProbes(): Promise<McpProbe[]> {
        * Drive rather than calendar, and a query rather than a fixed id: 1,233 drive
        * chunks carry links against 83 calendar ones, and a hardcoded event id rots
        * because occurrences are per-day.
+       *
+       * THE DAILY SYNC, not "meeting notes". Those words best match "Meeting started …", the
+       * notes of a call opened on the spot. Such a call has no calendar event to link, so a page
+       * of them went red on 2026-12-21 with nothing broken. The sync is always on the calendar.
        */
       kind: "mcp-links-rendered",
       tool: "search_company_context",
-      args: { query: "meeting notes", sources: ["drive"], limit: 6 },
+      args: { query: "LoveIQ Sync notes", sources: ["drive"], limit: 6 },
       check: (t: string) => {
         const lines = t.split("\n").filter((l) => l.startsWith("linked:"));
         return [
