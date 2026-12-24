@@ -454,9 +454,7 @@ describe("renderSelfReport", () => {
   it("compares speed tool for tool, so a change in which tools were used is not a slowdown", () => {
     const fast = Array.from({ length: 20 }, () => row({ latency_ms: 300 }));
     const before = windowStats(fast, FLOOR);
-    const renders = Array.from({ length: 20 }, () =>
-      row({ tool: "show_page", latency_ms: 9_000 })
-    );
+    const renders = Array.from({ length: 20 }, () => row({ tool: "show_page", latency_ms: 9_000 }));
     const mixed = renderSelfReport(
       report({ now: windowStats([...fast, ...renders], FLOOR), before }),
       FLOOR,
