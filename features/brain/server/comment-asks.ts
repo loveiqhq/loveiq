@@ -4,29 +4,19 @@ import { HIRING_MAILBOX_LIST } from "@features/brain/server/ingest/gmail";
 import { readAll } from "@features/brain/server/read-all";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { DRIVE_SCOPE, getDelegatedToken } from "@shared/http/google-oauth";
-import logger from "@shared/observability/logger";
 
 /**
- * ASKS LEFT IN COMMENTS: who asked whom for what in Figma and Google Docs, and whether it
- * is still open. Plan item A22. Marcus, 18 Sep: "I don't work well with tasks hidden in
+ * ASKS LEFT IN COMMENTS: who asked whom for what in Google Docs, Sheets and Slides, and whether
+ * it is still open. Plan item A22. Marcus, 18 Sep: "I don't work well with tasks hidden in
  * comments"; Mark wants what needs his eyes in one place, with links.
  *
- * FIGMA is read straight from its comments API: every comment on every file whose link the
- * company has shared anywhere the brain reads, with its `resolved_at`. A mention keeps its
- * "@Name" in the plain message, so who was asked comes from the text itself. That matters:
- * Marcus receives no Figma emails at all since 18 Sep, so an email-based list would have
- * shown him none of his own asks.
- *
- * GOOGLE DOCS has no "comments mentioning X" query, so the notification emails are the index:
+ * Google has no "comments mentioning X" query, so the notification emails are the index:
  * each one lands in the mailbox of the person mentioned or assigned, and its link carries
  * the comment's id (`disco=`). The Drive API then gives that comment's `resolved` flag and
  * replies, read as the person asked, so `me` marks their own replies exactly.
- *
- * Measured 2026-09-25 on Report 3.0: 100 of its 142 comment threads were resolved. Without
- * the live status the list would be mostly finished work.
  */
 
-export type AskApp = "Figma" | "Google Docs" | "Google Sheets" | "Google Slides";
+export type AskApp = "Google Docs" | "Google Sheets" | "Google Slides";
 export type AskStatus = "open" | "answered" | "resolved" | "gone" | "unknown";
 
 export interface CommentAsk {
@@ -37,8 +27,6 @@ export interface CommentAsk {
   kind: "mention" | "action item";
   file: string;
   text: string;
-  /** For a bare mention ("@Mark"), what the thread it pings is about. */
-  context?: string;
   day: string;
   link: string;
   status: AskStatus;
@@ -50,7 +38,7 @@ const fold = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCa
 const firstName = (name: string) => fold(name).split(/\s+/)[0] ?? "";
 
 /**
- * A person's name from anything that names them: a Figma handle ("Mark"), an address
+ * A person's name from anything that names them: a display name ("Mark"), an address
  * ("sk@loveiq.org") or a canonical name. The registry first; then a first name that belongs
  * to exactly one person on it, which is how "Mark" becomes "Mark Oldenburg". Otherwise the
  * name as given: a guess would merge two people's asks.
@@ -68,164 +56,10 @@ export function makePersonOf(
   };
 }
 
-// ── Figma ───────────────────────────────────────────────────────────────────────────
-
-/** A Figma comment as the REST API returns it, the fields this reads. */
-export interface FigmaComment {
-  id: string;
-  parent_id: string;
-  message: string;
-  created_at: string;
-  resolved_at: string | null;
-  user: { handle: string };
-  client_meta?: { node_id?: string } | null;
-}
-
-/**
- * The handles one message @mentions. Handles can hold spaces ("Marcus Börner"), so each "@"
- * takes the LONGEST known handle that follows it, and only up to a word boundary: "@Mark"
- * must not read "@Markus".
- */
-export function mentionsIn(message: string, handles: string[]): string[] {
-  const byLength = [...handles].sort((a, b) => b.length - a.length);
-  const out: string[] = [];
-  for (const at of message.matchAll(/@/g)) {
-    const rest = message.slice(at.index! + 1);
-    // Case-blind: a typed "@mark" addresses Mark as surely as Figma's own "@Mark" token.
-    const hit = byLength.find(
-      (h) =>
-        rest.slice(0, h.length).toLowerCase() === h.toLowerCase() &&
-        !/^[\p{L}\d]/u.test(rest.slice(h.length))
-    );
-    if (hit && !out.includes(hit)) out.push(hit);
-  }
-  return out;
-}
-
-export function figmaLink(fileKey: string, c: FigmaComment): string {
-  const node = c.client_meta?.node_id
-    ? `?node-id=${encodeURIComponent(c.client_meta.node_id.replace(":", "-"))}`
-    : "";
-  return `https://www.figma.com/design/${fileKey}${node}#${c.parent_id || c.id}`;
-}
-
 const clip = (s: string, n: number) => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length > n ? `${t.slice(0, n - 3)}...` : t;
 };
-
-/**
- * Every ask in one file's comments since `since`: one per comment per person it mentions,
- * never the asker's own name. Resolved lives on a thread's root; "answered" means the
- * person asked wrote in the thread after the ask and nobody has resolved it since.
- */
-export function figmaAsks(
-  fileKey: string,
-  fileName: string,
-  comments: FigmaComment[],
-  since: string,
-  personOf: (who: string) => string,
-  /** Every handle seen across the files, so a mention of someone who never commented here counts. */
-  handles: string[]
-): CommentAsk[] {
-  const byId = new Map(comments.map((c) => [c.id, c]));
-  const out: CommentAsk[] = [];
-  for (const c of comments) {
-    if (c.created_at.slice(0, 10) < since) continue;
-    const asker = personOf(c.user.handle);
-    const rootId = c.parent_id || c.id;
-    const root = byId.get(rootId) ?? c;
-    const thread = comments.filter((x) => x.id === rootId || x.parent_id === rootId);
-    const mentioned = mentionsIn(c.message, handles);
-    // A bare ping ("@Mark") says nothing on its own; the thread it lands in does.
-    const bare = !/[\p{L}\d]/u.test(
-      mentioned.reduce((m, h) => m.split(`@${h}`).join(""), c.message)
-    );
-    for (const handle of mentioned) {
-      const person = personOf(handle);
-      if (person === asker) continue;
-      const reply = thread
-        .filter((x) => x.created_at > c.created_at && personOf(x.user.handle) === person)
-        .sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
-      const resolved = Boolean(c.resolved_at || root.resolved_at);
-      out.push({
-        person,
-        asker,
-        app: "Figma",
-        kind: "mention",
-        file: fileName,
-        text: clip(c.message, 220),
-        ...(bare && root.id !== c.id ? { context: clip(root.message, 140) } : {}),
-        day: c.created_at.slice(0, 10),
-        link: figmaLink(fileKey, c),
-        status: resolved ? "resolved" : reply ? "answered" : "open",
-        ...(!resolved && reply ? { answeredOn: reply.created_at.slice(0, 10) } : {}),
-      });
-    }
-  }
-  return out;
-}
-
-/** A file name as both a link slug and an email title can spell it. */
-const nameKey = (s: string) => fold(s).replace(/[^\p{L}\d]+/gu, "");
-
-/**
- * Figma file keys and names, read off the links the company has shared anywhere the brain
- * reads: `figma.com/design/<key>/Report-3.0` is the file "Report 3.0".
- */
-export async function figmaFiles(): Promise<Map<string, string> | null> {
-  // Newest first, so a renamed file keeps its latest name. Found through the `fts` index,
-  // where a link's host is a token of its own: a substring scan read every body in the
-  // corpus, 6.8 s cold against an 8 s timeout beside the other reads, and production timed
-  // out on it (2026-09-25). The index finds the same eight files in 0.2 s; the pattern
-  // below still decides what counts as a file link.
-  const rows = await readAll<{ body: string }>(
-    `/rest/v1/brain_chunk?select=body&fts=fts(simple).${encodeURIComponent("www.figma.com | figma.com")}` +
-      `&order=period_end.desc,id.asc`
-  );
-  if (!rows) return null;
-  const out = new Map<string, string>();
-  for (const r of rows) {
-    for (const m of r.body.matchAll(
-      // FigJam boards, prototypes and slide decks take comments too.
-      /figma\.com\/(?:design|file|board|proto|slides)\/([A-Za-z0-9]{15,40})\/([A-Za-z0-9%_.-]{1,120})/g
-    )) {
-      let slug = m[2]!;
-      try {
-        slug = decodeURIComponent(slug);
-      } catch {
-        // A malformed escape: the raw slug still names the file well enough.
-      }
-      if (!out.has(m[1]!)) out.set(m[1]!, slug.replace(/-/g, " ").trim());
-    }
-  }
-  return out;
-}
-
-/**
- * The Figma files the notification emails name since `since`. A file with comments whose
- * link was never shared anywhere the brain reads cannot be read, and this is how the answer
- * says so instead of leaving it out silently.
- */
-export async function figmaMailNames(since: string): Promise<string[] | null> {
-  const rows = await readAll<{ title: string | null }>(
-    `/rest/v1/brain_chunk?select=title&source=eq.gmail&period_end=gte.${since}` +
-      // Notion, Slack and Claude send "mentioned you in" mail too; only Figma's carries this line.
-      // The `fts` condition only narrows the rows through its index; the phrase decides.
-      `&fts=fts(english).${encodeURIComponent("figma & design & platform")}` +
-      `&body=ilike.*${encodeURIComponent("Figma is a design platform")}*` +
-      `&or=(title.ilike.*mentioned%20you%20in*,title.ilike.*new%20comment*,title.ilike.*left%20a%20comment%20in*)` +
-      `&order=id.asc`
-  );
-  if (!rows) return null;
-  const names = new Set<string>();
-  for (const r of rows) {
-    const title = (r.title ?? "").replace(/ \(part \d+ of \d+\)$/, "");
-    const m = /(?:mentioned you in|new comments? in|left a comment in) (.+)$/i.exec(title);
-    if (m) names.add(m[1]!.trim());
-  }
-  return [...names];
-}
 
 // ── Google ──────────────────────────────────────────────────────────────────────────
 
@@ -259,7 +93,7 @@ function googleText(rest: string): string {
   return body.join(" ").replace(/\s+/g, " ").trim();
 }
 
-/** Every Google ask one email thread carries. Figma emails are ignored: the API is read. */
+/** Every Google ask one email thread carries. */
 export function parseGoogleAsks(threadText: string, mailbox: string): GoogleAsk[] {
   const out: GoogleAsk[] = [];
   for (const m of threadText.matchAll(GOOGLE_BLOCK)) {
@@ -340,9 +174,6 @@ export async function googleThreads(
 // ── Together ────────────────────────────────────────────────────────────────────────
 
 export interface AskDeps {
-  figmaFiles: () => Promise<Map<string, string> | null>;
-  figmaMailNames: (since: string) => Promise<string[] | null>;
-  figmaComments: (fileKey: string) => Promise<FigmaComment[] | null>;
   googleThreads: (since: string) => Promise<Array<{ mailbox: string; text: string }> | null>;
   googleComment: (ask: GoogleAsk) => Promise<GoogleComment | null>;
   people: () => Promise<{ aliases: Map<string, string>; canonicals: string[] } | null>;
@@ -363,49 +194,6 @@ export async function commentAsks(since: string, deps: AskDeps): Promise<AskResu
   const registry = await deps.people().catch(() => null);
   const personOf = makePersonOf(registry?.aliases ?? new Map(), registry?.canonicals ?? []);
   const asks: CommentAsk[] = [];
-
-  const listed = await deps.figmaFiles().catch(() => null);
-  const files = listed ?? new Map<string, string>();
-  const read = await Promise.all(
-    [...files].map(async ([key, name]) => ({
-      key,
-      name,
-      comments: await deps.figmaComments(key).catch(() => null),
-    }))
-  );
-  const unread = read.filter((f) => !f.comments).map((f) => f.name);
-  if (!listed)
-    gaps.push("The list of Figma files could not be read, so no Figma comments were read.");
-  else if (files.size === 0)
-    gaps.push("No Figma file links were found, so no Figma comments were read.");
-  else if (unread.length) gaps.push(`These Figma files could not be read: ${unread.join(", ")}.`);
-  const known = new Set([...files.values()].map(nameKey));
-  const mailNames = await deps.figmaMailNames(since).catch(() => null);
-  if (!mailNames) {
-    gaps.push("Figma's emails could not be checked for files whose link was never shared.");
-  }
-  const unknownFiles = (mailNames ?? []).filter((n) => !known.has(nameKey(n)));
-  if (unknownFiles.length) {
-    gaps.push(
-      `Figma files with comments in this period that are not read, because their link was never ` +
-        `shared anywhere the brain reads: ${unknownFiles.join(", ")}. Post each link once in Slack or a doc.`
-    );
-  }
-  // Everyone who has commented, plus everyone on the roster by full and first name, so a
-  // mention of someone who has never commented in these files still counts.
-  const roster = registry?.canonicals ?? [];
-  const handles = [
-    ...new Set(
-      [
-        ...read.flatMap((f) => (f.comments ?? []).map((c) => c.user.handle)),
-        ...roster,
-        ...roster.map((c) => c.split(/\s+/)[0]!),
-      ].filter(Boolean)
-    ),
-  ];
-  for (const f of read) {
-    if (f.comments) asks.push(...figmaAsks(f.key, f.name, f.comments, since, personOf, handles));
-  }
 
   const threads = await deps.googleThreads(since).catch(() => null);
   if (!threads) {
@@ -459,8 +247,6 @@ export async function commentAsks(since: string, deps: AskDeps): Promise<AskResu
 export function liveDeps(oidc: string | null): AskDeps {
   const tokens = new Map<string, Promise<string | null>>();
   return {
-    figmaFiles,
-    figmaMailNames,
     googleThreads,
     people: async () => {
       const byAlias = await loadPeople();
@@ -469,21 +255,6 @@ export function liveDeps(oidc: string | null): AskDeps {
       for (const [alias, p] of byAlias)
         if (p.kind === "person") aliases.set(fold(alias), p.canonical);
       return { aliases, canonicals: [...new Set(aliases.values())] };
-    },
-    figmaComments: async (fileKey) => {
-      const token = process.env.FIGMA_TOKEN || process.env.FIGMA_ACCESS_TOKEN;
-      if (!token) return null;
-      // Plain, not `as_md`: markdown drops the "@" that marks a mention.
-      const res = await fetchWithTimeout(
-        `https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}/comments`,
-        { headers: { "X-Figma-Token": token }, timeoutMs: 10_000 }
-      );
-      if (!res.ok) {
-        logger.warn({ status: res.status }, "brain comment asks: Figma comments unreadable");
-        return null;
-      }
-      const body = (await res.json().catch(() => null)) as { comments?: FigmaComment[] } | null;
-      return Array.isArray(body?.comments) ? body!.comments : null;
     },
     googleComment: async (ask) => {
       if (!tokens.has(ask.recipient)) {
@@ -530,7 +301,7 @@ export function renderAsks(
     const who = person ? ` for ${person}` : "";
     return (
       (mine.length === 0
-        ? `No asks in Figma or Google comments${who} in this period.`
+        ? `No asks in Google comments${who} in this period.`
         : mine.length === 1
           ? `Nothing open${who}: the one ask in this period is resolved or deleted.`
           : `Nothing open${who}: all ${mine.length} asks in this period are resolved or deleted.`) +
@@ -548,7 +319,7 @@ export function renderAsks(
           : a.status;
     return (
       `- ${a.day} ${a.app} · ${a.file} · ${a.asker}${a.kind === "action item" ? " (action item)" : ""}: ` +
-      `"${a.text}"${a.context ? ` (on: "${a.context}")` : ""} → ${state} ${a.link}`
+      `"${a.text}" → ${state} ${a.link}`
     );
   };
   const open = (list: CommentAsk[]) => list.filter((a) => a.status === "open").length;
@@ -566,8 +337,7 @@ export function renderAsks(
     (gaps ? `${gaps.trim()}\n\n` : "") +
     blocks.join("\n\n") +
     (closed > 0 ? `\n\nResolved or deleted, left out: ${closed}.` : "") +
-    "\n\nFigma comes live from its API (every file whose link was shared somewhere the brain reads); Google Docs " +
-    'comes from each person\'s notification emails, checked live against Drive. "Answered" means the person asked ' +
-    "replied in the thread but nobody resolved it."
+    "\n\nRead from each person's Google notification emails and checked live against Drive. " +
+    '"Answered" means the person asked replied in the thread but nobody resolved it.'
   );
 }
