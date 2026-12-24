@@ -20,7 +20,10 @@ import { GATE_COPY, euros } from "./gateContent";
  * first row; its "Are you sure?" sheet is the same board with its picker's prices. On 9 Dec
  * ("many users don't seem to get they can unlock for 0€") it also took a headline, a badge and a
  * card title of its own (`head`), and both halves an own amount drawn as a fourth price tile,
- * "Or set your own". As the gate's other words (gateContent.ts):
+ * "Or set your own". Fatih's hotfix of 19 Dec (board "copy 2" in Claude Design's "Paygate
+ * journey") put dashes in that field where "0.00" stood, and a line under the tiles on both
+ * halves: EUR 0 is a valid price.
+ * As the gate's other words (gateContent.ts):
  *   - prices print as the gate prints them, "€6.99" where the board writes "€6,99", and the
  *     income guide's "€2.000" as "€2,000" beside them;
  *   - headings are in the report's 02.10 heading case (logic/titleCase.ts);
@@ -97,11 +100,18 @@ export const GATE_CHOOSE_COPY = {
     } satisfies { [A in GatePickerArm]: Record<MenuOption<A>, string> },
     /** The own amount's words under its field (boards "copy 3" and "copy 4", 9 Dec 2026). */
     own: "Or set your own",
-    ownPlaceholder: "0.00",
+    /** Dashes, so the empty field doesn't read as EUR 0 typed in (the board's "–,––"). */
+    ownPlaceholder: "–.––",
     ownAria: "Your own amount in euros",
-    /** Shown only while the typed amount can't be charged (logic/choosePrice.ts). */
+    /** Under the tiles, on both halves (Fatih's hotfix of 19 Dec 2026). */
+    zeroNote: "€0 is a valid price too.",
+    /**
+     * Shown only while the typed amount can't be charged (logic/choosePrice.ts). It names EUR 0
+     * first, as the line under it does, so a red "from €0.50" never reads as EUR 0 refused
+     * (Eman, 21 Dec 2026).
+     */
     ownRange: (minCents: number, maxCents: number) =>
-      `Your own amount can be from ${euros(minCents)} to ${euros(maxCents)}.`,
+      `Your own amount can be €0, or from ${euros(minCents)} to ${euros(maxCents)}.`,
     cta: {
       /** An own amount of EUR 0: the button opens the "Are you sure?" sheet (`zero`). */
       free: "Get my result for free",

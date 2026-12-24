@@ -138,6 +138,14 @@ function zoneOffsetMs(at: Date): number {
 }
 
 /**
+ * The Berlin calendar day before `now`'s. Not `now` minus 24 hours: a day has 23 or 25 hours when
+ * the clocks change, and 24 hours back lands on the wrong day in the hour after midnight.
+ */
+export function previousReportingDay(now: Date = new Date()): string {
+  return reportingDay(new Date(reportingDayStart(reportingDay(now)).getTime() - 1));
+}
+
+/**
  * Is it Monday where the business reports from?
  *
  * Berlin, not UTC, for the same reason as `reportingDay` above: between 22:00

@@ -9,6 +9,7 @@ import {
   type NewsletterData,
   type TemplateGroup,
 } from "@features/admin/server/ap/emails";
+import type { HoldoutReader } from "@features/admin/server/ap/email-holdout";
 import { parseFilters } from "@features/admin/server/ap/filters";
 
 const view = vi.hoisted(() => ({
@@ -59,7 +60,11 @@ const msg = (stage: string, day: string, over: Partial<Msg> = {}): Msg => ({
   ...over,
 });
 
-function payload(scope: "overall" | "assessment", templates: TemplateGroup[] | null = null) {
+function payload(
+  scope: "overall" | "assessment",
+  templates: TemplateGroup[] | null = null,
+  holdout: HoldoutReader[] | null = null
+) {
   const data: EmailsData = {
     msgs: [
       ...Array.from({ length: 24 }, (_, i) =>
@@ -79,6 +84,7 @@ function payload(scope: "overall" | "assessment", templates: TemplateGroup[] | n
     previous: null,
     filters: parseFilters({ period: "custom", from: "2026-11-11", to: "2026-11-17" }, "2026-11-20"),
     templates,
+    holdout,
     scope,
     today: "2026-11-20",
     now: new Date("2026-11-20T09:00:00Z"),
@@ -153,6 +159,7 @@ describe("the Emails page", () => {
       "By assessment",
       "By newsletter",
       "Every email",
+      "Sent vs. kept back",
       "All emails by template",
       "Week by week",
     ]) {
@@ -163,6 +170,67 @@ describe("the Emails page", () => {
       scope: "overall",
       fixed: ["funnel", "source", "device", "tier", "visitor"],
     });
+  });
+
+  it("compares an email's readers with those kept back on both pages, or says it couldn't be read", () => {
+    const readers: HoldoutReader[] = [
+      ...Array.from({ length: 40 }, (_, i) => ({
+        email: "price_reminder",
+        held: false,
+        over: true,
+        bought: i < 4,
+      })),
+      ...Array.from({ length: 9 }, () => ({
+        email: "price_reminder",
+        held: true,
+        over: true,
+        bought: false,
+      })),
+    ];
+    for (const scope of ["overall", "assessment"] as const) {
+      view.payload = payload(scope, null, readers);
+      render(<ApEmails scope={scope} />);
+      const card = screen.getByRole("heading", { name: "Sent vs. kept back" }).closest("section")!;
+      const row = within(card)
+        .getByRole("rowheader", { name: "Price reminder" })
+        .closest('[role="row"]') as HTMLElement;
+      expect(
+        within(row)
+          .getAllByRole("cell")
+          .map((c) => c.textContent)
+      ).toEqual([
+        "Buy the Core Archetype",
+        "40",
+        "4",
+        "10.0%",
+        "9",
+        "0",
+        "0.0%",
+        "Too early: 9 of 30 kept-back readers so far",
+      ]);
+      expect(within(card).getAllByRole("rowheader")).toHaveLength(4);
+      // In the page's section links and in the CSV too.
+      expect(screen.getByRole("link", { name: "Sent vs. kept back" }).getAttribute("href")).toBe(
+        "#sent-vs-kept-back"
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+      const [, tables] = vi.mocked(exportTables).mock.calls.at(-1)!;
+      expect(tables.map((t) => t.name)).toContain("Sent vs. kept back");
+      cleanup();
+      view.payload = payload(scope);
+      render(<ApEmails scope={scope} />);
+      expect(screen.getByText(/readers kept back couldn’t be loaded just now/)).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  // 1280 wide with a classic scrollbar: 1280 - 17 - 248 (the sidebar) - 2 x 38.4 (the page's 3vw)
+  // - 2 x 24 (the card) - 2 (the table's border) = 888px for the table.
+  it("fits Sent vs. kept back on a 1280 laptop without scrolling sideways", () => {
+    view.payload = payload("overall", null, []);
+    render(<ApEmails scope="overall" />);
+    const card = screen.getByRole("heading", { name: "Sent vs. kept back" }).closest("section")!;
+    expect(parseFloat(within(card).getByRole("table").style.minWidth)).toBeLessThanOrEqual(888);
   });
 
   it("lists every email by its template on the overall page, or says it couldn't be read", () => {

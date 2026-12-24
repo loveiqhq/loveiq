@@ -17,6 +17,7 @@ import {
   LANDING_HERO_RESTART_DAY,
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
+  LANDING_TEST_LAST_DAY,
   LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 import { PRICE_TEST_END_AT, PRICE_TEST_START_AT } from "@features/checkout/server/reportPurchase";
@@ -2116,16 +2117,18 @@ function buildExperiments(
     }
   };
   // #12: the video page (the control) against version C of the pain-point page (sync 24 Nov
-  // 2026), a new test stacked on #10 with the same control (sync 25 Nov 2026).
+  // 2026), a new test stacked on #10 with the same control (sync 25 Nov 2026). Ended: the new
+  // pain-point page was kept on 21 Dec 2026, ahead but not proven, and went to every visitor.
   landingTest(
     landingTestName("pain-point-c"),
-    `#12 · Running since ${day(LANDING_TEST_START_DAY)}`,
+    `#12 · Ended ${day(LANDING_TEST_LAST_DAY)}: the new pain-point page stayed, not a proven result`,
     [
       ["video", landingVersionName("video")],
       ["pain_point_c", landingVersionName("pain_point_c")],
     ],
     LANDING_TEST_START_DAY,
-    "finished"
+    "finished",
+    { lastDay: LANDING_TEST_LAST_DAY }
   );
   // #10 · round 4: the video page (the control) against Marcus's pain-point page, until B was
   // paused, not called (the registry), for version C.

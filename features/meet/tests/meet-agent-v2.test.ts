@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAgent } from "@features/meet/server/agent";
+import { chartFor, createAgent } from "@features/meet/server/agent";
 import type { Mode } from "@features/meet/server/addressing";
 import type { BrainSource } from "@features/meet/server/brain";
 import { parseDraft } from "@features/meet/server/prompts";
@@ -163,11 +163,13 @@ describe("Jarvis has a personality", () => {
     expect(h.said.join(" ")).toContain("Hi! What can I do for you?");
   });
 
-  it("keeps facts with the fast answerer", async () => {
+  it("keeps facts with the fast answerer; the thinker only looks for why, afterwards (20 Dec)", async () => {
     const h = harness();
     await h.say("Eman", "Jarvis, how many reports did we sell in November?");
     expect(h.answerer.ask).toHaveBeenCalled();
-    expect(h.thinker.ask).not.toHaveBeenCalled();
+    // the thinker never gives the spoken answer here: only the look for why, or a deeper look
+    const asked = h.thinker.ask.mock.calls.map((c: unknown[]) => String(c[0]));
+    expect(asked.every((p: string) => !p.startsWith("THE MEETING SO FAR"))).toBe(true);
   });
 });
 
@@ -178,6 +180,23 @@ describe("Jarvis thinks things through", () => {
     expect(h.thinker.ask).toHaveBeenCalledTimes(1);
     expect(h.answerer.ask).not.toHaveBeenCalled();
     expect(h.thinker.ask.mock.calls[0]![0]).toContain("They want your opinion");
+  });
+
+  it("looks up what a colleague is working on (22 Dec live: 'I can't say what he's on right now')", async () => {
+    for (const q of [
+      "what does fati work on?",
+      "what has Hana been working on this week?",
+      "woran arbeitet Fatih gerade?",
+      "na čemu radi Hana?",
+    ]) {
+      const h = harness();
+      await h.say("Sam", "Jarvis, " + q);
+      expect(h.answerer.ask, q).not.toHaveBeenCalled();
+      expect(h.thinker.ask, q).toHaveBeenCalledTimes(1);
+    }
+    const h = harness();
+    await h.say("Sam", "Jarvis, what are you working on?");
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
   });
 
   it("explains at length when asked", async () => {
@@ -449,6 +468,20 @@ describe("small talk that holds up in a real call (17 Dec)", () => {
   });
 });
 
+describe("the follow-up window opens when Jarvis stops talking (17 Dec)", () => {
+  it("still takes a follow-up 15 s after a long spoken answer ends", async () => {
+    const h = harness({ mode: "correct" });
+    // a long answer: 20 s of its speech still to play when the answer is written
+    h.io.speakingFor.mockResolvedValue(20);
+    await h.say("Eman Cickusic", "Jarvis, how many reports did we sell last month?");
+    h.io.speakingFor.mockResolvedValue(0);
+    await h.wait(32_000);
+    const before = h.answerer.ask.mock.calls.length;
+    await h.say("Eman Cickusic", "And the month before?");
+    expect(h.answerer.ask.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
 describe("a meeting with its chat turned off (17 Dec)", () => {
   it("still takes a follow-up without its name when the chat copy of an answer fails", async () => {
     const h = harness({ mode: "correct" });
@@ -478,5 +511,137 @@ describe("a reply to Jarvis's hello needs no name (16 Dec)", () => {
     const before = h.answerer.ask.mock.calls.length;
     await h.say("Eman Cickusic", "Thanks, it's good, how's yours");
     expect(h.answerer.ask.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
+describe("meet agent: a chart on its screen", () => {
+  it("maps a request to show a number over time onto the chart's metrics", () => {
+    expect(chartFor("show us visitors this month", "2026-12-15")).toEqual({
+      metrics: ["visitors"],
+      days: 14,
+    });
+    expect(chartFor("chart revenue against Google Ads spend", "2026-12-15")).toEqual({
+      metrics: ["revenue", "ad_spend"],
+      days: 30,
+    });
+    expect(chartFor("show me sales this week", "2026-12-15")).toEqual({
+      metrics: ["reports_paid"],
+      days: 7,
+    });
+    // the period it was asked about (22 Dec live: "sales by month this year" was drawn for 30 days);
+    // the chart goes back 180 days at most
+    expect(chartFor("show us a chart of our sales by month this year", "2026-12-15")).toEqual({
+      metrics: ["reports_paid"],
+      days: 180,
+    });
+    expect(chartFor("show us sales in November", "2026-12-15")).toEqual({
+      metrics: ["reports_paid"],
+      days: 30,
+      until: "2026-11-30",
+    });
+    expect(chartFor("chart visitors last week", "2026-12-15")).toEqual({
+      metrics: ["visitors"],
+      days: 7,
+      until: "2026-12-13",
+    });
+    // a count and an amount in euros don't share an axis: the first one only
+    expect(chartFor("graph visitors and revenue", "2026-12-15")).toEqual({
+      metrics: ["visitors"],
+      days: 30,
+    });
+    expect(chartFor("how many visitors did we have?", "2026-12-15")).toBeNull();
+    // a draft or a written answer is asked for, not a chart (review, 19 Dec)
+    expect(chartFor("show us a landing page that would get more traffic", "2026-12-15")).toBeNull();
+    expect(chartFor("show me the revenue for this month in the chat", "2026-12-15")).toBeNull();
+    // the kind said first wins
+    expect(chartFor("chart ad spend against sales", "2026-12-15")).toEqual({
+      metrics: ["ad_spend"],
+      days: 30,
+    });
+    expect(chartFor("show us the new checkout", "2026-12-15")).toBeNull();
+  });
+
+  it("puts the chart on its screen and says its headline", async () => {
+    const png = vi.fn(async () => new Response(new Uint8Array([137, 80, 78, 71])));
+    vi.stubGlobal("fetch", png);
+    try {
+      const h = harness();
+      h.brain.call.mockImplementation((async (name: string) =>
+        name === "show_chart"
+          ? "Visitors (our own count), 14 days to 14 Dec 2026.\nOver the 14 days: 5,532, 395 a day.\nPicture: https://www.loveiq.org/api/admin/digest-image/metric-trend?d=abc&s=def\nThe link opens in any browser."
+          : "") as never);
+      await h.say("Mark", "Jarvis, show us visitors this month");
+      expect(h.brain.call).toHaveBeenCalledWith("show_chart", { metrics: ["visitors"], days: 14 });
+      // the board's browser reaches nothing outside: the picture goes in as data
+      expect(png).toHaveBeenCalledWith(
+        "https://www.loveiq.org/api/admin/digest-image/metric-trend?d=abc&s=def",
+        expect.anything()
+      );
+      expect(h.boards.at(-1)).toContain('src="data:image/png;base64,iVBORw=="');
+      expect(h.events).toContain("present");
+      expect(h.said.join(" ")).toContain("Over the 14 days");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it("keeps the chart off screen, and its numbers unsaid, when a guest joins while it is made", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new Uint8Array([137, 80, 78, 71])))
+    );
+    try {
+      const h = harness();
+      h.brain.call.mockImplementation((async (name: string) => {
+        if (name !== "show_chart") return "";
+        h.guestJoins();
+        return "Visitors (our own count), 14 days to 14 Dec 2026.\nOver the 14 days: 5,532, 395 a day.\nPicture: https://www.loveiq.org/api/admin/digest-image/metric-trend?d=abc&s=def";
+      }) as never);
+      await h.say("Mark", "Jarvis, show us visitors this month");
+      expect(h.boards).toEqual([]);
+      expect(h.said.join(" ")).not.toContain("5,532");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("three versions and a vote (20 Dec)", () => {
+  it("asks for three versions side by side, then counts the votes", async () => {
+    const h = harness();
+    h.joins("Marcus");
+    h.joins("Mark");
+    await h.say("Eman", "Jarvis, sketch three versions of the pricing page and show us");
+    expect(h.drafter.ask.mock.calls.at(-1)![0]).toContain(
+      "labelled Version 1, Version 2 and Version 3"
+    );
+    expect(h.events).toContain("present");
+    expect(h.said.join(" ")).toContain("version one, two or three");
+    await h.say("Marcus", "Version two.");
+    await h.say("Eman", "I'd go with two");
+    await h.say("Mark", "Option three.");
+    // ordinary talk in the window is not a vote
+    await h.say("Marcus", "Our number one problem is the checkout.");
+    await h.wait(46_000);
+    expect(h.chats.join("\n")).toContain("Votes: version 1: 0, version 2: 2, version 3: 1.");
+    expect(h.said.join(" ")).toContain("Version 2 has it, with 2 of 3 votes.");
+  });
+
+  it("asks no vote for a single draft", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, sketch a pricing page and show us");
+    expect(h.said.join(" ")).not.toContain("version one, two or three");
+  });
+});
+
+describe("the month's forecast, when asked (20 Dec)", () => {
+  it("projects the month from the dashboard", async () => {
+    const h = harness();
+    h.brain.call.mockImplementation(async (...args: unknown[]) =>
+      args[0] === "get_business_numbers" && (args[1] as { since: string }).since === "2026-12-01"
+        ? "Revenue: €40.00 · Avg. payment: €1.99 · 20 sales · Visitors: 1,900 · 60 submissions"
+        : "Revenue: €57.71 · Avg. payment: €1.99 · 29 sales · Visitors: 4,000 · 81 submissions"
+    );
+    await h.say("Eman", "Jarvis, how will the month end?");
+    expect(h.chats.join("\n")).toContain("At this month's pace so far (14 of 31 days)");
   });
 });

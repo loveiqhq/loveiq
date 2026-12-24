@@ -8,7 +8,10 @@ vi.mock("node:child_process", () => ({ spawn: (...args: unknown[]) => spawn(...a
 import { userMessage, createClaudeSession, parseStreamLine } from "@features/meet/server/claude";
 
 /** A stand-in for the claude binary: reads stream-json turns, answers with scripted lines. */
-function fakeCli(answers: ((turn: string) => string[])[]) {
+function fakeCli(
+  answers: ((turn: string) => string[])[],
+  { delays = [] as number[], stops = true } = {}
+) {
   const child = new EventEmitter() as EventEmitter & {
     stdin: PassThrough;
     stdout: PassThrough;
@@ -19,15 +22,35 @@ function fakeCli(answers: ((turn: string) => string[])[]) {
   child.kill = vi.fn(() => child.emit("close", 143));
   let turn = 0;
   let buf = "";
+  const asked: string[] = [];
+  let answering: NodeJS.Timeout | undefined;
+  // one turn at a time, as the real binary: the next is read when this one has ended
+  const nextTurn = () => {
+    if (answering || !asked.length) return;
+    const text = asked.shift()!;
+    const n = turn++;
+    answering = setTimeout(() => {
+      const lines = answers[n]?.(text) ?? [];
+      lines.forEach((l) => child.stdout.write(l + "\n"));
+      if (!lines.some((l) => parseStreamLine(l)?.kind === "result")) return;
+      answering = undefined;
+      nextTurn();
+    }, delays[n] ?? 1);
+  };
   child.stdin.on("data", (d: Buffer) => {
     buf += d.toString();
     let i: number;
     while ((i = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, i);
+      const line = JSON.parse(buf.slice(0, i));
       buf = buf.slice(i + 1);
-      const text = JSON.parse(line).message.content[0].text as string;
-      const script = answers[turn++];
-      setTimeout(() => script?.(text).forEach((l) => child.stdout.write(l + "\n")), 1);
+      // told to stop: the turn ends there and then, as the real binary's does (22 Dec)
+      if (line.request?.subtype !== "interrupt") asked.push(line.message.content[0].text);
+      else if (stops) {
+        clearTimeout(answering);
+        answering = undefined;
+        child.stdout.write(result("", true) + "\n");
+      }
+      nextTurn();
     }
   });
   return child;
@@ -130,6 +153,73 @@ describe("meet claude: one live Claude Code session per meeting", () => {
   });
 });
 
+describe("meet claude: an answer nobody waits for any more (22 Dec)", () => {
+  it("stops it, and the next question gets its own answer from the same session", async () => {
+    spawn.mockImplementation(() =>
+      fakeCli([() => [delta("Once upon")], () => [delta("Hello"), result("Hello")]])
+    );
+    const session = createClaudeSession({ systemPrompt: "x", env: {} });
+    const stop = new AbortController();
+    const heard: string[] = [];
+    const first = session.ask("a long story", undefined, undefined, stop.signal);
+    const second = session.ask("hello", (t) => heard.push(t));
+    setTimeout(() => stop.abort(), 10);
+    expect((await first).isError).toBe(true);
+    expect((await second).text).toBe("Hello");
+    expect(heard).toEqual(["Hello"]);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    session.close();
+  });
+
+  it("does not ask one that was dropped while it waited its turn", async () => {
+    spawn.mockImplementation(() => fakeCli([(q) => [result("A:" + q)], (q) => [result("B:" + q)]]));
+    const session = createClaudeSession({ systemPrompt: "x", env: {} });
+    const stop = new AbortController();
+    const first = session.ask("one");
+    const dropped = session.ask("two", undefined, undefined, stop.signal);
+    const third = session.ask("three");
+    stop.abort();
+    expect((await dropped).isError).toBe(true);
+    expect([(await first).text, (await third).text]).toEqual(["A:one", "B:three"]);
+    session.close();
+  });
+
+  it("never gives a late answer to the question after it", async () => {
+    spawn.mockImplementation(() =>
+      fakeCli([(q) => [delta("late"), result("A:" + q)], (q) => [result("B:" + q)]], {
+        delays: [80],
+      })
+    );
+    const session = createClaudeSession({ systemPrompt: "x", env: {}, timeoutMs: 50 });
+    const heard: string[] = [];
+    expect((await session.ask("one")).text).toBe("no answer in time");
+    expect((await session.ask("two", (t) => heard.push(t))).text).toBe("B:two");
+    expect(heard).toEqual([]);
+    session.close();
+  });
+
+  it("starts a fresh session when the old one will not stop", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const children = [
+        fakeCli([() => []], { stops: false }),
+        fakeCli([(q) => [result("B:" + q)]]),
+      ];
+      spawn.mockImplementation(() => children.shift());
+      const session = createClaudeSession({ systemPrompt: "x", env: {}, timeoutMs: 1_000 });
+      const first = session.ask("one");
+      const second = session.ask("two");
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await first).text).toBe("no answer in time");
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect((await second).text).toBe("B:two");
+      session.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("meet claude: a picture with the question", () => {
   it("sends a shared-screen picture before the text, as base64 JPEG", () => {
     const line = JSON.parse(userMessage("Is the number on this slide right?", ["AAAA"])) as {
@@ -142,5 +232,43 @@ describe("meet claude: a picture with the question", () => {
       { type: "text", text: "Is the number on this slide right?" },
     ]);
     expect(JSON.parse(userMessage("Hi")).message.content).toEqual([{ type: "text", text: "Hi" }]);
+  });
+});
+
+describe("meet claude: another seat when one is used up (20 Dec)", () => {
+  it("asks the same question again on the next seat", async () => {
+    const children = [
+      fakeCli([() => [result("You've hit your weekly limit · resets Dec 24 at 9pm", true)]]),
+      fakeCli([() => [delta("OK from B"), result("OK from B")]]),
+    ];
+    spawn.mockImplementation(() => children.shift());
+    const s = createClaudeSession({
+      systemPrompt: "x",
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "A" },
+      seats: ["B"],
+    });
+    const a = await s.ask("hello");
+    expect(a).toMatchObject({ text: "OK from B", isError: false });
+    expect(
+      (spawn.mock.calls[1]![2] as { env: NodeJS.ProcessEnv }).env.CLAUDE_CODE_OAUTH_TOKEN
+    ).toBe("B");
+    s.close();
+  });
+
+  it("gives the limit back when every seat is used up", async () => {
+    const children = [
+      fakeCli([() => [result("You've hit your weekly limit", true)]]),
+      fakeCli([() => [result("You've hit your weekly limit", true)]]),
+    ];
+    spawn.mockImplementation(() => children.shift());
+    const s = createClaudeSession({
+      systemPrompt: "x",
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "A" },
+      seats: ["B"],
+    });
+    const a = await s.ask("hello");
+    expect(a.isError).toBe(true);
+    expect(a.text).toMatch(/limit/);
+    s.close();
   });
 });

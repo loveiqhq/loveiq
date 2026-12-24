@@ -58,7 +58,7 @@ export function createPolicy(options: PolicyOptions) {
     cooldownMs: 180_000,
     maxProactive: 5,
     staleMs: 180_000,
-    yieldAfterMs: 500,
+    yieldAfterMs: 1_000,
     ...options,
   };
   let mode: Mode = options.mode;

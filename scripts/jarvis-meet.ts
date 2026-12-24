@@ -21,12 +21,13 @@
  * The bot's Chrome profile is ~/.config/jarvis-meet/chrome-profile (teamwork@ signed in by hand once).
  * Each call writes a JSON-lines log to ~/.local/share/jarvis-meet/.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -35,16 +36,24 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import type { Mode } from "@features/meet/server/addressing";
-import { createAgent } from "@features/meet/server/agent";
-import { createBrainClient } from "@features/meet/server/brain";
-import { buildBrief, parseCommitments } from "@features/meet/server/brief";
+import { BOT_NAMES } from "@features/meet/server/addressing";
+import { NOTES_PAGE, createAgent } from "@features/meet/server/agent";
+import { brainHeaders, createBrainClient } from "@features/meet/server/brain";
+import {
+  buildBrief,
+  ledgerFromFollowUps,
+  openFromLedger,
+  parseCommitments,
+} from "@features/meet/server/brief";
 import { weatherLine } from "@features/meet/server/weather";
+import { occasionFor, type Occasion } from "@features/meet/server/occasions";
 import { callSummary } from "@features/meet/server/calls";
+import { createEot } from "@features/meet/server/eot";
 import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
-  followUpPrompt,
-  FILLER,
+  FILLERS,
+  THINK_FILLERS,
   INTRO_CHAT,
   INTRO_SPOKEN,
   answerSystemPrompt,
@@ -55,16 +64,42 @@ import {
 import { localVoice } from "@features/meet/server/local-voice";
 import { speakable } from "@features/meet/server/speakable";
 import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
+import { buildFace } from "@features/meet/server/face";
+import {
+  CAPTION_LANGUAGE,
+  TTS_LANGUAGE,
+  meetingLanguage,
+  type Lang,
+} from "@features/meet/server/language";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
+/** Birthdays and work anniversaries: a private file on this Mac, never in the repository. */
+const occasions = ((): Occasion[] => {
+  try {
+    return (
+      (JSON.parse(readFileSync(join(DIR, "people.json"), "utf8")) as { people?: Occasion[] })
+        .people ?? []
+    );
+  } catch {
+    return [];
+  }
+})();
+/** Records never to use, one id a line: wrong ones that are still in the brain (22 Dec). */
+const IGNORED = join(DIR, "ignored-records");
+const ignored = existsSync(IGNORED)
+  ? readFileSync(IGNORED, "utf8").split("\n").filter(Boolean)
+  : [];
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
+/** The to-dos of its team calls, for the next calls' check-ins (20 Dec). */
+const LEDGER = join(LOG_DIR, "ledger.jsonl");
 const BRAIN_URL = "https://www.loveiq.org/api/mcp";
 /** ElevenLabs "Sarah": American, reassuring and confident; a female voice (Eman, 15 Dec). */
 const VOICE = "EXAVITQu4vr4xnSDxMaL";
 const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
 /** Said often: made once at start, played from memory with no wait. */
 const CACHED = [
-  FILLER,
+  ...FILLERS,
+  ...THINK_FILLERS,
   "Yes?",
   "Sure, I'll put it in the chat.",
   "Hi!",
@@ -73,10 +108,45 @@ const CACHED = [
   "Give me a minute.",
   "Done.",
   "May I share my screen?",
-  "Let me look into that.",
 ];
 
 const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
+/**
+ * A team call's notes in Slack too, with the Notion link (20 Dec): only when an incoming webhook for
+ * the notes channel is in ~/.config/jarvis-meet/slack-notes-webhook (0600). Off until then.
+ */
+async function notesToSlack(title: string, notes: string, notionReply: string) {
+  let hook = "";
+  try {
+    hook = readFileSync(join(homedir(), ".config/jarvis-meet/slack-notes-webhook"), "utf8").trim();
+  } catch {
+    return;
+  }
+  if (!/^https:\/\/hooks\.slack\.com\//.test(hook)) return;
+  const link = /https:\/\/(?:www\.)?notion\.so\/\S+/.exec(notionReply)?.[0]?.replace(/[).,]+$/, "");
+  const text = `*${title}*\n${notes.slice(0, 2800)}${link ? `\n<${link}|Notes in Notion>` : ""}`;
+  const r = await fetch(hook, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  console.info(
+    JSON.stringify({ type: r?.ok ? "notes_slack" : "notes_slack_failed", status: r?.status })
+  );
+}
+
+/** Every other Claude seat on this Mac (claude-token.*): a session moves on when one is used up (20 Dec). */
+const claudeSeats = () => {
+  try {
+    return readdirSync(DIR)
+      .filter((f) => /^claude-token\.\w/.test(f))
+      .sort()
+      .map((f) => secret(f));
+  } catch {
+    return [];
+  }
+};
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Names the team wants said a certain way: {"Dželila": "Jeh-lee-la"}. */
 const pronunciations = (): Record<string, string> => {
@@ -157,7 +227,11 @@ async function selfCheck(apiKey: string, profileDir: string): Promise<boolean> {
     [
       "brain",
       async () => {
-        const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
+        const brain = createBrainClient({
+          url: BRAIN_URL,
+          token: secret("brain-token"),
+          test: true,
+        });
         return `${(await brain.search("pricing", { limit: 1 })).length} result(s)`;
       },
     ],
@@ -165,6 +239,7 @@ async function selfCheck(apiKey: string, profileDir: string): Promise<boolean> {
       "Claude (teamwork@ seat)",
       async () => {
         const c = createClaudeSession({
+          seats: claudeSeats(),
           systemPrompt: "Reply with the single word OK.",
           env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") },
           model: "haiku",
@@ -215,10 +290,13 @@ async function main() {
       outsiders: { type: "boolean", default: false },
       "ends-at": { type: "string" },
       "write-back": { type: "boolean", default: false },
+      work: { type: "boolean", default: false },
       "no-share": { type: "boolean", default: false },
       "no-drafts": { type: "boolean", default: false },
+      // a second or third meeting at once: the runner's copy of the profile (chrome-profile-2 or -3)
+      profile: { type: "string" },
       // the self-test only: greet the bot's own account, which its test speaker joins as
-      "greet-own-account": { type: "boolean", default: false },
+      "own-account-as": { type: "string" },
     },
   });
   const url = positionals[0] ?? "";
@@ -284,11 +362,14 @@ async function main() {
 
   const pron = pronunciations();
   const cache = new Map<string, Uint8Array[]>();
+  // the language its voice speaks: the one Meet's captions were last switched to
+  let speechLang: Lang = "en";
   const synth = async (sentence: string) => {
     const chunks: Uint8Array[] = [];
-    for await (const pcm of speechStream(speakable(sentence, pron), {
+    for await (const pcm of speechStream(speakable(sentence, pron, speechLang), {
       apiKey,
       voiceId: values.voice,
+      languageCode: TTS_LANGUAGE[speechLang],
     }))
       chunks.push(pcm);
     return chunks;
@@ -296,12 +377,24 @@ async function main() {
   let onCaptions: (blocks: CaptionBlock[], at: number) => void = () => {};
   let onChat: (sender: string, text: string) => void = () => {};
   let onJoined: (name: string) => void = () => {};
+  // its face on the tile (visi, face.ts); the test speaker keeps the plain tile
+  const face = tester ? null : await buildFace(process.cwd());
+  if (face) say("face: " + ("code" in face ? "visi" : face.error));
   const meet = await openMeet({
     url,
     botName: values.name,
     // the test speaker: a copy of the bot's signed-in profile (a guest bot gets refused by Meet)
-    profileDir: join(DIR, tester ? "chrome-profile-speaker" : "chrome-profile"),
+    profileDir: join(
+      DIR,
+      tester
+        ? "chrome-profile-speaker"
+        : /^chrome-profile-[23]$/.test(values.profile ?? "")
+          ? values.profile!
+          : "chrome-profile"
+    ),
     headless: values.headless,
+    roomNoise: tester,
+    face: face && "code" in face ? face.code : undefined,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),
     onJoined: (n) => onJoined(n),
@@ -310,25 +403,49 @@ async function main() {
   // Live tests: while ~/.config/jarvis-meet/debug-shots exists, keep a picture of the bot's own Meet
   // page in LOG_DIR/live.png, every 10 s. Off unless that file is there.
   setInterval(() => {
-    if (existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")))
+    if (existsSync(join(homedir(), ".config/jarvis-meet/debug-shots"))) {
       void meet.page.screenshot({ path: join(LOG_DIR, "live.png") }).catch(() => {});
+      if (!tester)
+        void meet.tileImage().then((u) => {
+          if (u)
+            writeFileSync(join(LOG_DIR, "tile.jpg"), Buffer.from(u.split(",")[1] ?? "", "base64"));
+        });
+    }
   }, 10_000).unref();
-  const speak = async (sentence: string) => {
+  let voiceDown = false;
+  const speak = async (sentence: string, onSound?: () => void) => {
+    // onSound: once, as its first sound is queued (the agent times the gap people hear by it)
+    let first = onSound;
+    let moved = false;
+    const play = async (pcm: Parameters<typeof meet.play>[0]) => {
+      await meet.play(pcm, SAMPLE_RATE);
+      first?.();
+      first = undefined;
+      // each sentence starts with a small movement of its face (visi picks: a nod, a glance…)
+      if (!moved) {
+        moved = true;
+        void meet.accent();
+      }
+    };
     const hit = cache.get(sentence);
     if (hit) {
-      for (const pcm of hit) await meet.play(pcm, SAMPLE_RATE);
+      for (const pcm of hit) await play(pcm);
       return;
     }
     try {
-      for await (const pcm of speechStream(speakable(sentence, pron), {
+      for await (const pcm of speechStream(speakable(sentence, pron, speechLang), {
         apiKey,
         voiceId: values.voice,
+        languageCode: TTS_LANGUAGE[speechLang],
       }))
-        await meet.play(pcm, SAMPLE_RATE);
+        await play(pcm);
     } catch (err) {
       // ElevenLabs failed: the Mac's own voice says it instead.
       log({ type: "voice_fallback", error: String(err) });
-      await meet.play(await localVoice(speakable(sentence, pron)), SAMPLE_RATE);
+      // once a call, where the self-test and AP see it: a day of tests passed on it (22 Dec)
+      if (!voiceDown) say("backup voice: " + String(err));
+      voiceDown = true;
+      await play(await localVoice(speakable(sentence, pron)));
     }
   };
 
@@ -337,11 +454,14 @@ async function main() {
     say("join: " + j);
     if (j !== "joined") return void (await meet.close(), (process.exitCode = 1));
     await meet.captionsOn();
+    // English captions, whatever the last call on this account left (20 Dec)
+    await meet.captionLanguage(CAPTION_LANGUAGE.en);
     const seen = new Map<string, string>();
     onCaptions = (blocks) => blocks.forEach((b) => seen.set(b.id, b.speaker + ": " + b.text));
     await sleep(3_000);
     // Lines to say, plus test steps in brackets: [present:file.html] [stop-present]
-    // [wait:words] (until someone else's caption has them, up to 3 min) [shot:name] [sleep:seconds]
+    // [wait:words] (until someone else's caption has them, up to 3 min), [wait-new:words] (only
+    // words said after it starts) [shot:name] [sleep:seconds] [chat:text]
     for (const line of values
       .say!.split("|")
       .map((s) => s.trim())
@@ -359,7 +479,12 @@ async function main() {
           say("speaker presenting: " + ok);
         } else if (kind === "stop-present") {
           say("speaker stopped presenting: " + (await meet.stopPresenting()));
-        } else if (kind === "wait") {
+        } else if (kind === "chat") {
+          await meet.chat(arg).then(
+            () => say("speaker chat sent"),
+            (err: unknown) => say("speaker chat failed: " + String(err).slice(0, 120))
+          );
+        } else if (kind === "wait" || kind === "wait-new") {
           const want = new RegExp(arg, "i");
           const until = Date.now() + 180_000;
           let hit = false;
@@ -369,7 +494,8 @@ async function main() {
               .filter((l) => !/^(You|Test Speaker)\b/.test(l))
               .map((l) => l.replace(/^[^:]*:\s*/, ""))
               .join(" ");
-          while (Date.now() < until && !(hit = want.test(others()))) await sleep(500);
+          const from = kind === "wait-new" ? others().length : 0;
+          while (Date.now() < until && !(hit = want.test(others().slice(from)))) await sleep(500);
           say(`waited for "${arg}": ${hit ? "seen" : "NOT SEEN"}`);
         } else if (kind === "shot") {
           // what this participant sees: the whole page, and the shared screen alone when someone presents
@@ -426,24 +552,35 @@ async function main() {
   const env = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") };
   const today = new Date().toISOString().slice(0, 10);
   const answerer = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: answerSystemPrompt(today),
     env,
     model: values.model,
   });
   const checker = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: reviewerSystemPrompt(),
     env,
     model: values.model,
   });
+  // "Jarvis, translate": a session of its own that sees nothing but the meeting's lines
+  const translator = createClaudeSession({
+    seats: claudeSeats(),
+    systemPrompt: "You translate lines said in a meeting into plain English, and nothing else.",
+    env,
+    model: values.model,
+  });
   const deep = createClaudeSession({
+    seats: claudeSeats(),
     systemPrompt: reviewerSystemPrompt(),
     env,
     model: values["deep-model"],
     effort: "medium",
   });
   // The thinker (opinions, explanations, a shared screen) and the drafter (pages to show) read
-  // the brain through its MCP server, read-only tools only; the token stays in 0600 files.
-  const mcpConfig = join(DIR, "mcp-brain.json");
+  // the brain through its MCP server, read-only tools only; the token stays in 0600 files. A test
+  // call has a file of its own, marked as a test, which the bench reads too.
+  const mcpConfig = join(DIR, url === "new" ? "mcp-brain-test.json" : "mcp-brain.json");
   writeFileSync(
     mcpConfig,
     JSON.stringify({
@@ -451,7 +588,7 @@ async function main() {
         brain: {
           type: "http",
           url: BRAIN_URL,
-          headers: { Authorization: `Bearer ${secret("brain-token")}` },
+          headers: brainHeaders(secret("brain-token"), url === "new"),
         },
       },
     }),
@@ -459,8 +596,15 @@ async function main() {
   );
   chmodSync(mcpConfig, 0o600);
   const allowedTools = READ_TOOLS.map((t) => `mcp__brain__${t}`);
+  // these two search on their own, past the brain client's ignore list
+  const thinkerPrompt =
+    thinkerSystemPrompt(today) +
+    (ignored.length
+      ? `\n\nNever use or mention these records, they are wrong: ${ignored.join(", ")}`
+      : "");
   const thinker = createClaudeSession({
-    systemPrompt: thinkerSystemPrompt(today),
+    seats: claudeSeats(),
+    systemPrompt: thinkerPrompt,
     env,
     model: values["deep-model"],
     effort: "medium",
@@ -469,7 +613,8 @@ async function main() {
     timeoutMs: 120_000,
   });
   const drafter = createClaudeSession({
-    systemPrompt: thinkerSystemPrompt(today),
+    seats: claudeSeats(),
+    systemPrompt: thinkerPrompt,
     env,
     model: values["deep-model"],
     effort: "medium",
@@ -482,7 +627,12 @@ async function main() {
   deep.warm();
   thinker.warm();
   drafter.warm();
-  const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
+  const brain = createBrainClient({
+    url: BRAIN_URL,
+    token: secret("brain-token"),
+    test: url === "new",
+    ignore: ignored,
+  });
   // the notes, plus today's weather in Sarajevo and Berlin for small talk (Eman, 17 Dec)
   const brief = Promise.all([
     buildBrief(brain, today, values.topic).catch(() => ""),
@@ -494,17 +644,81 @@ async function main() {
         .then((c) => cache.set(s, c))
         .catch(() => {});
 
+  // The end-of-turn model, in shadow (19 Dec): only where its files are, on the Studio.
+  const EOT_DIR = join(homedir(), ".cache", "jarvis-meet", "eot", "anyreach");
+  const eotModel = existsSync(join(EOT_DIR, "model_q8.onnx"))
+    ? createEot(EOT_DIR).catch((err: unknown) => {
+        log({ type: "eot_failed", error: String(err).slice(0, 200) });
+        return null;
+      })
+    : null;
+
+  // A fix asked for in the call, after a yes: scripts/jarvis-work.ts makes it in its own clone, and
+  // its result comes back here for the chat (19 Dec).
+  const queueWork = async (r: {
+    request: string;
+    speaker: string;
+    context: { speaker: string; text: string }[];
+  }) => {
+    const id = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+    const dir = join(LOG_DIR, "work");
+    mkdirSync(dir, { recursive: true });
+    const job = join(dir, id + ".json");
+    writeFileSync(job, JSON.stringify({ id, ...r, meeting: values.topic ?? "ad hoc" }, null, 2));
+    const worker = join(process.cwd(), "scripts", "jarvis-work.ts");
+    if (!existsSync(worker)) throw new Error("the pull-request worker is not on this Mac");
+    // its result goes in the chat while the call is on; a worker that never answers is said too
+    const deadline = Date.now() + 20 * 60_000;
+    const poll = setInterval(() => {
+      let result: string | undefined;
+      try {
+        result = (JSON.parse(readFileSync(job, "utf8")) as { result?: string }).result;
+      } catch {
+        return;
+      }
+      if (!result && Date.now() < deadline) return;
+      clearInterval(poll);
+      const said = result ?? "That change didn't finish.";
+      log({ type: "work_done", result: said.slice(0, 300) });
+      void meet.chat(said).catch(() => {});
+    }, 10_000);
+    poll.unref();
+    const child = spawn(join(process.cwd(), "node_modules", ".bin", "tsx"), [worker, job], {
+      detached: true,
+      stdio: "ignore",
+    });
+    // a worker that cannot start must never take the bot down mid-call
+    child.on("error", (err) => {
+      clearInterval(poll);
+      log({ type: "work_failed", error: String(err).slice(0, 200) });
+      void meet.chat("I couldn't start that change.").catch(() => {});
+    });
+    child.unref();
+  };
+
   const agent = createAgent({
     io: {
       chat: (t) => meet.chat(t),
       say: speak,
       stopSpeaking: () => meet.stopAudio(),
       speakingFor: () => meet.queuedSeconds(),
+      othersVoice: () => meet.othersVoice(),
       leave: () => {
         leftOnPurpose = true;
         return meet.leave();
       },
       show: (s, c) => meet.show(s, c),
+      feel: (n, h) => meet.feel(n, h),
+      clearCard: () => meet.clearCard(),
+      accent: (n) => meet.accent(n),
+      offRecord: (on) => meet.offRecord(on),
+      tag: (t, s) => meet.tag(t, s),
+      dismissLanguageNudge: () => meet.dismissLanguageNudge(),
+      captionLanguage: async (l) => {
+        const ok = await meet.captionLanguage(CAPTION_LANGUAGE[l]);
+        if (ok) speechLang = l;
+        return ok;
+      },
       board: (html) => meet.board(html),
       present: () => meet.present(),
       stopPresenting: () => meet.stopPresenting(),
@@ -512,43 +726,79 @@ async function main() {
       react: (e) => meet.react(e),
       isMuted: () => meet.isMuted(),
       hasOutsiders: values.outsiders ? async () => true : () => meet.hasOutsiders(),
+      outsideLabel: () => meet.outsideLabel(),
       screen: () => meet.screen(),
       tile: (n) => meet.tile(n),
     },
     brain,
     answerer,
     checker,
+    translator,
     deep,
     thinker,
     drafter,
     share: !values["no-share"],
     drafts: !values["no-drafts"],
     mode,
-    names: ["jarvis"],
+    // "Džarvis": how Bosnian captions write it (and its "Džarvise" when called)
+    names: BOT_NAMES,
     debug: existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")),
-    selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
+    occasion: (n: string) => occasionFor(n, new Date(), occasions),
+    // Meet labels the bot's own captions and chat "You". Its account name is not a self label: someone on
+    // that account's other device (the self-test's speaker) must be heard.
+    selfLabels: ["You"],
     voice,
     log,
     endsAt,
     preferences: people(),
     writeback: values["write-back"],
+    work: values.work ? queueWork : undefined,
+    eot: eotModel
+      ? (text, before) =>
+          eotModel.then((f) => (f ? f(text, before) : Promise.reject(new Error("no model"))))
+      : undefined,
     mutedKinds: mutedKinds(),
     onFeedback: noteFeedback,
   });
-  onCaptions = (b, at) => agent.onCaptions(b, at);
-  onChat = (s, t) => agent.onChat(s, t);
-  // Meet names the bot's own Google account (teamwork@) "Admin LoveIQ": it never greets itself. Not a
-  // self label: the self-test's speaker is that account on a second device, and must be heard (17 Dec).
+  // Meet shows the bot's own Google account (teamwork@) as "Jarvis (AI)" ("Admin LoveIQ" before 19 Dec):
+  // it never greets itself. The self-test's speaker is that account on a second device: --own-account-as names
+  // it, so Jarvis hears and greets a person, not its own name (17 and 19 Dec).
+  const own = (n: string) => /^(admin loveiq|jarvis \(ai\))$/i.test(n.trim());
+  const who = (n: string) => (values["own-account-as"] && own(n) ? values["own-account-as"] : n);
+  onCaptions = (blocks, at) =>
+    agent.onCaptions(
+      values["own-account-as"] ? blocks.map((b) => ({ ...b, speaker: who(b.speaker) })) : blocks,
+      at
+    );
+  onChat = (s, t) => agent.onChat(who(s), t);
+
   onJoined = (n) => {
-    if (values["greet-own-account"] || !/^admin loveiq$/i.test(n.trim()))
-      agent.onJoined(n, Date.now());
+    if (values["own-account-as"] || !own(n)) agent.onJoined(who(n), Date.now());
   };
 
+  // AP's live state (Reports › Meet bot); not for the test calls it starts itself (17 Dec)
+  const status = (state: string, detail?: string) =>
+    url === "new"
+      ? Promise.resolve()
+      : brain.call("report_meet_status", { state, meeting: values.topic ?? "ad hoc", detail }).then(
+          () => {},
+          () => {}
+        );
+  await status("joining");
   const joined = await meet.join();
   say("join: " + joined + (url === "new" ? " " + meet.url() : ""));
   if (joined !== "joined") {
+    await status(
+      "stuck",
+      joined === "denied"
+        ? "not let in"
+        : joined === "signed_out"
+          ? "its Google sign-in is gone: sign teamwork@ in again on the Studio"
+          : "could not join: " + joined
+    );
     answerer.close();
     checker.close();
+    translator.close();
     deep.close();
     thinker.close();
     drafter.close();
@@ -566,8 +816,49 @@ async function main() {
     captions = await meet.captionsOn();
   }
   say("captions: " + (captions ? "on" : "NOT ON"));
+  await status(captions ? "in_call" : "stuck", captions ? undefined : "captions would not turn on");
+  // in a call, every 2 minutes: AP shows "No signal" when these stop
+  const beat = captions
+    ? setInterval(
+        () =>
+          void status("in_call", voiceDown ? "on its backup voice: ElevenLabs refused" : undefined),
+        120_000
+      )
+    : undefined;
+  // a guest at any point of the call means no notes from it (fail closed: an unreadable page counts)
+  let guestsSeen = !!values.outsiders;
+  // Meet's dialogs a call shows (recording notices, host prompts…), once each, to see which need handling
+  const dialogsSeen = new Set<string>();
+  const dialogWatch = setInterval(() => {
+    void meet.dialogs().then((titles) => {
+      for (const title of titles)
+        if (!dialogsSeen.has(title)) {
+          dialogsSeen.add(title);
+          log({ type: "dialog_seen", title });
+        }
+    });
+  }, 15_000);
+  const guestWatch = setInterval(() => {
+    void meet.hasOutsiders().then(
+      (g) => {
+        if (g) guestsSeen = true;
+      },
+      () => {
+        guestsSeen = true;
+      }
+    );
+  }, 15_000);
   // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
   await meet.openChat().catch(() => {});
+  // Meet keeps the caption language for the account from call to call, so every call sets its own:
+  // English, or the one its title names ("[DE]", "(BS)", "auf Deutsch") (20 Dec)
+  const startLang = (values.topic ? meetingLanguage(values.topic) : null) ?? "en";
+  if (captions && startLang !== "en") await agent.listenIn(startLang);
+  else if (captions)
+    say(
+      "caption language: " +
+        ((await meet.captionLanguage(CAPTION_LANGUAGE.en)) ? "English" : "NOT SET")
+    );
   const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
   if (!introducedRecently(code)) {
     // a meeting can turn chat off for participants (16 Dec): the intro chat must never stop the bot
@@ -576,16 +867,34 @@ async function main() {
       .catch((err) => say("intro chat: not sent: " + String(err).slice(0, 200)));
     if (voice) await speak(INTRO_SPOKEN);
     rememberIntro(code);
+    // a scheduled meeting gets a suggested agenda in the chat as it starts (19 Dec)
+    if (values.topic) void brief.then((b) => agent.agenda(values.topic!, b)).catch(() => {});
   }
   const open = brain
     .call("meeting_promises", {})
     .then(parseCommitments)
-    .catch(() => []);
+    .catch(() => [])
+    // and the to-dos Jarvis noted in its own team calls: its ledger on this Mac (20 Dec)
+    .then((c) => [
+      ...c,
+      ...openFromLedger(
+        existsSync(LEDGER) ? readFileSync(LEDGER, "utf8").split("\n").filter(Boolean) : [],
+        new Date().toISOString().slice(0, 10)
+      ),
+    ]);
   void Promise.all([brief, open])
     .then(([b, c]) => agent.prime(b, c))
     .catch(() => {});
   const startedAt = new Date().toISOString();
-  log({ type: "start", mode, model: values.model, deep: values["deep-model"], url: meet.url() });
+  log({
+    type: "start",
+    mode,
+    model: values.model,
+    deep: values["deep-model"],
+    url: meet.url(),
+    topic: values.topic ?? null,
+    test: url === "new",
+  });
 
   let stopping = false;
   const stop = async (why: string) => {
@@ -593,20 +902,67 @@ async function main() {
     stopping = true;
     clearInterval(ticker);
     clearInterval(watcher);
+    clearInterval(beat);
+    clearInterval(guestWatch);
+    clearInterval(languageWatch);
+    clearInterval(dialogWatch);
     await agent.idle();
-    // Follow-up drafts for Eman to look over; never sent from here.
-    const said = agent.history().map((u) => `${u.speaker}: ${u.text}`);
-    if (said.length >= 6) {
-      const r = await deep.ask(followUpPrompt(said.join("\n").slice(-12_000)));
-      if (!r.isError && r.text.trim() && r.text.trim() !== "NONE") {
-        const dir = join(LOG_DIR, "followups");
-        mkdirSync(dir, { recursive: true });
-        const draft = join(dir, logFile.split("/").pop()!.replace(".jsonl", ".md"));
-        writeFileSync(draft, r.text.trim() + "\n");
-        say("follow-up drafts: " + draft);
-      }
+    // its own notes of the call first, below "Jarvis call notes" in Notion (20 Dec): team calls only
+    // (write-back on), never a test call, never with a guest seen at any point, never off the record. A
+    // fresh session writes them: the call's own sessions have heard what was said in a pause (review).
+    const team =
+      url !== "new" &&
+      values["write-back"] &&
+      !guestsSeen &&
+      !(await meet.hasOutsiders().catch(() => true));
+    const noter = createClaudeSession({
+      seats: claudeSeats(),
+      systemPrompt: reviewerSystemPrompt(),
+      env,
+      model: values["deep-model"],
+      effort: "medium",
+    });
+    const notes = team
+      ? await agent.notes(values.topic ?? "Team call", noter).catch(() => null)
+      : null;
+    // follow-up drafts (who agreed to what, a short message each), never sent: with the notes in
+    // Notion, else for Eman on this Mac (a guest's call, a test call)
+    const followUps = await agent.followUps(noter).catch(() => null);
+    noter.close();
+    if (notes) {
+      const day = new Date(startedAt).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "Europe/Berlin",
+      });
+      const title = `${values.topic ?? "Team call"}, ${day}`;
+      if (followUps)
+        appendFileSync(
+          LEDGER,
+          ledgerFromFollowUps(followUps, startedAt.slice(0, 10), values.topic ?? "Team call")
+            .map((e) => JSON.stringify(e) + "\n")
+            .join("")
+        );
+      const content = followUps
+        ? `${notes}\n\nFollow-up drafts (not sent):\n${followUps.replace(/^#+\s*/gm, "").replace(/^[-*]\s+/gm, "• ")}`
+        : notes;
+      await brain
+        .call("write_to_notion", { parent: NOTES_PAGE, title, content })
+        .then(async (r) => {
+          log({ type: "notes_filed", reply: String(r).slice(0, 160) });
+          await notesToSlack(title, notes, String(r));
+        })
+        .catch((err: unknown) => log({ type: "notes_failed", error: String(err).slice(0, 200) }));
+    } else if (followUps) {
+      const dir = join(LOG_DIR, "followups");
+      mkdirSync(dir, { recursive: true });
+      const draft = join(dir, logFile.split("/").pop()!.replace(".jsonl", ".md"));
+      writeFileSync(draft, followUps + "\n");
+      say("follow-up drafts: " + draft);
     }
-    // The call's counts for AP's Meet bot page (nothing anyone said).
+    // The call's counts for AP's Meet bot page (nothing anyone said); never the test calls it starts
+    // itself, which had filled that page (all 21 "ad hoc" calls of 19 Dec were tests).
     const version = (() => {
       try {
         return readFileSync(join(process.cwd(), "VERSION"), "utf8").trim();
@@ -614,24 +970,37 @@ async function main() {
         return undefined;
       }
     })();
-    await brain
-      .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))
-      .catch((err: unknown) => log({ type: "record_call_failed", error: String(err) }));
+    if (url !== "new")
+      await brain
+        .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))
+        .catch((err: unknown) => log({ type: "record_call_failed", error: String(err) }));
+    await status("idle", "left: " + why);
     answerer.close();
     checker.close();
+    translator.close();
     deep.close();
     thinker.close();
     drafter.close();
     await meet.leave();
     await meet.close();
+    // counts for the Monday meeting-health report (scripts/jarvis-meet-health.ts), nothing said
+    log({ type: "talk", ...agent.talk() });
     log({ type: "end", why, utterances: agent.history().length });
     say("ended: " + why + " (log: " + logFile + ")");
   };
   const ticker = setInterval(
     () =>
       void agent.tick().catch((err: unknown) => log({ type: "tick_error", error: String(err) })),
-    250
+    // ten times a second: a finished turn is noticed within 100 ms (19 Dec)
+    100
   );
+  // Meet's own language check (its prompt after ~30 s of another language, once a call)
+  const languageWatch = setInterval(() => {
+    void meet
+      .languageNudge()
+      .then((name) => (name ? agent.meetHears(name) : undefined))
+      .catch(() => {});
+  }, 5_000);
   // Out of the call without being asked to leave: rejoin up to 3 times while it is still on.
   let checkingCall = false;
   let rejoins = 0;
@@ -647,8 +1016,12 @@ async function main() {
       if (!leftOnPurpose && why === "dropped" && timeLeft && rejoins < 3) {
         rejoins++;
         log({ type: "rejoin", try: rejoins });
-        if (await meet.rejoin()) return;
+        // still out: the next look, 5 s on, takes the next try (one failed try gave up, 23 Dec review)
+        await meet.rejoin();
+        return;
       }
+      // left or closed at its own window: someone wants it out, so it stays out (22 Dec)
+      if (why === "left") return void stop("its window was closed by hand");
       void stop(why === "dropped" ? "the bot left or dropped out" : "the call: " + why);
     })().finally(() => (checkingCall = false));
   }, 5_000);
@@ -657,6 +1030,9 @@ async function main() {
 }
 
 main().catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exitCode = 1;
+  const why = err instanceof Error ? err.message : String(err);
+  console.error(why);
+  // exit, not exitCode: its timers kept it alive, and the runner's one slot taken (23 Dec review).
+  // A window closed by hand is no crash, so it stays out (0); a Chrome that never started is one.
+  process.exit(/has been closed/.test(why) && !/launch/.test(why) ? 0 : 1);
 });

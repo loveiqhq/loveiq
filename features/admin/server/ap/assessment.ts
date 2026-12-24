@@ -5,6 +5,7 @@
  */
 import type { AdCost } from "@features/brain/server/ingest/analytics";
 import { askedQuestions } from "@features/admin/server/dropoff-weekly";
+import { SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 
 import { classifySource, deviceClass, preBuysOf, type Facts } from "./facts";
 import {
@@ -806,7 +807,8 @@ export function buildDashboard(input: {
   return {
     ...pageHead,
     launched: launched(scope),
-    questions: askedQuestions(80).length,
+    // Everyone's survey since 17 Dec 2026, when Survey 2.0 won its test (#14).
+    questions: askedQuestions(80, SURVEY_2_ARM).length,
     rangeText: rangeText(f, pageHead.compare),
     tiles,
     scorecard,

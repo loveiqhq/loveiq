@@ -108,6 +108,18 @@ function posthogSessionId(): string | null {
 }
 
 /**
+ * The browser's time zone ("Europe/Berlin"): the newsletter's send hour since the postal code
+ * question went (19 Dec 2026). Null where Intl gives none; the server checks it again.
+ */
+function browserTimeZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The API rejects `durationMs` outside [0, 86_400_000], and `startedAt` is restored from
  * the localStorage draft — so a respondent who came back to a survey they began more than
  * a day ago produced a value the schema refused, and their COMPLETED submission was lost
@@ -216,6 +228,7 @@ export function useSubmitSurvey() {
       const replaySessionId = posthogSessionId();
       const optionOrder = buildOptionOrder(payload.answers, payload.sessionId);
       const landingPath = getLandingPath();
+      const timeZone = browserTimeZone();
 
       try {
         const res = await fetch("/api/survey", {
@@ -236,6 +249,7 @@ export function useSubmitSurvey() {
             ...(replaySessionId ? { posthogSessionId: replaySessionId } : {}),
             ...(Object.keys(optionOrder).length > 0 ? { optionOrder } : {}),
             ...(landingPath ? { landingPath } : {}),
+            ...(timeZone ? { timeZone } : {}),
             ...(payload.marketingOptInVia ? { marketingOptInVia: payload.marketingOptInVia } : {}),
             ...(payload.stateOfDesireTicked ? { stateOfDesireTicked: true } : {}),
           }),

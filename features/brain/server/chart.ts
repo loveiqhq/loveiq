@@ -164,10 +164,9 @@ function windowFigure(m: ChartMetric, pts: Point[]): { brief: string; full: stri
   }
   const total = seen.reduce((a, p) => a + p.num!, 0);
   if (m.unit === "money") return { brief: eur(total), full: `${eur(total)}${over}` };
-  return {
-    brief: whole(total),
-    full: `${whole(total)}${over}, ${whole(total / seen.length)} a day`,
-  };
+  const perDay = total / seen.length;
+  const average = perDay.toLocaleString("en-GB", { maximumFractionDigits: perDay < 10 ? 1 : 0 });
+  return { brief: whole(total), full: `${whole(total)}${over}, ${average} a day` };
 }
 
 function listDays(m: ChartMetric, pts: Point[], lost: boolean): string {

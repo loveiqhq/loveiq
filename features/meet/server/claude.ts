@@ -58,9 +58,24 @@ const KEEP_ENV = [
   "CLAUDE_CODE_OAUTH_TOKEN",
 ];
 
+/** Ends the answer being written: the binary closes the turn about 10 ms later (tried 22 Dec). */
+const INTERRUPT =
+  JSON.stringify({
+    type: "control_request",
+    request_id: "stop",
+    request: { subtype: "interrupt" },
+  }) + "\n";
+/** A session that has not stopped by then makes way for a fresh one. */
+const STOP_GRACE_MS = 2_000;
+
+/** A seat used up: its weekly or session limit, or a rate limit (20 Dec). */
+const USED_UP = /hit your .*limit|usage limit|rate limit/i;
+
 export interface ClaudeSessionOptions {
   systemPrompt: string;
   env: NodeJS.ProcessEnv;
+  /** Other Claude seats (OAuth tokens) to move to, in order, when one is used up (20 Dec). */
+  seats?: string[];
   binary?: string;
   model?: string;
   effort?: string;
@@ -81,6 +96,8 @@ export interface Answer {
 export function createClaudeSession(o: ClaudeSessionOptions) {
   let child: ChildProcessWithoutNullStreams | null = null;
   let current: {
+    text: string;
+    images?: string[];
     onText?: (t: string) => void;
     resolve: (a: Answer) => void;
     started: number;
@@ -124,6 +141,28 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
   const env = Object.fromEntries(
     KEEP_ENV.filter((k) => o.env[k]).map((k) => [k, o.env[k]])
   ) as NodeJS.ProcessEnv;
+  // the seat it runs on first, then the others to move to when one is used up (20 Dec)
+  const seats = [o.env.CLAUDE_CODE_OAUTH_TOKEN, ...(o.seats ?? [])].filter(
+    (s, i, all): s is string => !!s && all.indexOf(s) === i
+  );
+  let seat = 0;
+
+  /** The question in hand again, on the next seat; false when there is none. */
+  function moveSeat(): boolean {
+    if (!current || seat + 1 >= seats.length) return false;
+    seat++;
+    env.CLAUDE_CODE_OAUTH_TOKEN = seats[seat];
+    console.info(`claude: a seat is used up, moving to seat ${seat + 1} of ${seats.length}`);
+    const c = current;
+    current = null;
+    clearTimeout(c.timer);
+    queue.unshift({ text: c.text, images: c.images, onText: c.onText, resolve: c.resolve });
+    const old = child;
+    child = null;
+    old?.kill("SIGTERM");
+    next();
+    return true;
+  }
 
   function finish(a: Omit<Answer, "ms" | "firstTextMs">) {
     if (!current) return;
@@ -132,6 +171,30 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
     clearTimeout(c.timer);
     c.resolve({ ...a, ms: Date.now() - c.started, firstTextMs: c.first });
     next();
+  }
+
+  /**
+   * Nobody waits for the answer being written any more: it is stopped, and the next question goes
+   * out once it has ended. Sent at once, that question got the late answer, and every one after it
+   * the answer before its own (22 Dec).
+   */
+  function giveUp(text: string) {
+    if (!current) return;
+    const c = current;
+    clearTimeout(c.timer);
+    c.resolve({ text, isError: true, ms: Date.now() - c.started, firstTextMs: c.first });
+    current = {
+      ...c,
+      onText: undefined,
+      resolve: () => {},
+      timer: setTimeout(() => {
+        const old = child;
+        child = null;
+        old?.kill("SIGTERM");
+        finish({ text, isError: true });
+      }, STOP_GRACE_MS),
+    };
+    child?.stdin.write(INTERRUPT);
   }
 
   function start() {
@@ -143,6 +206,8 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
     let buf = "";
     c.stdout.setEncoding?.("utf8");
     c.stdout.on("data", (d: string | Buffer) => {
+      // a process left behind by a seat change says nothing more
+      if (child !== c) return;
       buf += d.toString();
       let i: number;
       while ((i = buf.indexOf("\n")) >= 0) {
@@ -153,16 +218,21 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
           current.first ??= Date.now() - current.started;
           current.onText?.(e.text);
         } else if (e.kind === "result") {
+          // used up: the same question on the next seat, and nothing more from this process
+          if (e.isError && USED_UP.test(e.text) && moveSeat()) return;
           finish({ text: e.text, isError: e.isError });
         }
       }
     });
     c.on("close", () => {
-      if (child === c) child = null;
+      // a seat change or close() has already moved on from this process
+      if (child !== c) return;
+      child = null;
       finish({ text: "the Claude session ended", isError: true });
     });
     c.on("error", () => {
-      if (child === c) child = null;
+      if (child !== c) return;
+      child = null;
       finish({ text: "the claude CLI did not start", isError: true });
     });
     c.stdin.on("error", () => {});
@@ -174,22 +244,36 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
     const q = queue.shift()!;
     child ??= start();
     current = {
+      text: q.text,
+      images: q.images,
       onText: q.onText,
       resolve: q.resolve,
       started: Date.now(),
       first: null,
-      timer: setTimeout(
-        () => finish({ text: "no answer in time", isError: true }),
-        o.timeoutMs ?? 45_000
-      ),
+      timer: setTimeout(() => giveUp("no answer in time"), o.timeoutMs ?? 45_000),
     };
     child.stdin.write(userMessage(q.text, q.images));
   }
 
   return {
-    ask(text: string, onText?: (t: string) => void, images?: string[]): Promise<Answer> {
+    /** `stop`: the answer is no longer needed, and is cut short (22 Dec). */
+    ask(
+      text: string,
+      onText?: (t: string) => void,
+      images?: string[],
+      stop?: AbortSignal
+    ): Promise<Answer> {
       return new Promise((resolve) => {
+        const dropped = () => resolve({ text: "dropped", isError: true, ms: 0, firstTextMs: null });
+        if (stop?.aborted) return dropped();
         queue.push({ text, images, onText, resolve });
+        stop?.addEventListener("abort", () => {
+          const waiting = queue.findIndex((q) => q.resolve === resolve);
+          if (waiting >= 0) {
+            queue.splice(waiting, 1);
+            dropped();
+          } else if (current?.resolve === resolve) giveUp("dropped");
+        });
         next();
       });
     },
@@ -201,6 +285,7 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
       const c = child;
       child = null;
       c?.kill("SIGTERM");
+      finish({ text: "the Claude session ended", isError: true });
     },
   };
 }

@@ -4,8 +4,8 @@ import { z } from "zod";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
-import { getBreaker, CircuitOpenError } from "@shared/http/circuit-breaker";
 import { verifyCsrfToken } from "@shared/http/csrf";
+import { verifyCaptcha } from "@shared/http/recaptcha";
 import { maskEmail } from "@shared/observability/slack";
 import logger from "@shared/observability/logger";
 
@@ -20,7 +20,6 @@ function getResend(): Mailer {
   return _resend;
 }
 
-const recaptchaSecret = process.env.RECAPTCHA_SECRET_KEY;
 const contactToEmail = process.env.CONTACT_TO_EMAIL;
 const slackContactWebhook = process.env.SLACK_CONTACT_WEBHOOK_URL;
 
@@ -39,55 +38,6 @@ const contactSchema = z.object({
   message: z.string().trim().min(10).max(1000),
   captcha: z.string().min(10),
 });
-
-const verifyCaptcha = async (token: string, ip: string) => {
-  if (!recaptchaSecret) {
-    logger.error("Missing RECAPTCHA_SECRET_KEY");
-    return false;
-  }
-
-  try {
-    const params = new URLSearchParams();
-    params.set("secret", recaptchaSecret);
-    params.set("response", token);
-    if (ip) params.set("remoteip", ip);
-
-    const res = await getBreaker("recaptcha").fire(() =>
-      fetchWithTimeout("https://www.google.com/recaptcha/api/siteverify", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: params.toString(),
-        cache: "no-store",
-        // 5s: gives APAC / high-latency mobile users real headroom. The
-        // Google siteverify endpoint is US-hosted so non-US RTT is 150–400ms.
-        // The previous 3s caused legitimate APAC submissions to hit timeout
-        // and trip the circuit breaker, which fails open — degrading the
-        // security posture rather than the UX. Budget: ratelimit ~10ms +
-        // captcha 5s + resend 5s + retry (1s + 5s) ≈ 16s worst-case. Stays
-        // under Vercel function default (60s) but exceeds Hobby (10s) only
-        // on a triple-failure path.
-        timeoutMs: 5000,
-      })
-    );
-
-    if (!res.ok) {
-      logger.error({ status: res.status }, "reCAPTCHA verify failed");
-      return false;
-    }
-
-    const json = (await res.json()) as { success?: boolean };
-    return Boolean(json.success);
-  } catch (err) {
-    if (err instanceof CircuitOpenError) {
-      // reCAPTCHA has been failing for N consecutive requests — the circuit is open.
-      // Fail open so a Google outage doesn't block all legitimate contact submissions.
-      logger.warn({ err }, "reCAPTCHA circuit open — allowing contact submission (fail-open)");
-      return true;
-    }
-    logger.error({ err }, "reCAPTCHA verify error");
-    return false;
-  }
-};
 
 const sendSlackContactNotification = async (payload: {
   firstName: string;
@@ -194,7 +144,8 @@ export async function POST(request: Request) {
   const tGate = performance.now();
 
   const captchaStart = Date.now();
-  const captchaOk = await verifyCaptcha(captcha, ip);
+  // While Google can't be reached (the circuit is open) the message goes through unchecked.
+  const captchaOk = (await verifyCaptcha(captcha, ip)) !== "failed";
   logger.info({ duration_ms: Date.now() - captchaStart }, "contact: reCAPTCHA verify");
   if (!captchaOk) {
     return NextResponse.json({ error: "Captcha failed. Please try again." }, { status: 400 });

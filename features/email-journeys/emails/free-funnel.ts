@@ -5,19 +5,22 @@
  * the price on the gate (9 Dec 2026).
  */
 
+import { ZERO_SHEET_PARAM } from "@features/report/logic/choosePrice";
 import { greetingName } from "@features/unlock-feedback/logic/audience";
 import { chapterMap } from "./chapters";
-import { ARCHETYPES, CREDIT, GUARANTEE_DAYS, PRICE } from "./facts";
+import { ARCHETYPES, CREDIT, GUARANTEE_DAYS, PRICE, eur } from "./facts";
 import {
   EMAIL_IMAGES,
   INSIDE_TILES,
   archetypeCard,
   button,
   e,
+  gradientEndHeading,
   heading,
   hiLine,
   joinText,
   paragraphs,
+  priceChoices,
   shell,
   signOff,
   steps,
@@ -66,19 +69,101 @@ export const UNLOCK_FULL_STEP: Step = {
   chip: `${CREDIT} off`,
 };
 
-const i1Steps = (choosePrice: boolean): Step[] => [
+const i1Steps = (next: Omit<Step, "state">): Step[] => [
   { state: "done", title: "Take the survey", detail: "Done, every question answered" },
   { state: "done", title: "Get your result", detail: `Matched to 1 of ${ARCHETYPES} archetypes` },
-  { state: "next", ...openCoreStep(choosePrice) },
+  { state: "next", ...next },
   UNLOCK_FULL_STEP,
 ];
 
 /**
- * I1, for a reader the EUR 1.99 gate will stop: it names the price up front, or, while Choose
- * your price is on, that the reader chooses it.
+ * I1, for a reader the gate will stop. While Choose your price is on, €0 first; off, it names
+ * the EUR 1.99 the gate sells, up front.
  */
-export function reportReadyEmail({
-  choosePrice = false,
+export function reportReadyEmail(params: ReaderEmailParams): KitEmail {
+  return params.choosePrice ? zeroFirstReportReadyEmail(params) : priceReportReadyEmail(params);
+}
+
+/** The free pick on Choose your price: an own amount of 0, after "Are you sure?" (choosePrice.ts). */
+const ZERO = eur(0);
+
+/** The report link that opens the price page with “Are you sure?” up (`free=1`, choosePrice.ts). */
+function withZeroSheet(reportUrl: string): string {
+  const url = new URL(reportUrl);
+  url.searchParams.set(ZERO_SHEET_PARAM, "1");
+  return url.toString();
+}
+
+/**
+ * I1 while Choose your price is on: €0 first (Mark's board "I1 · Your report is ready · €0
+ * first", 18 Dec 2026). Since #967 the gate takes €0 with the same credit as any price, so €0
+ * leads the subject line, the heading and the button, with paying what feels fair beside it.
+ */
+function zeroFirstReportReadyEmail({
+  firstName,
+  reportUrl,
+  siteUrl,
+  unsubscribeUrl,
+}: ReaderEmailParams): KitEmail {
+  const name = greetingName(firstName);
+  const subject = name ? `${name}, open your Core Archetype for ${ZERO}` : "Your archetype is in";
+  const previewText = "Free if you want. Pay what feels fair only if it helped.";
+  const h1 = ["Your result is ready. ", "Open it for free."] as const;
+  const fair = "If your result helps you, pay what feels fair. If money is tight, keep it free.";
+  const fairNote = `${GUARANTEE_DAYS}-day money-back guarantee on paid unlocks`;
+  // Fatih, 18 Dec 2026: the button lands on "Are you sure?", as the exit page's €0 card does.
+  const openUrl = withZeroSheet(reportUrl);
+  const list = i1Steps({
+    title: "Open your Core Archetype",
+    detail: `For ${ZERO}, or a price you choose`,
+  });
+  const html = shell({
+    siteUrl,
+    title: subject,
+    previewText,
+    reason: FINISHED_REASON,
+    unsubscribeUrl,
+    rows: [
+      gradientEndHeading(...h1),
+      paragraphs([
+        `${e(hiLine(name))}<br>You answered every question, which took honesty.<br>It shows in your result.`,
+        e(MATCHED),
+        `Your Core Archetype opens at <strong style="color:#161021;">a price you choose</strong>, even ${ZERO}.<br>${fair} Either way, you’ll receive <strong style="color:#161021;">${CREDIT} off the full report</strong>.`,
+      ]),
+      archetypeCard(
+        siteUrl,
+        priceChoices({
+          price: ZERO,
+          label: "Open it free",
+          other: "Or pay what feels fair",
+          otherLine: "Only if it helped you",
+        })
+      ),
+      button({
+        href: openUrl,
+        label: `Open it for ${ZERO}`,
+        notes: [`Or pay what feels fair &middot; ${fairNote}`],
+      }),
+      steps(list),
+      tiles(siteUrl, "What you’ll find inside", INSIDE_TILES),
+      signOff(),
+    ],
+  });
+  const text = joinText([
+    h1.join(""),
+    hiLine(name),
+    "You answered every question, which took honesty. It shows in your result.",
+    MATCHED,
+    `Your Core Archetype opens at a price you choose, even ${ZERO}. ${fair} Either way, you'll receive ${CREDIT} off the full report.`,
+    [`Open it for ${ZERO} (or pay what feels fair, ${fairNote}):`, openUrl],
+    textSteps(list),
+    textFooter(FINISHED_REASON, unsubscribeUrl),
+  ]);
+  return { subject, html, text };
+}
+
+/** I1 while the gate sells the EUR 1.99 page: the price up front. */
+function priceReportReadyEmail({
   firstName,
   reportUrl,
   siteUrl,
@@ -86,13 +171,9 @@ export function reportReadyEmail({
 }: ReaderEmailParams): KitEmail {
   const name = greetingName(firstName);
   const subject = name ? `${name}, your Core Archetype is ready` : "Your archetype is in";
-  const previewText = choosePrice
-    ? `You choose what it costs, with ${CREDIT} off the full report.`
-    : `It opens for ${PRICE}, with ${CREDIT} off the full report.`;
-  const notes = [
-    `${choosePrice ? "A price you choose" : PRICE}, paid once &middot; ${GUARANTEE_DAYS}-day money-back guarantee`,
-  ];
-  const list = i1Steps(choosePrice);
+  const previewText = `It opens for ${PRICE}, with ${CREDIT} off the full report.`;
+  const notes = [`${PRICE}, paid once &middot; ${GUARANTEE_DAYS}-day money-back guarantee`];
+  const list = i1Steps(openCoreStep());
   const html = shell({
     siteUrl,
     title: subject,
@@ -104,9 +185,7 @@ export function reportReadyEmail({
       paragraphs([
         `${e(hiLine(name))}<br>You answered every question, which took honesty. It shows in your result.`,
         e(MATCHED),
-        choosePrice
-          ? `You choose what your Core Archetype costs, paid once. Once unlocked, you’ll receive <strong style="color:#161021;">${CREDIT} off the full report</strong>.`
-          : `Your Core Archetype opens for <strong style="color:#161021;">${PRICE}</strong>, paid once. Once unlocked, you’ll receive <strong style="color:#161021;">${CREDIT} off the full report</strong>.`,
+        `Your Core Archetype opens for <strong style="color:#161021;">${PRICE}</strong>, paid once. Once unlocked, you’ll receive <strong style="color:#161021;">${CREDIT} off the full report</strong>.`,
       ]),
       archetypeCard(siteUrl),
       button({ href: reportUrl, label: "Open my Core Archetype", notes }),
@@ -119,13 +198,8 @@ export function reportReadyEmail({
     "Your answers point to one archetype",
     hiLine(name),
     `You answered every question, which took honesty. We matched your answers to one of ${ARCHETYPES} archetypes: the one that describes how desire, connection and attraction tend to work for you.`,
-    choosePrice
-      ? `You choose what your Core Archetype costs, paid once. It comes with ${CREDIT} off the full report.`
-      : `Your Core Archetype opens for ${PRICE}, paid once. It comes with ${CREDIT} off the full report.`,
-    [
-      `Open my Core Archetype (${choosePrice ? "a price you choose" : PRICE}, ${GUARANTEE_DAYS}-day money-back guarantee):`,
-      reportUrl,
-    ],
+    `Your Core Archetype opens for ${PRICE}, paid once. It comes with ${CREDIT} off the full report.`,
+    [`Open my Core Archetype (${PRICE}, ${GUARANTEE_DAYS}-day money-back guarantee):`, reportUrl],
     textSteps(list),
     textFooter(FINISHED_REASON, unsubscribeUrl),
   ]);
@@ -301,16 +375,23 @@ export function giftEmail({
   return { subject, html, text };
 }
 
-/** I4, a day after I3, to a gifted reader who hasn't opened their report since. */
+export interface GiftUnopenedParams extends ReaderEmailParams {
+  /** The gift went the calendar day before: only then does it say "Yesterday". */
+  openedYesterday?: boolean;
+}
+
+/** I4, a day after I3 (at most two), to a gifted reader who hasn't opened their report since. */
 export function giftUnopenedEmail({
   firstName,
   reportUrl,
   siteUrl,
   unsubscribeUrl,
-}: ReaderEmailParams): KitEmail {
+  openedYesterday = false,
+}: GiftUnopenedParams): KitEmail {
   const name = greetingName(firstName);
   const subject = "Your Core Archetype is still unopened";
-  const previewText = "We unlocked it for you yesterday. It’s one tap away.";
+  const previewText = `We unlocked it for you${openedYesterday ? " yesterday" : ""}. It’s one tap away.`;
+  const we = openedYesterday ? "Yesterday we" : "We";
   const html = shell({
     siteUrl,
     title: subject,
@@ -320,7 +401,7 @@ export function giftUnopenedEmail({
     rows: [
       heading("Your Core Archetype is still waiting."),
       paragraphs([
-        `${e(hiLine(name))}<br>Yesterday we opened your Initial Report for you, for free. It looks like you haven’t read it yet.`,
+        `${e(hiLine(name))}<br>${we} opened your Initial Report for you, for free. It looks like you haven’t read it yet.`,
       ]),
       archetypeCard(siteUrl),
       button({ href: reportUrl, label: "Read my Core Archetype" }),
@@ -331,7 +412,7 @@ export function giftUnopenedEmail({
   const text = joinText([
     "Your Core Archetype is still waiting.",
     hiLine(name),
-    "Yesterday we opened your Initial Report for you, for free. It looks like you haven't read it yet.",
+    `${we} opened your Initial Report for you, for free. It looks like you haven't read it yet.`,
     ["Read my Core Archetype:", reportUrl],
     textSteps(GIFT_STEPS),
     textFooter(FINISHED_REASON, unsubscribeUrl),

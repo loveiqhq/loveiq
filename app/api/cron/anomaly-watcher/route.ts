@@ -30,6 +30,8 @@ import {
   verifyCronAuth,
 } from "@shared/observability/slack-alert-dedup";
 import { buildAnomalySnapshot } from "@features/admin/server/alerts";
+import { meetBotAlert, readLive } from "@features/admin/server/ap/meet-bot";
+import { readFeatureFlag } from "@shared/flags/system-flags";
 import { describeBrainHealth, readBrainHealth } from "@features/brain/server/health";
 import { recordNotice } from "@features/brain/server/notice";
 import { noticeJumps } from "@features/brain/server/jumps";
@@ -127,6 +129,13 @@ export async function GET(request: Request) {
       // anomaly alerts must still go out — a monitoring add-on that can take down
       // the thing it was bolted onto is worse than no monitoring.
       logger.error({ err }, "anomaly-watcher: cron stall check failed");
+    }
+
+    // Jarvis, the Meet bot, from outside the Mac Studio it runs on (20 Dec): once a day each
+    try {
+      await alertOnMeetBot(dayKey);
+    } catch (err) {
+      logger.error({ err }, "anomaly-watcher: Meet bot check failed");
     }
 
     /**
@@ -234,6 +243,20 @@ async function alertOnChatgptGap(now: Date): Promise<ChatgptGap | null> {
   await recordNotice({ headline: text.headline, detail: text.body, kind: "anomaly-watcher" });
   await markSlackAlertDelivered("chatgpt_gap", "quiet_run", gap.key);
   return gap;
+}
+
+/** #ops hears once a day when the Meet bot has gone quiet or reports it is stuck. */
+async function alertOnMeetBot(dayKey: string): Promise<void> {
+  const alert = meetBotAlert(await readLive(new Date()), await readFeatureFlag("meet_bot", true));
+  if (!alert || !(await tryClaimSlackAlert(`meet_bot:${alert.kind}`, "day", dayKey))) return;
+  await notifySlack({
+    channel: "ops",
+    kind: "meet_bot",
+    username: "ops_alerts",
+    text: `:robot_face: ${escapeSlack(alert.text)}`,
+    context: { kind: alert.kind },
+  });
+  await markSlackAlertDelivered(`meet_bot:${alert.kind}`, "day", dayKey);
 }
 
 /** Alerts once per cron per day for anything that has stopped firing. */

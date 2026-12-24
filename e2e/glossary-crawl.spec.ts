@@ -152,10 +152,11 @@ test.describe("Glossary — links in from live pages", () => {
     "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)";
   const live = new Set(getAllSlugs());
 
-  // The home page (the variant crawlers get) and the Trust Zone link straight to term
-  // pages, so the terms are a click from the site's strongest pages, not only the index.
+  // The home page (the six report terms in its words section, since the landing test ended on
+  // 21 Dec 2026; the video page had seven) and the Trust Zone link straight to term pages, so
+  // the terms are a click from the site's strongest pages, not only the index.
   for (const [path, minimum] of [
-    ["/", 7],
+    ["/", 6],
     ["/trust-zone", 3],
   ] as const) {
     test(`${path} links to live glossary terms`, async ({ request }) => {

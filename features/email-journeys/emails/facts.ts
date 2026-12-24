@@ -36,7 +36,11 @@ export const ARCHETYPES = ARCHETYPES_COMPARED;
 export const SURVEY_MINUTES = 15;
 
 /** Minutes left for the questions still unanswered, at the survey's own pace, at least 1. */
-export function minutesLeft(answered: number, total = QUESTIONS): number {
+export function minutesLeft(
+  answered: number,
+  total = QUESTIONS,
+  totalMinutes = SURVEY_MINUTES
+): number {
   const left = Math.max(0, total - Math.max(0, answered));
-  return Math.max(1, Math.ceil((left / total) * SURVEY_MINUTES));
+  return Math.max(1, Math.ceil((left / total) * totalMinutes));
 }

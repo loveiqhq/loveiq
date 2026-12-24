@@ -12,6 +12,7 @@ import { REPORT_V4_ACCELERATORS } from "@/data/report3-accelerators";
 import { CHAPTER_COUNT, PART_COUNT, initialReportMap } from "../emails/chapters";
 import { CREDIT, GUARANTEE_DAYS, PRICE, SURVEY_MINUTES, eur, minutesLeft } from "../emails/facts";
 import {
+  MATCHED,
   giftEmail,
   giftUnopenedEmail,
   reportReadyEmail,
@@ -34,6 +35,7 @@ import {
   surveyWaitingEmail,
 } from "../emails/pay-to-start";
 import { surveyPausedEmail, surveyStillSavedEmail } from "../emails/survey-reminders";
+import { SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import { choosePriceEmail, priceReminderEmail } from "../emails/choose-price";
 import {
   chapterTeaserEmail,
@@ -48,6 +50,8 @@ import { TRIALS, trialFrom, withTrialNotice } from "../../../scripts/email-trial
 
 const SITE = "https://www.loveiq.org";
 const REPORT = `${SITE}/report/tok_abc?from=email&utm_source=email&utm_medium=report&utm_campaign=report_ready`;
+/** I1's link while Choose your price is on: the price page opens with “Are you sure?” up. */
+const REPORT_ZERO = `${REPORT}&free=1`;
 const RESUME = `${SITE}/survey?utm_source=email&utm_medium=nurture&utm_campaign=survey_paused`;
 const CONTINUE = `${SITE}/sexual-archetype/continue?t=rpp_x&utm_source=email&utm_medium=nurture&utm_campaign=pts_survey_waiting`;
 const UNSUB = `${SITE}/api/unsubscribe?t=signed`;
@@ -123,7 +127,10 @@ const ALL = {
     email: choosePriceEmail({ ...reader, answeredYesterday: true, surveyMinutes: 14 }),
     link: REPORT,
   },
-  "I4 Price reminder": { email: priceReminderEmail(reader), link: REPORT },
+  "I4 Price reminder": {
+    email: priceReminderEmail({ ...reader, wroteYesterday: true }),
+    link: REPORT,
+  },
   U2: { email: restOfReportEmail(reader), link: REPORT },
   U3: {
     email: chapterTeaserEmail({ ...reader, teaser: TEASER }),
@@ -320,6 +327,24 @@ describe("the reworked emails", () => {
     ); // preview only
   });
 
+  it("a Survey 2.0 draft is counted out of its own 61 questions, at its own 9 minutes", () => {
+    const draft = { firstName: "a", answered: 30, survey2: true, resumeUrl: RESUME, siteUrl: SITE };
+    const r1 = surveyPausedEmail(draft);
+    const minutes = Math.ceil((31 / 61) * SURVEY_2_MINUTES);
+    expect(r1.subject).toContain(`${Math.round((30 / 61) * 100)}% through`);
+    expect(r1.html).toContain("stopped at question 30 of 61");
+    expect(r1.text).toContain(`30 of 61 questions · About ${minutes} minutes left`);
+    expect(surveyStillSavedEmail(draft).text).toContain(
+      `30 of 61 questions · About ${minutes} minutes left`
+    );
+    // The survey screen's own rule, from Survey 2.0's minutes.
+    for (let answered = 0; answered < 61; answered++) {
+      expect(minutesLeft(answered, 61, SURVEY_2_MINUTES)).toBe(
+        Math.max(1, surveyScreenMinutes(answered, 61, SURVEY_2_MINUTES))
+      );
+    }
+  });
+
   it("pay to start says what opens at the end: the Core Archetype, or the full report", () => {
     expect(ALL["S2 €1.99"].email.html).toContain(`${CREDIT} credit`);
     expect(ALL["S2 €29.99"].email.html).not.toContain(`${CREDIT} credit`);
@@ -375,9 +400,13 @@ describe("Mark's design edits of 9 Nov (Email overview canvas)", () => {
     const unlocked = `unlocked your Initial Report for you, for free (worth ${PRICE}), including your Core Archetype. No payment, no catch.`;
     expect(ALL.I3.email.html).toContain(`So we’ve ${unlocked}`);
     expect(ALL.I3.email.text).toContain(`So we've ${unlocked}`);
-    const opened = "Yesterday we opened your Initial Report for you, for free.";
-    expect(ALL.I4.email.html).toContain(opened);
-    expect(ALL.I4.email.text).toContain(opened);
+    const opened = "opened your Initial Report for you, for free.";
+    expect(ALL.I4.email.html).toContain(`We ${opened}`);
+    expect(ALL.I4.email.text).toContain(`We ${opened}`);
+    expect(ALL.I4.email.html).not.toContain("esterday");
+    const yesterday = giftUnopenedEmail({ ...reader, openedYesterday: true });
+    expect(yesterday.html).toContain(`Yesterday we ${opened}`);
+    expect(yesterday.text).toContain(`Yesterday we ${opened}`);
   });
 
   it("R1: steps 3 and 4 are I1's: the €1.99 step, then the full report with €10 off", () => {
@@ -506,6 +535,17 @@ describe("trial sends (scripts/email-trials.ts)", () => {
       expect(out.html).not.toContain("<!-- loveiq:card-top -->");
       expect(out.text.startsWith("TRIAL ")).toBe(true);
     }
+  });
+
+  // Choose your price has been on since 26 Nov 2026, so I1's trial is the €0-first email a reader
+  // gets (Mark's redesign, 18 Dec 2026), not the EUR 1.99 one.
+  it("I1's trial goes as readers get it: €0 first", () => {
+    const i1 = TRIALS.find((t) => t.key === "i1");
+    expect(i1).toBeDefined();
+    const out = withTrialNotice(i1!, i1!.build(), 1, 1);
+    expect(out.subject).toBe("[Trial I1] Alex, open your Core Archetype for €0");
+    expect(out.html).toContain("Open it for €0&nbsp;&rarr;");
+    expect(out.text).not.toContain("1.99");
   });
 
   // Newsletter email 4 (Mark's review, 7 Dec 2026): its trial goes as readers get it, from
@@ -637,26 +677,93 @@ describe("while Choose your price is on", () => {
     for (const part of [email.subject, email.html, email.text]) expect(part).not.toContain("1.99");
   });
 
-  it("I1: the reader chooses what the Core Archetype costs; the credit stays", () => {
-    const { subject, html, text } = chosen.I1;
-    expect(subject).toBe("Alex, your Core Archetype is ready");
-    expect(html).toContain(`You choose what it costs, with ${CREDIT} off the full report.`);
-    expect(html).toContain(
-      `You choose what your Core Archetype costs, paid once. Once unlocked, you’ll receive <strong style="color:#161021;">${CREDIT} off the full report</strong>.`
+  // Mark's board "I1 · Your report is ready · €0 first" (canvas FyCZBkAZcRG3QrPonPkDy3, 18 Dec
+  // 2026): €0 leads the subject line and the email.
+  it("I1: €0 first: the subject, the heading and the button open it for €0", () => {
+    const { subject, html } = chosen.I1;
+    expect(subject).toBe("Alex, open your Core Archetype for €0");
+    expect(reportReadyEmail({ ...reader, firstName: null, choosePrice: true }).subject).toBe(
+      "Your archetype is in"
+    );
+    expect(html).toContain("Free if you want. Pay what feels fair only if it helped.");
+    expect(html).toMatch(
+      /<h1 style="[^"]*">Your result is ready\. <span style="font-weight:600;[^"]*">Open it for free\.<\/span><\/h1>/
     );
     expect(html).toContain(
-      `A price you choose, paid once &middot; ${GUARANTEE_DAYS}-day money-back guarantee`
+      "Hi Alex,<br>You answered every question, which took honesty.<br>It shows in your result."
     );
-    expect(html).toContain("A price you choose, with a preview of every chapter");
+    expect(html).toContain(e(MATCHED));
+    expect(html).toContain(
+      `Your Core Archetype opens at <strong style="color:#161021;">a price you choose</strong>, even €0.<br>If your result helps you, pay what feels fair. If money is tight, keep it free. Either way, you’ll receive <strong style="color:#161021;">${CREDIT} off the full report</strong>.`
+    );
+    expect(html).toContain(`<a class="btn" href="${e(REPORT_ZERO)}"`);
+    expect(html).toContain("Open it for €0&nbsp;&rarr;");
+    expect(html).toContain(
+      `Or pay what feels fair &middot; ${GUARANTEE_DAYS}-day money-back guarantee on paid unlocks`
+    );
+    expect(html).toContain("For €0, or a price you choose");
+  });
+
+  it("I1: €0 first: the two choices sit under the archetype, inside its panel, before the button", () => {
+    const { html } = chosen.I1;
+    const at = (needle: string) => {
+      const i = html.indexOf(needle);
+      expect(i, needle).toBeGreaterThan(-1);
+      return i;
+    };
+    const order = [
+      at(EMAIL_IMAGES.archetypeHidden),
+      at(">€0</div>"),
+      at(">Open it free</div>"),
+      at(">Or pay what feels fair</div>"),
+      at(">Only if it helped you</div>"),
+      at("Open it for €0&nbsp;&rarr;"),
+      at("Where you are now"),
+      at("What you’ll find inside"),
+    ];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // One lilac panel holds the card and the choices: no second panel opens between them.
+    const panel = html.slice(at(EMAIL_IMAGES.archetypeHidden), at(">Only if it helped you</div>"));
+    expect(panel).not.toContain('bgcolor="#f3ecff"');
+  });
+
+  // Fatih, 18 Dec 2026: "Open it for €0" lands on the price page's “Are you sure?” sheet, as the
+  // exit page's €0 card does, not on the picker with EUR 6.99 picked.
+  it("I1: “Open it for €0” opens the price page's “Are you sure?” sheet: free=1 on every report link, and only in the €0 email", () => {
+    const htmlLinks = (html: string) =>
+      [...html.matchAll(/href="([^"]*\/report\/[^"]*)"/g)].map((m) => m[1]);
+    const textLinks = (text: string) =>
+      [...text.matchAll(/https:\/\/\S*\/report\/\S+/g)].map((m) => m[0]);
+    const { html, text } = chosen.I1;
+    expect(htmlLinks(html).length).toBeGreaterThan(1);
+    expect(new Set(htmlLinks(html))).toEqual(new Set([e(REPORT_ZERO)]));
+    expect(textLinks(text)).toEqual([REPORT_ZERO]);
+    const priced = reportReadyEmail({ ...reader, choosePrice: false });
+    expect(new Set(htmlLinks(priced.html))).toEqual(new Set([e(REPORT)]));
+    expect(textLinks(priced.text)).toEqual([REPORT]);
+  });
+
+  it("I1: the €0 keeps a real zero: Times New Roman first, lining figures", () => {
+    // No web fonts load in an email, and Georgia's old-style 0 reads as an o.
+    expect(chosen.I1.html).toMatch(
+      /<div style="font-family:Lora, 'Times New Roman', Georgia, serif; font-variant-numeric:lining-nums;[^"]*">€0<\/div>/
+    );
+  });
+
+  it("I1: €0 first, in plain text", () => {
+    const { text } = chosen.I1;
+    expect(text.startsWith("Your result is ready. Open it for free.\n")).toBe(true);
     expect(text).toContain(
-      `You choose what your Core Archetype costs, paid once. It comes with ${CREDIT} off the full report.`
+      "You answered every question, which took honesty. It shows in your result."
+    );
+    expect(text).toContain(MATCHED);
+    expect(text).toContain(
+      `Your Core Archetype opens at a price you choose, even €0. If your result helps you, pay what feels fair. If money is tight, keep it free. Either way, you'll receive ${CREDIT} off the full report.`
     );
     expect(text).toContain(
-      `Open my Core Archetype (a price you choose, ${GUARANTEE_DAYS}-day money-back guarantee):`
+      `Open it for €0 (or pay what feels fair, ${GUARANTEE_DAYS}-day money-back guarantee on paid unlocks):\n${REPORT_ZERO}`
     );
-    expect(text).toContain(
-      "3. Open your Core Archetype (next): a price you choose, with a preview of every chapter"
-    );
+    expect(text).toContain("3. Open your Core Archetype (next): for €0, or a price you choose");
   });
 
   it("I2: what the Core Archetype opens, at a price the reader chooses", () => {
@@ -677,7 +784,7 @@ describe("while Choose your price is on", () => {
     );
   });
 
-  it("I3: the gift is free, worth no price; R1: its third step is I1's", () => {
+  it("I3: the gift is free, worth no price; R1: its third step is a price you choose", () => {
     const unlocked =
       "unlocked your Initial Report for you, for free, including your Core Archetype. No payment, no catch.";
     expect(chosen.I3.html).toContain(`So we’ve ${unlocked}`);
@@ -799,6 +906,15 @@ describe("Mark's Choose to Pay journey: his plain-text versions, on the report's
     expect(text).toContain(PRICE_STEPS_TEXT);
     expect(text).toContain("You get this email because you finished the LoveIQ test.");
     for (const part of [subject, html, text]) expect(part).not.toContain("1.99");
+  });
+
+  // It can go up to 48 hours after You choose the price (Eman, 17 Dec 2026).
+  it("I4 Price reminder says Yesterday only when You choose the price went yesterday", () => {
+    const { html, text } = priceReminderEmail(reader);
+    const wrote = "We wrote that you decide what your Core Archetype is worth to you.";
+    expect(text).toContain(`Hi Alex,\n\n${wrote} It’s still waiting:`);
+    expect(html).toContain(`Hi Alex,<br>${wrote}<br>It’s still waiting:`);
+    for (const part of [html, text]) expect(part).not.toContain("esterday");
   });
 
   it("U2 The rest of your report: the questions it answers, €19.99 with the credit", () => {

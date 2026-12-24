@@ -9,6 +9,7 @@ import {
   reportingDay,
   reportingDayStart,
   reportingHour,
+  previousReportingDay,
 } from "@shared/time/reporting-day";
 
 /**
@@ -178,5 +179,17 @@ describe("reportingDateTime", () => {
 
   it("writes midnight as 00, not 24", () => {
     expect(reportingDateTime(new Date("2026-07-01T22:00:00Z"))).toBe("2026-07-02 00:00");
+  });
+});
+
+describe("previousReportingDay", () => {
+  it("is the Berlin calendar day before today, also on the mornings after the clocks change", () => {
+    // An ordinary day, late and early.
+    expect(previousReportingDay(new Date("2026-12-19T22:30:00Z"))).toBe("2026-12-18");
+    expect(previousReportingDay(new Date("2026-12-18T23:30:00Z"))).toBe("2026-12-18");
+    // Monday 29 Mar 2027, 00:30 in Berlin, after a 23-hour Sunday: 24 hours back is Saturday.
+    expect(previousReportingDay(new Date("2027-03-28T22:30:00Z"))).toBe("2027-03-28");
+    // Sunday 31 Oct 2027, 23:30 in Berlin, a 25-hour day: 24 hours back is still that Sunday.
+    expect(previousReportingDay(new Date("2027-10-31T22:30:00Z"))).toBe("2027-10-30");
   });
 });

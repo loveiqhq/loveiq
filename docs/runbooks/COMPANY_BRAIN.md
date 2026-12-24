@@ -306,7 +306,7 @@ nothing on the questions these sources exist for.
 
 ### What can never enter the corpus
 
-Two classes are refused or masked at the **shared write path**, so every source gains
+Three classes are refused or masked at the **shared write path**, so every source gains
 the rule at once and no ingester has to remember it:
 
 - **Static credentials** — API keys, tokens and private keys matched by
@@ -321,6 +321,9 @@ the rule at once and no ingester has to remember it:
   This is not theoretical: the Gmail cron runs hourly and an admin magic link is valid
   for one hour, so before 2026-09-09 a link mailed at :05 was searchable at :11 with
   most of its life left. 41 already-indexed chunks were redacted in place.
+
+- **Payment cards** — a card number with its security code nearby: the number is masked, the rest
+  of the page stays. Long texts are masked before they are cut into parts.
 
 Beyond the write path, some material is kept out **by decision, in every path it can
 arrive by**, because excluding a document from one ingester while another indexes the
@@ -570,8 +573,8 @@ When registering any callback — Resend, Stripe, Slack — paste the `www`
 host, then confirm rows actually arrive. An endpoint that returns 401 to an
 unsigned probe proves it is deployed, not that it is reachable by the sender.
 
-**Forty-six tools, in three groups.** Thirty-five read, eleven write. Two of them belong to the
-Meet bot (`meet_bot_switch`, `record_meet_call`; see `features/meet/AGENT_README.md`). The write ones act
+**Forty-seven tools, in three groups.** Thirty-five read, twelve write. Three of them belong to the
+Meet bot (`meet_bot_switch`, `record_meet_call`, `report_meet_status`; see `features/meet/AGENT_README.md`). The write ones act
 immediately and are described at the bottom of this section — a teammate who reads
 only the first table will not know the brain can send an email.
 

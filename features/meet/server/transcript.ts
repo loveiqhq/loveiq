@@ -30,6 +30,8 @@ interface Block {
   speaker: string;
   text: string;
   emitted: string;
+  /** When it was last said, to tell Meet's late endings from new speech. */
+  emittedAt: number;
   startedAt: number;
   changedAt: number;
   /** Opened with words its speaker had already said: those are not new. */
@@ -51,7 +53,8 @@ export function newWords(emitted: string, text: string): string {
   const said = wordsOf(emitted).map(norm).filter(Boolean);
   const raw = wordsOf(text);
   const now = raw.map(norm);
-  if (said.length === 0) return raw.join(" ");
+  // nothing said yet, or all of it still stands at the start: the rest is new, a word said again too
+  if (said.every((w, i) => now[i] === w)) return raw.slice(said.length).join(" ");
   for (let n = Math.min(4, said.length); n >= 1; n--) {
     const tail = said.slice(said.length - n);
     if (n === 1 && tail[0]!.length < 4) continue;
@@ -65,13 +68,51 @@ export function newWords(emitted: string, text: string): string {
   let k = 0;
   let spelled = "";
   while (k < now.length && now[k] && was.startsWith(spelled + now[k])) spelled += now[k++];
+  // the word Meet rewrote ("your?" became "yours?", 19 Dec) is the same word said again, not a new one
+  const rest = was.slice(spelled.length);
+  if (rest && k < now.length && close(rest, now[k]!)) k++;
   if (spelled.length >= Math.min(12, was.length)) return raw.slice(k).join(" ");
   return raw.join(" ");
 }
 
+/** One word written two ways: one is the start of the other, or they differ by a letter or two. */
+function close(a: string, b: string): boolean {
+  if (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a))) return true;
+  if (Math.abs(a.length - b.length) > 2) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++)
+      row[j] = Math.min(
+        prev[j]! + 1,
+        row[j - 1]! + 1,
+        prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    prev = row;
+  }
+  return prev[b.length]! <= 2;
+}
+
+/** Meet often finishes a sentence it already showed only when its speaker talks again. */
+const LATE_MS = 6_000;
+
+/**
+ * The late end of a sentence already said ("How's" ... "yours?", 20 s later, 19 Dec debug call) is
+ * not new speech: lowercase words up to the end of that sentence, at most two, are dropped.
+ */
+function lateEnd(emitted: string, next: string, text: string): string {
+  const words = wordsOf(next);
+  // a sentence end that still stands means a new sentence; Meet also moves its own question
+  // marks ("last?" became "last month", 19 Dec), and then the sentence was not over
+  const ended = ENDS_SENTENCE.test(emitted) && text.startsWith(emitted);
+  if (ended || !words[0] || !/^\p{Ll}/u.test(words[0])) return next;
+  const end = words.slice(0, 2).findIndex((w) => ENDS_SENTENCE.test(w));
+  return end < 0 ? next : words.slice(end + 1).join(" ");
+}
+
 /** A new block that opens with this many words its speaker said in the last three minutes holds
- *  old text: live speech reaches the captions a word or two at a time. */
-const HEARD_MIN_WORDS = 5;
+ *  old text: live speech opens with one or two words (346 of 362 blocks in 37 logged calls). */
+const HEARD_MIN_WORDS = 4;
 const RECENT_MS = 3 * 60_000;
 const tokens = (s: string) => wordsOf(s).filter((w) => norm(w));
 
@@ -88,13 +129,47 @@ function heardPrefix(said: string[], now: string[]): number {
 
 /** A sentence Meet split in two: the second block starts at most this long after the first stops. */
 const SPLIT_GAP_MS = 1_500;
+/** A voice quiet this long has finished its turn; words still this long will do, noise or not. */
+const VOICE_QUIET_MS = 400;
+const NOISY_ROOM_MS = 2_500;
+/**
+ * A turn that stops on a word nobody ends on ("How's", "the", "to", "Jarvis,"), or on a question mark
+ * after "many", "last" or an article (Meet's guess while the sentence goes on), waits longer for the
+ * rest: Meet showed "How's" and "how many?" for a second mid-sentence (19 Dec self-tests), "what's
+ * the?" before "weather in Sarajevo tomorrow?" (20 Dec), and "what was?" for five (23 Dec).
+ */
+const OPEN_END =
+  /(?:,|\b(?:to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if)|\w['’](?:s|re|ve|ll|d|m))\s*$|\b(?:the|a|an|every|each|my|your|our|their|many|last|(?:what|how|who|where|when|why|which)\W+(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have))\W*\s*$/i;
+/** The same in German and Bosnian: an article, a joining word or a preposition left at the end (20 Dec). */
+const OPEN_END_DE_BS =
+  /(?:^|[\s,])(?:der|die|das|den|dem|des|ein|eine|einen|einem|einer|und|oder|aber|weil|dass|wenn|ob|zu|von|mit|für|auf|bei|über|nach|vom|zum|zur|unser|unsere|i|ili|ali|jer|da|u|na|za|sa|od|o|po|kod|prema|koji|koja|koje|kao|što|šta|naš|naša)\s*$/iu;
+const OPEN_SETTLE_MS = 1_600;
+/** A voice that ran on this long past such a word: Meet is behind with the rest, which gets longer. */
+const RAN_ON_MS = 600;
+const RAN_ON_SETTLE_MS = 6_000;
 const ENDS_SENTENCE = /[.?!…]["')\]]*\s*$/;
 
 /**
  * @param settleMs how long a statement's text must be still before it counts as finished
- * @param questionSettleMs a shorter wait for text ending in "?" (Meet adds it to questions), so an answer can start sooner
+ * @param questionSettleMs a shorter wait for text ending in "?" (Meet adds it to questions), so an answer can start sooner */
+/**
+ * The end-of-turn model's say (eot.ts), when it has scored a turn's words: sure it is finished, the
+ * turn ends after a short moment; sure it is not, it waits as for a dangling word (20 Dec). A word
+ * nobody ends on still wins: the model scored Meet's mid-sentence "how many?" 0.99.
  */
-export function createTranscript(opts: { settleMs: number; questionSettleMs?: number }) {
+const EOT_DONE = 0.9;
+const EOT_OPEN = 0.15;
+const EOT_FAST_MS = 200;
+
+export function createTranscript(opts: {
+  settleMs: number;
+  questionSettleMs?: number;
+  /** The end-of-turn model's score for exactly these words, once it has one. */
+  endOfTurn?: (text: string) => number | undefined;
+  /** Words that only open a turn, however finished they look (the bot's name alone, "Jar."): they
+   *  wait as a dangling word does, for the question after them (20 Dec full suite). */
+  opensTurn?: (words: string) => boolean;
+}) {
   const blocks = new Map<string, Block>();
   const done: Utterance[] = [];
   /** `next` carries on the sentence `first` left unfinished. */
@@ -115,7 +190,11 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
   /** What a block says that was not said before; one holding old text first unrolls words heard. */
   const fresh = (b: Block) => {
     const next = newWords(b.emitted, b.text);
-    if (!b.redrawn || !next) return next;
+    if (!b.redrawn)
+      return b.emitted && b.changedAt - b.emittedAt >= LATE_MS
+        ? lateEnd(b.emitted, next, b.text)
+        : next;
+    if (!next) return next;
     const head = tokens(b.emitted).map(norm);
     const tail = tokens(next);
     const k = heardPrefix(recentWords(b.speaker, b.changedAt, b), [...head, ...tail.map(norm)]);
@@ -156,6 +235,7 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
           speaker: s.speaker,
           text: s.text,
           emitted,
+          emittedAt: carried?.emittedAt ?? 0,
           startedAt: s.at,
           changedAt: s.at,
           redrawn,
@@ -168,19 +248,43 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
       b.changedAt = s.at;
     },
 
-    /** Turns whose text has been still for the settle time, oldest first. */
-    tick(now: number): Utterance[] {
+    /**
+     * Turns whose text has been still for the settle time, oldest first. Given `othersQuietMs` (how
+     * long since anyone else on the call made a sound), a turn also waits for a quiet moment.
+     */
+    tick(now: number, othersQuietMs?: number | null): Utterance[] {
       const out: Utterance[] = [];
       for (const [id, b] of blocks) {
         if (b.text === b.emitted) {
           if (now - b.changedAt > FORGET_AFTER_MS) blocks.delete(id);
           continue;
         }
-        const settle =
-          opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
-            ? opts.questionSettleMs
-            : opts.settleMs;
+        const words = newWords(b.emitted, b.text);
+        const openEnd =
+          OPEN_END.test(b.text) || OPEN_END_DE_BS.test(b.text) || !!opts.opensTurn?.(words);
+        const eot = openEnd ? undefined : opts.endOfTurn?.(words);
+        const ranOn = othersQuietMs != null && now - othersQuietMs - b.changedAt > RAN_ON_MS;
+        const settle = openEnd
+          ? ranOn
+            ? RAN_ON_SETTLE_MS
+            : Math.max(OPEN_SETTLE_MS, opts.settleMs)
+          : eot !== undefined && eot >= EOT_DONE
+            ? EOT_FAST_MS
+            : eot !== undefined && eot <= EOT_OPEN
+              ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
+              : opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
+                ? opts.questionSettleMs
+                : opts.settleMs;
         if (now - b.changedAt < settle) continue;
+        // still making a sound: not finished, however still the words on screen (Meet's captions
+        // stalled on "How many?" mid-question, 19 Dec self-test); in a noisy room, words that have
+        // stood still long enough will do
+        if (
+          othersQuietMs != null &&
+          othersQuietMs < VOICE_QUIET_MS &&
+          now - b.changedAt < NOISY_ROOM_MS
+        )
+          continue;
         // a sentence cut off mid-way waits for its other half, and is said with it
         if ([...blocks.values()].some((n) => open(n) && continues(b, n))) continue;
         const parts = [b];
@@ -192,7 +296,10 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
         )
           parts.unshift(p);
         const text = parts.map(fresh).filter(Boolean).join(" ");
-        for (const p of parts) p.emitted = p.text;
+        for (const p of parts) {
+          p.emitted = p.text;
+          p.emittedAt = now;
+        }
         if (text)
           out.push({
             speaker: b.speaker,
@@ -212,10 +319,11 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
     },
 
     /** Words being spoken right now that have not settled yet, for talk-over detection. */
-    live(): { speaker: string; text: string; changedAt: number }[] {
-      return [...blocks.values()]
-        .filter((b) => b.text !== b.emitted)
-        .map((b) => ({
+    live(): { id: string; speaker: string; text: string; changedAt: number }[] {
+      return [...blocks]
+        .filter(([, b]) => b.text !== b.emitted)
+        .map(([id, b]) => ({
+          id,
           speaker: b.speaker,
           text: newWords(b.emitted, b.text),
           changedAt: b.changedAt,

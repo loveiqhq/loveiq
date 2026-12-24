@@ -67,7 +67,7 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
     await expect(cardCta(page)).toContainText("Unlock for €4.50");
     await amount.fill("0,20");
     await expect(cardCta(page)).toContainText("Enter your amount");
-    await expect(card(page)).toContainText("Your own amount can be from €0.50 to €100.");
+    await expect(card(page)).toContainText("Your own amount can be €0, or from €0.50 to €100.");
     // Nothing to charge: the bar's button sends the reader to the field instead.
     await stickyCta(page).click();
     await expect(amount).toBeFocused();
@@ -82,7 +82,7 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
     await amount.fill("0");
     await expect(cardCta(page)).toContainText("Get my result for free");
     await expect(stickyCta(page)).toContainText("Get my result for free");
-    await expect(card(page)).not.toContainText("Your own amount can be from");
+    await expect(card(page)).not.toContainText("Your own amount can be");
 
     await cardCta(page).click();
     const sheet = zeroSheet(page);
@@ -241,6 +241,41 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
     await expect(zeroSheet(page)).toBeHidden();
     await expect(cardCta(page)).toBeFocused();
     await expect(cardCta(page)).toBeInViewport();
+  });
+
+  // Fatih, 18 Dec 2026: I1's "Open it for €0" links with `&free=1`. The page opens with “Are you
+  // sure?” already up, on both halves; the address loses `free=1` and keeps the rest.
+  for (const [half, url, kept, prices] of [
+    ["today's picker", URL, /price=1/, ["€1.99", "€6.99", "€19.99"]],
+    ["the EUR 3.99 picker", URL_399, /price=2/, ["€3.99", "€6.99", "€19.99"]],
+  ] as const) {
+    test(`I1's €0 link opens the page with “Are you sure?” up, which takes EUR 0 (${half})`, async ({
+      page,
+    }) => {
+      await page.goto(`${url}&free=1`);
+      const sheet = zeroSheet(page);
+      await expect(sheet).toBeVisible();
+      await expect(page).not.toHaveURL(/free=/);
+      await expect(page).toHaveURL(kept);
+      await expect(sheet.getByRole("button", { name: /^€\d/ })).toHaveText([...prices]);
+      await sheet.getByRole("button", { name: "Yes, continue for free" }).click();
+      await expect(page).toHaveURL(/plan=initial/);
+    });
+  }
+
+  test("closing the sheet I1's €0 link opened leaves the reader at the card's button, EUR 6.99 picked, and a reload opens nothing", async ({
+    page,
+  }) => {
+    await page.goto(`${URL}&free=1`);
+    await expect(zeroSheet(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(zeroSheet(page)).toBeHidden();
+    await expect(cardCta(page)).toBeFocused();
+    await expect(cardCta(page)).toBeInViewport();
+    await expect(page.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
+    await page.reload();
+    await expect(cardCta(page)).toBeVisible();
+    await expect(zeroSheet(page)).toBeHidden();
   });
 
   test("passes axe on its exit page's €0 card", async ({ page }) => {

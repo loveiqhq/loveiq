@@ -1,6 +1,30 @@
+const fs = require("fs");
+const path = require("path");
 const withBundleAnalyzer = require("@next/bundle-analyzer")({
   enabled: process.env.ANALYZE === "true",
 });
+
+/**
+ * Tracing globs for these packages and every package they need, found as Node finds them: for
+ * code a worker thread loads from node_modules at run time, which the bundler never sees.
+ */
+function packageFiles(names, from = __dirname, seen = new Set()) {
+  for (const name of names) {
+    let dir = null;
+    for (let at = from; !dir; at = path.dirname(at)) {
+      const candidate = path.join(at, "node_modules", name);
+      if (fs.existsSync(path.join(candidate, "package.json"))) dir = candidate;
+      else if (at === path.dirname(at)) break;
+    }
+    if (!dir || seen.has(dir)) continue;
+    seen.add(dir);
+    const { dependencies = {} } = JSON.parse(
+      fs.readFileSync(path.join(dir, "package.json"), "utf8")
+    );
+    packageFiles(Object.keys(dependencies), dir, seen);
+  }
+  return [...seen].map((dir) => `./${path.relative(__dirname, dir)}/**`);
+}
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -51,6 +75,8 @@ const nextConfig = {
    */
   outputFileTracingIncludes: {
     "/api/mcp": ["./public/page-shots/**"],
+    // The job-description reader runs unpdf and mammoth in a worker thread (app/api/novutalent/jd).
+    "/api/novutalent/jd": packageFiles(["unpdf", "mammoth"]),
   },
 
   productionBrowserSourceMaps: true,

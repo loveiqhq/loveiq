@@ -1,15 +1,18 @@
 /**
  * The daily self-test, run on the Mac Studio by the LaunchAgent org.loveiq.jarvis-meet.selftest
- * at 07:00. The bot starts a meeting of its own (no one else is invited), a second bot joins it
- * as a guest named "Test Speaker" and asks a question out loud, and the test passes when the
- * bot's answer, with a number in it, shows up in the guest's captions. It checks the real Meet
+ * at 07:00. The bot starts a meeting of its own (no one else is invited), a second copy of its
+ * account joins it as Sam and asks a question out loud, and the test passes when the bot's
+ * answer, with a number in it, shows up in Sam's captions. It checks the real Meet
  * page end to end: joining, captions, the voice, the brain and Claude. About 200 ElevenLabs
- * credits a day. Result: ~/.local/share/jarvis-meet/selftest.log, plus a ping to
- * runner.json's "healthcheckUrl" when one is set (".../fail" on a failure).
+ * credits a day. Result: ~/.local/share/jarvis-meet/selftest.log and selftest-history.jsonl, which
+ * the runner shows in AP (a failed daily test is "stuck" for two hours, which alerts the team
+ * once), plus a ping to runner.json's "healthcheckUrl" when one is set (".../fail" on a failure).
  *
- * `--suite full` (by hand, not daily) walks the whole conversation end to end: small talk, a joke,
- * an opinion about a page the test speaker shares (its eyes), a draft it makes, asks to share and
- * shares, a question about the draft, a change to it, and stopping. Each step is checked from the
+ * `--suite full` (nightly at 03:30, LaunchAgent org.loveiq.jarvis-meet.selftest-full, about 700
+ * credits) walks the whole conversation end to end: small talk, a joke, an opinion about a page the
+ * test speaker shares (its eyes), a draft it makes, asks to share and shares, a question about the
+ * draft, a change to it, and stopping; then a chart on its screen, the weather, a question typed in
+ * the chat, and talking over Jarvis, which must stop. Each step is checked from the
  * test speaker's side: what it heard in the captions and what it saw on Jarvis's shared screen.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -21,6 +24,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -33,7 +37,7 @@ const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 const QUESTION = "Jarvis, how many reports did we sell last month?";
 /** The daily run: its hello by name, a reply to it without the name, a question, a follow-up without the name. */
 const QUICK = [
-  "[wait:Admin]",
+  "[wait:Sam]",
   "[sleep:2]",
   "Thanks, it's good. How's yours?",
   "[sleep:10]",
@@ -55,9 +59,13 @@ body{margin:0;font-family:Helvetica,Arial,sans-serif;background:#fff;color:#1a15
 <div class="dots">• ◦ ◦</div><div class="cta">Get your report</div></body></html>`;
 const fullScript = (slide: string) =>
   [
-    "[sleep:3]",
+    "[wait:Sam]",
+    "[sleep:2]",
     "Jarvis, how are you?",
     "Jarvis, tell us a joke.",
+    // a decision, which it notes in the chat (20 Dec)
+    "Okay, we agreed then: the pricing test moves to January.",
+    "[sleep:8]",
     "[shot:start]",
     `[present:${slide}]`,
     "[sleep:5]",
@@ -76,7 +84,78 @@ const fullScript = (slide: string) =>
     "[shot:draft2]",
     "Stop sharing.",
     "[sleep:8]",
+    // "a chart" too: Meet heard "show us" as "was" (20 Dec), and the word chart still asks for one
+    "Jarvis, show us a chart of visitors this month.",
+    "[sleep:20]",
+    "[shot:chart]",
+    "Stop sharing.",
+    "[sleep:6]",
+    "Jarvis, what's the weather in Sarajevo tomorrow?",
+    "[sleep:15]",
+    "[chat:Jarvis, how many surveys were finished last week?]",
+    "[sleep:25]",
+    // German and Bosnian (20 Dec): switched by a typed command, a question in each, then back
+    "[chat:Jarvis, German]",
+    "[sleep:12]",
+    "Jarvis, wie viele Berichte haben wir letzten Monat verkauft?",
+    "[sleep:25]",
+    "[chat:Jarvis, Bosnian]",
+    "[sleep:12]",
+    "Džarvis, koliko smo izvještaja prodali prošlog mjeseca?",
+    "[sleep:25]",
+    "[chat:Jarvis, English]",
+    "[sleep:12]",
+    // park it, catch-up and off the record (20 Dec): no brain lookups, so no load on the database
+    "Jarvis, park the Black Friday banner.",
+    "[sleep:8]",
+    "Jarvis, what did I miss?",
+    "[sleep:12]",
+    "[chat:Jarvis, off the record]",
+    "[sleep:8]",
+    "Jarvis, walk us through how our pricing tests went this year, in detail.",
+    // talk over its answer once it is well under way: nine new words is past any filler
+    "[wait-new:(\\S+\\s+){9}]",
+    "Sorry, sorry, let me jump in here for a second.",
+    "[sleep:10]",
   ].join("|");
+
+/**
+ * A copy of the bot's Chrome profile right after a passing test (its sign-in just worked), so a lost
+ * sign-in comes back in a minute: AGENT_README, "A lost sign-in" (20 Dec).
+ */
+function backupProfile() {
+  const dir = join(homedir(), ".config", "jarvis-meet");
+  const to = join(dir, "chrome-profile.backup");
+  try {
+    rmSync(to, { recursive: true, force: true });
+    cpSync(join(dir, "chrome-profile"), to, {
+      recursive: true,
+      filter: (src) =>
+        !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton|RunningChromeVersion)/.test(src),
+    });
+    log("profile backed up");
+  } catch (err) {
+    log("profile backup failed: " + String(err).slice(0, 160));
+  }
+}
+
+/** The full suite's test speaker: a different accent each night, for Meet's captions of other voices (20 Dec). */
+const TESTER_VOICES = [
+  ["JBFqnCBsd6RMkjVDRZzb", "George, British"],
+  ["IKne3meq5aSn9XLyUdCD", "Charlie, Australian"],
+  ["Xb7hH8MSUJpSbSDYk0k2", "Alice, British"],
+  ["CwhRBWXzGAHq8TQ4Fs17", "Roger, American"],
+  ["pFZP5JQG7iQjIQuC4Bku", "Lily, British"],
+] as const;
+const TESTER_VOICE = TESTER_VOICES[Math.floor(Date.now() / 86_400_000) % TESTER_VOICES.length]!;
+/** `--script "line|[sleep:6]|line"`: a probe, the speaker says these; never a daily result (20 Dec). */
+const PROBE = process.argv.includes("--script")
+  ? process.argv[process.argv.indexOf("--script") + 1]
+  : undefined;
+/** `--minutes N`: how long a probe's speaker may take (the night soak: 70). */
+const PROBE_MINUTES = process.argv.includes("--minutes")
+  ? Number(process.argv[process.argv.indexOf("--minutes") + 1]) || undefined
+  : undefined;
 
 const log = (m: string) => {
   mkdirSync(LOG_DIR, { recursive: true });
@@ -170,10 +249,24 @@ async function main() {
   cpSync(join(profiles, "chrome-profile"), join(profiles, "chrome-profile-speaker"), {
     recursive: true,
     force: true,
-    filter: (src) => !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton)/.test(src),
+    // a Chrome that did not close cleanly leaves a dangling RunningChromeVersion link: copying it
+    // crashed the test (20 Dec)
+    filter: (src) =>
+      !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton|RunningChromeVersion)/.test(src),
   });
   const bot = start(
-    ["new", "--admit", "--mode", "correct", ...(FULL ? [] : ["--greet-own-account"])],
+    [
+      "new",
+      "--admit",
+      "--mode",
+      "correct",
+      "--own-account-as",
+      "Sam",
+      // a scheduled meeting's title: its agenda goes in the chat (test calls are never counted in AP)
+      ...(FULL ? ["--topic", "LoveIQ Sync"] : []),
+      // a meeting that "ends" 9 minutes in, so the 5-minute check against the agenda runs (20 Dec)
+      ...(FULL ? ["--ends-at", new Date(Date.now() + 9 * 60_000).toISOString()] : []),
+    ],
     "bot"
   );
   let tester: Child | null = null;
@@ -191,20 +284,50 @@ async function main() {
         [
           url,
           "--name",
-          "Test Speaker",
+          "Sam",
           "--say",
-          FULL ? fullScript(slide) : QUICK,
+          PROBE ?? (FULL ? fullScript(slide) : QUICK),
           "--listen",
           "45",
+          // the full suite's speaker has another accent each night (the quick one alerts the team)
+          ...(FULL ? ["--voice", TESTER_VOICE[0]] : []),
         ],
         "speaker"
       );
-      await ended(tester, (FULL ? 16 : 6) * 60_000);
+      await ended(tester, (PROBE_MINUTES ?? (FULL ? 16 : 6)) * 60_000);
       const text = tester.out.join("\n");
       const seen = text.split("CAPTIONS SEEN:")[1]?.split("\n").filter(Boolean) ?? [];
+      // what it did, from its own log of the call; that it was heard, from the captions (Meet merges
+      // caption blocks, so their order says little)
+      const events = botEvents(t0);
+      const answered = (re: RegExp, smallTalk?: boolean) =>
+        events.some(
+          (e) =>
+            e.type === "answer" &&
+            re.test(String(e.request ?? "")) &&
+            (smallTalk === undefined || e.smallTalk === smallTalk)
+        );
+      // an answer to a question in another language, given in that language
+      const answerIn = (re: RegExp, lang: string, words: RegExp) =>
+        events.some(
+          (e) =>
+            e.type === "answer" &&
+            re.test(String(e.request ?? "")) &&
+            e.lang === lang &&
+            words.test(String(e.text ?? ""))
+        );
+      const both: [string, boolean][] = [
+        // its own and the test speaker's: a day of tests passed on the backup voice (22 Dec)
+        [
+          "both spoke with their real voices",
+          !/backup voice:/.test([...bot.out, ...tester.out].join("\n")),
+        ],
+        ["its hello reached the chat", !/intro chat: not sent/.test(bot.out.join("\n"))],
+      ];
       if (FULL) {
         const botLines = seen.filter((l) => BOT_NAMES.test(l));
         const checks: [string, boolean][] = [
+          ...both,
           ["it spoke", botLines.length >= 4],
           [
             "small talk without 'don't know'",
@@ -219,6 +342,51 @@ async function main() {
               /shot saved: .*draft\.jpg/.test(text),
           ],
           ["its changed draft was on screen", /shot saved: .*draft2\.jpg/.test(text)],
+          [
+            "it showed a chart on its screen",
+            // Meet heard "a child of visit us" and it drew the right chart as a draft (24 Dec)
+            events.some((e) => e.type === "chart" || (e.type === "draft_ready" && e.shown)) &&
+              /shot saved: .*chart\.jpg/.test(text),
+          ],
+          ["it posted an agenda for the meeting", events.some((e) => e.type === "agenda")],
+          // "I don't have tomorrow's forecast" passed too (22 Dec)
+          [
+            "it answered tomorrow's weather",
+            answered(/weather/i) &&
+              !events.some(
+                (e) =>
+                  e.type === "answer" &&
+                  /weather/i.test(String(e.request ?? "")) &&
+                  /don'?t have|can'?t/i.test(String(e.text ?? ""))
+              ),
+          ],
+          [
+            "it answered a question typed in the chat",
+            events.some((e) => e.type === "written_answer"),
+          ],
+          ["it stopped when talked over", events.some((e) => e.type === "yield")],
+          ["it noted the decision in the chat", events.some((e) => e.type === "decision_noted")],
+          ["it kept time against the agenda", events.some((e) => e.type === "time_check")],
+          [
+            "it heard German and answered in German",
+            // German words of an answer about sales ("waren es 29 Verkäufe" since 20 Dec)
+            answerIn(
+              /berichte|verkauft/i,
+              "de",
+              /\b(?:wir|haben|Berichte|im|verkauft|Verkäufe|Monat|letzten|waren|es)\b/i
+            ),
+          ],
+          [
+            "it heard Bosnian and answered in Bosnian",
+            answerIn(/izvje|izve|prodali/i, "bs", /\b(?:smo|je|izvje\w*|prodali|mjesec\w*)\b/i),
+          ],
+          [
+            "it went back to English",
+            events.some((e) => e.type === "language" && e.lang === "en" && e.ok === true),
+          ],
+          ["it parked a topic", events.some((e) => e.type === "parked")],
+          ["it answered what did I miss", events.some((e) => e.type === "catch_up")],
+          ["it went off the record", events.some((e) => e.type === "off_record")],
         ];
         log("full suite bot said: " + botLines.join(" ").slice(0, 1500));
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
@@ -231,24 +399,16 @@ async function main() {
               .join("; ") +
             ")";
       } else {
-        // what it did, from its own log of the call; that it was heard, from the captions (Meet merges
-        // caption blocks, so their order says little)
-        const events = botEvents(t0);
-        const answered = (re: RegExp, smallTalk?: boolean) =>
-          events.some(
-            (e) =>
-              e.type === "answer" &&
-              re.test(String(e.request ?? "")) &&
-              (smallTalk === undefined || e.smallTalk === smallTalk)
-          );
         const heard = seen
           .filter((l) => BOT_NAMES.test(l))
           .map((l) => l.replace(BOT_NAMES, ""))
           .join(" ");
         const checks: [string, boolean][] = [
+          ...both,
           [
             "it greeted the newcomer by name",
-            events.some((e) => e.type === "greeting") && /\badmin\b/i.test(heard),
+            // its own log says whom it greeted (the speaker is its own account, called Sam)
+            events.some((e) => e.type === "greeting" && /\bsam\b/i.test(String(e.line ?? ""))),
           ],
           [
             "it answered the reply to its hello, no name needed",
@@ -259,6 +419,13 @@ async function main() {
             answered(/how many reports/i) && /\d/.test(heard),
           ],
           ["it answered the follow-up, no name needed", answered(/month before/i)],
+          ["its answers reached the chat", !events.some((e) => e.type === "chat_failed")],
+          // Meet's settings, list and close button still where the bot looks for them (20 Dec)
+          [
+            "it set Meet's caption language",
+            /caption language: (?:English|German|Serbian)/.test(bot.out.join(" ")),
+          ],
+          ["it showed the number's chart on its tile", events.some((e) => e.type === "tile_chart")],
         ];
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
         const failed = checks.filter(([, ok]) => !ok).map(([n]) => n);
@@ -278,7 +445,33 @@ async function main() {
     }
     releaseCall("selftest");
   }
+  if (FULL) log("test speaker's voice: " + TESTER_VOICE[1]);
+  if (PROBE) {
+    // what the bot's captions showed, line by line, and nothing recorded as a test result
+    // each finished turn is in its end-of-turn line, debug or not
+    const logFile = /\(log: (\S+\.jsonl)\)/.exec(bot.out.join("\n"))?.[1];
+    const heard = logFile
+      ? readFileSync(logFile, "utf8")
+          .split("\n")
+          .filter((l) => /"type":"eot"/.test(l))
+          .map((l) => String((JSON.parse(l) as { text?: string }).text ?? ""))
+      : [];
+    log("probe heard: " + heard.join(" | ").slice(0, 3000));
+    releaseCall("selftest");
+    process.exit(0);
+  }
   log(result);
+  // the runner shows the last results in AP, and a failed daily test as "stuck" (19 Dec)
+  appendFileSync(
+    join(LOG_DIR, "selftest-history.jsonl"),
+    JSON.stringify({
+      at: new Date().toISOString(),
+      suite: FULL ? "full" : "daily",
+      pass: result.startsWith("pass"),
+      result,
+    }) + "\n"
+  );
+  if (result.startsWith("pass")) backupProfile();
   if (!result.startsWith("pass")) {
     log("bot said: " + bot.out.slice(-12).join(" | ").slice(-1500));
     if (tester) log("test speaker said: " + tester.out.slice(-12).join(" | ").slice(-1500));

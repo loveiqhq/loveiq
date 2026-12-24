@@ -382,6 +382,7 @@ jobs:
           #  - slack/events (verified via the Slack v0 request signature; Slack is a server, so it has no CSRF cookie to send)
           #  - mcp (machine-to-machine JSON-RPC; auth is a static bearer token, and claude.ai calls it cross-origin with no cookie at all)
           #  - short-links (machine to machine: Seedlane calls it from Postman or Claude with a static bearer token and no cookie)
+          #  - novutalent (novutalent.com is a separate static site: its brief form posts here cross-site and has no CSRF cookie to send, so both routes take only its exact Origin, as /api/consent does for it)
           for file in $(find app/api -name 'route.ts' \
               -not -path "*/staging-*" \
               -not -path "*/stripe/webhook/*" \
@@ -392,6 +393,7 @@ jobs:
               -not -path "*/slack/events/*" \
               -not -path "*/mcp/*" \
               -not -path "*/short-links/*" \
+              -not -path "*/novutalent/*" \
               2>/dev/null); do
             if [ -f "$file" ] && grep -q "export.*POST\|export.*PUT\|export.*DELETE\|export.*PATCH" "$file"; then
               # Accept any CSRF verifier helper from shared/http/csrf.ts:
@@ -437,6 +439,7 @@ jobs:
           #  - csp-report (browser-sent CSP violation report JSON; parsed leniently across legacy + Reporting-API shapes, then bounded + logged — a strict schema would just drop valid reports)
           #  - slack/events (body is HMAC-verified against the Slack signing secret BEFORE it is parsed, same basis as the webhooks above)
           #  - mcp (JSON-RPC; every tool argument is explicitly type-checked and clamped by hand -- `typeof args.query === "string"`, `Math.min(30, Math.max(1, Number(args.limit) || 12))`, `encodeURIComponent` on anything reaching a URL -- which is stricter than a permissive schema, just not spelled with zod)
+          #  - novutalent/jd (multipart: it reads only the "file" field, checks its size and first bytes itself, and parses it in a worker with memory and time limits)
           for file in $(find app/api -name 'route.ts' \
               -not -path "*/staging-*" \
               -not -path "*/stripe/webhook/*" \
@@ -447,6 +450,7 @@ jobs:
               -not -path "*/csp-report/*" \
               -not -path "*/slack/events/*" \
               -not -path "*/mcp/*" \
+              -not -path "*/novutalent/jd/*" \
               2>/dev/null); do
             if [ -f "$file" ] && grep -q "export.*POST\|export.*PUT" "$file"; then
               if ! grep -q "z\.object\|zod" "$file"; then

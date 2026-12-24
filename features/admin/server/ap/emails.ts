@@ -31,6 +31,7 @@ import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
 import { head, type PageHead, type Table, type Tile } from "./common";
 import { addDays } from "./days";
+import { holdoutTable, type HoldoutReader } from "./email-holdout";
 import { classifySource } from "./facts";
 import {
   beforeData,
@@ -747,6 +748,8 @@ export interface EmailsPayload extends PageHead {
   scope: Scope;
   /** Overall only: every email by its template; null on Assessment A's page or when unread. */
   templates: Table | null;
+  /** Each email with a holdout, sent vs. kept back (email-holdout.ts); null when unread. */
+  holdout: Table | null;
   tiles: Tile[];
   finished: number;
   mix: Array<{ label: string; n: number }>;
@@ -835,7 +838,12 @@ function unknownDefs(data: EmailsData): EmailDef[] {
 const ENDED_TESTS = new Set(EMAILS.filter((d) => d.testEnded).map((d) => d.key));
 
 /** Templates of emails to the team, not to readers (and every trial send). */
-const TEAM_TEMPLATES = new Set(["contact_team", "funding_radar", "jarvis_connect"]);
+const TEAM_TEMPLATES = new Set([
+  "contact_team",
+  "funding_radar",
+  "jarvis_connect",
+  "novutalent_brief",
+]);
 const toTeam = (template: string) => TEAM_TEMPLATES.has(template) || /(^|_)trial$/.test(template);
 
 const rate = {
@@ -968,6 +976,8 @@ export function buildEmailsPage(input: {
   newsletter?: NewsletterData | null;
   /** Every email by its template (overall page); null or left out: unavailable. */
   templates?: TemplateGroup[] | null;
+  /** The readers of the emails with a holdout (fetchHoldout); null or left out: unavailable. */
+  holdout?: HoldoutReader[] | null;
   filters: ApFilters;
   scope: Scope;
   today: string;
@@ -1276,6 +1286,7 @@ export function buildEmailsPage(input: {
     notes,
     scope,
     templates: scope === "overall" && input.templates ? templatesTable(input.templates) : null,
+    holdout: input.holdout ? holdoutTable(input.holdout) : null,
     tiles,
     finished,
     mix,

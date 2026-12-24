@@ -52,7 +52,10 @@ const test = (
   updated_at: string
 ): RegistryRow => ({ id, name, status, start_date, decision_date, updated_at });
 
-/** Production's registry on 12 Dec 2026: the tests AP reads as running, one ended, one paused. */
+/**
+ * Production's registry on 12 Dec 2026, with the Survey 2.0 test as it was closed on 17 Dec and the
+ * landing test (#12) closed as its end ships: the test AP reads as running, three ended, one paused.
+ */
 const REGISTRY: RegistryRow[] = [
   test(
     10,
@@ -65,10 +68,10 @@ const REGISTRY: RegistryRow[] = [
   test(
     12,
     "New pain-point page vs video page (landing round 4)",
-    "active",
+    "completed",
     "2026-11-27",
-    "2026-12-11",
-    "2026-11-26T09:49:54Z"
+    "2026-12-20",
+    "2026-12-21T16:00:00Z"
   ),
   test(
     13,
@@ -81,10 +84,10 @@ const REGISTRY: RegistryRow[] = [
   test(
     14,
     "Survey 2.0 vs today's survey (Mark's rework)",
-    "active",
+    "completed",
     "2026-11-28",
-    null,
-    "2026-11-28T17:20:03Z"
+    "2026-12-17",
+    "2026-12-18T10:20:00Z"
   ),
   test(
     1015,
@@ -117,9 +120,9 @@ describe("staleLine", () => {
     expect(staleLine(REGISTRY, LIVE, "2026-12-11")).toBeNull();
   });
 
-  it("names a test AP reads as running once its decision date has passed (production, 12 Dec 2026)", () => {
-    expect(staleLine(REGISTRY, LIVE, "2026-12-12")).toBe(
-      "AP may be out of date: #12 “New pain-point page vs video page (landing round 4)” passed its decision date (11 Dec 2026)."
+  it("names a test AP reads as running once its decision date has passed", () => {
+    expect(staleLine(REGISTRY, LIVE, "2026-12-23")).toBe(
+      "AP may be out of date: #1015 “Choose your price: today's picker (€1.99 lowest) vs Marcus's €3.99 picker (€6.99 first)” passed its decision date (22 Dec 2026)."
     );
   });
 
@@ -135,6 +138,20 @@ describe("staleLine", () => {
     );
   });
 
+  it("reads the landing test as ended: until the registry closes #12, the line says so", () => {
+    const open = REGISTRY.map((t) => (t.id === 12 ? { ...t, status: "active" } : t));
+    expect(staleLine(open, LIVE, "2026-12-11")).toBe(
+      "AP may be out of date: #12 “New pain-point page vs video page (landing round 4)” is running in the registry (from 27 Nov 2026), and AP doesn't read it."
+    );
+  });
+
+  it("reads the Survey 2.0 test as ended: a registry that still runs it is the one out of date", () => {
+    const open = REGISTRY.map((t) => (t.id === 14 ? { ...t, status: "active" } : t));
+    expect(staleLine(open, LIVE, "2026-12-11")).toBe(
+      "AP may be out of date: #14 “Survey 2.0 vs today's survey (Mark's rework)” is running in the registry (from 28 Nov 2026), and AP doesn't read it."
+    );
+  });
+
   it("names a switch in the other state at its Berlin time, and switches turned together as one change", () => {
     let switches = turned("survey_2", false, "2026-12-15T09:21:00Z");
     switches = switches.map((s) =>
@@ -146,7 +163,7 @@ describe("staleLine", () => {
       s.key === "email_nl_4" ? { ...s, enabled: true, updated_at: "2026-12-17T09:00:00Z" } : s
     );
     expect(staleLine(REGISTRY, switches, "2026-12-11")).toBe(
-      "AP may be out of date: Survey 2.0 (#14) was switched off (15 Dec 2026, 10:21); email I1, email I2 were switched off (16 Dec 2026, 13:00); newsletter email 4 was switched on (17 Dec 2026, 10:00)."
+      "AP may be out of date: Survey 2.0 was switched off (15 Dec 2026, 10:21); email I1, email I2 were switched off (16 Dec 2026, 13:00); newsletter email 4 was switched on (17 Dec 2026, 10:00)."
     );
   });
 
@@ -154,7 +171,7 @@ describe("staleLine", () => {
     const switches = LIVE.filter((s) => s.key !== "pay_to_start_checkout");
     expect(
       staleLine(
-        REGISTRY.filter((t) => t.id !== 14),
+        REGISTRY.filter((t) => t.id !== 1015),
         switches,
         "2026-12-11"
       )
@@ -175,8 +192,8 @@ describe("fetchStaleLine", () => {
     mockSupabaseFetch.mockImplementation(async (path: string) =>
       ok(path.startsWith("/rest/v1/admin_experiment") ? REGISTRY : LIVE)
     );
-    expect(await fetchStaleLine(new Date("2026-12-12T09:48:00Z"))).toContain(
-      "#12 “New pain-point page vs video page (landing round 4)” passed its decision date"
+    expect(await fetchStaleLine(new Date("2026-12-23T09:48:00Z"))).toContain(
+      "#1015 “Choose your price: today's picker (€1.99 lowest) vs Marcus's €3.99 picker (€6.99 first)” passed its decision date"
     );
     expect(mockSupabaseFetch.mock.calls.map(([path]) => path)).toEqual([
       "/rest/v1/admin_experiment?select=id,name,status,start_date,decision_date,updated_at&order=id",
@@ -210,9 +227,7 @@ describe("the line on every AP page", () => {
   });
 
   it("shows the state check's line at the top of the page, and nothing while AP matches", () => {
-    mockAdminFetch.mockReturnValue(
-      status("AP may be out of date: Survey 2.0 (#14) was switched off.")
-    );
+    mockAdminFetch.mockReturnValue(status("AP may be out of date: Survey 2.0 was switched off."));
     const shell = () =>
       createElement(
         ApStatusProvider,
@@ -222,7 +237,7 @@ describe("the line on every AP page", () => {
     const { unmount } = render(shell());
     // Inside the page, not above the shell: there it pushed the sidebar's Sign out below the fold.
     expect(within(screen.getByRole("main")).getByRole("status").textContent).toBe(
-      "AP may be out of date: Survey 2.0 (#14) was switched off."
+      "AP may be out of date: Survey 2.0 was switched off."
     );
     unmount();
     mockAdminFetch.mockReturnValue(status(null));
@@ -237,7 +252,7 @@ describe("GET /api/admin/ap/status", () => {
 
   it("returns the state check's line, and reads PostHog's freshness from the site's own pages", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-12T09:48:00Z"));
+    vi.setSystemTime(new Date("2026-12-23T09:48:00Z"));
     mockSupabaseFetch.mockImplementation(async (path: string) => ({
       ok: true,
       status: 200,
@@ -252,7 +267,7 @@ describe("GET /api/admin/ap/status", () => {
     const res = await statusGet(new Request("http://localhost/api/admin/ap/status"));
     const body = (await res.json()) as { stale: string | null };
     expect(body.stale).toBe(
-      "AP may be out of date: #12 “New pain-point page vs video page (landing round 4)” passed its decision date (11 Dec 2026)."
+      "AP may be out of date: #1015 “Choose your price: today's picker (€1.99 lowest) vs Marcus's €3.99 picker (€6.99 first)” passed its decision date (22 Dec 2026)."
     );
     // A teammate reading AP is not the site's tracking working.
     expect(String(mockHogql.mock.calls[0]![0])).toContain(

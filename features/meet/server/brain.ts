@@ -44,8 +44,12 @@ export function parseSources(text: string): BrainSource[] {
 export function snippetsForPrompt(sources: BrainSource[], maxBody = 300, withUrls = false): string {
   return sources
     .map((s) => {
-      const body =
-        s.body.length > maxBody ? s.body.slice(0, maxBody).replace(/\s\S*$/, "") + "…" : s.body;
+      // the dashboard's numbers whole: cut to 300 like a search hit, its finished surveys and paid
+      // rate never reached the model, which then said it had no count (20 Dec)
+      // and what customers said whole too (20 Dec: cut to 300, it had the count but not the words),
+      // and the team's roster, whose roles come after a long introduction (22 Dec)
+      const cap = /^(?:numbers|feedback|people)$/.test(s.kind) ? Math.max(maxBody, 2_600) : maxBody;
+      const body = s.body.length > cap ? s.body.slice(0, cap).replace(/\s\S*$/, "") + "…" : s.body;
       return `[${s.n}] ${s.kind}${s.date ? ", " + s.date : ""}: ${s.title.slice(0, 90)}. ${body} (id ${s.id})${withUrls && s.url ? " url " + s.url : ""}`;
     })
     .join("\n");
@@ -53,14 +57,26 @@ export function snippetsForPrompt(sources: BrainSource[], maxBody = 300, withUrl
 
 export interface BrainClient {
   call(name: string, args: Record<string, unknown>): Promise<string>;
-  search(query: string, opts?: { limit?: number; sources?: string[] }): Promise<BrainSource[]>;
+  search(
+    query: string,
+    opts?: { limit?: number; sources?: string[]; since?: string }
+  ): Promise<BrainSource[]>;
 }
+
+/** A signed call to the brain. A test's is marked, or its made-up questions count as the team's. */
+export const brainHeaders = (token: string, test = false): Record<string, string> => ({
+  authorization: `Bearer ${token}`,
+  ...(test ? { "x-loveiq-mcp-client": "battery" } : {}),
+});
 
 export function createBrainClient(o: {
   url: string;
   token: string;
+  test?: boolean;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Records never to use, by id: wrong ones that are still in the brain. */
+  ignore?: readonly string[];
 }): BrainClient {
   const fetchImpl = o.fetchImpl ?? fetch;
   let id = 0;
@@ -70,7 +86,7 @@ export function createBrainClient(o: {
       headers: {
         "content-type": "application/json",
         accept: "application/json",
-        authorization: `Bearer ${o.token}`,
+        ...brainHeaders(o.token, o.test),
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -95,7 +111,10 @@ export function createBrainClient(o: {
     async search(query, opts = {}) {
       const args: Record<string, unknown> = { query, limit: opts.limit ?? 4 };
       if (opts.sources) args.sources = opts.sources;
-      return parseSources(await call("search_company_context", args));
+      if (opts.since) args.since = opts.since;
+      return parseSources(await call("search_company_context", args)).filter(
+        (s) => !o.ignore?.includes(s.id.split("#")[0]!)
+      );
     },
   };
 }

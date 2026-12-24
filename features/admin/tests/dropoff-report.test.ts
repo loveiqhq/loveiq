@@ -25,7 +25,14 @@ import {
   type DropoffRun,
   type DropoffRow,
 } from "@features/admin/server/dropoff-report";
-import { askedQuestions, DROPOFF_FLOOR, dropoffWeeks } from "@features/admin/server/dropoff-weekly";
+import {
+  addDays,
+  askedQuestions,
+  DROPOFF_FLOOR,
+  dropoffWeeks,
+  shortDate,
+  SURVEY_2_WEEK,
+} from "@features/admin/server/dropoff-weekly";
 import { HIDDEN_QIDS } from "@features/survey/questionFlags";
 import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
 import {
@@ -35,7 +42,10 @@ import {
 import {
   assignQuestionOrderArm,
   QUESTION_ORDER_TEST_END,
+  SURVEY_2_ARM,
+  SURVEY_2_TEST_END,
 } from "@shared/experiments/questionOrderArm";
+import { reportingDay } from "@shared/time/reporting-day";
 import { surveyQuestions } from "@/data/survey-data";
 
 const [ORDER_TEST, EMAIL_TEST] = SURVEY_TESTS;
@@ -375,6 +385,87 @@ describe("buildDropoffRows", () => {
       (r) => r.segment === "All traffic" && r.flag === "Top 3 of the week"
     );
     expect(top.map((r) => r.qId).sort()).toEqual(qs.slice(2).sort());
+  });
+});
+
+describe("buildDropoffRows across the week Survey 2.0 became everyone's survey", () => {
+  // The Tuesday after: two weeks of the classic survey, then Survey 2.0's own week, complete.
+  const weeks = dropoffWeeks(new Date(`${addDays(SURVEY_2_WEEK, 8)}T08:30:00Z`), 3);
+  const before = addDays(SURVEY_2_WEEK, -7);
+  const people = (n: number, over: Partial<DropoffRun>) =>
+    Array.from({ length: n }, () => run(over));
+  const week = (qId: string, left: number) =>
+    tallyRuns([
+      ...people(100 - left, { reached: [qId] }),
+      ...people(left, { reached: [qId], leftAt: qId }),
+    ]);
+  // The classic survey: 5 of 100 leave at the name question every week.
+  const classic = weeks.map(() => week("00001", 5));
+  // Survey 2.0 (its test half, then everyone): 10 of 100 leave at 10003, then 40 in its own week.
+  const survey2 = weeks.map((w) => week("10003", reportingDay(w.since) >= SURVEY_2_WEEK ? 40 : 10));
+  const today = addDays(SURVEY_2_WEEK, 8);
+  const rows = buildDropoffRows(weeks, classic, today, 0, survey2);
+  const row = (wk: string, qId: string) =>
+    rows.find((r) => r.week === wk && r.segment === "All traffic" && r.qId === qId);
+
+  it("counts the classic survey before that week and Survey 2.0 from it", () => {
+    expect(row(before, "00001")?.reached).toBe(100);
+    expect(row(before, "10003")).toBeUndefined(); // Survey 2.0 in its test: left out
+    expect(row(SURVEY_2_WEEK, "10003")?.reached).toBe(100);
+    expect(row(SURVEY_2_WEEK, "00001")).toBeUndefined(); // the classic survey: left out
+  });
+
+  it("numbers and names Survey 2.0's questions as it asks them", () => {
+    const first = askedQuestions(60, SURVEY_2_ARM)[0]!;
+    expect(first.qId).toBe("10003");
+    expect(row(SURVEY_2_WEEK, "10003")).toMatchObject({
+      n: 1,
+      name: first.name,
+      question: `01 · ${first.name}`,
+    });
+    const classicN = askedQuestions(60).findIndex((q) => q.qId === "00001") + 1;
+    expect(row(before, "00001")?.n).toBe(classicN);
+  });
+
+  it("takes the usual from the same survey's weeks before", () => {
+    const r = row(SURVEY_2_WEEK, "10003")!;
+    expect(r.rate).toBe(0.4);
+    expect(r.usual).toBe(0.1); // Survey 2.0's 30 of 300, never the classic survey's
+    expect(r.flag).toBe("Worse than usual");
+  });
+
+  it("says from which week it counts Survey 2.0, and how many had the other version", () => {
+    const ended = reportingDay(new Date(SURVEY_2_TEST_END));
+    const counted = weeks.map((w, i) =>
+      reportingDay(w.since) >= SURVEY_2_WEEK ? survey2[i]! : classic[i]!
+    );
+    const line = (survey2Count?: number) =>
+      buildHeadline({
+        rows,
+        weeks,
+        tallies: counted,
+        tests: [],
+        today,
+        marker: "m",
+        survey2: survey2Count,
+      })
+        .map((l) => l.map((s) => s.text).join(""))
+        .find((l) => l.startsWith("Survey 2.0"));
+    const from =
+      `Survey 2.0 from the week of ${shortDate(SURVEY_2_WEEK)}: everyone has got it since ` +
+      `${shortDate(ended)} ${ended.slice(0, 4)}. From that week the table counts Survey 2.0, in its ` +
+      "own order and words, and before it the classic survey; the picture shows Survey 2.0's " +
+      "questions in every week.";
+    expect(line(75)).toBe(
+      `${from} Left out of the table: 75 people who had the other version in their week.`
+    );
+    expect(line(0)).toBe(from);
+    // Its last full week is Survey 2.0's.
+    expect(
+      buildHeadline({ rows, weeks, tallies: counted, tests: [], today, marker: "m" })
+        .map((l) => l.map((s) => s.text).join(""))
+        .join("\n")
+    ).toContain("Q1 ");
   });
 });
 

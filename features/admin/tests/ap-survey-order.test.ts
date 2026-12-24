@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { addDays } from "@features/admin/server/ap/days";
+import { rangeLabel } from "@features/admin/server/ap/filters";
 import {
   buildSurveyQuestions,
   runOrder,
@@ -11,7 +13,9 @@ import { offeredOrders, orderTests } from "@features/admin/ui/ap/surveyOrders";
 import {
   assignQuestionOrderArm,
   QUESTION_ORDER_TEST_END,
+  SURVEY_2_TEST_END,
 } from "@shared/experiments/questionOrderArm";
+import { reportingDay } from "@shared/time/reporting-day";
 
 const order = {
   control: askedQuestions(400, "control").map((q) => q.qId),
@@ -122,6 +126,8 @@ describe("the question order pills (surveyOrders.ts orderTests)", () => {
     }) as unknown as SurveyQuestions;
   const pills = (x: SurveyQuestions, from: string) =>
     orderTests(x, from).map((t) => [t.name, t.when, ...t.options.map((o) => o.label)]);
+  const lastDay = reportingDay(new Date(SURVEY_2_TEST_END));
+  const s2Ended = `#14 · Ended ${rangeLabel(lastDay, lastDay)}: Survey 2.0 won`;
 
   it("names the question order test's halves only for a range that reaches it", () => {
     expect(pills(q(3, 2, null), "2026-11-16")).toEqual([
@@ -135,12 +141,7 @@ describe("the question order pills (surveyOrders.ts orderTests)", () => {
     // From the day after it ended nobody was in it: the orders are just the orders.
     expect(pills(q(0, 5, 4), "2026-11-22")).toEqual([
       ["Question order test", "#4 · Ended 21 Nov 2026: the new order won", "New order · 5 runs"],
-      [
-        "Survey 2.0 test",
-        "#14 · Running since 28 Nov 2026",
-        "Control · New order · 1 runs",
-        "Variant · Survey 2.0 · 4 runs",
-      ],
+      ["Survey 2.0 test", s2Ended, "Control · New order · 1 runs", "Variant · Survey 2.0 · 4 runs"],
     ]);
     // The old order only while a draft begun in it is resumed, never as a 0-run pill.
     expect(pills(q(1, 5, null), "2026-12-05")[0]).toEqual([
@@ -152,6 +153,17 @@ describe("the question order pills (surveyOrders.ts orderTests)", () => {
     // A range with only Survey 2.0's runs has no question order row at all.
     expect(pills(q(0, null, 4), "2026-12-05").map((t) => t[0])).toEqual(["Survey 2.0 test"]);
     expect(offeredOrders(q(0, 5, 4), "2026-12-05")).toEqual(["test", "control2", "survey2"]);
+  });
+
+  it("names the Survey 2.0 test's halves, and links its readout, only for a range that reaches it", () => {
+    const s2Row = (from: string) => orderTests(q(0, 5, 4), from).at(-1)!;
+    expect(s2Row(lastDay).readout).toBe("#survey2-test");
+    expect(s2Row(lastDay).options.map((o) => o.value)).toEqual(["control2", "survey2"]);
+    // From the day after its last nobody was in it: Survey 2.0 is just the survey.
+    const after = addDays(lastDay, 1);
+    const none = { ...q(0, null, 4), survey2Control: null };
+    expect(pills(none, after)).toEqual([["Survey 2.0 test", s2Ended, "Survey 2.0 · 4 runs"]]);
+    expect(orderTests(none, after)[0]!.readout).toBeUndefined();
   });
 });
 

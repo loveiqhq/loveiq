@@ -7,7 +7,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AdsResult } from "@features/admin/server/ap/ads";
-import { parseFilters } from "@features/admin/server/ap/filters";
+import { addDays } from "@features/admin/server/ap/days";
+import { parseFilters, rangeLabel } from "@features/admin/server/ap/filters";
 import {
   buildTraffic,
   tierOfCountryName,
@@ -17,6 +18,8 @@ import {
 import { DEFAULT_ASSUMPTIONS, KPI_KEYS } from "@features/admin/server/ap/traffic-math";
 import { FIELDS } from "@features/admin/ui/ap/fields";
 import { COLS, pooledStep, rowValues } from "@features/admin/ui/ap/traffic-view";
+import { SURVEY_2_TEST_END } from "@shared/experiments/questionOrderArm";
+import { reportingDay } from "@shared/time/reporting-day";
 
 import { factsFixture, sub } from "./ap-fixtures";
 
@@ -384,7 +387,7 @@ describe("the Traffic builder, as the design reads", () => {
     });
     const notes = [...new Set(all.experiments.arms.map((a) => `${a.test}: ${a.note}`))];
     expect(notes).toEqual([
-      "Pain-point page C vs. video page: #12 · Running since 27 Nov 2026",
+      "Pain-point page C vs. video page: #12 · Ended 21 Dec 2026: the new pain-point page stayed, not a proven result",
       "Pain-point page vs. video page: #10 · Paused 26 Nov 2026, not called: version C took its half",
       "Video page vs. question card: #6 · Ended 11 Nov 2026: the video page stayed, not a proven result",
       "Pricing 3.0: #5 · Ended 27 Oct 2026 without a winner",
@@ -536,20 +539,30 @@ describe("the Traffic page, as drawn", () => {
     expect(card.getAllByText("not yet")).toHaveLength(1);
   });
 
-  it("sends the Survey 2.0 test to its readout on the Survey page, once the range reaches it", () => {
+  it("sends the ended Survey 2.0 test to its readout on the Survey page, for a range that reaches it", () => {
     // An October range: the test began on 28 Nov 2026, so it has no readout to send anyone to.
     page();
     const october = within(document.getElementById("experiments")!);
     expect(october.queryByRole("link", { name: "Survey page" })).toBeNull();
     cleanup();
     const p = traffic();
-    view.payload = { ...p, range: { ...p.range, to: "2026-11-28" } };
+    const lastDay = reportingDay(new Date(SURVEY_2_TEST_END));
+    view.payload = { ...p, range: { ...p.range, from: lastDay, to: addDays(lastDay, 6) } };
     render(<ApTraffic />);
     const card = within(document.getElementById("experiments")!);
-    expect(card.getByRole("link", { name: "Survey page" })).toHaveAttribute(
-      "href",
-      "/admin/ap/assessment-a/survey#survey2-test"
+    const link = card.getByRole("link", { name: "Survey page" });
+    expect(link).toHaveAttribute("href", "/admin/ap/assessment-a/survey#survey2-test");
+    expect(link.parentElement!.textContent).toBe(
+      `The Survey 2.0 test (#14, ended ${rangeLabel(lastDay, lastDay)}) is read on the Survey page, under its question funnel: its halves are told apart by the questions each run was asked.`
     );
+    cleanup();
+    // From the day after its last, the Survey page has no readout of it either.
+    const after = addDays(lastDay, 1);
+    view.payload = { ...p, range: { ...p.range, from: after, to: addDays(after, 6) } };
+    render(<ApTraffic />);
+    expect(
+      within(document.getElementById("experiments")!).queryByRole("link", { name: "Survey page" })
+    ).toBeNull();
   });
 
   it("sends the picker test (#1015) to its readout on the Payment page, once its count began", () => {

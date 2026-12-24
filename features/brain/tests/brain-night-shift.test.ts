@@ -7,7 +7,8 @@ vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: (...a: unknown[]) => mockSupabaseFetch(...(a as [])),
 }));
 const mockUpsert = vi.fn();
-vi.mock("@features/brain/server/ingest/upsert", () => ({
+vi.mock("@features/brain/server/ingest/upsert", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/brain/server/ingest/upsert")>()),
   upsertChunks: (...a: unknown[]) => mockUpsert(...(a as [])),
 }));
 const mockRunClaude = vi.fn();

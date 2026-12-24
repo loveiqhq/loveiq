@@ -25,7 +25,8 @@ import { SURVEY_2_ONLY_QIDS } from "@shared/experiments/questionOrderArm";
 /**
  * Survey 2.0's expert question (17004; Mark's board "Q-new-expert", placed on 24 Nov 2026 right
  * after the price question): a free talk with one of our experts, and on a Yes the phone number
- * they call (Marcus). Only 2.0 asks it.
+ * they call (Marcus). Only 2.0 asked it, until it was retired (sync of 16 Dec 2026): new runs skip
+ * it, and a run that had answered it keeps its screen and its answer.
  */
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
@@ -56,7 +57,7 @@ describe("the expert question", () => {
     expect(RANDOMISE_QIDS.has("17004")).toBe(false);
   });
 
-  it("is asked by Survey 2.0 only, after the price question and before the details page", () => {
+  it("is Survey 2.0's only, after the price question and before the details page", () => {
     const ids = orderAskedQuestions(surveyQuestions, "survey2").map((q) => q.qId);
     expect(ids).toHaveLength(62);
     expect(ids.slice(-3)).toEqual(["17003", "17004", "00010"]);
@@ -153,6 +154,8 @@ describe("the phone number on a Yes", () => {
     expect(expertPhoneValid("+1 (555) 010-2030")).toBe(true);
   });
 
+  // Also now that the question is hidden, whose answers the server drops otherwise: a Yes given
+  // before that, sent from an open page or a saved draft, still has to reach #expert-talks.
   it("is kept with a Yes and dropped with Maybe later or No", () => {
     const phone = { [EXPERT_PHONE_KEY]: "+49 151 2345678" };
     expect(surveyAnswersSchema.parse({ "17004": YES, ...phone })).toEqual({

@@ -380,6 +380,33 @@ describe("the email journeys over eight days", () => {
     expect(db.email_journey_send).toHaveLength(1); // only the seeded R1
   });
 
+  // The gift reminder goes 24 to 48 hours after the gift, so it says Yesterday only when the gift
+  // went the Berlin calendar day before, as the price reminder does (Eman, 21 Dec 2026).
+  it.each([
+    // 9 Nov 09:00 and 10 Nov 09:00, Berlin.
+    [24, "Yesterday we opened your Initial Report"],
+    // 9 Nov 09:00 and 11 Nov 01:00, Berlin: two calendar days.
+    [40, "We opened your Initial Report"],
+  ])(
+    "says Yesterday in the gift reminder only when the gift went the day before (hour %i)",
+    async (hour, line) => {
+      await runDays(2, (h) => {
+        if (h === hour) switches.add("i4");
+      });
+      expect(sentTo("gifted@example.com").map((s) => [stageOf(s), (s.at - T0) / H])).toEqual([
+        ["gift_unopened", hour],
+      ]);
+      const { text } = (
+        resend as { emails: { send: ReturnType<typeof vi.fn> } }
+      ).emails.send.mock.calls
+        .map((c) => c[0] as { to: string; text: string })
+        .filter((p) => p.to === "gifted@example.com")
+        .at(-1)!;
+      expect(text).toContain(line);
+      expect(text.includes("esterday")).toBe(hour === 24);
+    }
+  );
+
   it("sends each email once, at its hour, and stops the moment a reader converts", async () => {
     for (const k of ["i2", "i4", "r2", "c2", "s3s5", "ptsReminders"]) switches.add(k);
     await runDays(8);
@@ -536,6 +563,23 @@ describe("the email journeys over eight days", () => {
     await runDays(1);
     expect(sentTo("gated@example.com")).toEqual([]);
     expect(sentTo("retake@example.com")).toEqual([]);
+  });
+
+  it("R2 counts a Survey 2.0 draft out of its own 61 questions", async () => {
+    switches.add("r2");
+    // At the details page: Survey 2.0's own 17001 and 17002 (both required), then the email.
+    db.survey_partial_save![0]!.answers = {
+      "17001": "x",
+      "17002": "y",
+      "00000": "paused@example.com",
+      "00001": "Pat",
+    };
+    await runDays(4);
+    const r2 = (resend as { emails: { send: ReturnType<typeof vi.fn> } }).emails.send.mock.calls
+      .map((c) => c[0] as { to: string; html: string })
+      .find((p) => p.to === "paused@example.com")!;
+    // Its two questions and the details page, of the 61 its counter showed.
+    expect(r2.html).toContain("3 of 61 questions");
   });
 
   it("R2 never tells someone who finished in another browser to finish their survey", async () => {
@@ -932,6 +976,58 @@ describe("the Choose to Pay journey over eight days", () => {
       ["choose_your_price", 40],
       ["price_reminder", 64],
     ]);
+  });
+
+  // The reminder goes 24 to 48 hours after You choose the price: in the second half of that
+  // window, two calendar days can lie between them (Eman, 17 Dec 2026).
+  it("says Yesterday in the reminder only when You choose the price went the day before", async () => {
+    for (const k of ["i3Price", "i4Price"]) switches.add(k);
+    await runDays(3, choices);
+    // 10 Nov 09:00 and 11 Nov 09:00, Berlin.
+    expect(at("locked@example.com").at(-1)).toEqual(["price_reminder", 48]);
+    expect(sentPayload("locked@example.com", "price_reminder").text).toContain(
+      "Yesterday we wrote that you decide"
+    );
+  });
+
+  it("drops Yesterday when the reminder goes two days after You choose the price", async () => {
+    switches.add("i3Price");
+    await runDays(4, (hour) => {
+      choices(hour);
+      if (hour === 64) switches.add("i4Price");
+    });
+    // 10 Nov 09:00 and 12 Nov 01:00, Berlin.
+    expect(at("locked@example.com")).toEqual([
+      ["choose_your_price", 24],
+      ["price_reminder", 64],
+    ]);
+    const { text } = sentPayload("locked@example.com", "price_reminder");
+    expect(text).toContain("We wrote that you decide");
+    expect(text).not.toContain("esterday");
+  });
+
+  // 24 hours is not a calendar day on the nights the clocks change (shared/time/reporting-day.ts).
+  it.each([
+    // Sat 27 Mar 2027, 23:56, and Mon 29 Mar, 00:56: two days apart, the clocks gone forward.
+    ["forward", "2027-03-27T22:56:00Z"],
+    // Sun 25 Oct 2026, 00:56, and 23:56 the same Sunday, the clocks gone back.
+    ["back", "2026-10-24T22:56:00Z"],
+  ])("says Yesterday by the Berlin calendar the night the clocks go %s", async (_, i3At) => {
+    switches.add("i4Price");
+    const i3 = Date.parse(i3At);
+    db.email_journey_send!.push({
+      id: nextId++,
+      email_key: "choose_your_price",
+      target: "sub:1011",
+      survey_submission_id: 1011,
+      status: "sent",
+      claimed_at: iso(i3),
+    });
+    clock = i3 + 24 * H;
+    await runJourneys({ resend, nowMs: clock, outOfTime: () => false });
+    const { text } = sentPayload("locked@example.com", "price_reminder");
+    expect(text).toContain("We wrote that you decide");
+    expect(text).not.toContain("esterday");
   });
 
   // Mark's trigger: "1 day (24 hours) after completing the survey", to readers the price page

@@ -436,7 +436,7 @@ export function buildSurveyPage(input: {
    * before every run saw the guide (null: not needed, or not read).
    */
   beforeAll?: { intro: IntroFact[]; guide: IntroFact[] | null } | null;
-  /** The Survey 2.0 test's reads from its switch-on's day (readSurvey2Test); null parts: unread. */
+  /** The Survey 2.0 test's reads, its switch-on's day to its last (readSurvey2Test); null parts: unread. */
   survey2?: Survey2Read | null;
 }): SurveyPayload {
   const { filters: f, today, now } = input;
@@ -654,8 +654,8 @@ export function buildSurveyPage(input: {
       rows: input.survey2?.facts ? input.survey2.rows : null,
       expert: input.survey2?.expert ?? null,
       blocked: peopleBlocked(scope, SURVEY_2_DAY),
+      from: f.from,
       to: f.to,
-      now: now.getTime(),
     }),
     sheets: {
       // A sheet taken out opens for nobody, whatever its switch says (surveySheetsForVisit).
