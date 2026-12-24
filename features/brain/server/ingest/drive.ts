@@ -917,55 +917,18 @@ async function docText(
   return mimeType && CODE_MIMES.has(mimeType) ? withoutSecrets(text, fileId) : text;
 }
 
-/** A secret's name: `DB_PASSWORD`, `"token"`, `cfg["secret"]`, or the one a `value` belongs to. */
-const SECRET_NAME =
-  // eslint-disable-next-line security/detect-unsafe-regex -- linear: 0.6 s at most on 2 MB
-  /(?:pass(?:wor[dt]|wd|phrase)\w{0,20}|pwd|secret|token|authorization|(?:api|access|secret|private)[_-]?key)["'`*\]]*(?:[,\s]*["']?value["']?)?/
-    .source;
-const SIGN = /\s*[!:=]={0,2}/.source;
 /**
- * In settings, notes and comments the secret is all that follows, on this line or the next, and the
- * whole of a YAML block (`|`).
+ * A secret's name, in English, German or Bosnian, or a login inside a web address. Everything near
+ * one is left out, harmless code too: where a value starts and ends can't be told for every
+ * language. Known limit: a secret with no name near it can't be found.
  */
-// eslint-disable-next-line security/detect-non-literal-regexp -- fixed parts only
-const SECRET_IN_NOTES = new RegExp(
-  `(${SECRET_NAME}${SIGN}\\s*)([|>][-+]?(?:\\n[^\\S\\n]+.*)+|\\S.*)`,
-  "gi"
-);
-/** A comma and a string that is no key: a second argument, the rest of a tuple. */
-const NEXT_STRING = /,\s*(?=["'`])(?!["'`][^"'`\n]{1,60}["'`]\s*:)/.source;
-/** In code a string can be handed over without a sign: `getenv("TOKEN", "x")`, `TOKEN ?? "x"`… */
-const HANDED = `\\)?\\s*(?:${NEXT_STRING}|(?:\\|\\||\\?\\?|or\\b)\\s*(?=["'\`]))`;
-/** …or stand on the next line (after a colon, three quotes open a docstring). */
-const GAP = /(?:(?:(?<==)[\s(\\]*|(?<=:)\s*(?!"""|'''))(?=["'`])|[^\S\n]*(?=\S))/.source;
-const QUOTED = /"(?:\\.|""|[^"\\\n])*"|'(?:\\.|''|[^'\\\n])*'|`(?:\\.|[^`\\\n])*`/.source;
-/** The value is one of three: a string that is all of it, to its closing quote… */
-const STRING = `(?:${QUOTED})(?=\\s*(?:[;)\\]}<>/#]|(?!${NEXT_STRING}),|$))`;
-/** …an expression with a string in it (a default, a choice), up to the next key: JSON is one line… */
-// eslint-disable-next-line security/detect-unsafe-regex -- both runs are bounded
-const EXPRESSION = /(?:(?!,\s*["'`]?\w+["'`]?\s*[:=])[^"'`{};\n]){0,200}["'`].{0,200}[^\s"'`]*/
-  .source;
-/** …or a word without quotes: one with a digit in it, or alone at the end of its line. */
-const CHAR = /[^\s"'(){}[\]<>]/.source;
-const WORD = `(?:(?:bearer|basic) +)?(?:(?=${CHAR}{0,200}\\d)${CHAR}{6,}|${CHAR}{6,200}(?=$|<))(?<![,;])`;
-// eslint-disable-next-line security/detect-non-literal-regexp -- fixed parts only
-const SECRET_IN_CODE = new RegExp(
-  `(${SECRET_NAME}(?:${SIGN}${GAP}|${HANDED}))(${STRING}|${EXPRESSION}|${WORD})`,
-  "gim"
-);
-/**
- * Not a secret: nothing, or where one comes from (`${DB_PASSWORD}`, `process.env.TOKEN`,
- * `os.environ["TOKEN"]`).
- */
-const NO_SECRET =
-  /^(?:""|''|``|(["']?)\$\{\{?[\w\s.]+\}?\}\1|(?:process\.env|(?:os\.)?(?:environ(?:\.get)?|getenv))(?:\.\w+|[[(]["']\w+["'][\])]))[;,)]*$/;
-/** The password inside a connection string: `postgres://user:password@host`. */
-const URL_PASSWORD = /(:\/\/[^\s/:@"']*:)[^\s/@"']+(?=@)/g;
+const NAMES_A_SECRET =
+  /passw(?:ord|ort|d)|passphrase|passcode|[_-]pass(?:\b|_)|pass["'`]?\s*[:=]|pwd(?:\b|_)|secret|token|authorization|bearer|credential|kennwort|lozink|[sš]ifr[aeou]|(?:api|access|private|signing|encryption|auth|service)[ _-]?key|:\/\/[^\s/:@]*:(?:[^\s:@]*|[^\s/@]*)@/gi;
 
 /**
- * Code as it may be indexed: typed passwords masked, and nothing of a file that holds a key.
- * `upsertChunks` refuses a key part by part, but in code one line can be longer than a part, and
- * a key cut in two is a key neither part shows.
+ * Code as it may be indexed: without what stands near a secret's name, and nothing of a file that
+ * holds a key. `upsertChunks` refuses a key part by part, but in code one line can be longer than a
+ * part, and a key cut in two is a key neither part shows.
  */
 function withoutSecrets(text: string, file: string): string {
   const kind = credentialKind(redactUrlSecrets(text));
@@ -976,14 +939,20 @@ function withoutSecrets(text: string, file: string): string {
     );
     return "[not indexed: this file holds a key. Rotate it and remove it from the file.]";
   }
-  const mask = (all: string, name: string, value: string) =>
-    NO_SECRET.test(value) ? all : `${name}[redacted]`;
-  const asNotes = (s: string) => s.replace(SECRET_IN_NOTES, mask);
-  const noted = /\.(ya?ml|md|txt)$/i.test(file)
-    ? asNotes(text)
-    : // Its comments are notes; a longer one is data that happens to hold a sign.
-      text.replace(/(?:#|\/[/*]).*/g, (c) => (c.length > 300 ? c : asNotes(c)));
-  return noted.replace(SECRET_IN_CODE, mask).replace(URL_PASSWORD, "$1[redacted]");
+  const kept: string[] = [];
+  let done = 0;
+  for (const { index, 0: name } of text.matchAll(NAMES_A_SECRET)) {
+    let from = index - 100;
+    let to = index + name.length + 300;
+    if (to <= done) continue;
+    // By whole words: half a secret is still a leak.
+    while (from > done && text.charAt(from - 1).trim()) from--;
+    while (to < text.length && text.charAt(to).trim()) to++;
+    if (from > done || kept.length === 0)
+      kept.push(text.slice(done, Math.max(from, 0)), "[left out: names a secret]");
+    done = to;
+  }
+  return kept.join("") + text.slice(done);
 }
 
 /**

@@ -1379,9 +1379,9 @@ describe("zips and code files go in on stricter terms than documents", () => {
     expect(written().join()).toContain("engine.py");
   });
 
-  it("masks a password typed into a code file", async () => {
+  it("leaves out a password typed into a code file", async () => {
     files = [{ ...ZIP, id: "our-code", name: "run.js", mimeType: "text/javascript" }];
-    downloadBody = 'const password = "never-index-this";\nstart();';
+    downloadBody = `const password = "never-index-this";${"\nstep();".repeat(50)}\nstart();`;
     await ingestDrive(STAMP);
     const written = dbCalls.filter((c) => c.method === "POST").map((c) => c.body);
     expect(written.join()).toContain("start();");

@@ -47,31 +47,12 @@ describe("zipText: the text files inside a Drive zip", () => {
     expect(text).not.toContain("never-index-this");
   });
 
-  it("masks a password typed into code, and says where a file held a key", async () => {
+  it("leaves out what is typed near a secret's name, and says where a file held a key", async () => {
     const zip = new JSZip();
-    // Assembled, as in brain-credentials.test.ts: no secret-shaped literal in this repository.
-    const db = ["postgres://app", "never-index-this@db.example.com/x"].join(":");
-    zip.file(
-      "config.py",
-      `DB_PASSWORD = "never-index-this"\nURL = "${db}"\nbot_token = 'never-index-this'\n` +
-        `api_key = os.environ["API_KEY"]\n`
-    );
-    // No quotes in YAML, and no user name in a Redis address.
-    const redis = ["redis://", "never-index-this@cache.example.com"].join(":");
-    zip.file(
-      "docker-compose.yml",
-      `POSTGRES_PASSWORD: never-index-this\nCACHE: ${redis}\nport: 5432\n`
-    );
+    zip.file("config.py", 'DB_PASSWORD = "never-index-this"\n');
     zip.file("setup.json", `{"stripe": "${"sk_live_" + "EXAMPLEONLY0123456789abcdef"}"}`);
     const text = await zipText(await zip.generateAsync({ type: "uint8array" }));
-    expect(text).toContain(
-      'DB_PASSWORD = [redacted]\nURL = "postgres://app:[redacted]@db.example.com/x"\n' +
-        "bot_token = [redacted]\n" +
-        'api_key = os.environ["API_KEY"]'
-    );
-    expect(text).toContain(
-      "POSTGRES_PASSWORD: [redacted]\nCACHE: redis://:[redacted]@cache.example.com\nport: 5432"
-    );
+    expect(text).toContain("## config.py\n[left out: names a secret]");
     expect(text).not.toContain("never-index-this");
     expect(text).toContain("## setup.json\n[not indexed: this file holds a key");
     expect(text).not.toContain("EXAMPLEONLY");
@@ -81,99 +62,117 @@ describe("zipText: the text files inside a Drive zip", () => {
     );
   });
 
-  // A mask that stops early leaves the rest of the secret standing, so whole lines are compared.
+  // Most of these got past a mask that tried to tell where a value starts and ends.
   it.each([
-    ["a.py", 'password = "my hunter2 phrase"', "password = [redacted]"],
-    ["a.py", 'password = """hunter2"""', "password = [redacted]"],
-    // Without quotes: in a docstring, or a line somebody pasted.
-    ["a.py", "bot_token=123456789:AAH-x_y", "bot_token=[redacted]"],
-    ["a.py", "password: 20042004hunter", "password: [redacted]"],
-    ["a.py", "bot_token=123456789:AAH-x_y  # test bot", "bot_token=[redacted]  # test bot"],
-    ["a.py", "DB_PASSWORD=hunter2$x;y python app.py", "DB_PASSWORD=[redacted] python app.py"],
-    ["a.py", "password: hunter$two;x", "password: [redacted]"],
-    ["a.py", "Authorization: Bearer hunter-two-three", "Authorization: [redacted]"],
-    ["a.html", "<p>Password: hunter-two</p>", "<p>Password: [redacted]</p>"],
-    ["a.js", 'const token = process.env.TOKEN2 || "hunter2";', "const token = [redacted]"],
-    // The first string is not all of it.
-    ["a.js", 'const token = "" || "hunter2";', "const token = [redacted]"],
-    ["a.py", 'token = "dev" if local else "hunter2"', "token = [redacted]"],
-    ["a.py", `token = os.getenv("TOKEN", "${"hunter2".repeat(50)}")`, 'token = [redacted]")'],
-    ["a.py", 'cfg["api-key"] = "hunter2"', 'cfg["api-key"] = [redacted]'],
-    ["a.py", 'h = {"Authorization": "Bearer hunter2"}', 'h = {"Authorization": [redacted]}'],
-    ["a.py", 'password = os.getenv("DB_PASSWORD", "hunter2")', "password = [redacted]"],
-    ["a.py", 'def f(token: str = "hunter2", n: int = 3):', "def f(token: [redacted]"],
-    ["a.py", "x = 1  # password: hunter2, for (now)", "x = 1  # password: [redacted]"],
-    ["a.py", "    password: hunter2", "    password: [redacted]"],
-    ["a.js", 'const token = "ab\\"hunter2";', "const token = [redacted];"],
-    ["a.js", 'const token =\n  "hunter2";', "const token =\n  [redacted];"],
-    ["a.js", "if (password !== 'hunter2') stop();", "if (password !== [redacted]) stop();"],
-    // Handed over without a sign, or on the next line.
-    ["a.py", 'Client(os.getenv("API_KEY", "hunter2"))', 'Client(os.getenv("API_KEY", [redacted]))'],
-    ["a.md", 'Client(os.getenv("API_KEY", "hunter2"))', 'Client(os.getenv("API_KEY", [redacted]))'],
-    ["a.js", 'r.set("Authorization", "Bearer hunter2");', 'r.set("Authorization", [redacted]);'],
-    ["a.js", "run(process.env.TOKEN ?? 'hunter2');", "run(process.env.TOKEN ?? [redacted]);"],
-    ["a.js", "run(env.TOKEN || 'hunter2');", "run(env.TOKEN || [redacted]);"],
-    ["a.py", 'run(environ.get("TOKEN") or "hunter2")', 'run(environ.get("TOKEN") or [redacted])'],
-    ["a.py", 'token = \\\n    "hunter2"', "token = \\\n    [redacted]"],
-    ["a.js", "run(); // token: hunter-two now", "run(); // token: [redacted]"],
-    ["a.json", '{"password":"hunter2","long name":"x"}', '{"password":[redacted],"long name":"x"}'],
-    ["a.py", 'user, password = "ana", "hunter2"', "user, password = [redacted]"],
-    ["a.py", 'token = (\n    "hunter2"\n)', "token = (\n    [redacted]\n)"],
-    ["a.js", 'token:\n    "hunter2",', "token:\n    [redacted],"],
-    ["a.js", "/* password: hunter-two */", "/* password: [redacted]"],
-    ["a.json", '{"password":20042004,"n":"x"}', '{"password":[redacted],"n":"x"}'],
-    [
-      "a.json",
-      '{"name":"DB_PASSWORD","value":"hunter2"}',
-      '{"name":"DB_PASSWORD","value":[redacted]}',
-    ],
-    ["a.yml", "- name: DB_PASSWORD\n  value: hunter2", "- name: DB_PASSWORD\n  value: [redacted]"],
-    ["a.yml", "secret: 'it''s hunter2'", "secret: [redacted]"],
-    ["a.yml", "DB_PASSWORD_2: a$b,c;hunter2", "DB_PASSWORD_2: [redacted]"],
-    ["a.yml", "password: x $y # was hunter2", "password: [redacted]"],
-    ["a.yml", "password: ${DB_PASSWORD:-hunter2}", "password: [redacted]"],
-    ["a.yml", "password: |-\n  hunter2\n  hunter3", "password: [redacted]"],
-    ["a.md", "**Passwort:** hunter2, ask Ana Test", "**Passwort:[redacted]"],
-    ["a.txt", "Password:\n\nhunter2", "Password:\n\n[redacted]"],
-  ])("masks the whole secret in %s: %s", async (name, typed, indexed) => {
+    ["a.py", 'password = "my hunter2 phrase"'],
+    ["a.py", 'password = """hunter2"""'],
+    ["a.py", 'token = """\nhunter2\n"""'],
+    ["a.py", '"""The password is\nhunter2."""'],
+    ["a.py", "bot_token=123456789:AAH-x_y"],
+    ["a.py", "bot_token=123456789:AAH-x_y  # test bot"],
+    ["a.py", "password: 20042004hunter"],
+    ["a.py", "password: hunter$two;x"],
+    ["a.py", "    password: hunter2"],
+    ["a.py", "DB_PASSWORD=hunter2$x;y python app.py"],
+    ["a.py", "Authorization: Bearer hunter-two-three"],
+    ["a.py", 'cfg["api-key"] = "hunter2"'],
+    ["a.py", 'h = {"Authorization": "Bearer hunter2"}'],
+    ["a.py", 'token = "dev" if local else "hunter2"'],
+    ["a.py", `token = os.getenv("TOKEN", "${"hunter2".repeat(50)}")`],
+    ["a.py", 'password = os.getenv("DB_PASSWORD", "hunter2")'],
+    ["a.py", 'Client(os.getenv("API_KEY", "hunter2"))'],
+    ["a.py", 'run(environ.get("TOKEN") or "hunter2")'],
+    ["a.py", 'cli.add_argument("--token", type=str, default="hunter2")'],
+    ["a.py", 'def f(token: str = "hunter2", n: int = 3):'],
+    ["a.py", 'user, password = "ana", "hunter2"'],
+    ["a.py", 'token = \\\n    "hunter2"'],
+    ["a.py", 'token = (\n    "hunter2"\n)'],
+    ["a.py", 'if "hunter2" == password:'],
+    ["a.py", 'login("hunter2")  # the password'],
+    ["a.py", "x = 1  # password: hunter2, for (now)"],
+    ["a.js", 'const token = "ab\\"hunter2";'],
+    ["a.js", 'const token =\n  "hunter2";'],
+    ["a.js", 'token:\n    "hunter2",'],
+    ["a.js", 'const token = "" || "hunter2";'],
+    ["a.js", 'const token = process.env.TOKEN2 || "hunter2";'],
+    ["a.js", 'let token = "";\nif (!token) token = fallback("hunter2");'],
+    ["a.js", "run(process.env.TOKEN ?? 'hunter2');"],
+    ["a.js", 'r.set("Authorization", "Bearer hunter2");'],
+    ["a.js", "if (password !== 'hunter2') stop();"],
+    ["a.js", 'const mail = { user: "ana", pass: "hunter2" };'],
+    ["a.js", "run(); // token: hunter-two now"],
+    ["a.js", "/* password: hunter-two */"],
+    ["a.js", "/*\n * Password\n * is hunter2\n */"],
+    ["a.json", '{"password":"hunter2","long name":"x"}'],
+    ["a.json", '{"password":20042004,"n":"x"}'],
+    ["a.json", '{"token":{"value":"hunter2"}}'],
+    ["a.json", '{"name":"DB_PASSWORD","value":"hunter2"}'],
+    ["a.html", "<p>Password: hunter-two</p>"],
+    ["a.html", "<b>Password:</b> hunter2"],
+    ["a.html", "<!-- password\n hunter2 -->"],
+    ["a.yml", "- name: DB_PASSWORD\n  value: hunter2"],
+    ["a.yml", "secret: 'it''s hunter2'"],
+    ["a.yml", "password: x $y # was hunter2"],
+    ["a.yml", "password: ${DB_PASSWORD:-hunter2}"],
+    ["a.yml", "password: |-\n  hunter2\n  hunter3"],
+    ["a.yml", "run: app --password hunter2"],
+    // Assembled, as in brain-credentials.test.ts: no secret-shaped literal in this repository.
+    ["a.yml", ["DB: postgres://app", "hunter2@db.example.com/x"].join(":")],
+    ["a.yml", ["CACHE: redis://", "hunter2@cache.example.com"].join(":")],
+    ["a.yml", ["DB: postgres://app", "ab/hunter2@db.example.com/x"].join(":")],
+    ["a.yml", ["DB: postgres://app", "ab", "hunter2@db.example.com/x"].join(":")],
+    ["a.yml", ["DB: postgres://app", `${"hunter2".repeat(50)}@db.example.com/x`].join(":")],
+    ["a.md", "**Passwort:** hunter2, ask Ana Test"],
+    ["a.md", "| Password | hunter2 |"],
+    ["a.txt", "Password:\n\nhunter2"],
+  ])("leaves out the secret in %s: %s", async (name, typed) => {
     const zip = new JSZip();
-    zip.file(name, `before\n${typed}\nafter`);
-    expect(await zipText(await zip.generateAsync({ type: "uint8array" }))).toBe(
-      `## ${name}\nbefore\n${indexed}\nafter`
+    zip.file(name, `The start.${" far".repeat(50)}\n${typed}\n${"far ".repeat(100)}The end.`);
+    const text = await zipText(await zip.generateAsync({ type: "uint8array" }));
+    expect(text).not.toMatch(/hunter|2004|AAH/);
+    expect(text).toMatch(
+      /The start\. far [^]* far \[left out: names a secret\]\s+far [^]*The end\./
     );
   });
 
-  it.each([
-    ["a.js", "const token = process.env.BOT_TOKEN;\nconst secret = makeSecret(1);"],
-    ["a.js", 'let token = "";\nconst opts = { token: ctx.token, name: "x" };'],
-    ["a.json", '{"token":null,"reasons":["D1","D7"],"tokens":12}'],
-    ["a.json", '{"text":"It stays a secret","next one":"and goes on"}'],
-    // One line, and the // in its address starts no comment.
-    ["a.json", `{"url":"https://example.com","token":null,"text":"${"word ".repeat(60)}"}`],
-    ["a.py", 'api_key = os.environ["API_KEY"]\ntoken = tokens[i]\ndef f(token: str, n: int):'],
-    ["a.py", 'if not token:\n    return\nclass Token:\n    """One word."""'],
-    ["a.yml", 'password: ${DB_PASSWORD}\ntoken: "${BOT_TOKEN}"\nport: 5432'],
-    ["a.yml", "token: ${{ secrets.BOT_TOKEN }}"],
-  ])(
-    "leaves %s alone where it only says where a secret comes from, or has none",
-    async (name, text) => {
-      const zip = new JSZip();
-      zip.file(name, text);
-      expect(await zipText(await zip.generateAsync({ type: "uint8array" }))).toBe(
-        `## ${name}\n${text}`
-      );
-    }
-  );
-
-  // Minified code is one line. The e-mail count was quadratic on it: 18 s for this file, and
-  // nothing else in the jobs container runs meanwhile.
-  it.each(["a", "token= x "])("reads a very long line of %j without stalling", async (unit) => {
+  it.each(
+    (
+      "password Passwort passwd passphrase passcode SMTP_PASS pass= DB_PWD dbPwd secret token " +
+      "Authorization bearer credentials Kennwort lozinku šifra ŠIFRU sifre API_KEY apiKey access-key " +
+      "private_key signingKey encryption_key auth-key service_key"
+    ).split(" ")
+  )("knows %s as a secret's name", async (name) => {
     const zip = new JSZip();
-    zip.file("bundle.js", unit.repeat((200 * 1024) / unit.length));
+    zip.file("a.md", `${name} hunter2`);
+    expect(await zipText(await zip.generateAsync({ type: "uint8array" }))).toBe(
+      "## a.md\n[left out: names a secret]"
+    );
+  });
+
+  it("leaves out 100 characters before the name and 300 after, by whole words, and no more", async () => {
+    const zip = new JSZip();
+    zip.file("a.md", `${"abcd ".repeat(40)}xx password x${" abcd".repeat(100)}`);
+    zip.file("b.md", `token${" abcd".repeat(70)} token${" abcd".repeat(200)} token`);
+    expect(await zipText(await zip.generateAsync({ type: "uint8array" }))).toBe(
+      `## a.md\n${"abcd ".repeat(20)}[left out: names a secret]${" abcd".repeat(40)}\n\n` +
+        `## b.md\n[left out: names a secret]${" abcd".repeat(120)} [left out: names a secret]`
+    );
+  });
+
+  // Minified code is one line, and nothing else in the jobs container runs while it is read. The
+  // e-mail count was quadratic on one: 18 s for the first of these.
+  it.each([
+    ["a", 200 * 1024],
+    ['token=\\"', 2 * 1024 * 1024],
+    ["pass  ", 2 * 1024 * 1024],
+    ["://a:", 2 * 1024 * 1024],
+  ])("reads one long line of %j in under a second", async (unit, size) => {
+    const zip = new JSZip();
+    zip.file("bundle.js", unit.repeat(size / unit.length));
     const bytes = await zip.generateAsync({ type: "uint8array" });
     const started = Date.now();
     await zipText(bytes);
-    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 
   it("refuses an entry that unpacks to more than 2 MB, and says one is missing", async () => {
