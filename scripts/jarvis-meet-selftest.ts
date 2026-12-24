@@ -344,7 +344,9 @@ async function main() {
           ["its changed draft was on screen", /shot saved: .*draft2\.jpg/.test(text)],
           [
             "it showed a chart on its screen",
-            events.some((e) => e.type === "chart") && /shot saved: .*chart\.jpg/.test(text),
+            // Meet heard "a child of visit us" and it drew the right chart as a draft (24 Dec)
+            events.some((e) => e.type === "chart" || (e.type === "draft_ready" && e.shown)) &&
+              /shot saved: .*chart\.jpg/.test(text),
           ],
           ["it posted an agenda for the meeting", events.some((e) => e.type === "agenda")],
           // "I don't have tomorrow's forecast" passed too (22 Dec)
