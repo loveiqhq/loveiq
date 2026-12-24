@@ -239,13 +239,28 @@ const BARE_SECRET_RE = new RegExp(
 );
 
 /**
+ * A payment card number with its security code nearby, in either order. The code's label is what
+ * tells a card from a bank account, an id or a row of years, so a number alone stays. Only the
+ * number is masked: without it the code opens nothing.
+ */
+const CARD_CODE =
+  "\\b(?:cv[vc]2?|csc|security code|card code|prüf(?:nummer|ziffer))\\b[^\\d.]{0,40}\\d{3,4}\\b";
+const CARD_RE = new RegExp(
+  `\\b(?!(?:19|20)\\d\\d\\b)\\d(?:[\\s-]?\\d){12,18}\\b(?:(?=[\\s\\S]{0,120}${CARD_CODE})|(?<=${CARD_CODE}[\\s\\S]{0,150}))`,
+  "gi"
+);
+
+/**
  * Mask the value of any authentication parameter, keeping the surrounding text.
  *
  * The parameter NAME survives on purpose: a reader who needs to know an email
  * carried a magic link can still see that it did, and can go to the mailbox.
  */
 export function redactUrlSecrets(text: string): string {
-  return text.replace(SECRET_PARAM_RE, "$1[redacted]").replace(BARE_SECRET_RE, "[redacted]");
+  return text
+    .replace(SECRET_PARAM_RE, "$1[redacted]")
+    .replace(BARE_SECRET_RE, "[redacted]")
+    .replace(CARD_RE, "[redacted]");
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   dayOfMoment,
   momentOf,
   recordSweep,
+  redactUrlSecrets,
   shouldSweep,
   sweepMissing,
   upsertChunks,
@@ -47,8 +48,12 @@ const NOTION_VERSION = "2022-06-28";
 const PAGE_SIZE = 100;
 const TIMEOUT_MS = 15_000;
 
-/** 171 tasks is 2 pages; the ceiling stops a bad filter walking forever. */
-const MAX_PAGES = 25;
+/**
+ * Of 100 results each: 5,000 pages. The ceiling stops a bad filter walking forever; the clock
+ * is what stops a slow crawl. It was 25 until 24 Dec 2026, when the whole team space was shared
+ * with this connection: 2,799 pages, so no crawl was complete and deleted pages stayed indexed.
+ */
+const MAX_PAGES = 50;
 
 /** Blocks are fetched per page, so this bounds the request count, not the rows. */
 const MAX_CONTENT_PAGES = 300;
@@ -649,7 +654,7 @@ const ALWAYS_EXCLUDED = [
  * the kpi-weekly job one per KPI, week and slice in "KPI weekly numbers", about 40 a week.
  * Both live on "KPI report data", which this connection is NOT given, and the jobs
  * write with their own (NOTION_KPI_TOKEN): every page this connection can see is listed on
- * each crawl, 2,500 at most, and these rows were a third of that on day one. This list is
+ * each crawl, 5,000 at most, and these rows were a third of the pages on day one. This list is
  * the safety net if it is ever shared here anyway: the rows are never read, so they never
  * reach the index, and the database stays a WALKED scope with none, so anything stored
  * from it is swept. Their listing gets room of its own (see `standalonePages`) but still
@@ -994,7 +999,8 @@ function partIdsOf(known: Map<string, { edited: string; v: number }>, baseId: st
 /** `limit` below BODY_LIMIT leaves room for a header a caller adds to every part. */
 export function splitBody(text: string, limit = BODY_LIMIT): string[] {
   const out: string[] = [];
-  let rest = text;
+  // Before the cut: a secret split over two parts is a secret neither part shows.
+  let rest = redactUrlSecrets(text);
   while (rest.length > limit) {
     const window = rest.slice(0, limit);
     let cut = window.lastIndexOf("\n\n");
@@ -1090,16 +1096,16 @@ async function standalonePages(
   let complete = true;
   let cursor: string | undefined;
   /**
-   * THE 2,500 IS FOR PAGES PEOPLE WRITE. Search lists every page this connection can see,
+   * THE CAP IS FOR PAGES PEOPLE WRITE. Search lists every page this connection can see,
    * database rows included, newest edit first, before a row can be told from a page. Rows
    * of a job's table (`isGeneratedDatabase`) are rewritten daily, so they head the list
-   * and took the cap from 13 Oct 2026: "KPI report data" had been moved under a page this
+   * and took the cap (then 2,500) from 13 Oct 2026: "KPI report data" had been moved under a page this
    * connection sees, 1,542 of 2,981 listed pages were the KPI tables' rows, every crawl
    * was partial and the sweep stopped. Each hundred such rows, or part of a hundred, buys one more request,
    * up to twice the cap, and the count is reported so the move can be undone.
    */
   let generatedRows = 0;
-  // Rounded UP, so the job's rows never take a slot from the 2,500: 150 of them buy two
+  // Rounded UP, so the job's rows never take a slot from the 5,000: 150 of them buy two
   // requests, not one, or 50 pages people write would fall off the end.
   const limit = () => MAX_PAGES + Math.min(2 * MAX_PAGES, Math.ceil(generatedRows / PAGE_SIZE));
   for (let page = 0; ; page++) {
