@@ -98,7 +98,7 @@ const CREDENTIAL_PATTERNS: Array<[string, RegExp]> = [
   ["stripe-webhook", /whsec_[A-Za-z0-9]{24,}/],
   ["openai-anthropic", /\bsk-(?:ant-)?[A-Za-z0-9_-]{24,}/],
   ["jwt", /\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\./],
-  ["private-key", /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY/],
+  ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY/],
   ["aws", /\bAKIA[0-9A-Z]{16}\b/],
   // PostHog: phx_ is a Personal API Key (read/write on the account), phs_ a
   // session key. phc_ is the PUBLIC project token that ships in client-side

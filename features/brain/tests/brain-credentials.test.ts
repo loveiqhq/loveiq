@@ -64,6 +64,10 @@ describe("credentialKind catches real secrets", () => {
     // scan that has to be loosened for a test fixture is worth less than the
     // fixture.
     ["pem private key", `${"-".repeat(5)}BEGIN RSA PRIVATE ${"KEY"}${"-".repeat(5)}\n${FILL}`],
+    [
+      "locked private key",
+      `${"-".repeat(5)}BEGIN ENCRYPTED PRIVATE ${"KEY"}${"-".repeat(5)}\n${FILL}`,
+    ],
     ["aws access key", "AKIA" + "IOSFODNN7EXAMPLE"],
     ["posthog personal", fake("phx_", 40)],
     ["posthog session", fake("phs_", 40)],

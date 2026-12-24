@@ -252,7 +252,7 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
       ok: true,
       status: 200,
       json: async () => ({}),
-      text: async () => "",
+      text: async () => downloadBody,
       arrayBuffer: async () => pdfBytes.slice().buffer,
     };
   }),
@@ -260,6 +260,8 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
 
 // unpdf is stubbed rather than fed a real pdf: this test is about what the
 // ingester DOES with extracted text, not about whether pdfjs can parse.
+/** What the alt=media download hands back as text. */
+let downloadBody = "";
 /** Raw bytes the alt=media download hands back. A zero-length one is a real Drive file. */
 let pdfBytes: Uint8Array = new Uint8Array([37, 80, 68, 70]);
 let pdfText = "";
@@ -280,6 +282,7 @@ vi.mock("unpdf", () => ({
 import {
   docToRows,
   fitTabs,
+  gaveNothing,
   ingestDrive,
   isAuthoredMarketingCopy,
   isIllustrativeFigures,
@@ -306,6 +309,9 @@ const FILE = {
   webViewLink: "https://docs.google.com/document/d/1AbCdEf/edit",
   owners: [{ emailAddress: "ec@loveiq.org" }],
 };
+
+// Kept between runs on purpose, so between tests too.
+beforeEach(() => gaveNothing.clear());
 
 describe("docToRows", () => {
   /**
@@ -679,6 +685,33 @@ describe("ingestDrive", () => {
     const res = await ingestDrive(STAMP);
     expect(res.detail).toMatch(/unusable=1/);
     expect(res.detail).not.toMatch(/refusedAsPeopleList=/);
+  });
+
+  /**
+   * A FILE THAT GAVE NOTHING IS NOT DOWNLOADED AGAIN UNTIL IT IS EDITED. On 2026-12-24 the
+   * empty and refused files on the Drive, 96 of them, took 115 of a run's 120 seconds, and no
+   * run had reached the end of its queue since 1 December.
+   */
+  it("does not download a file that gave nothing again until it is edited, and still counts it", async () => {
+    const exports = () => httpCalls.filter((u) => u.includes("/export?")).length;
+    exportBody = Array.from({ length: 25 }, (_, i) => `person${i}@example.com`).join("\n");
+    await ingestDrive(STAMP);
+    expect(exports()).toBe(1);
+    const again = await ingestDrive(STAMP);
+    expect(exports()).toBe(1);
+    expect(again.detail).toMatch(/refusedAsPeopleList=1/);
+    files = [{ ...FILE, modifiedTime: "2026-08-27T09:00:00.000Z" }];
+    await ingestDrive(STAMP);
+    expect(exports()).toBe(2);
+  });
+
+  it("reads a stored document that came back empty again, so one bad read cannot lose it", async () => {
+    const v = (docToRows(FILE, "x", STAMP)[0].meta as { v: number }).v;
+    existing = [{ source_id: "doc:1AbCdEf", meta: { edited: "2026-08-01T00:00:00.000Z", v } }];
+    exportBody = "   ";
+    await ingestDrive(STAMP);
+    await ingestDrive(STAMP);
+    expect(httpCalls.filter((u) => u.includes("/export?"))).toHaveLength(2);
   });
 
   it("says nothing when there is nothing to say, so the summary stays readable", async () => {
@@ -1289,6 +1322,76 @@ describe("spreadsheets — every tab, not just the first", () => {
     sheetValues = [{ values: [] }, { values: [[""], [" "]] }];
     await ingestDrive(STAMP, () => false, null);
     expect(writtenBody()).not.toContain("Business Case");
+  });
+});
+
+/**
+ * ZIPS AND CODE FILES, OUR OWN ONLY. The walk also lists what people outside the company share
+ * with a colleague: on 2026-12-24 one of the six zips it could see was another company's code.
+ */
+describe("zips and code files go in on stricter terms than documents", () => {
+  const ZIP = { ...FILE, name: "Engine · Final.zip", mimeType: "application/zip", size: "204800" };
+  const outside = [{ emailAddress: "someone@example.com" }];
+
+  beforeEach(() => {
+    dbCalls.length = 0;
+    httpCalls.length = 0;
+    existing = [];
+    targets = {};
+    listOk = true;
+    alwaysMorePages = false;
+  });
+  afterEach(() => {
+    colleagueMailboxes.value = [];
+    downloadBody = "";
+  });
+
+  it("downloads ours, and nothing from outside, too big, or called an old version", async () => {
+    files = [
+      { ...ZIP, id: "our-zip" },
+      { ...ZIP, id: "our-code", name: "gen.py", mimeType: "text/x-python" },
+      { ...ZIP, id: "their-zip", owners: outside },
+      { ...ZIP, id: "their-code", name: "run.js", mimeType: "text/javascript", owners: outside },
+      { ...ZIP, id: "nobodys-zip", owners: undefined },
+      { ...ZIP, id: "huge-zip", size: String(21 * 1024 * 1024) },
+      { ...ZIP, id: "bundle", name: "app.js", mimeType: "text/javascript", size: "3000000" },
+      { ...ZIP, id: "zip-without-a-size", size: undefined },
+      { ...ZIP, id: "old-zip", name: "Engine · old version, replaced 14 Dec.zip" },
+      // The control: a document shared with us still goes in.
+      { ...FILE, id: "their-notes", mimeType: "text/markdown", owners: outside },
+    ];
+    await ingestDrive(STAMP);
+    const downloaded = httpCalls.flatMap((u) => /files\/([^/?]+)\?alt=media/.exec(u)?.[1] ?? []);
+    expect(downloaded).toEqual(["our-zip", "our-code", "their-notes"]);
+  });
+
+  it("masks a password typed into a code file", async () => {
+    files = [{ ...ZIP, id: "our-code", name: "run.js", mimeType: "text/javascript" }];
+    downloadBody = 'const password = "never-index-this";\nstart();';
+    await ingestDrive(STAMP);
+    const written = dbCalls.filter((c) => c.method === "POST").map((c) => c.body);
+    expect(written.join()).toContain("start();");
+    expect(written.join()).not.toContain("never-index-this");
+  });
+
+  it("asks Drive for the size on every way in: the listing, a colleague's Drive, a shortcut", async () => {
+    colleagueMailboxes.value = ["mb@loveiq.org"];
+    files = [
+      {
+        ...FILE,
+        id: "shortcut",
+        mimeType: "application/vnd.google-apps.shortcut",
+        shortcutDetails: { targetId: "target-zip", targetMimeType: "application/zip" },
+      },
+    ];
+    targets = { "target-zip": { ...ZIP, id: "target-zip" } };
+    await ingestDrive(STAMP);
+    const asked = httpCalls.filter(
+      (u) => isWalkListing(u) || u.includes("/files/target-zip?fields=")
+    );
+    expect(asked).toHaveLength(3);
+    for (const url of asked) expect(decodeURIComponent(url)).toMatch(/\bsize\b/);
+    expect(httpCalls.some((u) => u.includes("/files/target-zip?alt=media"))).toBe(true);
   });
 });
 

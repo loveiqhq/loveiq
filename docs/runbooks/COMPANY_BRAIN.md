@@ -1055,9 +1055,10 @@ Enabled 2026-08-28. The **LoveIQ Brain** app holds
 channels:read, channels:join, users:read` and is a member of all 9 public channels.
 
 Public channels made after that were never joined, and nothing said so: on 2026-12-17
-`#new-assessments` and `#recruiting` had never been read. Since then each run names, in its
-log, every public channel the bot is not in (leaving out the denylist, `NEVER_INDEX` in
-`ingest/slack.ts`, and channels shared with other workspaces). It never joins by itself:
+`#new-assessments` had never been read. Since then each run's "conversations discovered" log
+line names every public channel the bot is not in (`publicButNotIn`), leaving out channels
+shared with other workspaces and the denylist (`NEVER_INDEX` in `ingest/slack.ts`), which
+holds `#hr` and `#recruiting` because both name candidates. It never joins by itself:
 membership stays the boundary, and joining would undo a deliberate removal. To have one read,
 `/invite @LoveIQ Brain` in it. A **private** channel cannot even be listed until someone
 invites the bot (the private handover channel for new assessments was invited on 2026-12-17,
@@ -1764,14 +1765,33 @@ permission error: Google-native files must be **exported** (Docs to text, Sheets
 CSV), plain-text formats **download** with `alt=media`, and `.docx` downloads then
 goes through `mammoth`, which was already a dependency.
 
-Since 2026-12-17 code files (`.py`, `.js`) download as plain text too, and a `.zip` is read
-for the text files inside it (code, JSON, Markdown, CSV, HTML, YAML), each under its own path
-and capped like a PDF. Hidden files, macOS metadata, SQL dumps, anything named like a secret
-and any file holding a key (a private key, an AWS, Slack, Stripe or Anthropic key, a service
-account) stay out. A zip over 20 MB, files past the first 400 and any file that declares more
-than 2 MB unpacked are refused before unpacking, so a zip bomb is never inflated. Handover packages arrive zipped: Sanjin's "Engine · Final" for the Libido
-Blueprint (the reference engine, its test profiles and every expected report) sat in the
-shared final folder unread while the four documents next to it were indexed.
+Code files (`.py`, `.js`) download as plain text too, and a `.zip` is read for the text files
+inside it (code, JSON, Markdown, HTML, YAML), each under its own path. Handover packages arrive
+zipped: the Libido Blueprint's "Engine · Final" (the reference engine, its test profiles and
+every expected report) sat unread in the shared final folder while the four documents next to
+it were indexed (2026-12-17). Zips and code go in on stricter terms than documents:
+
+- **Ours only.** The owner must be one of our own accounts. Drive also lists what people
+  outside the company share with a colleague, their code included.
+- **Final only, and not too big.** A zip whose name says "old version" stays out: an answer
+  from a replaced engine is a wrong answer. A zip may be 20 MB and a code file 2 MB, by the size
+  in Drive's listing, so a bigger one is never downloaded.
+- **Nothing a document would be refused for.** Contracts, CVs, lists of people, private legal
+  papers and chats inside a zip stay out. So do CSVs (the team's data export is one per table),
+  SQL dumps, hidden files, macOS metadata and anything named like a secret.
+- **No keys.** A file that holds one is replaced by a note and named in the log, so somebody can
+  rotate it. A password typed into code, or inside a connection string, is masked.
+- **Bounded.** At most 400 files, 2 MB each and 8 MB together, counted while they unpack, so a
+  zip bomb is cut off whatever its header claims. A repeated file is read once. Past 800,000
+  characters the longest files are cut first, and the text says what is missing.
+
+An empty, damaged or password-locked zip counts under `empty=`.
+
+**A file that gives nothing is not downloaded again until somebody edits it** (2026-12-24).
+Before that, 96 empty and refused files took 115 of each run's 120 seconds, and no run had
+reached the end of its queue since 1 December. The list is kept in the process
+(`gaveNothing`), so the first runs after a deploy read them once more and may still say
+`stopped=time-budget`; run after run, that line means something new.
 
 ~~**PDFs are the known gap.**~~ Fixed 2026-08-30. Drive still refuses to export
 them ("Export only supports Docs Editors files", HTTP 403), so the bytes are
