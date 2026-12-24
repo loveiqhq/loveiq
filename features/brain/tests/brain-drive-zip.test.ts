@@ -65,8 +65,8 @@ describe("zipText: the text files inside a Drive zip", () => {
     zip.file("setup.json", `{"stripe": "${"sk_live_" + "EXAMPLEONLY0123456789abcdef"}"}`);
     const text = await zipText(await zip.generateAsync({ type: "uint8array" }));
     expect(text).toContain(
-      'DB_PASSWORD = "[redacted]"\nURL = "postgres://app:[redacted]@db.example.com/x"\n' +
-        "bot_token = '[redacted]'\n" +
+      'DB_PASSWORD = [redacted]\nURL = "postgres://app:[redacted]@db.example.com/x"\n' +
+        "bot_token = [redacted]\n" +
         'api_key = os.environ["API_KEY"]'
     );
     expect(text).toContain(
@@ -81,11 +81,67 @@ describe("zipText: the text files inside a Drive zip", () => {
     );
   });
 
+  // A mask that stops early leaves the rest of the secret standing, so whole lines are compared.
+  it.each([
+    ["a.py", 'password = "my hunter2 phrase"', "password = [redacted]"],
+    ["a.py", 'password = """hunter2"""', "password = [redacted]"],
+    ["a.py", 'cfg["api-key"] = "hunter2"', 'cfg["api-key"] = [redacted]'],
+    ["a.py", 'h = {"Authorization": "Bearer hunter2"}', 'h = {"Authorization": [redacted]}'],
+    ["a.py", 'password = os.getenv("DB_PASSWORD", "hunter2")', "password = [redacted]"],
+    ["a.py", 'def f(token: str = "hunter2", n: int = 3):', "def f(token: [redacted]"],
+    ["a.py", "x = 1  # password: hunter2, for (now)", "x = 1  # password: [redacted]"],
+    ["a.py", "    password: hunter2", "    password: [redacted]"],
+    ["a.js", 'const token = "ab\\"hunter2";', "const token = [redacted];"],
+    ["a.js", 'const token =\n  "hunter2";', "const token =\n  [redacted];"],
+    ["a.js", "if (password !== 'hunter2') stop();", "if (password !== [redacted]) stop();"],
+    ["a.json", '{"password":20042004,"n":"x"}', '{"password":[redacted],"n":"x"}'],
+    [
+      "a.json",
+      '{"name":"DB_PASSWORD","value":"hunter2"}',
+      '{"name":"DB_PASSWORD","value":[redacted]}',
+    ],
+    ["a.yml", "- name: DB_PASSWORD\n  value: hunter2", "- name: DB_PASSWORD\n  value: [redacted]"],
+    ["a.yml", "secret: 'it''s hunter2'", "secret: [redacted]"],
+    ["a.yml", "DB_PASSWORD_2: a$b,c;hunter2", "DB_PASSWORD_2: [redacted]"],
+    ["a.yml", "password: x $y # was hunter2", "password: [redacted]"],
+    ["a.yml", "password: ${DB_PASSWORD:-hunter2}", "password: [redacted]"],
+    ["a.yml", "password: |-\n  hunter2\n  hunter3", "password: [redacted]"],
+    ["a.md", "**Passwort:** hunter2, ask Ana Test", "**Passwort:[redacted]"],
+    ["a.txt", "Password:\n\nhunter2", "Password:\n\n[redacted]"],
+  ])("masks the whole secret in %s: %s", async (name, typed, indexed) => {
+    const zip = new JSZip();
+    zip.file(name, `before\n${typed}\nafter`);
+    expect(await zipText(await zip.generateAsync({ type: "uint8array" }))).toBe(
+      `## ${name}\nbefore\n${indexed}\nafter`
+    );
+  });
+
+  it.each([
+    ["a.js", "const token = process.env.BOT_TOKEN;\nconst secret = makeSecret(1);"],
+    ["a.js", 'let token = "";\nconst opts = { token: ctx.token, name: "x" };'],
+    ["a.json", '{"token":null,"reasons":["D1","D7"],"tokens":12}'],
+    // One line, and the // in its address starts no comment.
+    ["a.json", `{"url":"https://example.com","token":null,"text":"${"word ".repeat(60)}"}`],
+    ["a.py", 'api_key = os.environ["API_KEY"]\ntoken = tokens[i]\ndef f(token: str, n: int):'],
+    ["a.py", 'if not token:\n    return\nclass Token:\n    """One word."""'],
+    ["a.yml", 'password: ${DB_PASSWORD}\ntoken: "${BOT_TOKEN}"\nport: 5432'],
+    ["a.yml", "token: ${{ secrets.BOT_TOKEN }}"],
+  ])(
+    "leaves %s alone where it only says where a secret comes from, or has none",
+    async (name, text) => {
+      const zip = new JSZip();
+      zip.file(name, text);
+      expect(await zipText(await zip.generateAsync({ type: "uint8array" }))).toBe(
+        `## ${name}\n${text}`
+      );
+    }
+  );
+
   // Minified code is one line. The e-mail count was quadratic on it: 18 s for this file, and
   // nothing else in the jobs container runs meanwhile.
-  it("reads a very long line without stalling", async () => {
+  it.each(["a", "token= x "])("reads a very long line of %j without stalling", async (unit) => {
     const zip = new JSZip();
-    zip.file("bundle.js", "a".repeat(200 * 1024));
+    zip.file("bundle.js", unit.repeat((200 * 1024) / unit.length));
     const bytes = await zip.generateAsync({ type: "uint8array" });
     const started = Date.now();
     await zipText(bytes);
@@ -123,23 +179,47 @@ describe("zipText: the text files inside a Drive zip", () => {
     expect(text).toContain("[left out of this zip: 2, too big");
   });
 
-  it("cuts off an entry whose header lies about its size, by counting what really comes out", async () => {
+  /** `count` files of 3 MB called big0.txt, big1.txt…, between a.md and z.md. */
+  async function withBigFiles(count: number, honest: boolean): Promise<Uint8Array> {
     const zip = new JSZip();
-    zip.file("notes.md", "kept");
-    zip.file("liar.txt", "x".repeat(3 * 1024 * 1024));
+    zip.file("a.md", "first");
+    for (let n = 0; n < count; n++) zip.file(`big${n}.txt`, "x".repeat(3 * 1024 * 1024));
+    zip.file("z.md", "last");
     const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
-    // Forge liar.txt's unpacked size down to 10 bytes in its local and central headers.
+    if (honest) return bytes;
+    // Forge their unpacked size down to 10 bytes in the local and central headers.
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const name = new TextEncoder().encode("liar.txt");
-    for (let i = 0; i + 46 < bytes.length; i++) {
+    const name = new TextEncoder().encode("big");
+    for (let i = 0; i + 49 < bytes.length; i++) {
       const sig = view.getUint32(i, true);
       const nameAt = sig === 0x04034b50 ? i + 30 : sig === 0x02014b50 ? i + 46 : -1;
       if (nameAt < 0 || !name.every((b, k) => bytes[nameAt + k] === b)) continue;
       view.setUint32(i + (sig === 0x04034b50 ? 22 : 24), 10, true);
     }
-    const text = await zipText(bytes);
-    expect(text).toContain("## notes.md\nkept");
-    expect(text).not.toContain("liar.txt");
+    return bytes;
+  }
+
+  it("cuts off an entry whose header lies about its size, by counting what really comes out", async () => {
+    const text = await zipText(await withBigFiles(1, false));
+    expect(text).toContain("## a.md\nfirst\n\n## z.md\nlast");
+    expect(text).toContain("[left out of this zip: 1, too big");
+  });
+
+  it("counts what it unpacked of a rejected entry too, so an archive of liars is given up", async () => {
+    const text = await zipText(await withBigFiles(10, false));
+    expect(text).toContain("## a.md\nfirst");
+    expect(text).not.toContain("z.md");
+    expect(text).toContain("[left out of this zip: 11, too big");
+  });
+
+  it("refuses honest big files before unpacking them, so they cost the others nothing", async () => {
+    const text = await zipText(await withBigFiles(10, true));
+    expect(text).toContain("## a.md\nfirst\n\n## z.md\nlast");
+    expect(text).toContain("[left out of this zip: 10, too big");
+  });
+
+  it("gives up when the run is out of time, rather than return half a package", async () => {
+    await expect(zipText(await engineZip(), () => true)).rejects.toThrow("time-budget");
   });
 
   it("an empty, damaged or password-locked archive is a dud, not an error", async () => {

@@ -1,3 +1,4 @@
+import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -1363,6 +1364,19 @@ describe("zips and code files go in on stricter terms than documents", () => {
     await ingestDrive(STAMP);
     const downloaded = httpCalls.flatMap((u) => /files\/([^/?]+)\?alt=media/.exec(u)?.[1] ?? []);
     expect(downloaded).toEqual(["our-zip", "our-code", "their-notes"]);
+  });
+
+  it("leaves a zip to the next run when time runs out inside it", async () => {
+    const zip = new JSZip();
+    zip.file("engine.py", "print('report')");
+    pdfBytes = await zip.generateAsync({ type: "uint8array" });
+    files = [{ ...ZIP, id: "late-zip" }];
+    const written = () => dbCalls.filter((c) => c.method === "POST").map((c) => c.body);
+    const late = await ingestDrive(STAMP, () => httpCalls.some((u) => u.includes("late-zip?alt")));
+    expect(late.detail).toContain("exportFailed=1:late-zip(time-budget)");
+    expect(written().join()).not.toContain("engine.py");
+    await ingestDrive(STAMP);
+    expect(written().join()).toContain("engine.py");
   });
 
   it("masks a password typed into a code file", async () => {

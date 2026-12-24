@@ -848,7 +848,12 @@ async function sheetText(token: string, fileId: string): Promise<string> {
   return clean(fitTabs(parts));
 }
 
-async function docText(token: string, fileId: string, mimeType?: string): Promise<string> {
+async function docText(
+  token: string,
+  fileId: string,
+  mimeType?: string,
+  isOutOfTime?: () => boolean
+): Promise<string> {
   // Google-native files must be EXPORTED; everything else downloads with alt=media.
   // Asking for the wrong one is a 403 that reads like a permission problem.
   if (mimeType === SHEET_MIME) {
@@ -906,14 +911,44 @@ async function docText(token: string, fileId: string, mimeType?: string): Promis
     return clean(out.value);
   }
 
-  if (mimeType && ZIP_MIMES.has(mimeType)) return zipText(new Uint8Array(await res.arrayBuffer()));
+  if (mimeType && ZIP_MIMES.has(mimeType))
+    return zipText(new Uint8Array(await res.arrayBuffer()), isOutOfTime);
   const text = clean(await res.text());
   return mimeType && CODE_MIMES.has(mimeType) ? withoutSecrets(text, fileId) : text;
 }
 
-/** A password typed into code (quoted) or a settings file (alone after its name, as in YAML). */
-const TYPED_PASSWORD =
-  /((?:password|passwd|pwd|secret|token|(?:api|access|secret)_?key)["']?\s*[:=]\s*)(?:(["'])(?:(?!\2)\S){6,200}\2|[^\s"'(){}[\]<>$,;]{6,200}$)/gim;
+/** A secret's name and the sign after it: `DB_PASSWORD=`, `"token":`, `cfg["secret"] =`. */
+const NAMED_SECRET =
+  // eslint-disable-next-line security/detect-unsafe-regex -- linear: 0.4 s at most on 2 MB
+  /(?:pass(?:wor[dt]|wd|phrase)\w{0,20}|pwd|secret|token|authorization|(?:api|access|secret|private)[_-]?key)["'`*\]]*(?:[,\s]*["']?value["']?)?\s*[!:=]={0,2}/
+    .source;
+/**
+ * In settings, notes and comments it is all that follows, on this line or the next, and the whole
+ * of a YAML block (`|`).
+ */
+// eslint-disable-next-line security/detect-non-literal-regexp -- fixed parts only
+const SECRET_IN_NOTES = new RegExp(
+  `(${NAMED_SECRET}\\s*)([|>][-+]?(?:\\n[^\\S\\n]+.*)+|\\S.*)`,
+  "gi"
+);
+/** In code it is one of three: a string, to its closing quote on the same line… */
+const STRING = /"(?:\\.|""|[^"\\\n])*"|'(?:\\.|''|[^'\\\n])*'|`(?:\\.|[^`\\\n])*`/.source;
+/** …a long number, or a word alone at the end of its line… */
+const BARE = /\d{6,}|[^\s"'(){}[\]<>$,;]{6,200}$/.source;
+/** …or an expression with a string in it (a default), up to the next key: JSON can be one line. */
+// eslint-disable-next-line security/detect-unsafe-regex -- both runs are bounded
+const EXPRESSION = /(?:(?!,\s*["'`]?\w+["'`]?\s*[:=])[^"'`{};\n]){0,200}["'`].{0,200}/.source;
+// eslint-disable-next-line security/detect-non-literal-regexp -- fixed parts only
+const SECRET_IN_CODE = new RegExp(
+  `(${NAMED_SECRET}(?:(?<==)\\s*(?=["'\`])|[^\\S\\n]*(?=\\S)))(${STRING}|${BARE}|${EXPRESSION})`,
+  "gim"
+);
+/**
+ * Not a secret: nothing, or where one comes from (`${DB_PASSWORD}`, `process.env.TOKEN`,
+ * `os.environ["TOKEN"]`).
+ */
+const NO_SECRET =
+  /^(?:""|''|``|(["']?)\$\{\{?[\w\s.]+\}?\}\1|(?:process\.env|(?:os\.)?(?:environ(?:\.get)?|getenv))(?:\.\w+|[[(]["']\w+["'][\])]))[;,)]*$/;
 /** The password inside a connection string: `postgres://user:password@host`. */
 const URL_PASSWORD = /(:\/\/[^\s/:@"']*:)[^\s/@"']+(?=@)/g;
 
@@ -931,7 +966,15 @@ function withoutSecrets(text: string, file: string): string {
     );
     return "[not indexed: this file holds a key. Rotate it and remove it from the file.]";
   }
-  return text.replace(TYPED_PASSWORD, "$1$2[redacted]$2").replace(URL_PASSWORD, "$1[redacted]");
+  const mask = (all: string, name: string, value: string) =>
+    NO_SECRET.test(value) ? all : `${name}[redacted]`;
+  const typed = /\.(ya?ml|md|txt)$/i.test(file)
+    ? text.replace(SECRET_IN_NOTES, mask)
+    : text
+        .replace(SECRET_IN_CODE, mask)
+        // Its comments are notes; a longer one is data that happens to hold a sign.
+        .replace(/(?:#|\/\/).*/g, (c) => (c.length > 300 ? c : c.replace(SECRET_IN_NOTES, mask)));
+  return typed.replace(URL_PASSWORD, "$1[redacted]");
 }
 
 /**
@@ -948,7 +991,11 @@ const ZIP_MAX_FILES = 400;
 const ZIP_MAX_FILE_BYTES = 2 * 1024 * 1024;
 const ZIP_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
 
-type ZipEntry = { internalStream(type: "uint8array"): ZipStream };
+type ZipEntry = {
+  internalStream(type: "uint8array"): ZipStream;
+  /** The size its header claims. */
+  _data: { uncompressedSize?: number };
+};
 type ZipStream = {
   on(event: "data", cb: (chunk: Uint8Array) => void): ZipStream;
   on(event: "error", cb: (err: Error) => void): ZipStream;
@@ -959,18 +1006,21 @@ type ZipStream = {
 
 /**
  * One entry, unpacked while COUNTING the bytes that really come out, and stopped past `max`: a
- * zip's header can lie about an entry's size, the inflated stream cannot. null when it is too big
- * or unreadable.
+ * zip's header can lie about an entry's size, the inflated stream cannot. `data` is null when it is
+ * too big or unreadable; `size` is what came out either way.
  */
-function readCapped(entry: ZipEntry, max: number): Promise<Uint8Array | null> {
+function readCapped(
+  entry: ZipEntry,
+  max: number
+): Promise<{ data: Uint8Array | null; size: number }> {
   return new Promise((resolve) => {
     const chunks: Uint8Array[] = [];
     let size = 0;
     let settled = false;
-    const settle = (value: Uint8Array | null) => {
+    const settle = (data: Uint8Array | null) => {
       if (settled) return;
       settled = true;
-      resolve(value);
+      resolve({ data, size });
     };
     const stream = entry.internalStream("uint8array");
     stream
@@ -1000,14 +1050,17 @@ function readCapped(entry: ZipEntry, max: number): Promise<Uint8Array | null> {
 
 /**
  * The text files inside a zip, each under its own path (`## engine/engine.py`), in path order and
- * cut like a spreadsheet's tabs: every file is there, the longest give way. A file that a Drive
- * file of its own would be refused for stays out, and so do chats. An archive that is empty,
- * damaged or locked with a password yields "" and lands with the other duds.
+ * cut like a spreadsheet's tabs: every file is there, the longest give way. What would be refused
+ * as a Drive file of its own stays out, and so do chats. An archive that is empty, damaged or
+ * locked with a password yields "" and lands with the other duds.
  *
- * A small zip that inflates to gigabytes (a zip bomb) costs nothing: the bytes that really come
- * out are counted and cut off past the limits above.
+ * A small zip that inflates to gigabytes (a zip bomb) costs at most the limits above: every byte
+ * that really comes out counts, also of an entry that is then left out.
  */
-export async function zipText(bytes: Uint8Array): Promise<string> {
+export async function zipText(
+  bytes: Uint8Array,
+  isOutOfTime: () => boolean = () => false
+): Promise<string> {
   // `jszip` already ships with `mammoth` (the .docx reader above); it is named in package.json so
   // this does not depend on mammoth keeping it.
   const { default: JSZip } = await import("jszip");
@@ -1021,16 +1074,21 @@ export async function zipText(bytes: Uint8Array): Promise<string> {
   let missing = Math.max(0, files.length - ZIP_MAX_FILES);
   let unpacked = 0;
   for (const f of files.slice(0, ZIP_MAX_FILES)) {
-    const raw = await readCapped(
-      f as unknown as ZipEntry,
-      Math.min(ZIP_MAX_FILE_BYTES, ZIP_MAX_TOTAL_BYTES - unpacked)
-    );
-    if (!raw) {
+    // Thrown, not cut short: half a package must not be filed as the whole. The next run reads it.
+    if (isOutOfTime()) throw new Error("time-budget");
+    const entry = f as unknown as ZipEntry;
+    const max = Math.min(ZIP_MAX_FILE_BYTES, ZIP_MAX_TOTAL_BYTES - unpacked);
+    // A header that admits it is too big is believed, so an honest big file costs nothing.
+    const { data, size } =
+      (entry._data.uncompressedSize ?? 0) > max
+        ? { data: null, size: 0 }
+        : await readCapped(entry, max);
+    unpacked += size;
+    if (!data) {
       missing += 1;
       continue;
     }
-    unpacked += raw.byteLength;
-    const text = clean(utf8.decode(raw));
+    const text = clean(utf8.decode(data));
     const name = f.name.split(/[\\/]/).pop() ?? "";
     if (
       !text ||
@@ -1876,7 +1934,7 @@ export async function ingestDrive(
     try {
       // A colleague's meeting note is readable only as that colleague.
       const readToken = colleagues.tokens.get(file.id as string) ?? token;
-      const text = await docText(readToken, file.id as string, file.mimeType);
+      const text = await docText(readToken, file.id as string, file.mimeType, isOutOfTime);
       // A file that yields no text -- a scanned pdf with no text layer, an empty
       // doc -- would otherwise be indexed as a chunk whose only content is its own
       // title, which then matches questions it cannot answer. Skipping lets the
