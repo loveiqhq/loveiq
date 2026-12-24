@@ -1758,9 +1758,9 @@ it were indexed (2026-12-17). Zips and code go in on stricter terms than documen
   from a replaced engine is a wrong answer. A zip may be 20 MB and a code file 2 MB, by the size
   in Drive's listing, so a bigger one is never downloaded.
 - **Nothing a document would be refused for.** Contracts, CVs, lists of people, private legal
-  papers and chats inside a zip stay out. Every file is judged on its whole text, before its secrets
-  come out. So do CSVs (the team's data export is one per table),
-  SQL dumps, hidden files, macOS metadata and anything named like a secret.
+  papers and chats inside a zip stay out. So do CSVs (the team's data export is one per table),
+  SQL dumps, hidden files, macOS metadata and anything named like a secret. Every file is judged on
+  its whole text, before its secrets come out.
 - **No keys.** A file that holds one is replaced by a note and named in the log, so somebody can
   rotate it. Around a secret's name (password, token, API key and the like, in English, German and
   Bosnian) or a login in a web address, whole paragraphs are left out, from 100 characters before
