@@ -143,7 +143,8 @@ describe("a finished survey into the engine", () => {
 
   it("without a partner, every text says a partner, not your partner", () => {
     const say = "With your partner. Your partner’s touch, or your partner.";
-    const all = { ...IDS, blocks: { get: () => ({ w: say, m: null }) } as unknown as Ids };
+    const blocks = { get: () => ({ w: say, m: null }), has: () => false } as unknown as Ids;
+    const all = { ...IDS, blocks };
     const report = (name: "Sara" | "Mia") =>
       JSON.stringify(buildReport(PEOPLE[name].input as EngineProfile, all));
     expect(report("Mia")).toContain(say);
@@ -165,5 +166,85 @@ describe("a finished survey into the engine", () => {
     expect(() => buildReport(engineProfile(MIA, scoreLibidoBlueprint(MIA)), empty)).toThrow(
       /text missing: C03-HEAD-S4/
     );
+  });
+});
+
+describe("a strong desire without a gap (S9 a)", () => {
+  const HIGH = [
+    "C09-D13-WH",
+    "C09-D13-MTR",
+    "C09-D13-WI",
+    "C09-D13-WHY",
+    "C09-D13-NUDGE",
+    "C05-LINE-D13",
+    "C13-LINE-D13",
+    "C13-GN-D13",
+  ].map((id) => `${id}:high`);
+  class Loaded extends Ids {
+    override has(id: string): boolean {
+      return HIGH.includes(id);
+    }
+  }
+  const LOADED: ReportTexts = { ...IDS, blocks: new Loaded() };
+  const tom = PEOPLE.Tom.input as EngineProfile;
+  /** No partner, and the own desire feels too high. */
+  const alone: EngineProfile = {
+    ...tom,
+    gender: "W",
+    partner: false,
+    years: null,
+    R: null,
+    C1: "too_high",
+  };
+  const d13 = (P: EngineProfile, texts: ReportTexts) => {
+    const r = buildReport(P, texts);
+    return { r, page: r.reason_pages.find((p) => p.code === "D13")! };
+  };
+
+  it("reads the page about their own desire once its rows are loaded", () => {
+    const { r, page } = d13(alone, LOADED);
+    expect(page.name).toBe("A strong desire, finding a pace");
+    expect(page.texts).toMatchObject({
+      WH: "C09-D13-WH:high",
+      MTR: "C09-D13-MTR:high",
+      WI: "C09-D13-WI:high",
+      WHY: "C09-D13-WHY:high",
+      NUDGE: "C09-D13-NUDGE:high",
+      PROD: "C09-D13-PROD",
+      // The research about couples is left out; the women's first row is about women, not couples.
+      R1: "C09-D13-R1",
+      R2: "",
+      HR: "",
+    });
+    expect(r.ch5.lines).toContain("C05-LINE-D13:high");
+    expect(r.ch13!.lines).toContain("C13-LINE-D13:high");
+    expect(r.ch13!.gn_body).toContain("13-GN-D13:high");
+    expect(r.ch12.close_2).toContain("C12-");
+  });
+
+  it("leaves out the men's first research row too: it is about couples", () => {
+    expect(d13({ ...alone, gender: "M" }, LOADED).page.texts).toMatchObject({
+      WH: "C09-D13-WH:high:men",
+      R1: "",
+      R2: "",
+      HR: "",
+    });
+  });
+
+  it("keeps today's page until the rows are loaded, and for a reader with a gap", () => {
+    for (const [P, texts] of [
+      [alone, IDS],
+      [{ ...tom, gender: "W" }, LOADED],
+    ] as const) {
+      const { r, page } = d13(P, texts);
+      expect(page.name).toBe("Wanting more, finding a pace");
+      expect(page.texts).toMatchObject({
+        WH: "C09-D13-WH",
+        R1: "C09-D13-R1",
+        R2: "C09-D13-R2",
+        HR: "C09-D13-HR",
+      });
+      expect(r.ch5.lines).toContain("C05-LINE-D13");
+    }
   });
 });

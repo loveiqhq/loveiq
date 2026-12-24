@@ -41,6 +41,8 @@ before building on any core file.
   myth, chapters 2 to 13, rule-outs, guides, the paywall's count). Texts come in from the private
   `report:` rows; `tests/report-parity.test.ts` checks every word against the engine's answer key
   where the private files are (`LIBIDO_TEXTS`, `LIBIDO_ENGINE`), `report-engine.test.ts` by ids in CI.
+  D13 ("Wanting more") also fires for a desire that feels too high without a gap with the partner; those
+  readers get its rows marked `:high` once Sanjin has approved them (S9 a) and they are loaded.
 - `scripts/libido-blueprint/load-licensed-text.ts` — fills `libido_blueprint_text` from a local JSON copy of
   Sanjin's sheet, so the wording never enters the repo.
 - `tests/` — the spec's Checks sheet (Mia) to three decimals, the show/skip rules, band edges and the
@@ -82,8 +84,9 @@ before building on any core file.
   therapist card keeps the board's words, because the team looks for a therapist by hand. Sanjin on 19
   Dec 2026, S1: another gender is compared with the average of women and men, and the texts say
   "other people".
-- Still open: Sanjin's S2, S3, S9, S10 and S11 (report texts) and M6 (the guide cards' components),
-  on the page "Libido Blueprint: what's still open". Until then the build shows the texts as they are.
+- Still open: Sanjin's S9 and S11 (report texts) and S12 (the line under the closing questions) before
+  the launch; S2, S3, S10 and M6 (the guide cards' components) can follow. All are on the page "Libido
+  Blueprint: what's still open". Until then the build shows the texts as they are.
 - A "notify me" or a retake reminder that couldn't be stored is taken back and says so
   (`ui/report/savedSwitch.tsx`): the page never promises an email we don't hold. What was stored
   stays on when the reader turns the page or comes back another day (the payload's `requests`; a

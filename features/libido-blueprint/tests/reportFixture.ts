@@ -69,8 +69,9 @@ class Ids extends Map<string, TextRow> {
   override get(id: string): TextRow {
     return { w: id, m: `${id}:men` };
   }
-  override has(): boolean {
-    return true;
+  /** Every row of today's library; the ":high" ones (S9 a) aren't loaded yet. */
+  override has(id: string): boolean {
+    return !id.endsWith(":high");
   }
   override keys(): MapIterator<string> {
     return STATIC_IDS[Symbol.iterator]() as MapIterator<string>;

@@ -381,8 +381,13 @@ export function stylePool(P: Pick<EngineProfile, "style" | "gender">): string[] 
 
 export function buildReport(P: EngineProfile, texts: ReportTexts) {
   const people = peopleWord(P.gender);
+  // D13 has two kinds of readers: a gap with the partner, or a desire that feels too high to
+  // themselves. The second kind reads the rows marked ":high", once those are loaded (S9 a).
+  const gap13 = P.partner && wants(P.R) === "more" && gte(P.R?.R3, 3);
+  const high13 = !gap13 && texts.blocks.has("C09-D13-WH:high");
   const T = (id: string, vars: Vars = {}): string => {
-    const t = resolveText(P.gender, texts, id, vars);
+    const own = high13 && texts.blocks.has(`${id}:high`) ? `${id}:high` : id;
+    const t = resolveText(P.gender, texts, own, vars);
     return P.partner ? t : forSingles(t);
   };
 
@@ -567,7 +572,7 @@ export function buildReport(P: EngineProfile, texts: ReportTexts) {
   );
   add(
     "D13",
-    (Pz >= 0.5 || Sz >= 0.5) && ((partner && w === "more" && gte(R?.R3, 3)) || P.C1 === "too_high"),
+    (Pz >= 0.5 || Sz >= 0.5) && (gap13 || P.C1 === "too_high"),
     !!R && gte(R.R3, 4),
     Math.max(Pz, Sz) - 0.5
   );
@@ -799,10 +804,15 @@ export function buildReport(P: EngineProfile, texts: ReportTexts) {
       g.PROD = fire.D8!.strength === 1 ? partly.replace("Partly: ", "") : clearly;
     }
     if (c === "D0" && !partner) g.PROD = "";
+    // Findings about couples: the men's first row is one too.
+    if (c === "D13" && high13) {
+      g.R2 = g.HR = "";
+      if (P.gender === "M") g.R1 = "";
+    }
     const f = fire[c];
     return {
       code: c,
-      name: REASON_NAMES[c],
+      name: c === "D13" && high13 ? "A strong desire, finding a pace" : REASON_NAMES[c],
       texts: g,
       meter: f ? (f.strength === 2 ? "High" : "Medium") : null,
       safety: c === "D10" || c === "D11",
@@ -830,7 +840,7 @@ export function buildReport(P: EngineProfile, texts: ReportTexts) {
   const word = (n: number) => ({ 2: "two", 3: "three", 4: "four" })[n] ?? "";
   const ph = (c: Reason) => {
     if (c !== "D13") return T(`C12-PH-${c}`);
-    return T(partner && !!R && w === "more" && gte(R.R3, 3) ? "C12-PH-D13-GAP" : "C12-PH-D13-HIGH");
+    return T(gap13 ? "C12-PH-D13-GAP" : "C12-PH-D13-HIGH");
   };
   const close12 = () => {
     const reg = shown.filter((c) => c !== "D10" && c !== "D11" && c !== "D0").map(ph);
