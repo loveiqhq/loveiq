@@ -7,6 +7,7 @@ import {
   isGoogleConfigured,
 } from "@shared/http/google-oauth";
 import logger from "@shared/observability/logger";
+import { isStaffEmail } from "@shared/env/staff-email";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import {
   TEAM_EXPORT_OWNER,
@@ -18,11 +19,13 @@ import { looksLikeWhatsAppExport, whatsappRows } from "./whatsapp";
 import { domainMailboxes } from "./gmail";
 import {
   chunkPage,
+  credentialKind,
   isLegalInstrument,
   MEETING_NOTE_NAME,
   dayOfMoment,
   momentOf,
   recordSweep,
+  redactUrlSecrets,
   shouldSweep,
   sweepMissing,
   upsertChunks,
@@ -285,8 +288,26 @@ const PLAIN_MIMES = new Set([
   "text/html",
 ]);
 
+/**
+ * CODE FILES AND ZIPS: how the team hands over code. A zip is read for the text files inside
+ * (`zipText`). The Libido Blueprint's "Engine · Final" (the reference engine, its test profiles
+ * and every expected report) sat in the shared final folder next to four indexed documents, and
+ * nothing in it could be found (17 Dec 2026). On stricter terms than documents, see
+ * `isUnwantedPackage`.
+ */
+const CODE_MIMES = new Set(["text/x-python", "text/javascript", "application/javascript"]);
+const ZIP_MIMES = new Set(["application/zip", "application/x-zip-compressed"]);
+
 /** Everything the listing asks for, as a Drive `q` fragment. */
-const WANTED_MIMES = [DOC_MIME, SHEET_MIME, DOCX_MIME, PDF_MIME, ...PLAIN_MIMES];
+const WANTED_MIMES = [
+  DOC_MIME,
+  SHEET_MIME,
+  DOCX_MIME,
+  PDF_MIME,
+  ...PLAIN_MIMES,
+  ...CODE_MIMES,
+  ...ZIP_MIMES,
+];
 
 /**
  * Google Meet does not always put the note IN the meeting folder — for meetings
@@ -297,10 +318,16 @@ const WANTED_MIMES = [DOC_MIME, SHEET_MIME, DOCX_MIME, PDF_MIME, ...PLAIN_MIMES]
  */
 const SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
 
+/** What every way in asks Drive about a file: the listing, a colleague's Drive, a shortcut's target. */
+const FILE_FIELDS =
+  "id,name,mimeType,size,modifiedTime,createdTime,webViewLink,owners(emailAddress),properties";
+
 interface DriveFile {
   id?: string;
   name?: string;
   mimeType?: string;
+  /** Bytes, as Drive writes them: a string. */
+  size?: string;
   modifiedTime?: string;
   createdTime?: string;
   webViewLink?: string;
@@ -394,8 +421,7 @@ async function listDocs(
         `and trashed=false`
     );
     const fields = encodeURIComponent(
-      "nextPageToken,files(id,name,mimeType,modifiedTime,createdTime,webViewLink," +
-        "owners(emailAddress),shortcutDetails(targetId,targetMimeType),properties)"
+      `nextPageToken,files(${FILE_FIELDS},shortcutDetails(targetId,targetMimeType))`
     );
     const res = await driveGet(
       token,
@@ -536,8 +562,7 @@ export async function colleagueDocuments(
         `(${[...WANTED_MIMES, SHORTCUT_MIME].map((m) => `mimeType='${m}'`).join(" or ")})`
     );
     const fields = encodeURIComponent(
-      "nextPageToken,files(id,name,mimeType,modifiedTime,createdTime,webViewLink," +
-        "owners(emailAddress),shortcutDetails(targetId,targetMimeType),properties)"
+      `nextPageToken,files(${FILE_FIELDS},shortcutDetails(targetId,targetMimeType))`
     );
     /**
      * PAGED, which the meeting-note version did not need to be. One colleague owns
@@ -648,9 +673,7 @@ async function resolveShortcuts(
     }
     const res = await driveGet(
       token,
-      `/files/${encodeURIComponent(targetId)}` +
-        `?fields=id,name,mimeType,modifiedTime,createdTime,webViewLink,owners(emailAddress),properties` +
-        `&supportsAllDrives=true`
+      `/files/${encodeURIComponent(targetId)}` + `?fields=${FILE_FIELDS}&supportsAllDrives=true`
     );
     if (!res.ok) {
       // Drive answers 404 for a file this account cannot see: the unshared note above.
@@ -677,12 +700,23 @@ async function resolveShortcuts(
 }
 
 /** A Google Doc as plain text. */
-/** Strip the BOM and CRLFs Google exports carry; both show up inside chunk bodies. */
+/**
+ * Strip the BOM and CRLFs Google exports carry; both show up inside chunk bodies. And the zero
+ * bytes of a UTF-16 file: it is stored without them, so it has to be judged without them.
+ */
 const clean = (t: string): string =>
   t
+    .replaceAll("\0", "")
     .replace(/^\ufeff/, "")
     .replace(/\r\n/g, "\n")
     .trim();
+
+/** A downloaded text file. Windows Notepad's "Unicode" is UTF-16, known by its first two bytes. */
+function textOf(bytes: Uint8Array): string {
+  const mark = `${bytes[0]},${bytes[1]}`;
+  const encoding = mark === "255,254" ? "utf-16le" : mark === "254,255" ? "utf-16be" : "utf-8";
+  return clean(new TextDecoder(encoding).decode(bytes));
+}
 
 const SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
 
@@ -702,7 +736,11 @@ const TAB_CUT =
   "[truncated: this tab is longer than the brain indexes; open the sheet for the rest]";
 
 /** The tabs' texts joined, each cut to its fair share of `budget`. Exported for tests. */
-export function fitTabs(tabs: string[], budget: number = SHEET_TEXT_LIMIT): string {
+export function fitTabs(
+  tabs: string[],
+  budget: number = SHEET_TEXT_LIMIT,
+  cutNote: string = TAB_CUT
+): string {
   const allow = new Array<number>(tabs.length).fill(0);
   let left = budget;
   // Smallest first: a tab under the even share frees the rest for the bigger ones.
@@ -718,7 +756,7 @@ export function fitTabs(tabs: string[], budget: number = SHEET_TEXT_LIMIT): stri
       // On a line, so a row is never half shown; the heading always stays.
       const head = tab.indexOf("\n") + 1 || tab.length;
       const at = tab.lastIndexOf("\n", allow[i]);
-      return `${tab.slice(0, Math.max(at, head))}\n${TAB_CUT}`;
+      return `${tab.slice(0, Math.max(at, head))}\n${cutNote}`;
     })
     .join("\n\n");
 }
@@ -821,7 +859,12 @@ async function sheetText(token: string, fileId: string): Promise<string> {
   return clean(fitTabs(parts));
 }
 
-async function docText(token: string, fileId: string, mimeType?: string): Promise<string> {
+async function docText(
+  token: string,
+  fileId: string,
+  mimeType?: string,
+  isOutOfTime?: () => boolean
+): Promise<string> {
   // Google-native files must be EXPORTED; everything else downloads with alt=media.
   // Asking for the wrong one is a 403 that reads like a permission problem.
   if (mimeType === SHEET_MIME) {
@@ -878,8 +921,200 @@ async function docText(token: string, fileId: string, mimeType?: string): Promis
     const out = await mammoth.extractRawText({ buffer: buf });
     return clean(out.value);
   }
-  return clean(await res.text());
+
+  if (mimeType && ZIP_MIMES.has(mimeType))
+    return zipText(new Uint8Array(await res.arrayBuffer()), isOutOfTime);
+  return textOf(new Uint8Array(await res.arrayBuffer()));
 }
+
+/**
+ * A secret's name, in English, German or Bosnian, or a login inside a web address. The paragraphs
+ * around one are left out, harmless code too: where a value starts and ends can't be told for every
+ * language. Known limit: a secret with no name near it can't be found.
+ *
+ * \u0308 and \u030c are ö and š stored as two characters. Matched here and not by normalize(),
+ * which takes minutes on a file of nothing but such marks.
+ */
+const NAMES_A_SECRET =
+  /passw(?:ord|[oö]\u0308?rt|d)|passphrase|passcode|[_-]pass(?:\b|_)|pass["'`]?\s*[:=]|pwd(?:\b|_)|secret|token|authorization|bearer|credential|kennw[oö]\u0308?rt|lozink|[sš]\u030c?ifr[aeou]|(?:api|access|private|signing|encryption|auth|service)[ _-]?key|:\/\/[^\s/:@]*:(?:[^\s:@]*|[^\s/@]*)@/gi;
+
+/**
+ * Code as it may be indexed: without the paragraphs around a secret's name (from 100 characters
+ * before it to 300 after, out to the next blank lines), and nothing of a file that holds a key.
+ * `upsertChunks` refuses a key part by part, but in code one line can be longer than a part, and a
+ * key cut in two is a key neither part shows.
+ */
+function withoutSecrets(text: string, file: string): string {
+  const kind = credentialKind(redactUrlSecrets(text));
+  if (kind) {
+    logger.warn(
+      { file, kind },
+      "brain-ingest drive: this file holds a key; rotate it and remove it"
+    );
+    return "[not indexed: this file holds a key. Rotate it and remove it from the file.]";
+  }
+  const kept: string[] = [];
+  let done = 0;
+  for (const { index, 0: name } of text.matchAll(NAMES_A_SECRET)) {
+    const end = index + name.length + 300;
+    // Before any search: with no blank line in 2 MB, each name would search all of it.
+    if (end <= done) continue;
+    const from = text.lastIndexOf("\n\n", index - 100);
+    const to = text.indexOf("\n\n", end);
+    if (from > done || kept.length === 0)
+      kept.push(text.slice(done, from + 1), "[left out: names a secret]");
+    done = to < 0 ? Infinity : to;
+  }
+  return kept.join("") + text.slice(done);
+}
+
+/**
+ * Files inside a zip worth reading: code, data and notes. No CSV: the team's data export is one
+ * per table, customers' answers among them, and inside a zip nothing marks it as the export.
+ */
+const ZIP_TEXT_NAME = /\.(py|json|md|txt|html?|js|mjs|ya?ml)$/i;
+/** Never read from an archive: hidden files, macOS metadata, and anything named like a secret. */
+const ZIP_SKIP_NAME = /(^|[\\/])(\.|__MACOSX\/)|secret|credential|token|password|\.env/i;
+/** A zip bigger than this is not a handover package, and is not downloaded. */
+const ZIP_MAX_BYTES = 20 * 1024 * 1024;
+/** At most this many files are read from one archive, none past 2 MB unpacked, 8 MB in all. */
+const ZIP_MAX_FILES = 400;
+const ZIP_MAX_FILE_BYTES = 2 * 1024 * 1024;
+const ZIP_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+
+type ZipEntry = {
+  internalStream(type: "uint8array"): ZipStream;
+  /** The size its header claims. */
+  _data: { uncompressedSize?: number };
+};
+type ZipStream = {
+  on(event: "data", cb: (chunk: Uint8Array) => void): ZipStream;
+  on(event: "error", cb: (err: Error) => void): ZipStream;
+  on(event: "end", cb: () => void): ZipStream;
+  resume(): ZipStream;
+  pause(): ZipStream;
+};
+
+/**
+ * One entry, unpacked while COUNTING the bytes that really come out, and stopped past `max`: a
+ * zip's header can lie about an entry's size, the inflated stream cannot. `data` is null when it is
+ * too big or unreadable; `size` is what came out either way.
+ */
+function readCapped(
+  entry: ZipEntry,
+  max: number
+): Promise<{ data: Uint8Array | null; size: number }> {
+  return new Promise((resolve) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let settled = false;
+    const settle = (data: Uint8Array | null) => {
+      if (settled) return;
+      settled = true;
+      resolve({ data, size });
+    };
+    const stream = entry.internalStream("uint8array");
+    stream
+      .on("data", (chunk) => {
+        if (settled) return;
+        size += chunk.length;
+        if (size > max) {
+          stream.pause();
+          settle(null);
+          return;
+        }
+        chunks.push(chunk);
+      })
+      .on("error", () => settle(null))
+      .on("end", () => {
+        const out = new Uint8Array(size);
+        let at = 0;
+        for (const c of chunks) {
+          out.set(c, at);
+          at += c.length;
+        }
+        settle(out);
+      });
+    stream.resume();
+  });
+}
+
+/**
+ * The text files inside a zip, each under its own path (`## engine/engine.py`), in path order and
+ * cut like a spreadsheet's tabs: every file is there, the longest give way. What would be refused
+ * as a Drive file of its own stays out, and so do chats. An archive that is empty, damaged or
+ * locked with a password yields "" and lands with the other duds.
+ *
+ * A small zip that inflates to gigabytes (a zip bomb) costs at most the limits above: every byte
+ * that really comes out counts, also of an entry that is then left out.
+ */
+export async function zipText(
+  bytes: Uint8Array,
+  isOutOfTime: () => boolean = () => false
+): Promise<string> {
+  // `jszip` already ships with `mammoth` (the .docx reader above); it is named in package.json so
+  // this does not depend on mammoth keeping it.
+  const { default: JSZip } = await import("jszip");
+  const zip = await JSZip.loadAsync(bytes).catch(() => null);
+  const files = Object.values(zip?.files ?? {})
+    .filter((f) => !f.dir && ZIP_TEXT_NAME.test(f.name) && !ZIP_SKIP_NAME.test(f.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  // By their text: a package often holds a file twice (what it should make, what it made).
+  const parts = new Map<string, string>();
+  let missing = Math.max(0, files.length - ZIP_MAX_FILES);
+  let unpacked = 0;
+  for (const f of files.slice(0, ZIP_MAX_FILES)) {
+    // Thrown, not cut short: half a package must not be filed as the whole. The next run reads it.
+    if (isOutOfTime()) throw new Error("time-budget");
+    const entry = f as unknown as ZipEntry;
+    const max = Math.min(ZIP_MAX_FILE_BYTES, ZIP_MAX_TOTAL_BYTES - unpacked);
+    // A header that admits it is too big is believed, so an honest big file costs nothing.
+    const { data, size } =
+      (entry._data.uncompressedSize ?? 0) > max
+        ? { data: null, size: 0 }
+        : await readCapped(entry, max);
+    unpacked += size;
+    if (!data) {
+      missing += 1;
+      continue;
+    }
+    const text = textOf(data);
+    const name = f.name.split(/[\\/]/).pop() ?? "";
+    if (
+      !text ||
+      parts.has(text) ||
+      isJobApplication(name) ||
+      isLegalInstrument(name) ||
+      refusalOf(name, text) ||
+      looksLikeWhatsAppExport(text)
+    )
+      continue;
+    parts.set(text, `## ${f.name}\n${withoutSecrets(text, f.name)}`);
+  }
+  if (parts.size === 0) return "";
+  const read = fitTabs(
+    [...parts.values()],
+    SHEET_TEXT_LIMIT,
+    "[truncated: this file is longer than the brain indexes; open the zip for the rest]"
+  );
+  return missing === 0
+    ? read
+    : `${read}\n\n[left out of this zip: ${missing}, too big, damaged or past the first ${ZIP_MAX_FILES} files]`;
+}
+
+/** Why a file that was read gave no rows, in the words the run's summary counts them by. */
+type NoRows =
+  "empty" | "refusedAsPeopleList" | "refusedAsLegalMatter" | "refusedAsRecruiting" | "unusable";
+
+/**
+ * Files that were read and gave no rows, with the edit they were read at: not downloaded again
+ * until someone edits them. On 2026-12-24 the 96 empty and refused files took 115 of a run's 120
+ * seconds, every hour, and no run had reached the end of its queue since 1 December.
+ *
+ * ponytail: kept in the process, so a deploy reads them once more (about two runs). Store it if
+ * that ever shows up as `stopped=time-budget` run after run. Exported for tests.
+ */
+export const gaveNothing = new Map<string, { edited: string; why: NoRows }>();
 
 /**
  * How many distinct email addresses make a document a LIST OF PEOPLE rather than a
@@ -894,7 +1129,8 @@ async function docText(token: string, fileId: string, mimeType?: string): Promis
  */
 export const MAX_ADDRESSES_PER_DOC = 20;
 
-const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+// Bounded (an address is at most 64@255), or one long line without an @ takes minutes.
+const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}/g;
 
 /**
  * Is this file a personal-data export?
@@ -1083,7 +1319,17 @@ export function markedParts(
   );
 }
 
-export function docToRows(file: DriveFile, text: string, stampedAt: string): BrainRow[] {
+/** Why a document must stay out, judged on its name and text; null when it may go in. */
+function refusalOf(name: string, text: string): NoRows | null {
+  if (isPersonalDataExport(text)) return "refusedAsPeopleList";
+  if (isPrivateLegalMatter(text, name)) return "refusedAsLegalMatter";
+  // A candidate interview, recognised by Gemini's own summary. Meeting notes only: the
+  // phrases are a hiring call's self-description, not a topic any document may mention.
+  if (MEETING_NOTE_NAME.test(name) && isRecruitingConversation(text)) return "refusedAsRecruiting";
+  return null;
+}
+
+export function docToRows(file: DriveFile, raw: string, stampedAt: string): BrainRow[] {
   const name = (file.name ?? "").trim();
   if (!file.id || !name) return [];
 
@@ -1092,28 +1338,13 @@ export function docToRows(file: DriveFile, text: string, stampedAt: string): Bra
    * the walk's written-id set, so `sweepMissing` removes whatever was indexed before this
    * guard existed — the corpus repairs itself rather than needing a one-off delete.
    */
-  if (isPersonalDataExport(text)) {
-    logger.warn(
-      { file: name },
-      "brain-ingest drive: refusing a file that is a list of people, not a document"
-    );
+  const refused = refusalOf(name, raw);
+  if (refused) {
+    logger.warn({ file: name, refused }, "brain-ingest drive: refusing a file");
     return [];
   }
-
-  if (isPrivateLegalMatter(text, name)) {
-    logger.warn(
-      { file: name },
-      "brain-ingest drive: refusing a filing in a private legal proceeding"
-    );
-    return [];
-  }
-
-  // A candidate interview, recognised by Gemini's own summary. Meeting notes only: the
-  // phrases are a hiring call's self-description, not a topic any document may mention.
-  if (MEETING_NOTE_NAME.test(name) && isRecruitingConversation(text)) {
-    logger.warn({ file: name }, "brain-ingest drive: refusing notes from a candidate interview");
-    return [];
-  }
+  // Judged whole, stored without its secrets.
+  const text = CODE_MIMES.has(file.mimeType ?? "") ? withoutSecrets(raw, file.id) : raw;
   const edited = file.modifiedTime ?? file.createdTime ?? null;
   const at = momentOf(edited);
   const owner = file.owners?.[0]?.emailAddress ?? null;
@@ -1126,7 +1357,7 @@ export function docToRows(file: DriveFile, text: string, stampedAt: string): Bra
    * work, because no chunk knows which day it covers. Cut it per day instead, the
    * same shape the Slack ingester produces.
    */
-  if (looksLikeWhatsAppExport(text)) {
+  if (looksLikeWhatsAppExport(raw)) {
     return whatsappRows(file.id, name, file.webViewLink ?? null, text, stampedAt);
   }
 
@@ -1487,6 +1718,22 @@ export function isVendorBilling(name?: string, mimeType?: string): boolean {
 export { isJobApplication };
 
 /**
+ * A zip or code file we don't take. Only our own accounts' go in: Drive also lists what people
+ * outside the company share with a colleague, another company's code among it (24 Dec 2026). It
+ * must not be too big either: 20 MB for a zip, 2 MB for code, as inside one. And no zip that calls
+ * itself an old version: a handover folder keeps those beside the final one, and an answer from a
+ * replaced engine is a wrong answer.
+ */
+function isUnwantedPackage(f: DriveFile): boolean {
+  const zip = ZIP_MIMES.has(f.mimeType ?? "");
+  if (!zip && !CODE_MIMES.has(f.mimeType ?? "")) return false;
+  if (!isStaffEmail(f.owners?.[0]?.emailAddress)) return true;
+  // Without a size this is NaN, which is not "at most" either.
+  if (!(Number(f.size) <= (zip ? ZIP_MAX_BYTES : ZIP_MAX_FILE_BYTES))) return true;
+  return zip && /\bold version\b/i.test(f.name ?? "");
+}
+
+/**
  * Files the walk indexes nothing from, judged on what the listing says about them.
  * Shared with `ingestFreshMeetingNotes`, so a note it writes is one the walk keeps.
  */
@@ -1497,7 +1744,8 @@ function excludedByListing(f: DriveFile, teamExport: ReadonlySet<string>): boole
     isTeamExportFile(f) ||
     isVendorBilling(f.name, f.mimeType) ||
     isJobApplication(f.name) ||
-    isLegalInstrument(f.name)
+    isLegalInstrument(f.name) ||
+    isUnwantedPackage(f)
   );
 }
 
@@ -1596,14 +1844,15 @@ export async function ingestDrive(
   const toFetch: DriveFile[] = [];
   /** Documents this run could not export. Tolerated up to a limit; see above. */
   const exportFailures: string[] = [];
-  /** Files that yielded no text at all, and files refused as a list of people. Counted
-   *  so `docs=` minus the chunks it produced is an arithmetic identity, not a mystery. */
-  let emptyDocs = 0;
-  let refusedDocs = 0;
-  let legalMatterDocs = 0;
-  let recruitingDocs = 0;
-  /** Produced no rows for a reason that is NOT the people-list refusal (no id, no name). */
-  let unusableDocs = 0;
+  /** Files that gave no rows, by reason, this run or an earlier one. Counted so `docs=`
+   *  minus the chunks it produced is an arithmetic identity, not a mystery. */
+  const noRows: Record<NoRows, number> = {
+    empty: 0,
+    refusedAsPeopleList: 0,
+    refusedAsLegalMatter: 0,
+    refusedAsRecruiting: 0,
+    unusable: 0,
+  };
   let complete = listed.complete;
   let stopped: string | undefined = listed.stopped;
   const stop = (why: string) => {
@@ -1630,12 +1879,17 @@ export async function ingestDrive(
       ? Array.from({ length: seen.parts - 1 }, (_, i) => `${sourceId}#${i + 2}`)
       : null;
     const whole = !expected || expected.every((id) => current.includes(id));
+    const nothing = gaveNothing.get(sourceId);
     if (edited && seen && seen.edited === edited && seen.v === DRIVE_BUILDER_VERSION && whole) {
       // Current version and edit only: an orphan part from a longer previous version, or
       // one a failed run left on an older edit, must look absent to the sweep, not be
       // confirmed by it.
       // Only the parts part 1 names: a surplus one is an orphan the sweep should clear.
       touch.push(sourceId, ...(expected ?? current));
+    } else if (!seen && edited && nothing?.edited === edited) {
+      // Only when nothing of it is stored: a stored document is read again until the sweep has
+      // taken its rows, so one bad read cannot lose it.
+      noRows[nothing.why] += 1;
     } else {
       toFetch.push(file);
     }
@@ -1649,10 +1903,6 @@ export async function ingestDrive(
    * rebuild. New and edited files carry recent timestamps, so they now go out in the
    * next run; a version-only rebuild of an old file waits, which costs little because
    * its stored copy stays searchable until then.
-   *
-   * ponytail: a recent file that never yields rows (empty, refused) is re-fetched
-   * first every run. Bounded by how few of those there are; store a tombstone if that
-   * ever shows up as `stopped=time-budget` with nothing new written.
    */
   const recency = (f: DriveFile) => f.modifiedTime ?? f.createdTime ?? "";
   toFetch.sort((a, b) => recency(b).localeCompare(recency(a)));
@@ -1676,16 +1926,13 @@ export async function ingestDrive(
     try {
       // A colleague's meeting note is readable only as that colleague.
       const readToken = colleagues.tokens.get(file.id as string) ?? token;
-      const text = await docText(readToken, file.id as string, file.mimeType);
+      const text = await docText(readToken, file.id as string, file.mimeType, isOutOfTime);
       // A file that yields no text -- a scanned pdf with no text layer, an empty
       // doc -- would otherwise be indexed as a chunk whose only content is its own
       // title, which then matches questions it cannot answer. Skipping lets the
       // sweep remove it if it was indexed before.
-      if (!text.trim()) {
-        emptyDocs += 1;
-        continue;
-      }
-      const produced = docToRows(file, text, stampedAt);
+      const empty = !text.trim();
+      const produced = empty ? [] : docToRows(file, text, stampedAt);
       // `docToRows` returns NOTHING for a file it refuses as a list of people. That
       // refusal is deliberate and silent, which is the problem: `docs=745` against 727
       // indexed documents could not be reconciled from outside, so a NEW gap would look
@@ -1695,11 +1942,9 @@ export async function ingestDrive(
       // thing and must not be counted under the same word -- one label for two states
       // is the exact complaint these counters exist to answer.
       if (produced.length === 0) {
-        if (isPersonalDataExport(text)) refusedDocs += 1;
-        else if (isPrivateLegalMatter(text, file.name)) legalMatterDocs += 1;
-        else if (MEETING_NOTE_NAME.test(String(file.name ?? "")) && isRecruitingConversation(text))
-          recruitingDocs += 1;
-        else unusableDocs += 1;
+        const why = empty ? "empty" : (refusalOf(file.name ?? "", text) ?? "unusable");
+        noRows[why] += 1;
+        gaveNothing.set(`doc:${file.id}`, { edited: recency(file), why });
       }
       rows.push(...produced);
     } catch (err) {
@@ -1831,11 +2076,9 @@ export async function ingestDrive(
       // reporting hundreds of documents would be read as a fault.
       ` colleagueDocs=${colleagues.items.length}/${colleagues.asked}asked` +
       (colleagues.refused > 0 ? ` colleaguesRefused=${colleagues.refused}` : "") +
-      (emptyDocs > 0 ? ` empty=${emptyDocs}` : "") +
-      (refusedDocs > 0 ? ` refusedAsPeopleList=${refusedDocs}` : "") +
-      (legalMatterDocs > 0 ? ` refusedAsLegalMatter=${legalMatterDocs}` : "") +
-      (recruitingDocs > 0 ? ` refusedAsRecruiting=${recruitingDocs}` : "") +
-      (unusableDocs > 0 ? ` unusable=${unusableDocs}` : "") +
+      Object.entries(noRows)
+        .map(([why, n]) => (n > 0 ? ` ${why}=${n}` : ""))
+        .join("") +
       (exportFailures.length > 0
         ? ` exportFailed=${exportFailures.length}:${exportFailures.slice(0, 3).join(",")}`
         : ""),

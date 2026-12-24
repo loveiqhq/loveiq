@@ -1,3 +1,4 @@
+import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -247,19 +248,22 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
         ? { ok: true, status: 200, json: async () => target, text: async () => "" }
         : { ok: false, status: 404, text: async () => '{"error":"File not found"}' };
     }
-    // alt=media download: bytes for a pdf, text for everything else
+    // alt=media download: the text when a test sets one, else the bytes
     return {
       ok: true,
       status: 200,
       json: async () => ({}),
-      text: async () => "",
-      arrayBuffer: async () => pdfBytes.slice().buffer,
+      text: async () => downloadBody,
+      arrayBuffer: async () =>
+        (downloadBody ? new TextEncoder().encode(downloadBody) : pdfBytes.slice()).buffer,
     };
   }),
 }));
 
 // unpdf is stubbed rather than fed a real pdf: this test is about what the
 // ingester DOES with extracted text, not about whether pdfjs can parse.
+/** What the alt=media download hands back as text. */
+let downloadBody = "";
 /** Raw bytes the alt=media download hands back. A zero-length one is a real Drive file. */
 let pdfBytes: Uint8Array = new Uint8Array([37, 80, 68, 70]);
 let pdfText = "";
@@ -280,6 +284,7 @@ vi.mock("unpdf", () => ({
 import {
   docToRows,
   fitTabs,
+  gaveNothing,
   ingestDrive,
   isAuthoredMarketingCopy,
   isIllustrativeFigures,
@@ -306,6 +311,9 @@ const FILE = {
   webViewLink: "https://docs.google.com/document/d/1AbCdEf/edit",
   owners: [{ emailAddress: "ec@loveiq.org" }],
 };
+
+// Kept between runs on purpose, so between tests too.
+beforeEach(() => gaveNothing.clear());
 
 describe("docToRows", () => {
   /**
@@ -679,6 +687,33 @@ describe("ingestDrive", () => {
     const res = await ingestDrive(STAMP);
     expect(res.detail).toMatch(/unusable=1/);
     expect(res.detail).not.toMatch(/refusedAsPeopleList=/);
+  });
+
+  /**
+   * A FILE THAT GAVE NOTHING IS NOT DOWNLOADED AGAIN UNTIL IT IS EDITED. On 2026-12-24 the
+   * empty and refused files on the Drive, 96 of them, took 115 of a run's 120 seconds, and no
+   * run had reached the end of its queue since 1 December.
+   */
+  it("does not download a file that gave nothing again until it is edited, and still counts it", async () => {
+    const exports = () => httpCalls.filter((u) => u.includes("/export?")).length;
+    exportBody = Array.from({ length: 25 }, (_, i) => `person${i}@example.com`).join("\n");
+    await ingestDrive(STAMP);
+    expect(exports()).toBe(1);
+    const again = await ingestDrive(STAMP);
+    expect(exports()).toBe(1);
+    expect(again.detail).toMatch(/refusedAsPeopleList=1/);
+    files = [{ ...FILE, modifiedTime: "2026-08-27T09:00:00.000Z" }];
+    await ingestDrive(STAMP);
+    expect(exports()).toBe(2);
+  });
+
+  it("reads a stored document that came back empty again, so one bad read cannot lose it", async () => {
+    const v = (docToRows(FILE, "x", STAMP)[0].meta as { v: number }).v;
+    existing = [{ source_id: "doc:1AbCdEf", meta: { edited: "2026-08-01T00:00:00.000Z", v } }];
+    exportBody = "   ";
+    await ingestDrive(STAMP);
+    await ingestDrive(STAMP);
+    expect(httpCalls.filter((u) => u.includes("/export?"))).toHaveLength(2);
   });
 
   it("says nothing when there is nothing to say, so the summary stays readable", async () => {
@@ -1292,6 +1327,134 @@ describe("spreadsheets — every tab, not just the first", () => {
   });
 });
 
+/**
+ * ZIPS AND CODE FILES, OUR OWN ONLY. The walk also lists what people outside the company share
+ * with a colleague: on 2026-12-24 one of the six zips it could see was another company's code.
+ */
+describe("zips and code files go in on stricter terms than documents", () => {
+  const ZIP = { ...FILE, name: "Engine · Final.zip", mimeType: "application/zip", size: "204800" };
+  const outside = [{ emailAddress: "someone@example.com" }];
+
+  beforeEach(() => {
+    dbCalls.length = 0;
+    httpCalls.length = 0;
+    existing = [];
+    targets = {};
+    listOk = true;
+    alwaysMorePages = false;
+  });
+  afterEach(() => {
+    colleagueMailboxes.value = [];
+    downloadBody = "";
+  });
+
+  it("downloads ours, and nothing from outside, too big, or called an old version", async () => {
+    files = [
+      { ...ZIP, id: "our-zip" },
+      { ...ZIP, id: "our-code", name: "gen.py", mimeType: "text/x-python" },
+      { ...ZIP, id: "their-zip", owners: outside },
+      { ...ZIP, id: "their-code", name: "run.js", mimeType: "text/javascript", owners: outside },
+      { ...ZIP, id: "nobodys-zip", owners: undefined },
+      { ...ZIP, id: "huge-zip", size: String(21 * 1024 * 1024) },
+      { ...ZIP, id: "bundle", name: "app.js", mimeType: "text/javascript", size: "3000000" },
+      { ...ZIP, id: "zip-without-a-size", size: undefined },
+      { ...ZIP, id: "old-zip", name: "Engine · old version, replaced 14 Dec.zip" },
+      // The control: a document shared with us still goes in.
+      { ...FILE, id: "their-notes", mimeType: "text/markdown", owners: outside },
+    ];
+    await ingestDrive(STAMP);
+    const downloaded = httpCalls.flatMap((u) => /files\/([^/?]+)\?alt=media/.exec(u)?.[1] ?? []);
+    expect(downloaded).toEqual(["our-zip", "our-code", "their-notes"]);
+  });
+
+  it("leaves a zip to the next run when time runs out inside it", async () => {
+    const zip = new JSZip();
+    zip.file("engine.py", "print('report')");
+    pdfBytes = await zip.generateAsync({ type: "uint8array" });
+    files = [{ ...ZIP, id: "late-zip" }];
+    const written = () => dbCalls.filter((c) => c.method === "POST").map((c) => c.body);
+    const late = await ingestDrive(STAMP, () => httpCalls.some((u) => u.includes("late-zip?alt")));
+    expect(late.detail).toContain("exportFailed=1:late-zip(time-budget)");
+    expect(written().join()).not.toContain("engine.py");
+    await ingestDrive(STAMP);
+    expect(written().join()).toContain("engine.py");
+  });
+
+  it("leaves out a password typed into a code file", async () => {
+    files = [{ ...ZIP, id: "our-code", name: "run.js", mimeType: "text/javascript" }];
+    downloadBody = `const password = "never-index-this";\n${"step();\n".repeat(50)}\nstart();`;
+    await ingestDrive(STAMP);
+    const written = dbCalls.filter((c) => c.method === "POST").map((c) => c.body);
+    expect(written.join()).toContain("start();");
+    expect(written.join()).not.toContain("never-index-this");
+    // The control: a document that only talks about one is stored as written.
+    const [doc] = docToRows(FILE, "How to reset your password.", STAMP);
+    expect(doc!.body).toContain("How to reset your password.");
+  });
+
+  // As Windows Notepad saves "Unicode", and letters stored as two characters.
+  const utf16 = (text: string) => Buffer.from(`\ufeff${text}: never-index-this`, "utf16le");
+  it.each([
+    ["Passwörter in UTF-16", utf16("Passwörter")],
+    ["šifra in UTF-16", utf16("šifra")],
+    ["Passwörter in UTF-16, high byte first", utf16("Passwörter").swap16()],
+    ["šifra in UTF-16, high byte first", utf16("šifra").swap16()],
+    ["password in UTF-16 without its mark", utf16("password").subarray(2)],
+    ["Passwörter with a two-character ö", Buffer.from("Passwo\u0308rter: never-index-this")],
+    ["Kennwörter with a two-character ö", Buffer.from("Kennwo\u0308rter: never-index-this")],
+    ["šifra with a two-character š", Buffer.from("s\u030cifra: never-index-this")],
+  ])("knows %s as a secret's name, in a file of its own and in a zip", async (_what, bytes) => {
+    const zip = new JSZip();
+    zip.file("notes.py", bytes);
+    for (const [mimeType, body] of [
+      ["text/x-python", bytes],
+      ["application/zip", await zip.generateAsync({ type: "uint8array" })],
+    ] as const) {
+      dbCalls.length = 0;
+      files = [{ ...ZIP, id: "wide", mimeType }];
+      pdfBytes = new Uint8Array(body);
+      await ingestDrive(STAMP);
+      const written = dbCalls.filter((c) => c.method === "POST").map((c) => c.body);
+      expect(written.join()).toContain("[left out: names a secret]");
+      expect(written.join()).not.toContain("never-index-this");
+    }
+  });
+
+  it("judges a code file on its whole text, not on what is left once the secrets are out", async () => {
+    const people = Array.from({ length: 25 }, (_, i) => `person${i}@example.com`).join("\n");
+    files = [{ ...ZIP, id: "our-code", name: "run.js", mimeType: "text/javascript" }];
+    downloadBody = `const token = "never-index-this"; /*\n${people} */\n\nstart();`;
+    const res = await ingestDrive(STAMP);
+    expect(res.detail).toMatch(/refusedAsPeopleList=1/);
+    expect(
+      dbCalls
+        .filter((c) => c.method === "POST")
+        .map((c) => c.body)
+        .join()
+    ).not.toContain("start();");
+  });
+
+  it("asks Drive for the size on every way in: the listing, a colleague's Drive, a shortcut", async () => {
+    colleagueMailboxes.value = ["mb@loveiq.org"];
+    files = [
+      {
+        ...FILE,
+        id: "shortcut",
+        mimeType: "application/vnd.google-apps.shortcut",
+        shortcutDetails: { targetId: "target-zip", targetMimeType: "application/zip" },
+      },
+    ];
+    targets = { "target-zip": { ...ZIP, id: "target-zip" } };
+    await ingestDrive(STAMP);
+    const asked = httpCalls.filter(
+      (u) => isWalkListing(u) || u.includes("/files/target-zip?fields=")
+    );
+    expect(asked).toHaveLength(3);
+    for (const url of asked) expect(decodeURIComponent(url)).toMatch(/\bsize\b/);
+    expect(httpCalls.some((u) => u.includes("/files/target-zip?alt=media"))).toBe(true);
+  });
+});
+
 describe("PDFs — the 213 files that used to be invisible", () => {
   const PDF = {
     id: "pdf1",
@@ -1441,6 +1604,17 @@ describe("a WhatsApp export in Drive is a conversation, not a document", () => {
     expect(rows).toHaveLength(2);
     expect(rows.map((r) => r.period_end)).toEqual(["2026-08-06", "2026-08-07"]);
     expect(rows[0]!.title).toContain("WhatsApp: LoveIQ Team");
+  });
+
+  it("knows a chat saved as a code file by its whole text, and leaves the secrets out", () => {
+    const secret = `the password is never-index-this${", and so on".repeat(30)}`;
+    const rows = docToRows(
+      { ...FILE, name: "chat.js", mimeType: "text/javascript" },
+      `${EXPORT}\n[07/08/2026, 11:03:00] Eman: ${secret}\n\n[08/08/2026, 10:00:00] Eman: Lunch?`,
+      STAMP
+    );
+    expect(rows.map((r) => r.period_end)).toEqual(["2026-08-08"]);
+    expect(JSON.stringify(rows)).not.toContain("never-index-this");
   });
 
   it("leaves an ordinary text file on the normal path", () => {

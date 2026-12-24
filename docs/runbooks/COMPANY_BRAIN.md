@@ -325,6 +325,9 @@ the rule at once and no ingester has to remember it:
 - **Payment cards** — a card number with its security code nearby: the number is masked, the rest
   of the page stays. Long texts are masked before they are cut into parts.
 
+Zero bytes come out before any of the three looks. A UTF-16 file has one between every two letters,
+so a key in one would pass every check, and it is stored without them.
+
 Beyond the write path, some material is kept out **by decision, in every path it can
 arrive by**, because excluding a document from one ingester while another indexes the
 same thing is the failure this corpus has hit more than once:
@@ -1032,6 +1035,16 @@ Enabled 2026-08-28. The **LoveIQ Brain** app holds
 `app_mentions:read, chat:write, im:write, im:history, im:read, channels:history,
 channels:read, channels:join, users:read` and is a member of all 9 public channels.
 
+Public channels made after that were never joined, and nothing said so: on 2026-12-17
+`#new-assessments` had never been read. Since then each run's "conversations discovered" log
+line names every public channel the bot is not in (`publicButNotIn`), leaving out channels
+shared with other workspaces and the denylist (`NEVER_INDEX` in `ingest/slack.ts`), which
+holds `#hr` and `#recruiting` because both name candidates. It never joins by itself:
+membership stays the boundary, and joining would undo a deliberate removal. To have one read,
+`/invite @LoveIQ Brain` in it. A **private** channel cannot even be listed until someone
+invites the bot (the private handover channel for new assessments was invited on 2026-12-17,
+after it was missed the same way).
+
 Reads use `SLACK_BRAIN_BOT_TOKEN` first and fall back to `SLACK_BOT_TOKEN`,
 deliberately: adding read scopes to the main bot would force a reinstall of the app
 that posts the live journey messages, which `CLAUDE.md` says not to risk.
@@ -1732,6 +1745,39 @@ Text comes out three ways, and asking the wrong one is a 403 that reads like a
 permission error: Google-native files must be **exported** (Docs to text, Sheets to
 CSV), plain-text formats **download** with `alt=media`, and `.docx` downloads then
 goes through `mammoth`, which was already a dependency.
+
+Code files (`.py`, `.js`) download as plain text too, and a `.zip` is read for the text files
+inside it (code, JSON, Markdown, HTML, YAML), each under its own path. Handover packages arrive
+zipped: the Libido Blueprint's "Engine · Final" (the reference engine, its test profiles and
+every expected report) sat unread in the shared final folder while the four documents next to
+it were indexed (2026-12-17). Zips and code go in on stricter terms than documents:
+
+- **Ours only.** The owner must be one of our own accounts. Drive also lists what people
+  outside the company share with a colleague, their code included.
+- **Final only, and not too big.** A zip whose name says "old version" stays out: an answer
+  from a replaced engine is a wrong answer. A zip may be 20 MB and a code file 2 MB, by the size
+  in Drive's listing, so a bigger one is never downloaded.
+- **Nothing a document would be refused for.** Contracts, CVs, lists of people, private legal
+  papers and chats inside a zip stay out. So do CSVs (the team's data export is one per table),
+  SQL dumps, hidden files, macOS metadata and anything named like a secret. Every file is judged on
+  its whole text, before its secrets come out.
+- **No keys.** A file that holds one is replaced by a note and named in the log, so somebody can
+  rotate it. Around a secret's name (password, token, API key and the like, in English, German and
+  Bosnian) or a login in a web address, whole paragraphs are left out, from 100 characters before
+  the name to 300 after, harmless code included: where a value starts and ends can't be told for
+  every language. A secret with no name near it can't be found.
+- **Bounded.** At most 400 files, 2 MB each and 8 MB together. Every byte that unpacks counts, kept
+  or not, so a zip bomb is cut off whatever its header claims. A run that is out of time leaves
+  the zip to the next one. A repeated file is read once. Past 800,000 characters the longest files
+  are cut first, and the text says what is missing.
+
+An empty, damaged or password-locked zip counts under `empty=`.
+
+**A file that gives nothing is not downloaded again until somebody edits it** (2026-12-24).
+Before that, 96 empty and refused files took 115 of each run's 120 seconds, and no run had
+reached the end of its queue since 1 December. The list is kept in the process
+(`gaveNothing`), so the first runs after a deploy read them once more and may still say
+`stopped=time-budget`; run after run, that line means something new.
 
 ~~**PDFs are the known gap.**~~ Fixed 2026-08-30. Drive still refuses to export
 them ("Export only supports Docs Editors files", HTTP 403), so the bytes are
