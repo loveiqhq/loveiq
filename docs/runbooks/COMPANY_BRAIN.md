@@ -306,7 +306,7 @@ nothing on the questions these sources exist for.
 
 ### What can never enter the corpus
 
-Two classes are refused or masked at the **shared write path**, so every source gains
+Three classes are refused or masked at the **shared write path**, so every source gains
 the rule at once and no ingester has to remember it:
 
 - **Static credentials** — API keys, tokens and private keys matched by
@@ -321,6 +321,9 @@ the rule at once and no ingester has to remember it:
   This is not theoretical: the Gmail cron runs hourly and an admin magic link is valid
   for one hour, so before 2026-09-09 a link mailed at :05 was searchable at :11 with
   most of its life left. 41 already-indexed chunks were redacted in place.
+
+- **Payment cards** — a card number written with its security code: both are masked, the rest of
+  the page stays.
 
 Beyond the write path, some material is kept out **by decision, in every path it can
 arrive by**, because excluding a document from one ingester while another indexes the
