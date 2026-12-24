@@ -112,7 +112,7 @@ const Reason: FC<ScreenProps> = ({ payload, screen, reasonIndex = 0, go }) => {
               text={t.NUDGE ?? ""}
               className="text-[14px] font-semibold leading-[1.55] text-[#161021]"
             />
-            <Md as="p" text={t.HR ?? ""} className={TEXT} />
+            {t.HR && <Md as="p" text={t.HR} className={TEXT} />}
             <Product payload={payload} screen={screen} go={go} page={page} />
           </div>
         </Step>

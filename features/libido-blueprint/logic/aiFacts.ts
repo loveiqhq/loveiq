@@ -15,7 +15,6 @@
 import { ITEM } from "./items";
 import {
   forSingles,
-  REASON_NAMES,
   TURN_OFF,
   type EngineProfile,
   type LibidoReport,
@@ -168,7 +167,7 @@ function rowText(texts: ReportTexts, g: Gender, id: string): string | null {
 /** The facts for every reason page of one report, in page order. */
 export function aiFacts(
   P: EngineProfile,
-  report: Pick<LibidoReport, "shown" | "results">,
+  report: Pick<LibidoReport, "shown" | "results" | "reason_pages">,
   texts: ReportTexts
 ): ReasonFacts[] {
   const g = P.gender;
@@ -732,7 +731,7 @@ export function aiFacts(
       .filter(Boolean)
       .join(" ");
     const card = [
-      `Reason: ${REASON_NAMES[code]}`,
+      `Reason: ${report.reason_pages.find((p) => p.code === code)!.name}`,
       `Person: ${g === "W" ? "a woman" : g === "M" ? "a man" : "a person"}`,
       `Mostly about: ${about ?? ""}`,
       ...(code === "D16" ? [] : [`Trigger: ${trigger}`]),
