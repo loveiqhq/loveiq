@@ -248,13 +248,14 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
         ? { ok: true, status: 200, json: async () => target, text: async () => "" }
         : { ok: false, status: 404, text: async () => '{"error":"File not found"}' };
     }
-    // alt=media download: bytes for a pdf, text for everything else
+    // alt=media download: the text when a test sets one, else the bytes
     return {
       ok: true,
       status: 200,
       json: async () => ({}),
       text: async () => downloadBody,
-      arrayBuffer: async () => pdfBytes.slice().buffer,
+      arrayBuffer: async () =>
+        (downloadBody ? new TextEncoder().encode(downloadBody) : pdfBytes.slice()).buffer,
     };
   }),
 }));
@@ -1389,6 +1390,34 @@ describe("zips and code files go in on stricter terms than documents", () => {
     // The control: a document that only talks about one is stored as written.
     const [doc] = docToRows(FILE, "How to reset your password.", STAMP);
     expect(doc!.body).toContain("How to reset your password.");
+  });
+
+  // As Windows Notepad saves "Unicode", and letters stored as two characters.
+  const utf16 = (text: string) => Buffer.from(`\ufeff${text}: never-index-this`, "utf16le");
+  it.each([
+    ["Passwörter in UTF-16", utf16("Passwörter")],
+    ["šifra in UTF-16", utf16("šifra")],
+    ["Passwörter in UTF-16, high byte first", utf16("Passwörter").swap16()],
+    ["šifra in UTF-16, high byte first", utf16("šifra").swap16()],
+    ["password in UTF-16 without its mark", utf16("password").subarray(2)],
+    ["Passwörter with a two-character ö", Buffer.from("Passwo\u0308rter: never-index-this")],
+    ["Kennwörter with a two-character ö", Buffer.from("Kennwo\u0308rter: never-index-this")],
+    ["šifra with a two-character š", Buffer.from("s\u030cifra: never-index-this")],
+  ])("knows %s as a secret's name, in a file of its own and in a zip", async (_what, bytes) => {
+    const zip = new JSZip();
+    zip.file("notes.py", bytes);
+    for (const [mimeType, body] of [
+      ["text/x-python", bytes],
+      ["application/zip", await zip.generateAsync({ type: "uint8array" })],
+    ] as const) {
+      dbCalls.length = 0;
+      files = [{ ...ZIP, id: "wide", mimeType }];
+      pdfBytes = new Uint8Array(body);
+      await ingestDrive(STAMP);
+      const written = dbCalls.filter((c) => c.method === "POST").map((c) => c.body);
+      expect(written.join()).toContain("[left out: names a secret]");
+      expect(written.join()).not.toContain("never-index-this");
+    }
   });
 
   it("judges a code file on its whole text, not on what is left once the secrets are out", async () => {

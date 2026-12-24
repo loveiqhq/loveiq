@@ -186,11 +186,11 @@ describe("zipText: the text files inside a Drive zip", () => {
     const utf16 = (s: string) => new Uint8Array(Buffer.from(`\ufeff${s}`, "utf16le"));
     zip.file("a.py", utf16('password = "hunter2"'));
     zip.file("b.json", utf16(`{"stripe": "${"sk_live_" + "EXAMPLEONLY0123456789abcdef"}"}`));
-    zip.file("c.md", utf16("Run gen.py."));
+    zip.file("c.md", utf16("Die Größe steht in gen.py."));
     const text = await zipText(await zip.generateAsync({ type: "uint8array" }));
     expect(text).toContain("## a.py\n[left out: names a secret]");
     expect(text).toContain("## b.json\n[not indexed: this file holds a key");
-    expect(text).toContain("Run gen.py.");
+    expect(text).toContain("Die Größe steht in gen.py.");
   });
 
   // Minified code is one line, and nothing else in the jobs container runs while it is read. The

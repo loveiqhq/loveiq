@@ -711,6 +711,13 @@ const clean = (t: string): string =>
     .replace(/\r\n/g, "\n")
     .trim();
 
+/** A downloaded text file. Windows Notepad's "Unicode" is UTF-16, known by its first two bytes. */
+function textOf(bytes: Uint8Array): string {
+  const mark = `${bytes[0]},${bytes[1]}`;
+  const encoding = mark === "255,254" ? "utf-16le" : mark === "254,255" ? "utf-16be" : "utf-8";
+  return clean(new TextDecoder(encoding).decode(bytes));
+}
+
 const SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
 
 /**
@@ -917,16 +924,19 @@ async function docText(
 
   if (mimeType && ZIP_MIMES.has(mimeType))
     return zipText(new Uint8Array(await res.arrayBuffer()), isOutOfTime);
-  return clean(await res.text());
+  return textOf(new Uint8Array(await res.arrayBuffer()));
 }
 
 /**
  * A secret's name, in English, German or Bosnian, or a login inside a web address. The paragraphs
  * around one are left out, harmless code too: where a value starts and ends can't be told for every
  * language. Known limit: a secret with no name near it can't be found.
+ *
+ * \u0308 and \u030c are ö and š stored as two characters. Matched here and not by normalize(),
+ * which takes minutes on a file of nothing but such marks.
  */
 const NAMES_A_SECRET =
-  /passw(?:ord|[oö]rt|d)|passphrase|passcode|[_-]pass(?:\b|_)|pass["'`]?\s*[:=]|pwd(?:\b|_)|secret|token|authorization|bearer|credential|kennw[oö]rt|lozink|[sš]ifr[aeou]|(?:api|access|private|signing|encryption|auth|service)[ _-]?key|:\/\/[^\s/:@]*:(?:[^\s:@]*|[^\s/@]*)@/gi;
+  /passw(?:ord|[oö]\u0308?rt|d)|passphrase|passcode|[_-]pass(?:\b|_)|pass["'`]?\s*[:=]|pwd(?:\b|_)|secret|token|authorization|bearer|credential|kennw[oö]\u0308?rt|lozink|[sš]\u030c?ifr[aeou]|(?:api|access|private|signing|encryption|auth|service)[ _-]?key|:\/\/[^\s/:@]*:(?:[^\s:@]*|[^\s/@]*)@/gi;
 
 /**
  * Code as it may be indexed: without the paragraphs around a secret's name (from 100 characters
@@ -1049,7 +1059,6 @@ export async function zipText(
   const files = Object.values(zip?.files ?? {})
     .filter((f) => !f.dir && ZIP_TEXT_NAME.test(f.name) && !ZIP_SKIP_NAME.test(f.name))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const utf8 = new TextDecoder();
   // By their text: a package often holds a file twice (what it should make, what it made).
   const parts = new Map<string, string>();
   let missing = Math.max(0, files.length - ZIP_MAX_FILES);
@@ -1069,7 +1078,7 @@ export async function zipText(
       missing += 1;
       continue;
     }
-    const text = clean(utf8.decode(data));
+    const text = textOf(data);
     const name = f.name.split(/[\\/]/).pop() ?? "";
     if (
       !text ||
