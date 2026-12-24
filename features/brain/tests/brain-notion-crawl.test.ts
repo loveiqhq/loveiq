@@ -706,21 +706,21 @@ describe("rows of a job's table do not use up the listing cap", () => {
     return json({ results, has_more: more, next_cursor: more ? String(i + 1) : null });
   };
 
-  it("lists past 2,500 when the rest are a job's rows, completes, and says how many", async () => {
-    // 16 pages of KPI rows first (newest edits), then 14 of pages people write: 3,000.
-    pageSearch = listing(30, (i) => i < 16);
+  it("lists past 5,000 when the rest are a job's rows, completes, and says how many", async () => {
+    // 16 pages of KPI rows first (newest edits), then 44 of pages people write: 6,000.
+    pageSearch = listing(60, (i) => i < 16);
     const r = await ingestNotion(STAMP, () => false);
     expect(r.skipped).toBeUndefined();
     expect(r.detail).toMatch(/kpiRowsVisible=1600/);
     expect(r.detail).toMatch(/move "KPI report data"/);
   });
 
-  /** A part of a hundred still buys a request, or those pages would come off the 2,500. */
-  it("keeps all 2,500 for pages people write when a job's rows are fewer than 100", async () => {
-    // 50 KPI rows and 2,500 pages people write, over 26 responses.
+  /** A part of a hundred still buys a request, or those pages would come off the 5,000. */
+  it("keeps all 5,000 for pages people write when a job's rows are fewer than 100", async () => {
+    // 50 KPI rows and 5,000 pages people write, over 51 responses.
     pageSearch = (cursor?: string) => {
       const i = cursor ? Number(cursor) : 0;
-      const results = Array.from({ length: i === 25 ? 50 : 100 }, (_, k) =>
+      const results = Array.from({ length: i === 50 ? 50 : 100 }, (_, k) =>
         i === 0 && k < 50
           ? {
               id: `kpi-${k}`,
@@ -728,7 +728,7 @@ describe("rows of a job's table do not use up the listing cap", () => {
             }
           : { id: `p-${i}-${k}`, parent: { type: "workspace" }, properties: {} }
       );
-      const more = i < 25;
+      const more = i < 50;
       return json({ results, has_more: more, next_cursor: more ? String(i + 1) : null });
     };
     const r = await ingestNotion(STAMP, () => false);
@@ -736,21 +736,21 @@ describe("rows of a job's table do not use up the listing cap", () => {
     expect(r.detail).toMatch(/kpiRowsVisible=50 /);
   });
 
-  it("still stops at 2,500 pages people write, and blames nothing else", async () => {
-    pageSearch = listing(40, () => false);
+  it("still stops at 5,000 pages people write, and blames nothing else", async () => {
+    pageSearch = listing(80, () => false);
     const r = await ingestNotion(STAMP, () => false);
     expect(r.skipped).toBe("notion-crawl-incomplete");
     expect(r.detail).toBeUndefined();
     const searches = notionCalls.filter((u) => u.endsWith("/search")).length;
-    // One database search, 25 page searches.
-    expect(searches).toBe(26);
+    // One database search, 50 page searches.
+    expect(searches).toBe(51);
   });
 
   it("gives a job's rows at most twice the cap of extra room", async () => {
     pageSearch = listing(500, () => true);
     const r = await ingestNotion(STAMP, () => false);
     expect(r.skipped).toBe("notion-crawl-incomplete");
-    expect(r.detail).toMatch(/kpiRowsVisible=7500/);
-    expect(notionCalls.filter((u) => u.endsWith("/search")).length).toBe(1 + 75);
+    expect(r.detail).toMatch(/kpiRowsVisible=15000/);
+    expect(notionCalls.filter((u) => u.endsWith("/search")).length).toBe(1 + 150);
   });
 });
