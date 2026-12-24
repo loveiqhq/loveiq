@@ -894,7 +894,7 @@ export default function LibidoBlueprintSurvey({
               </button>
             )}
             <p className="text-[13px] text-ap-muted">
-              This test screens and describes. It’s not a diagnosis.
+              This test describes how your desire works. It’s not a diagnosis.
             </p>
           </section>
         )}
