@@ -18,6 +18,10 @@ name: Company Brain daily jobs
 # hours late and drops some: on 2026-09-28 the miner ran 8.5 hours late. The brief's
 # retries are no-ops once it delivered: claim_slack_alert re-grants an undelivered day
 # only once its claim is ten minutes old.
+#
+# A JOB CAN BE SKIPPED. Before each one, scripts/brain-budget.ts reads how much of the seat's
+# week is used, and the least important jobs wait first while it runs ahead (COMPANY_BRAIN.md,
+# "Whose seat"). The run is green and says so in its log, its summary and its cron_run row.
 
 run-name: ${{ inputs.job }}
 
@@ -137,6 +141,12 @@ jobs:
             echo "::error::Missing repository secrets:$missing"
             exit 1
           fi
+          # Is there room for this job in the seat's week (scripts/brain-budget.ts)? 3 means skip
+          # it. Anything else runs it, a check that broke included.
+          check=0
+          npx tsx scripts/brain-budget.ts "$JOB" || check=$?
+          [ "$check" = 3 ] && exit 0
+          [ "$check" = 0 ] || echo "::warning::The allowance check broke (exit $check), so the job runs without it."
           case "$JOB" in
             brain-brief) npx tsx scripts/brain-cron.ts brain-brief $DRY_RUN "$QUERY" ;;
             # The decision radar follows the miner, so tonight's new decisions are checked
