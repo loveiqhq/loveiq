@@ -104,7 +104,6 @@ export const READ_TOOLS = [
   "related_context",
   "user_totals",
   "what_shipped",
-  "design_changes",
   "break_even",
   "count_context",
   "browse_context",

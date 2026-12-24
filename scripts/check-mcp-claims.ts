@@ -186,8 +186,6 @@ const KNOWN_NON_SCHEMA = new Set([
   "send_email",
   "write_to_notion",
   "write_to_google_doc",
-  "show_design",
-  "design_changes",
   "show_page",
   "related_context",
   "exclude_sources",
@@ -199,15 +197,11 @@ const KNOWN_NON_SCHEMA = new Set([
   "query_embedding",
   "anchor_date",
   "anchor_grain",
-  "file_key",
-  "node_id",
-  "max_px",
   "thread_ts",
   "reply_broadcast",
   "doc_id",
   "page_id",
   "utm_tracker",
-  "figma_file_key",
 ]);
 
 async function main() {

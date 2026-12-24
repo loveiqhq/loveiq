@@ -1,9 +1,5 @@
 /**
- * What actually SHIPPED, as pixels — the counterpart to `show_design`.
- *
- * Figma is the intention; this is the outcome. They differ, routinely and on purpose:
- * Report_3.0 and Report_4.0 exist in the design file and not in the product, and a
- * design critique that cannot tell the two apart is worse than none.
+ * What actually SHIPPED, as pixels.
  *
  * WHY NOT THE VISUAL-REGRESSION BASELINES, which already exist and are refreshed by CI.
  * They are captured `fullPage: true`, and measured 2026-09-12 that makes them unusable
@@ -37,7 +33,7 @@ export interface PageShot {
 export const PAGE_SHOTS = manifest.shots as PageShot[];
 export const CAPTURED_AT = manifest.capturedAt as string;
 
-/** Base64 ceiling, matching the Figma path. A viewport shot is 90-950 KB encoded. */
+/** Base64 ceiling. A viewport shot is 90-950 KB encoded. */
 export const MAX_PAGE_B64 = 1_400_000;
 
 function ageInDays(): number {
@@ -121,7 +117,7 @@ export async function renderPageShot(name: string): Promise<ShowPageOutcome> {
           `covering the bottom ~170px; it was taking 19% of every shot and hiding the page ` +
           `underneath, which is the thing worth looking at.\n`
         : "") +
-      `THIS IS WHAT SHIPPED. show_design is what was designed, and they differ.`,
+      `THIS IS WHAT SHIPPED, not a design of it.`,
     data,
     mimeType: "image/png",
   };

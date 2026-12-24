@@ -103,14 +103,14 @@ describe("windowStats", () => {
 
   it("reads speed as percentiles, and names the slowest tools only once they have ten calls", () => {
     const rows = [
-      ...Array.from({ length: 10 }, (_, i) => row({ tool: "show_design", latency_ms: 10_000 + i })),
+      ...Array.from({ length: 10 }, (_, i) => row({ tool: "show_page", latency_ms: 10_000 + i })),
       ...Array.from({ length: 9 }, () => row({ tool: "rare_tool", latency_ms: 60_000 })),
       ...Array.from({ length: 81 }, () => row({ latency_ms: 500 })),
     ];
     const s = windowStats(rows, FLOOR);
     expect(s.p50).toBe(500);
     expect(s.p95).toBeGreaterThan(9_000);
-    expect(s.slowest.map(([t]) => t)).toEqual(["show_design", "fetch_document"]);
+    expect(s.slowest.map(([t]) => t)).toEqual(["show_page", "fetch_document"]);
   });
 });
 
@@ -455,7 +455,7 @@ describe("renderSelfReport", () => {
     const fast = Array.from({ length: 20 }, () => row({ latency_ms: 300 }));
     const before = windowStats(fast, FLOOR);
     const renders = Array.from({ length: 20 }, () =>
-      row({ tool: "show_design", latency_ms: 9_000 })
+      row({ tool: "show_page", latency_ms: 9_000 })
     );
     const mixed = renderSelfReport(
       report({ now: windowStats([...fast, ...renders], FLOOR), before }),
