@@ -1780,8 +1780,9 @@ it were indexed (2026-12-17). Zips and code go in on stricter terms than documen
   papers and chats inside a zip stay out. So do CSVs (the team's data export is one per table),
   SQL dumps, hidden files, macOS metadata and anything named like a secret.
 - **No keys.** A file that holds one is replaced by a note and named in the log, so somebody can
-  rotate it. A password typed into code, settings or notes is masked whole, and so is one inside a
-  connection string. A line that only says where it comes from (`${DB_PASSWORD}`) stays.
+  rotate it. A password typed into code, settings or notes is masked, and so is one inside a
+  connection string. A line that only says where it comes from (`${DB_PASSWORD}`) stays. So does a
+  password in prose ("the password is …"), a table or a command-line argument, as in any document.
 - **Bounded.** At most 400 files, 2 MB each and 8 MB together. Every byte that unpacks counts, kept
   or not, so a zip bomb is cut off whatever its header claims. A run that is out of time leaves
   the zip to the next one. A repeated file is read once. Past 800,000 characters the longest files

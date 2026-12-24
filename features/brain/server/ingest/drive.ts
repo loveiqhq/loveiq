@@ -917,30 +917,40 @@ async function docText(
   return mimeType && CODE_MIMES.has(mimeType) ? withoutSecrets(text, fileId) : text;
 }
 
-/** A secret's name and the sign after it: `DB_PASSWORD=`, `"token":`, `cfg["secret"] =`. */
-const NAMED_SECRET =
-  // eslint-disable-next-line security/detect-unsafe-regex -- linear: 0.4 s at most on 2 MB
-  /(?:pass(?:wor[dt]|wd|phrase)\w{0,20}|pwd|secret|token|authorization|(?:api|access|secret|private)[_-]?key)["'`*\]]*(?:[,\s]*["']?value["']?)?\s*[!:=]={0,2}/
+/** A secret's name: `DB_PASSWORD`, `"token"`, `cfg["secret"]`, or the one a `value` belongs to. */
+const SECRET_NAME =
+  // eslint-disable-next-line security/detect-unsafe-regex -- linear: 0.6 s at most on 2 MB
+  /(?:pass(?:wor[dt]|wd|phrase)\w{0,20}|pwd|secret|token|authorization|(?:api|access|secret|private)[_-]?key)["'`*\]]*(?:[,\s]*["']?value["']?)?/
     .source;
+const SIGN = /\s*[!:=]={0,2}/.source;
 /**
- * In settings, notes and comments it is all that follows, on this line or the next, and the whole
- * of a YAML block (`|`).
+ * In settings, notes and comments the secret is all that follows, on this line or the next, and the
+ * whole of a YAML block (`|`).
  */
 // eslint-disable-next-line security/detect-non-literal-regexp -- fixed parts only
 const SECRET_IN_NOTES = new RegExp(
-  `(${NAMED_SECRET}\\s*)([|>][-+]?(?:\\n[^\\S\\n]+.*)+|\\S.*)`,
+  `(${SECRET_NAME}${SIGN}\\s*)([|>][-+]?(?:\\n[^\\S\\n]+.*)+|\\S.*)`,
   "gi"
 );
-/** In code it is one of three: a string, to its closing quote on the same line… */
-const STRING = /"(?:\\.|""|[^"\\\n])*"|'(?:\\.|''|[^'\\\n])*'|`(?:\\.|[^`\\\n])*`/.source;
-/** …a long number, or a word alone at the end of its line… */
-const BARE = /\d{6,}|[^\s"'(){}[\]<>$,;]{6,200}$/.source;
-/** …or an expression with a string in it (a default), up to the next key: JSON can be one line. */
+/** A comma and a string that is no key: a second argument, the rest of a tuple. */
+const NEXT_STRING = /,\s*(?=["'`])(?!["'`][^"'`\n]{1,60}["'`]\s*:)/.source;
+/** In code a string can be handed over without a sign: `getenv("TOKEN", "x")`, `TOKEN ?? "x"`… */
+const HANDED = `\\)?\\s*(?:${NEXT_STRING}|(?:\\|\\||\\?\\?|or\\b)\\s*(?=["'\`]))`;
+/** …or stand on the next line (after a colon, three quotes open a docstring). */
+const GAP = /(?:(?:(?<==)[\s(\\]*|(?<=:)\s*(?!"""|'''))(?=["'`])|[^\S\n]*(?=\S))/.source;
+const QUOTED = /"(?:\\.|""|[^"\\\n])*"|'(?:\\.|''|[^'\\\n])*'|`(?:\\.|[^`\\\n])*`/.source;
+/** The value is one of three: a string that is all of it, to its closing quote… */
+const STRING = `(?:${QUOTED})(?=\\s*(?:[;)\\]}<>/#]|(?!${NEXT_STRING}),|$))`;
+/** …an expression with a string in it (a default, a choice), up to the next key: JSON is one line… */
 // eslint-disable-next-line security/detect-unsafe-regex -- both runs are bounded
-const EXPRESSION = /(?:(?!,\s*["'`]?\w+["'`]?\s*[:=])[^"'`{};\n]){0,200}["'`].{0,200}/.source;
+const EXPRESSION = /(?:(?!,\s*["'`]?\w+["'`]?\s*[:=])[^"'`{};\n]){0,200}["'`].{0,200}[^\s"'`]*/
+  .source;
+/** …or a word without quotes: one with a digit in it, or alone at the end of its line. */
+const CHAR = /[^\s"'(){}[\]<>]/.source;
+const WORD = `(?:(?:bearer|basic) +)?(?:(?=${CHAR}{0,200}\\d)${CHAR}{6,}|${CHAR}{6,200}(?=$|<))(?<![,;])`;
 // eslint-disable-next-line security/detect-non-literal-regexp -- fixed parts only
 const SECRET_IN_CODE = new RegExp(
-  `(${NAMED_SECRET}(?:(?<==)\\s*(?=["'\`])|[^\\S\\n]*(?=\\S)))(${STRING}|${BARE}|${EXPRESSION})`,
+  `(${SECRET_NAME}(?:${SIGN}${GAP}|${HANDED}))(${STRING}|${EXPRESSION}|${WORD})`,
   "gim"
 );
 /**
@@ -968,13 +978,12 @@ function withoutSecrets(text: string, file: string): string {
   }
   const mask = (all: string, name: string, value: string) =>
     NO_SECRET.test(value) ? all : `${name}[redacted]`;
-  const typed = /\.(ya?ml|md|txt)$/i.test(file)
-    ? text.replace(SECRET_IN_NOTES, mask)
-    : text
-        .replace(SECRET_IN_CODE, mask)
-        // Its comments are notes; a longer one is data that happens to hold a sign.
-        .replace(/(?:#|\/\/).*/g, (c) => (c.length > 300 ? c : c.replace(SECRET_IN_NOTES, mask)));
-  return typed.replace(URL_PASSWORD, "$1[redacted]");
+  const asNotes = (s: string) => s.replace(SECRET_IN_NOTES, mask);
+  const noted = /\.(ya?ml|md|txt)$/i.test(file)
+    ? asNotes(text)
+    : // Its comments are notes; a longer one is data that happens to hold a sign.
+      text.replace(/(?:#|\/[/*]).*/g, (c) => (c.length > 300 ? c : asNotes(c)));
+  return noted.replace(SECRET_IN_CODE, mask).replace(URL_PASSWORD, "$1[redacted]");
 }
 
 /**

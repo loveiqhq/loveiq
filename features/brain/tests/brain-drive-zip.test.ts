@@ -85,6 +85,19 @@ describe("zipText: the text files inside a Drive zip", () => {
   it.each([
     ["a.py", 'password = "my hunter2 phrase"', "password = [redacted]"],
     ["a.py", 'password = """hunter2"""', "password = [redacted]"],
+    // Without quotes: in a docstring, or a line somebody pasted.
+    ["a.py", "bot_token=123456789:AAH-x_y", "bot_token=[redacted]"],
+    ["a.py", "password: 20042004hunter", "password: [redacted]"],
+    ["a.py", "bot_token=123456789:AAH-x_y  # test bot", "bot_token=[redacted]  # test bot"],
+    ["a.py", "DB_PASSWORD=hunter2$x;y python app.py", "DB_PASSWORD=[redacted] python app.py"],
+    ["a.py", "password: hunter$two;x", "password: [redacted]"],
+    ["a.py", "Authorization: Bearer hunter-two-three", "Authorization: [redacted]"],
+    ["a.html", "<p>Password: hunter-two</p>", "<p>Password: [redacted]</p>"],
+    ["a.js", 'const token = process.env.TOKEN2 || "hunter2";', "const token = [redacted]"],
+    // The first string is not all of it.
+    ["a.js", 'const token = "" || "hunter2";', "const token = [redacted]"],
+    ["a.py", 'token = "dev" if local else "hunter2"', "token = [redacted]"],
+    ["a.py", `token = os.getenv("TOKEN", "${"hunter2".repeat(50)}")`, 'token = [redacted]")'],
     ["a.py", 'cfg["api-key"] = "hunter2"', 'cfg["api-key"] = [redacted]'],
     ["a.py", 'h = {"Authorization": "Bearer hunter2"}', 'h = {"Authorization": [redacted]}'],
     ["a.py", 'password = os.getenv("DB_PASSWORD", "hunter2")', "password = [redacted]"],
@@ -94,6 +107,20 @@ describe("zipText: the text files inside a Drive zip", () => {
     ["a.js", 'const token = "ab\\"hunter2";', "const token = [redacted];"],
     ["a.js", 'const token =\n  "hunter2";', "const token =\n  [redacted];"],
     ["a.js", "if (password !== 'hunter2') stop();", "if (password !== [redacted]) stop();"],
+    // Handed over without a sign, or on the next line.
+    ["a.py", 'Client(os.getenv("API_KEY", "hunter2"))', 'Client(os.getenv("API_KEY", [redacted]))'],
+    ["a.md", 'Client(os.getenv("API_KEY", "hunter2"))', 'Client(os.getenv("API_KEY", [redacted]))'],
+    ["a.js", 'r.set("Authorization", "Bearer hunter2");', 'r.set("Authorization", [redacted]);'],
+    ["a.js", "run(process.env.TOKEN ?? 'hunter2');", "run(process.env.TOKEN ?? [redacted]);"],
+    ["a.js", "run(env.TOKEN || 'hunter2');", "run(env.TOKEN || [redacted]);"],
+    ["a.py", 'run(environ.get("TOKEN") or "hunter2")', 'run(environ.get("TOKEN") or [redacted])'],
+    ["a.py", 'token = \\\n    "hunter2"', "token = \\\n    [redacted]"],
+    ["a.js", "run(); // token: hunter-two now", "run(); // token: [redacted]"],
+    ["a.json", '{"password":"hunter2","long name":"x"}', '{"password":[redacted],"long name":"x"}'],
+    ["a.py", 'user, password = "ana", "hunter2"', "user, password = [redacted]"],
+    ["a.py", 'token = (\n    "hunter2"\n)', "token = (\n    [redacted]\n)"],
+    ["a.js", 'token:\n    "hunter2",', "token:\n    [redacted],"],
+    ["a.js", "/* password: hunter-two */", "/* password: [redacted]"],
     ["a.json", '{"password":20042004,"n":"x"}', '{"password":[redacted],"n":"x"}'],
     [
       "a.json",
@@ -120,6 +147,7 @@ describe("zipText: the text files inside a Drive zip", () => {
     ["a.js", "const token = process.env.BOT_TOKEN;\nconst secret = makeSecret(1);"],
     ["a.js", 'let token = "";\nconst opts = { token: ctx.token, name: "x" };'],
     ["a.json", '{"token":null,"reasons":["D1","D7"],"tokens":12}'],
+    ["a.json", '{"text":"It stays a secret","next one":"and goes on"}'],
     // One line, and the // in its address starts no comment.
     ["a.json", `{"url":"https://example.com","token":null,"text":"${"word ".repeat(60)}"}`],
     ["a.py", 'api_key = os.environ["API_KEY"]\ntoken = tokens[i]\ndef f(token: str, n: int):'],
