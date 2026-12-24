@@ -295,7 +295,9 @@ export async function selfReport(
     readAll<CallRow>(
       `/rest/v1/brain_query?select=created_at,surface,actor,tool,query:args->>query,source_count,` +
         `content_score,latency_ms,error,stage_ms&created_at=gte.${enc(beforeSince)}` +
-        `&surface=neq.mcp-battery&order=id.asc`
+        `&surface=neq.mcp-battery&order=id.asc`,
+      // two weeks passed the usual 20,000 once a watcher asked every few minutes (Dec 2026)
+      100_000
     ),
     supabaseFetch(
       `/rest/v1/brain_query?select=id&surface=eq.mcp-battery&created_at=gte.${enc(since)}`,

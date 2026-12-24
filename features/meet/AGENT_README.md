@@ -21,9 +21,10 @@ npx tsx scripts/jarvis-meet.ts https://meet.google.com/abc-defg-hij --mode answe
 
 Secrets stay out of the repo, in 0600 files under `~/.config/jarvis-meet/`:
 `claude-token` (from `claude setup-token` with the browser on teamwork@) and `brain-token`
-(the brain's shared `LOVEIQ_MCP_TOKEN`). The ElevenLabs key comes from
-`ELEVENLABS_API_KEY` or the macOS keychain item `elevenlabs-mcp`. Each call writes a
-JSON-lines log to `~/.local/share/jarvis-meet/`.
+(the brain's shared `LOVEIQ_MCP_TOKEN`). Test calls (`new`), `--check` and the bench mark their
+brain calls `battery`, so their questions stay out of the brain's usage report. The ElevenLabs
+key comes from `ELEVENLABS_API_KEY` or the macOS keychain item `elevenlabs-mcp`. Each call writes
+a JSON-lines log to `~/.local/share/jarvis-meet/`.
 
 ## What belongs here
 

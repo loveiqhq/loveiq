@@ -85,6 +85,21 @@ describe("meet brain: search results the bot can read in a second", () => {
     expect(body.params.arguments).toEqual({ query: "pricing gate", limit: 4 });
   });
 
+  it("marks a test call's questions, so they never count as the team's (23 Dec)", async () => {
+    // unmarked, the nightly suite's made-up questions filled the brain's usage report, and its list
+    // of questions it had no answer to
+    const mark = async (test?: boolean) => {
+      const fetchImpl = vi.fn(
+        async () => new Response(JSON.stringify({ result: { content: [] } }), { status: 200 })
+      );
+      await createBrainClient({ url: "u", token: "t", fetchImpl, test }).call("whats_new", {});
+      const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+      return (init.headers as Record<string, string>)["x-loveiq-mcp-client"];
+    };
+    expect(await mark(true)).toBe("battery");
+    expect(await mark()).toBeUndefined();
+  });
+
   it("leaves out a record on the ignore list, whichever part of it was found (22 Dec)", async () => {
     // a wrong record stays in the brain until someone removes it: here, "decisions" read out of notes
     // of the bot's own test calls, which it then quoted as the team's
