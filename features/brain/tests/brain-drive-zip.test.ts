@@ -127,19 +127,33 @@ describe("zipText: the text files inside a Drive zip", () => {
     ["a.txt", "Password:\n\nhunter2"],
   ])("leaves out the secret in %s: %s", async (name, typed) => {
     const zip = new JSZip();
-    zip.file(name, `The start.${" far".repeat(50)}\n${typed}\n${"far ".repeat(100)}The end.`);
-    const text = await zipText(await zip.generateAsync({ type: "uint8array" }));
-    expect(text).not.toMatch(/hunter|2004|AAH/);
-    expect(text).toMatch(
-      /The start\. far [^]* far \[left out: names a secret\]\s+far [^]*The end\./
+    zip.file(
+      name,
+      `The start.\n\n${"near ".repeat(20)}\n${typed}\n${"near ".repeat(60)}\n\nThe end.`
+    );
+    expect(await zipText(await zip.generateAsync({ type: "uint8array" }))).toBe(
+      `## ${name}\nThe start.\n[left out: names a secret]\n\nThe end.`
+    );
+  });
+
+  // 300 characters after the name are not enough for these.
+  it.each([
+    ["a wrapped block", `token = """\n${"hunter2hunter2hunter2\n".repeat(60)}"""`],
+    ["a list on one line", `TOKENS = [${'"hunter2", '.repeat(60)}]`],
+    ["a table under its heading", `# Passwords\n${"\n| mail | hunter2 |".repeat(60)}`],
+  ])("leaves out all of %s", async (_what, typed) => {
+    const zip = new JSZip();
+    zip.file("a.md", `${typed}\n\nThe end.`);
+    expect(await zipText(await zip.generateAsync({ type: "uint8array" }))).toBe(
+      "## a.md\n[left out: names a secret]\n\nThe end."
     );
   });
 
   it.each(
     (
-      "password Passwort passwd passphrase passcode SMTP_PASS pass= DB_PWD dbPwd secret token " +
-      "Authorization bearer credentials Kennwort lozinku šifra ŠIFRU sifre API_KEY apiKey access-key " +
-      "private_key signingKey encryption_key auth-key service_key"
+      "password Passwort Passwörter passwd passphrase passcode SMTP_PASS pass= DB_PWD dbPwd secret " +
+      "token Authorization bearer credentials Kennwort Kennwörter lozinku šifra ŠIFRU sifre API_KEY " +
+      "apiKey access-key private_key signingKey encryption_key auth-key service_key"
     ).split(" ")
   )("knows %s as a secret's name", async (name) => {
     const zip = new JSZip();
@@ -149,14 +163,34 @@ describe("zipText: the text files inside a Drive zip", () => {
     );
   });
 
-  it("leaves out 100 characters before the name and 300 after, by whole words, and no more", async () => {
+  it("leaves out whole paragraphs, 100 characters before the name to 300 after, and no more", async () => {
     const zip = new JSZip();
-    zip.file("a.md", `${"abcd ".repeat(40)}xx password x${" abcd".repeat(100)}`);
-    zip.file("b.md", `token${" abcd".repeat(70)} token${" abcd".repeat(200)} token`);
+    const around = (before: number, after: number) =>
+      `first\n\n${"x".repeat(before)}password${"y".repeat(after)}\n\nlast`;
+    zip.file("a.md", around(98, 300));
+    zip.file("b.md", around(97, 300));
+    zip.file("c.md", around(98, 299));
+    // Two names whose paragraphs touch share one note; what lies between two others stays.
+    const near = "near ".repeat(80);
+    zip.file("d.md", `token ${near}\n\ntoken ${near}\n\nfar, word for word\n\n${near}\n\ntoken`);
+    const note = "[left out: names a secret]";
     expect(await zipText(await zip.generateAsync({ type: "uint8array" }))).toBe(
-      `## a.md\n${"abcd ".repeat(20)}[left out: names a secret]${" abcd".repeat(40)}\n\n` +
-        `## b.md\n[left out: names a secret]${" abcd".repeat(120)} [left out: names a secret]`
+      `## a.md\nfirst\n${note}\n\nlast\n\n## b.md\n${note}\n\nlast\n\n## c.md\nfirst\n${note}\n\n` +
+        `## d.md\n${note}\n\nfar, word for word\n${note}`
     );
+  });
+
+  // Stored without its zero bytes, so it has to be judged without them.
+  it("reads a UTF-16 file, as Windows saves them", async () => {
+    const zip = new JSZip();
+    const utf16 = (s: string) => new Uint8Array(Buffer.from(`\ufeff${s}`, "utf16le"));
+    zip.file("a.py", utf16('password = "hunter2"'));
+    zip.file("b.json", utf16(`{"stripe": "${"sk_live_" + "EXAMPLEONLY0123456789abcdef"}"}`));
+    zip.file("c.md", utf16("Run gen.py."));
+    const text = await zipText(await zip.generateAsync({ type: "uint8array" }));
+    expect(text).toContain("## a.py\n[left out: names a secret]");
+    expect(text).toContain("## b.json\n[not indexed: this file holds a key");
+    expect(text).toContain("Run gen.py.");
   });
 
   // Minified code is one line, and nothing else in the jobs container runs while it is read. The
@@ -165,8 +199,9 @@ describe("zipText: the text files inside a Drive zip", () => {
     ["a", 200 * 1024],
     ['token=\\"', 2 * 1024 * 1024],
     ["pass  ", 2 * 1024 * 1024],
+    ["token\n\n", 2 * 1024 * 1024],
     ["://a:", 2 * 1024 * 1024],
-  ])("reads one long line of %j in under a second", async (unit, size) => {
+  ])("reads a file of nothing but %j in under a second", async (unit, size) => {
     const zip = new JSZip();
     zip.file("bundle.js", unit.repeat(size / unit.length));
     const bytes = await zip.generateAsync({ type: "uint8array" });

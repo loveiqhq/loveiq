@@ -1381,11 +1381,28 @@ describe("zips and code files go in on stricter terms than documents", () => {
 
   it("leaves out a password typed into a code file", async () => {
     files = [{ ...ZIP, id: "our-code", name: "run.js", mimeType: "text/javascript" }];
-    downloadBody = `const password = "never-index-this";${"\nstep();".repeat(50)}\nstart();`;
+    downloadBody = `const password = "never-index-this";\n${"step();\n".repeat(50)}\nstart();`;
     await ingestDrive(STAMP);
     const written = dbCalls.filter((c) => c.method === "POST").map((c) => c.body);
     expect(written.join()).toContain("start();");
     expect(written.join()).not.toContain("never-index-this");
+    // The control: a document that only talks about one is stored as written.
+    const [doc] = docToRows(FILE, "How to reset your password.", STAMP);
+    expect(doc!.body).toContain("How to reset your password.");
+  });
+
+  it("judges a code file on its whole text, not on what is left once the secrets are out", async () => {
+    const people = Array.from({ length: 25 }, (_, i) => `person${i}@example.com`).join("\n");
+    files = [{ ...ZIP, id: "our-code", name: "run.js", mimeType: "text/javascript" }];
+    downloadBody = `const token = "never-index-this"; /*\n${people} */\n\nstart();`;
+    const res = await ingestDrive(STAMP);
+    expect(res.detail).toMatch(/refusedAsPeopleList=1/);
+    expect(
+      dbCalls
+        .filter((c) => c.method === "POST")
+        .map((c) => c.body)
+        .join()
+    ).not.toContain("start();");
   });
 
   it("asks Drive for the size on every way in: the listing, a colleague's Drive, a shortcut", async () => {
@@ -1558,6 +1575,17 @@ describe("a WhatsApp export in Drive is a conversation, not a document", () => {
     expect(rows).toHaveLength(2);
     expect(rows.map((r) => r.period_end)).toEqual(["2026-08-06", "2026-08-07"]);
     expect(rows[0]!.title).toContain("WhatsApp: LoveIQ Team");
+  });
+
+  it("knows a chat saved as a code file by its whole text, and leaves the secrets out", () => {
+    const secret = `the password is never-index-this${", and so on".repeat(30)}`;
+    const rows = docToRows(
+      { ...FILE, name: "chat.js", mimeType: "text/javascript" },
+      `${EXPORT}\n[07/08/2026, 11:03:00] Eman: ${secret}\n\n[08/08/2026, 10:00:00] Eman: Lunch?`,
+      STAMP
+    );
+    expect(rows.map((r) => r.period_end)).toEqual(["2026-08-08"]);
+    expect(JSON.stringify(rows)).not.toContain("never-index-this");
   });
 
   it("leaves an ordinary text file on the normal path", () => {

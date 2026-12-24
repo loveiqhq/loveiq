@@ -700,9 +700,13 @@ async function resolveShortcuts(
 }
 
 /** A Google Doc as plain text. */
-/** Strip the BOM and CRLFs Google exports carry; both show up inside chunk bodies. */
+/**
+ * Strip the BOM and CRLFs Google exports carry; both show up inside chunk bodies. And the zero
+ * bytes of a UTF-16 file: it is stored without them, so it has to be judged without them.
+ */
 const clean = (t: string): string =>
   t
+    .replaceAll("\0", "")
     .replace(/^\ufeff/, "")
     .replace(/\r\n/g, "\n")
     .trim();
@@ -913,22 +917,22 @@ async function docText(
 
   if (mimeType && ZIP_MIMES.has(mimeType))
     return zipText(new Uint8Array(await res.arrayBuffer()), isOutOfTime);
-  const text = clean(await res.text());
-  return mimeType && CODE_MIMES.has(mimeType) ? withoutSecrets(text, fileId) : text;
+  return clean(await res.text());
 }
 
 /**
- * A secret's name, in English, German or Bosnian, or a login inside a web address. Everything near
- * one is left out, harmless code too: where a value starts and ends can't be told for every
+ * A secret's name, in English, German or Bosnian, or a login inside a web address. The paragraphs
+ * around one are left out, harmless code too: where a value starts and ends can't be told for every
  * language. Known limit: a secret with no name near it can't be found.
  */
 const NAMES_A_SECRET =
-  /passw(?:ord|ort|d)|passphrase|passcode|[_-]pass(?:\b|_)|pass["'`]?\s*[:=]|pwd(?:\b|_)|secret|token|authorization|bearer|credential|kennwort|lozink|[sš]ifr[aeou]|(?:api|access|private|signing|encryption|auth|service)[ _-]?key|:\/\/[^\s/:@]*:(?:[^\s:@]*|[^\s/@]*)@/gi;
+  /passw(?:ord|[oö]rt|d)|passphrase|passcode|[_-]pass(?:\b|_)|pass["'`]?\s*[:=]|pwd(?:\b|_)|secret|token|authorization|bearer|credential|kennw[oö]rt|lozink|[sš]ifr[aeou]|(?:api|access|private|signing|encryption|auth|service)[ _-]?key|:\/\/[^\s/:@]*:(?:[^\s:@]*|[^\s/@]*)@/gi;
 
 /**
- * Code as it may be indexed: without what stands near a secret's name, and nothing of a file that
- * holds a key. `upsertChunks` refuses a key part by part, but in code one line can be longer than a
- * part, and a key cut in two is a key neither part shows.
+ * Code as it may be indexed: without the paragraphs around a secret's name (from 100 characters
+ * before it to 300 after, out to the next blank lines), and nothing of a file that holds a key.
+ * `upsertChunks` refuses a key part by part, but in code one line can be longer than a part, and a
+ * key cut in two is a key neither part shows.
  */
 function withoutSecrets(text: string, file: string): string {
   const kind = credentialKind(redactUrlSecrets(text));
@@ -942,15 +946,14 @@ function withoutSecrets(text: string, file: string): string {
   const kept: string[] = [];
   let done = 0;
   for (const { index, 0: name } of text.matchAll(NAMES_A_SECRET)) {
-    let from = index - 100;
-    let to = index + name.length + 300;
-    if (to <= done) continue;
-    // By whole words: half a secret is still a leak.
-    while (from > done && text.charAt(from - 1).trim()) from--;
-    while (to < text.length && text.charAt(to).trim()) to++;
+    const end = index + name.length + 300;
+    // Before any search: with no blank line in 2 MB, each name would search all of it.
+    if (end <= done) continue;
+    const from = text.lastIndexOf("\n\n", index - 100);
+    const to = text.indexOf("\n\n", end);
     if (from > done || kept.length === 0)
-      kept.push(text.slice(done, Math.max(from, 0)), "[left out: names a secret]");
-    done = to;
+      kept.push(text.slice(done, from + 1), "[left out: names a secret]");
+    done = to < 0 ? Infinity : to;
   }
   return kept.join("") + text.slice(done);
 }
@@ -1317,7 +1320,7 @@ function refusalOf(name: string, text: string): NoRows | null {
   return null;
 }
 
-export function docToRows(file: DriveFile, text: string, stampedAt: string): BrainRow[] {
+export function docToRows(file: DriveFile, raw: string, stampedAt: string): BrainRow[] {
   const name = (file.name ?? "").trim();
   if (!file.id || !name) return [];
 
@@ -1326,11 +1329,13 @@ export function docToRows(file: DriveFile, text: string, stampedAt: string): Bra
    * the walk's written-id set, so `sweepMissing` removes whatever was indexed before this
    * guard existed — the corpus repairs itself rather than needing a one-off delete.
    */
-  const refused = refusalOf(name, text);
+  const refused = refusalOf(name, raw);
   if (refused) {
     logger.warn({ file: name, refused }, "brain-ingest drive: refusing a file");
     return [];
   }
+  // Judged whole, stored without its secrets.
+  const text = CODE_MIMES.has(file.mimeType ?? "") ? withoutSecrets(raw, file.id) : raw;
   const edited = file.modifiedTime ?? file.createdTime ?? null;
   const at = momentOf(edited);
   const owner = file.owners?.[0]?.emailAddress ?? null;
@@ -1343,7 +1348,7 @@ export function docToRows(file: DriveFile, text: string, stampedAt: string): Bra
    * work, because no chunk knows which day it covers. Cut it per day instead, the
    * same shape the Slack ingester produces.
    */
-  if (looksLikeWhatsAppExport(text)) {
+  if (looksLikeWhatsAppExport(raw)) {
     return whatsappRows(file.id, name, file.webViewLink ?? null, text, stampedAt);
   }
 

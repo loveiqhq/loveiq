@@ -66,7 +66,8 @@ export function dayOfMoment(at: string | undefined): string | null {
 
 const BATCH = 200;
 
-/** Postgres text columns reject NUL bytes outright (SQLSTATE 22021). */
+/** Postgres text columns reject NUL bytes outright (SQLSTATE 22021). They go before a text is
+ *  judged: a UTF-16 file has one between every two letters, and a key passed every check so. */
 const NUL_BYTE = String.fromCharCode(0);
 
 /** Matches the ceiling the repo ingester enforces, so every source is chunked
@@ -258,6 +259,7 @@ const CARD_RE = new RegExp(
  */
 export function redactUrlSecrets(text: string): string {
   return text
+    .replaceAll(NUL_BYTE, "")
     .replace(SECRET_PARAM_RE, "$1[redacted]")
     .replace(BARE_SECRET_RE, "[redacted]")
     .replace(CARD_RE, "[redacted]");
@@ -384,13 +386,11 @@ function clean(row: BrainRow): BrainRow {
   return {
     ...row,
     // Titles are cut by their builders too (a research question at 300 characters).
-    title: redactUrlSecrets(row.title.split(NUL_BYTE).join("")).toWellFormed(),
+    title: redactUrlSecrets(row.title).toWellFormed(),
     // Redacted BEFORE the length cap, so a masked value cannot push real text out.
     // Well-formed after the cut: slicing can split a character stored as two halves (an
     // emoji, a math letter), and Postgres rejects the lone half, failing the whole batch.
-    body: redactUrlSecrets(row.body.split(NUL_BYTE).join(""))
-      .slice(0, MAX_BODY_CHARS)
-      .toWellFormed(),
+    body: redactUrlSecrets(row.body).slice(0, MAX_BODY_CHARS).toWellFormed(),
     // `url` too. It was the one field of the three left unguarded, and `renderSources`
     // prints it on every search line — 588 chunks carry a query string there. Nothing
     // leaked through it today; a field that is exempt by omission is how the next one does.

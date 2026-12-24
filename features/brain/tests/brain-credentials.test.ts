@@ -200,6 +200,15 @@ describe("a refused part leaves a marker, not a hole", () => {
     expect(JSON.stringify(stored)).not.toContain(secret);
   });
 
+  it("judges a part without its zero bytes, because that is how it is stored", async () => {
+    // A UTF-16 file has one between every two letters: the key passed, and was stored whole.
+    supabaseFetch.mockClear();
+    const secret = fake("sk-ant-", 40);
+    const n = await upsertChunks([row("thread:wide", "Email: keys", [...secret].join("\0"))]);
+    expect(n).toBe(0);
+    expect(JSON.stringify(written())).not.toContain(secret);
+  });
+
   it("does not count a marker as an indexed chunk", async () => {
     /**
      * `record_decision` reports success from this return value. When markers were
