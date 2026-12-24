@@ -556,6 +556,17 @@ describe("isBulkMail — newsletters must not outrank colleagues", () => {
     ).toBe(true);
   });
 
+  /**
+   * Government newsletters come without any of the headers above (measured 2026-12-24), but
+   * from an address, or a mail server, named "newsletter". A display name proves nothing:
+   * anyone can be called that.
+   */
+  it("flags a newsletter that carries no header but comes from a newsletter address", () => {
+    expect(isBulkMail([msg("Example Agency <example-newsletter@agency.test>")])).toBe(true);
+    expect(isBulkMail([msg("news@newsletter.agency.test")])).toBe(true);
+    expect(isBulkMail([msg("Newsletter Team <ana@x.test>")])).toBe(false);
+  });
+
   it("treats an empty thread as not bulk rather than vacuously true", () => {
     expect(isBulkMail([])).toBe(false);
   });

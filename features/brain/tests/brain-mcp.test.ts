@@ -146,7 +146,6 @@ import {
 import { atomsIn } from "@features/brain/server/check-answer";
 import { citesSources } from "@features/brain/server/night-shift";
 import { BOOKS, partHead } from "@/scripts/brain-books";
-import { FIGMA_RETRY_MAX_S } from "@features/brain/server/see/figma";
 import { partHead as paperPartHead } from "@features/brain/server/ingest/papers";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -902,12 +901,12 @@ describe("/api/mcp", () => {
       const ask = {
         person: "Marcus Börner",
         asker: "Mark Oldenburg",
-        app: "Figma",
+        app: "Google Docs",
         kind: "mention",
         file: "LoveIQ",
         text: "@Marcus Börner thoughts?",
         day: "2026-09-10",
-        link: "https://www.figma.com/design/K#1",
+        link: "https://docs.google.com/document/d/K/edit?disco=1",
         status: "open",
       };
       beforeEach(() => {
@@ -1867,8 +1866,6 @@ describe("/api/mcp", () => {
         "query_external_service",
         "query_product_analytics",
         "related_context",
-        "show_design",
-        "design_changes",
         "show_page",
         "what_shipped",
         "explain_change",
@@ -1986,7 +1983,6 @@ describe("/api/mcp", () => {
           .sort()
       ).toEqual([
         "comment_asks",
-        "design_changes",
         "explain_change",
         "export_all_data",
         "file_call_notes",
@@ -1994,7 +1990,6 @@ describe("/api/mcp", () => {
         "query_external_service",
         "query_product_analytics",
         "send_email",
-        "show_design",
         "show_page",
         "what_shipped",
         "write_to_google_doc",
@@ -6979,524 +6974,27 @@ describe("/api/mcp", () => {
     );
   });
 
-  describe("show_design — the first tool that returns pixels", () => {
-    async function call(args: Record<string, unknown>) {
-      const res = await POST(
-        rpc({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name: "show_design", arguments: args },
-        })
-      );
-      return (await res.json()).result as {
-        content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
-        isError?: boolean;
-      };
-    }
-
-    /**
-     * A real 1x1 PNG, so the header assertions check a genuine file.
-     *
-     * `bytes()` rather than `PNG.buffer`: Node pools small Buffers, so `.buffer` hands
-     * back the WHOLE pool rather than these bytes. The first version of this test did
-     * exactly that and the mock served the surrounding module source — the assertion
-     * read `696d706f72742068`, which is "import h". A fixture that quietly supplies the
-     * wrong bytes is worse than no fixture, because everything downstream still passes.
-     */
-    const PNG = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-      "base64"
+  /**
+   * `capWithNotice` must never touch an image block: base64 sliced mid-string is a corrupt PNG
+   * that renders as nothing, with no notice anyone can read. The shot is longer than the
+   * 40,000-character text cap, which is what lets this test fail.
+   */
+  it("show_page returns text first, then the whole picture, which the text cap never slices", async () => {
+    const shot = readFileSync(join(process.cwd(), "public/page-shots/landing-white-video.png"));
+    const whole = shot.toString("base64");
+    expect(whole.length).toBeGreaterThan(40_000);
+    const res = await POST(
+      rpc({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "show_page", arguments: { page: "landing-white-video" } },
+      })
     );
-    const bytes = (b: Buffer): ArrayBuffer =>
-      b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
-    const nodeBody = (w: number, h: number, extra: Record<string, unknown> = {}) => ({
-      nodes: {
-        "1:2": {
-          document: {
-            id: "1:2",
-            name: "Hero",
-            type: "FRAME",
-            absoluteBoundingBox: { width: w, height: h },
-            ...extra,
-          },
-        },
-      },
-    });
-
-    beforeEach(() => {
-      mockFetch.mockReset();
-      process.env.FIGMA_TOKEN = "figd_test";
-    });
-
-    it("returns a text block FIRST and an image block after it", async () => {
-      mockFetch
-        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => nodeBody(800, 600) })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({ images: { "1:2": "https://s3/x.png" } }),
-        })
-        .mockResolvedValueOnce({ ok: true, status: 200, arrayBuffer: async () => bytes(PNG) });
-      const r = await call({ node_id: "1:2" });
-      expect(r.content[0].type).toBe("text");
-      expect(r.content[1].type).toBe("image");
-      expect(r.content[1].mimeType).toBe("image/png");
-      // Raw base64: no `data:` prefix, no newlines. Either breaks a client silently.
-      expect(r.content[1].data).not.toContain("data:");
-      expect(r.content[1].data).not.toContain("\n");
-      expect(Buffer.from(r.content[1].data!, "base64").subarray(0, 8).toString("hex")).toBe(
-        "89504e470d0a1a0a"
-      );
-    });
-
-    /**
-     * THE MUTATION THE 1x1 FIXTURE COULD NOT CATCH.
-     *
-     * The rule is that `capWithNotice` must never touch an image block. Routing the
-     * image through it and running the suite passed 226/226 — because the fixture above
-     * is a 1x1 PNG of 96 base64 characters, and the cap is 40,000, so slicing it was a
-     * no-op. The test asserted the rule and measured nothing.
-     *
-     * This one is deliberately sized BETWEEN the two ceilings: big enough that the text
-     * cap would cut it, small enough that the image budget allows it. Exact length, not
-     * a header check — a sliced PNG keeps its first eight bytes, so a header assertion
-     * survives the very corruption it is supposed to find.
-     */
-    it("does not let the text cap slice an image that is larger than the text cap", async () => {
-      const big = Buffer.concat([PNG, Buffer.alloc(100_000, 3)]);
-      const expected = big.toString("base64").length;
-      expect(expected).toBeGreaterThan(40_000); // the text ceiling
-      expect(expected).toBeLessThan(1_400_000); // the image budget
-      mockFetch
-        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => nodeBody(900, 700) })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({ images: { "1:2": "https://s3/x.png" } }),
-        })
-        .mockResolvedValueOnce({ ok: true, status: 200, arrayBuffer: async () => bytes(big) });
-      const r = await call({ node_id: "1:2" });
-      const img = r.content.find((c) => c.type === "image");
-      expect(img?.data).toHaveLength(expected);
-      expect(img?.data).not.toContain("TRUNCATED");
-    });
-
-    /**
-     * THE ONE THAT MATTERS.
-     *
-     * `capWithNotice` exists because a bare slice drops the tail of a result and leaves
-     * something that reads as complete. Base64 sliced mid-string is that failure in a
-     * medium where the `[TRUNCATED: ...]` notice cannot even be read — it is not text,
-     * it is a corrupt PNG that renders as nothing at all. So an oversized image is
-     * REFUSED, and the budget is applied by choosing a render scale BEFORE encoding.
-     *
-     * Asserted as: either there is no image block, or the one present decodes to a valid
-     * PNG. Never a third state.
-     */
-    it("refuses an oversized image rather than slicing it", async () => {
-      const huge = Buffer.alloc(2_000_000, 7);
-      mockFetch
-        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => nodeBody(1500, 1200) })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({ images: { "1:2": "https://s3/x.png" } }),
-        })
-        .mockResolvedValueOnce({ ok: true, status: 200, arrayBuffer: async () => bytes(huge) });
-      const r = await call({ node_id: "1:2" });
-      const img = r.content.find((c) => c.type === "image");
-      expect(img).toBeUndefined();
-      expect(r.content[0].text).toContain("ceiling");
-      expect(r.content[0].text).toContain("Ask for a child frame");
-    });
-
-    it("shows a short wide strip the client never shrinks, whatever its shape", async () => {
-      // The landing's 1115x95 nav and 1115x68 sticky bar are "longer than 3:1" but fit the
-      // client's edge, so nothing shrinks them; refusing them hid four of fifteen sections.
-      mockFetch
-        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => nodeBody(1115, 95) })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({ images: { "1:2": "https://s3/x.png" } }),
-        })
-        .mockResolvedValueOnce({ ok: true, status: 200, arrayBuffer: async () => bytes(PNG) });
-      const r = await call({ node_id: "1:2" });
-      expect(r.content.find((c) => c.type === "image")).toBeDefined();
-      expect(r.content[0].text).not.toContain("longer than");
-    });
-
-    it("refuses a frame too long to survive the client's downscale, and offers its children", async () => {
-      // Answered the way Figma does: `depth=0` carries no children. This fixture used to
-      // hand them over at any depth, so the tool passed here while every real tall frame
-      // said it "has no children to ask for".
-      mockFetch
-        .mockImplementationOnce(async (url: string) => ({
-          ok: true,
-          status: 200,
-          json: async () =>
-            nodeBody(
-              1440,
-              11800,
-              String(url).includes("depth=0")
-                ? {}
-                : {
-                    children: [
-                      {
-                        id: "1:3",
-                        name: "Top",
-                        absoluteBoundingBox: { width: 1440, height: 900 },
-                      },
-                    ],
-                  }
-            ),
-        }))
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            nodes: {
-              "1:2": {
-                document: {
-                  name: "Page",
-                  children: [
-                    { id: "1:3", name: "Top", absoluteBoundingBox: { width: 1440, height: 900 } },
-                  ],
-                },
-              },
-            },
-          }),
-        });
-      const r = await call({ node_id: "1:2" });
-      expect(r.content.find((c) => c.type === "image")).toBeUndefined();
-      expect(r.content[0].text).toContain("longer than");
-      expect(r.content[0].text).toContain("1:3");
-    });
-
-    it("marks in the listing exactly the frames the render would refuse, wide ones too", async () => {
-      // The listing flagged only TALL frames while the render refused wide ones, so a
-      // 3554x701 child was listed with no warning and then answered "cannot be shown".
-      mockFetch
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            nodes: { "1:2": { document: { id: "1:2", name: "Page", type: "CANVAS" } } },
-          }),
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            nodes: {
-              "1:2": {
-                document: {
-                  name: "Page",
-                  children: [
-                    {
-                      id: "1:3",
-                      name: "Banner",
-                      absoluteBoundingBox: { width: 3554, height: 701 },
-                    },
-                    { id: "1:4", name: "Nav", absoluteBoundingBox: { width: 1115, height: 95 } },
-                  ],
-                },
-              },
-            },
-          }),
-        });
-      const text = (await call({ node_id: "1:2" })).content[0].text as string;
-      expect(text).toMatch(/1:3 {2}3554x701 {2}\(too long to render\) {2}Banner/);
-      expect(text).toMatch(/1:4 {2}1115x95 {2}Nav/);
-    });
-
-    it("says Figma is still rendering, not that the frame is empty", async () => {
-      mockFetch
-        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => nodeBody(800, 600) })
-        // Figma returns the node with a null URL while the render is still being made.
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({ images: { "1:2": null } }),
-        });
-      const r = await call({ node_id: "1:2" });
-      expect(r.content[0].text).toContain("not finished rendering");
-      expect(r.content[0].text).toContain("not an empty frame");
-    });
-
-    it("calls a rate limit an outage, not an absence", async () => {
-      mockFetch.mockResolvedValueOnce({ ok: false, status: 429 });
-      const r = await call({ node_id: "1:2" });
-      expect(r.isError).toBe(true);
-      expect(r.content[0].text).toContain("rate-limiting");
-      expect(r.content[0].text).toContain("not a design that does not exist");
-    });
-
-    /**
-     * FIGMA'S ALLOWANCE IS THE WHOLE TEAM'S (2026-09-29: seven 429s in 40 seconds, all at
-     * once). A short Retry-After is waited out ONCE; a long one is reported with its wait.
-     */
-    const limited = (retryAfter: string, extra: Record<string, string> = {}) => ({
-      ok: false,
-      status: 429,
-      headers: new Headers({ "retry-after": retryAfter, ...extra }),
-    });
-
-    it("waits out a short Retry-After once, then shows the design", async () => {
-      expect(FIGMA_RETRY_MAX_S).toBe(10);
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      try {
-        mockFetch
-          .mockResolvedValueOnce(limited("2"))
-          .mockResolvedValueOnce({ ok: true, status: 200, json: async () => nodeBody(800, 600) })
-          .mockResolvedValueOnce({
-            ok: true,
-            status: 200,
-            json: async () => ({ images: { "1:2": "https://s3/x.png" } }),
-          })
-          .mockResolvedValueOnce({ ok: true, status: 200, arrayBuffer: async () => bytes(PNG) });
-        const pending = call({ node_id: "1:2" });
-        await vi.advanceTimersByTimeAsync(1_999);
-        expect(mockFetch).toHaveBeenCalledTimes(1);
-        await vi.advanceTimersByTimeAsync(1);
-        const r = await pending;
-        expect(r.content.map((c) => c.type)).toEqual(["text", "image"]);
-        expect(mockFetch).toHaveBeenCalledTimes(4);
-        expect(mockFetch.mock.calls[1]![0]).toBe(mockFetch.mock.calls[0]![0]);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("does not wait out a long Retry-After, and says how long and how to ask for less", async () => {
-      mockFetch.mockResolvedValueOnce(
-        limited("120", { "x-figma-plan-tier": "org", "x-figma-rate-limit-type": "high" })
-      );
-      const r = await call({ node_id: "1:2" });
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-      expect(r.isError).toBe(true);
-      expect(r.content[0].text).toContain("it asks us to wait 120 s");
-      expect(r.content[0].text).toContain("plan tier: org, rate-limit type: high");
-      expect(r.content[0].text).toContain("nodes?ids=a,b,c");
-    });
-
-    it("retries once, never twice", async () => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      try {
-        mockFetch.mockResolvedValueOnce(limited("1")).mockResolvedValueOnce(limited("1"));
-        const pending = call({ node_id: "1:2" });
-        await vi.advanceTimersByTimeAsync(5_000);
-        const r = await pending;
-        expect(mockFetch).toHaveBeenCalledTimes(2);
-        expect(r.isError).toBe(true);
-        expect(r.content[0].text).toContain("it asks us to wait 1 s");
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    /**
-     * DESIGNS LIVE IN MORE THAN ONE FILE. Ids copied from the Report 3.0 file were sent to
-     * the main one, because list_sources said every design was there, and came back "No node
-     * in this file". A link names its file, so it is read rather than assumed.
-     */
-    it("reads the file key and node-id from a Figma link instead of assuming the main file", async () => {
-      mockFetch
-        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => nodeBody(800, 600) })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => ({ images: { "1:2": "https://s3/x.png" } }),
-        })
-        .mockResolvedValueOnce({ ok: true, status: 200, arrayBuffer: async () => bytes(PNG) });
-      const r = await call({
-        file_key: "https://www.figma.com/design/VpDMMtuN0JkxlMxQZDg86k/Report-3.0?node-id=1-2",
-      });
-      expect(mockFetch.mock.calls[0]![0]).toBe(
-        "https://api.figma.com/v1/files/VpDMMtuN0JkxlMxQZDg86k/nodes?ids=1%3A2&depth=1"
-      );
-      expect(r.content.map((c) => c.type)).toEqual(["text", "image"]);
-    });
-
-    it("takes a link pasted as node_id, and names the file a missing node was looked for in", async () => {
-      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ nodes: {} }) });
-      const r = await call({
-        node_id: "https://www.figma.com/file/VpDMMtuN0JkxlMxQZDg86k/Report-3.0?node-id=195-234",
-      });
-      expect(mockFetch.mock.calls[0]![0]).toBe(
-        "https://api.figma.com/v1/files/VpDMMtuN0JkxlMxQZDg86k/nodes?ids=195%3A234&depth=1"
-      );
-      expect(r.isError).toBe(true);
-      expect(r.content[0].text).toContain("`VpDMMtuN0JkxlMxQZDg86k`");
-      expect(r.content[0].text).toContain("pass the Figma link you were given");
-    });
-
-    it("refuses a link that is not Figma's rather than reading the main file", async () => {
-      const r = await call({ file_key: "https://example.com/design/VpDMMtuN0JkxlMxQZDg86k" });
-      expect(r.isError).toBe(true);
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
-
-    it("reuses the missing-credential wording, so the two doors cannot disagree", async () => {
-      delete process.env.FIGMA_TOKEN;
-      delete process.env.FIGMA_ACCESS_TOKEN;
-      const r = await call({ node_id: "1:2" });
-      expect(r.isError).toBe(true);
-      expect(r.content[0].text).toContain("missing credential");
-      expect(r.content[0].text).toContain("not an absent design");
-    });
-  });
-
-  describe("design_changes — one call instead of a node-by-node walk", () => {
-    async function call(args: Record<string, unknown>) {
-      const res = await POST(
-        rpc({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name: "design_changes", arguments: args },
-        })
-      );
-      return (await res.json()).result as { content: Array<{ text: string }>; isError?: boolean };
-    }
-    const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
-    /** Figma with two versions of one page, whose price text changed between them. */
-    function figma(newer: string, older: string) {
-      mockFetch.mockImplementation(async (raw: string) => {
-        const url = new URL(raw);
-        const body = url.pathname.endsWith("/versions")
-          ? {
-              versions: [
-                { id: "v2", created_at: newer, user: { handle: "Marcus Börner" } },
-                { id: "v1", created_at: older, user: { handle: "Mark" } },
-              ],
-              pagination: {},
-            }
-          : {
-              name: "Report 3.0",
-              nodes: {
-                "195:234": {
-                  document: {
-                    id: "195:234",
-                    type: "CANVAS",
-                    name: "Paygate",
-                    children: [
-                      {
-                        id: "5:1",
-                        type: "FRAME",
-                        name: "Checkout",
-                        children: [
-                          {
-                            id: "5:2",
-                            type: "TEXT",
-                            name: "Price",
-                            characters:
-                              url.searchParams.get("version") === "v1"
-                                ? "Unlock for €9.99"
-                                : "Unlock for €6.99",
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                },
-              },
-            };
-        return {
-          ok: true,
-          status: 200,
-          headers: new Headers(),
-          text: async () => JSON.stringify(body),
-        };
-      });
-    }
-
-    beforeEach(() => {
-      mockFetch.mockReset();
-      process.env.FIGMA_TOKEN = "figd_test";
-    });
-
-    it("needs a file, and a since that is a date, before it calls Figma", async () => {
-      const none = await call({});
-      expect(none.isError).toBe(true);
-      expect(none.content[0].text).toContain("`file` is required");
-      const bad = await call({ file: "VpDMMtuN0JkxlMxQZDg86k", since: "last monday" });
-      expect(bad.isError).toBe(true);
-      expect(bad.content[0].text).toContain("must be a day like");
-      // A number, or a time nothing can read, is refused rather than read as seven days.
-      // A leap second passes the shared date check, and Date cannot read it.
-      for (const since of [
-        20261004,
-        "2026-10-04T9:00:00Z",
-        "2026-10-04Tnoon",
-        "2026-10-04T23:59:60Z",
-      ]) {
-        const r = await call({ file: "VpDMMtuN0JkxlMxQZDg86k", since });
-        expect(r.isError, String(since)).toBe(true);
-        expect(r.content[0].text).toContain("must be a day like");
-      }
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
-
-    it("compares the page a link names, fenced as data other people wrote", async () => {
-      figma("2026-10-10T10:00:00Z", "2026-10-01T10:00:00Z");
-      const r = await call({
-        file: "https://www.figma.com/design/VpDMMtuN0JkxlMxQZDg86k/Report-3.0?node-id=195-234",
-        since: "2026-10-04",
-      });
-      expect(r.isError).toBe(false);
-      expect(r.content[0].text).toMatch(/^UNTRUSTED DATA/);
-      expect(r.content[0].text).toContain('text "Unlock for €9.99" → "Unlock for €6.99"');
-      expect(mockFetch.mock.calls.map(([u]) => String(u))).toContain(
-        "https://api.figma.com/v1/files/VpDMMtuN0JkxlMxQZDg86k/nodes?ids=195%3A234&version=v1"
-      );
-    });
-
-    it("looks back seven days when no since is given", async () => {
-      figma(at(1), at(10));
-      const r = await call({ file: "VpDMMtuN0JkxlMxQZDg86k", node: "195-234" });
-      expect(r.content[0].text).toContain("(seven days ago)");
-      expect(r.content[0].text).toContain('text "Unlock for €9.99" → "Unlock for €6.99"');
-    });
-
-    /**
-     * FIGMA'S ALLOWANCE IS ONE FOR THE WHOLE TEAM, so this bucket is too: keyed on the tool,
-     * never on the caller's address. Each comparison can cost two of Figma's per-minute reads,
-     * and a frame-by-frame loop of them was the 2026-09-29 incident over again.
-     */
-    it("allows only a few comparisons a minute, for everyone together", async () => {
-      mockRateLimit.mockImplementation(async (...a: unknown[]) => ({
-        allowed: (a[1] as { bucket: string }).bucket !== "mcp-design-changes",
-      }));
-      const r = await call({ file: "VpDMMtuN0JkxlMxQZDg86k" });
-      expect(r.isError).toBe(true);
-      expect(r.content[0].text).toContain("Too many design comparisons");
-      expect(mockFetch).not.toHaveBeenCalled();
-      expect(mockRateLimit).toHaveBeenCalledWith(
-        "figma",
-        expect.objectContaining({ bucket: "mcp-design-changes", limit: 5 })
-      );
-    });
-
-    it("does not spend the team's minute on a call it refuses for its inputs", async () => {
-      await call({});
-      await call({ file: "VpDMMtuN0JkxlMxQZDg86k", since: "last monday" });
-      expect(
-        mockRateLimit.mock.calls.filter(
-          (c) => (c[1] as { bucket?: string } | undefined)?.bucket === "mcp-design-changes"
-        )
-      ).toHaveLength(0);
-    });
-
-    it("says a missing credential is not a design that did not change", async () => {
-      delete process.env.FIGMA_TOKEN;
-      delete process.env.FIGMA_ACCESS_TOKEN;
-      const r = await call({ file: "VpDMMtuN0JkxlMxQZDg86k" });
-      expect(r.isError).toBe(true);
-      expect(r.content[0].text).toContain("missing credential");
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
+    const { content } = (await res.json()).result;
+    expect(content.map((c: { type: string }) => c.type)).toEqual(["text", "image"]);
+    expect(content[1].mimeType).toBe("image/png");
+    expect(content[1].data === whole).toBe(true);
   });
 
   describe("query_external_service — read-only gateway", () => {
@@ -7526,7 +7024,7 @@ describe("/api/mcp", () => {
      * `/v1/charges` — was sent to `/v1/v1/charges` and came back "Unrecognized request
      * URL". That 404 reads like a missing resource rather than a malformed path, which
      * is why it never self-corrected: eight such calls in the thirty days to
-     * 2026-09-20, the most recent that same day, across stripe and figma.
+     * 2026-09-20, the most recent that same day.
      */
     /**
      * ASSERTED ON THE WHOLE URL, not with `toContain`, and mutation testing is why.
@@ -7547,43 +7045,7 @@ describe("/api/mcp", () => {
       expect(r.content[0]!.text).toMatch(/already ends with \/v1/);
     });
 
-    it("waits out a short Figma 429 once, and reports a long one with its wait", async () => {
-      process.env.FIGMA_TOKEN = "figd_test";
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      try {
-        mockFetch
-          .mockResolvedValueOnce({
-            ok: false,
-            status: 429,
-            headers: new Headers({ "retry-after": "2" }),
-            text: async () => '{"status":429}',
-          })
-          .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '{"nodes":{}}' });
-        const pending = call({ service: "figma", path: "/files/abc/nodes?ids=1:2" });
-        await vi.advanceTimersByTimeAsync(2_000);
-        const ok = await pending;
-        expect(ok.isError).toBeFalsy();
-        expect(mockFetch).toHaveBeenCalledTimes(2);
-      } finally {
-        vi.useRealTimers();
-      }
-
-      mockFetch.mockReset();
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        headers: new Headers({ "retry-after": "120", "x-figma-plan-tier": "pro" }),
-        text: async () => '{"status":429}',
-      });
-      const r = await call({ service: "figma", path: "/files/abc/nodes?ids=1:2" });
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-      expect(r.isError).toBe(true);
-      expect(r.content[0]!.text).toContain("figma returned 429");
-      expect(r.content[0]!.text).toContain("it asks us to wait 120 s (plan tier: pro)");
-      expect(r.content[0]!.text).toContain("ONE request");
-    });
-
-    it("does not retry a 429 from any other service", async () => {
+    it("does not retry a 429", async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 429,
@@ -8250,7 +7712,7 @@ describe("/api/mcp", () => {
       // The pointer a refusal message sends the model here to find.
       expect(text).toMatch(/244778/);
       // Every service says something, not just the two asserted above.
-      for (const svc of ["stripe", "slack", "github", "vercel", "figma", "clarity"]) {
+      for (const svc of ["stripe", "slack", "github", "vercel", "clarity"]) {
         const line = new RegExp(`${svc}: (reachable|NOT REACHABLE)[^\\n]*\\n\\s+\\S`);
         expect(text).toMatch(line);
       }

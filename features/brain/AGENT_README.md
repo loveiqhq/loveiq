@@ -24,9 +24,9 @@ Claude Code) is the door people use; the operator's guide is
   repeat another chapter) plus `voice.ts`'s per-chapter checks, run on a draft or on shipped copy.
 - `server/context-pack.ts` — `get_context_pack`: only what drafting one chapter for one archetype
   needs, inside a fixed size (Mark: "be crazy careful with the context window").
-- `server/comment-asks.ts` — `comment_asks`: asks in Figma comments (read from the Figma API, mentions from
-  the "@Name" in the plain message) and Google Docs comments (from notification emails, checked against the
-  Drive API as the person asked), each with its live open/answered/resolved status.
+- `server/comment-asks.ts` — `comment_asks`: asks in Google Docs, Sheets and Slides comments (from
+  notification emails, checked against the Drive API as the person asked), each with its live
+  open/answered/resolved status.
 - `server/radar.ts` — the decision radar (`brain-radar`, `decision_conflicts`, `settle_decision_conflict`):
   pairs of recorded decisions that may not both stand, proposed and then checked pair by pair by a model,
   kept in `brain_decision_conflict` and mirrored onto the records as `meta.disputed_by` until a person settles them.
@@ -78,9 +78,8 @@ Claude Code) is the door people use; the operator's guide is
   `vocabulary.ts` — proactive notices, "what else was going on", one name per colleague,
   date handling, the compute-twice reconciler, and the house-voice checks.
 - `server/act/` — the five tools that write (Slack, email drafts, Notion, Google Docs; decisions
-  go through `record_decision` in the route). `server/see/` — Figma frames and page
-  screenshots as pixels, and `design-changes.ts` behind `design_changes`: two saved
-  versions of a Figma design compared in one call (any file, read off the link).
+  go through `record_decision` in the route). `server/see/` — page
+  screenshots as pixels (`show_page`).
 - `tests/` — one file per concern; `scripts/brain-battery.ts` is the retrieval and MCP
   battery that runs against real data.
 

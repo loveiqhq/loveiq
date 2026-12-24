@@ -303,6 +303,21 @@ describe("retrieve — failure and edge handling", () => {
     expect(JSON.parse(String(mockSupabaseFetch.mock.calls.at(-1)?.[1]?.body)).per_source).toBe(3);
   });
 
+  it("asks for more per bucket on a long page, which three from each could not fill", async () => {
+    // Measured 2026-12-24: "what has the company been doing" with limit 25 reached seven buckets,
+    // so three from each came to 19 rows at most and the caller got 17. Five make 29.
+    for (const [limit, perSource] of [
+      [25, 5],
+      [30, 6],
+      [12, 3],
+    ] as const) {
+      respondWith([]);
+      await retrieve("what has the company been doing", limit);
+      const body = JSON.parse(String(mockSupabaseFetch.mock.calls.at(-1)?.[1]?.body));
+      expect(body.per_source, `limit ${limit}`).toBe(perSource);
+    }
+  });
+
   it("never lowers the cap below the diversity floor, however small the limit", async () => {
     // `Math.max`, not a plain assignment: a caller asking for one hit must not shrink
     // the candidate pool to one and lose the ranking that picks the right one.
