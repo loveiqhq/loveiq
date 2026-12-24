@@ -8,6 +8,7 @@ import {
   dayOfMoment,
   momentOf,
   recordSweep,
+  redactUrlSecrets,
   shouldSweep,
   sweepMissing,
   upsertChunks,
@@ -998,7 +999,8 @@ function partIdsOf(known: Map<string, { edited: string; v: number }>, baseId: st
 /** `limit` below BODY_LIMIT leaves room for a header a caller adds to every part. */
 export function splitBody(text: string, limit = BODY_LIMIT): string[] {
   const out: string[] = [];
-  let rest = text;
+  // Before the cut: a secret split over two parts is a secret neither part shows.
+  let rest = redactUrlSecrets(text);
   while (rest.length > limit) {
     const window = rest.slice(0, limit);
     let cut = window.lastIndexOf("\n\n");

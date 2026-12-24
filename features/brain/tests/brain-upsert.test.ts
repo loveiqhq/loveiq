@@ -347,12 +347,28 @@ describe("the sweep runs about once a day, and fails closed", () => {
 });
 
 /** The brain reads everything the team writes, so a card somebody pastes must not come along. */
-describe("a payment card with its security code never reaches the corpus", () => {
-  it("masks the number and the code, and keeps the rest of the page", () => {
+describe("a payment card number near its security code never reaches the corpus", () => {
+  it("masks the number, and keeps the rest of the page", () => {
     const page = "CC - 4242 4242 4242 4242\nExpire: 01/30\nCVV: 123\n\nVAT Number: DE123456789";
-    const masked = "CC - [redacted]\nExpire: 01/30\nCVV: [redacted]\n\nVAT Number: DE123456789";
+    const masked = "CC - [redacted]\nExpire: 01/30\nCVV: 123\n\nVAT Number: DE123456789";
     expect(redactUrlSecrets(page)).toBe(masked);
     expect(redactUrlSecrets(masked)).toBe(masked);
+  });
+
+  it.each([
+    ["the code first", "CVC 123, card 4242-4242-4242-4242, exp 01/30"],
+    ["a table row", "| Number | Exp | CVV |\n| 4242 4242 4242 4242 | 01/30 | 123 |"],
+    ["another label", "4242424242424242\nSecurity code is 123"],
+    ["German", "Karte 4242 4242 4242 4242, Prüfziffer: 123"],
+    ["two cards", "4242 4242 4242 4242 CVV 123\n4000 0566 5566 5556 CVV 456"],
+  ])("finds it with %s", (_, text) => {
+    expect(redactUrlSecrets(text)).not.toMatch(/\d{4}[ -]?\d{4}/);
+  });
+
+  it("finds it across the cut between two parts of a long page", async () => {
+    const { splitBody } = await import("@features/brain/server/ingest/notion");
+    const parts = splitBody(`${"a".repeat(2375)} 4242 4242 4242 4242 CVV: 123`);
+    expect(parts.map(redactUrlSecrets).join(" ")).not.toMatch(/\d{4}/);
   });
 
   it("leaves test cards, bank accounts and rows of years alone", () => {

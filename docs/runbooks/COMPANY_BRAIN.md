@@ -322,8 +322,8 @@ the rule at once and no ingester has to remember it:
   for one hour, so before 2026-09-09 a link mailed at :05 was searchable at :11 with
   most of its life left. 41 already-indexed chunks were redacted in place.
 
-- **Payment cards** — a card number written with its security code: both are masked, the rest of
-  the page stays.
+- **Payment cards** — a card number with its security code nearby: the number is masked, the rest
+  of the page stays. Long texts are masked before they are cut into parts.
 
 Beyond the write path, some material is kept out **by decision, in every path it can
 arrive by**, because excluding a document from one ingester while another indexes the
