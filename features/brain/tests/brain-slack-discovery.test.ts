@@ -42,6 +42,8 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
         { id: "C5", name: "hr", is_member: true, is_private: true },
         // Survey 2.0's expert-talk requests: name and whole phone number (26 Nov 2026).
         { id: "C6", name: "expert-talks", is_member: true, is_private: true },
+        // Public, and nobody invited the bot.
+        { id: "C7", name: "new-assessments", is_member: false },
       ];
       const visible = all.filter((c) => asked.some((t) => typeOf(c) === t));
       if (withSecondPage) {
@@ -120,6 +122,7 @@ vi.mock("@features/admin/server/supabase", () => ({
   }),
 }));
 
+import logger from "@shared/observability/logger";
 import { ingestSlack } from "@features/brain/server/ingest/slack";
 
 const STAMP = "2026-08-31T12:00:00.000Z";
@@ -305,6 +308,17 @@ describe("a channel carrying customer mail is never indexed, however it was invi
     const historyCalls = slackCalls.filter((u) => u.includes("conversations.history"));
     expect(historyCalls.length).toBeGreaterThan(0);
     expect(historyCalls.some((u) => u.includes("C6"))).toBe(false);
+  });
+
+  it("names in its log the public channels nobody invited it to", async () => {
+    await ingestSlack(STAMP);
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ publicButNotIn: ["#new-assessments"] }),
+      expect.stringContaining("conversations discovered")
+    );
+    expect(slackCalls.some((u) => u.includes("conversations.history") && u.includes("C7"))).toBe(
+      false
+    );
   });
 
   /** The denylist must be surgical: excluding one channel must not cost the others. */

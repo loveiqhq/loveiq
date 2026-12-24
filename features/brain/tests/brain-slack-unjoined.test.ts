@@ -14,6 +14,8 @@ describe("unjoinedPublicChannels: the public channels the brain cannot read", ()
       { id: "C3", name: "assesment-handover", is_member: false, is_private: true },
       { id: "C4", name: "old-launch", is_member: false, is_archived: true },
       { id: "C5", name: "expert-talks", is_member: false },
+      // Names candidates, like #hr: the log must not ask anyone to invite the bot there.
+      { id: "C8", name: "recruiting", is_member: false },
       { id: "C6", name: "mpdm-a--b", is_member: false, is_mpim: true },
       { id: "C7", name: "partner-agency", is_member: false, is_ext_shared: true, is_shared: true },
     ]);

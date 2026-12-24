@@ -61,10 +61,10 @@ import {
  * Names, not ids, because a channel can be recreated and the intent follows the name.
  */
 // `hr` is the recruiting channel: it names and assesses candidates (owner's decision,
-// 2026-09-23). `expert-talks` carries Survey 2.0 readers' names and whole phone numbers
-// (2026-11-26; the bot isn't a member, this keeps it so). `purgeDenylistedChannels` removes
-// what is already stored on the next run.
-const NEVER_INDEX = new Set(["email-inbox", "hr", "expert-talks"]);
+// 2026-09-23), and so does the newer `recruiting`. `expert-talks` carries Survey 2.0 readers'
+// names and whole phone numbers (2026-11-26). The bot is in neither of those two; this keeps it
+// so. `purgeDenylistedChannels` removes what is already stored on the next run.
+const NEVER_INDEX = new Set(["email-inbox", "hr", "recruiting", "expert-talks"]);
 
 /**
  * Remove anything already indexed from a channel that is now on the denylist.
@@ -215,9 +215,9 @@ export function isIndexedChannel(c: SlackChannel): boolean {
 
 /**
  * Public channels the bot is not in, as `#name`: invisible to this ingest, and nothing else said so
- * (17 Dec 2026: #new-assessments and #recruiting had never been read). Named in each run's log so
- * someone can invite the bot. Membership stays the boundary: the ingest never joins by itself,
- * which would override a deliberate removal. Channels shared with other workspaces are left out of
+ * (17 Dec 2026: #new-assessments had never been read). Named in each run's log so someone can
+ * invite the bot. Membership stays the boundary: the ingest never joins by itself, which would
+ * override a deliberate removal. Channels shared with other workspaces are left out of
  * the list too, as are the denylist and archived channels. A private channel cannot be listed at
  * all until someone invites the bot (#assesment-handover, the same day).
  */
@@ -673,14 +673,6 @@ export async function ingestSlack(
   // survive in the corpus just because the denylist arrived after it did.
   await purgeDenylistedChannels();
 
-  const unjoined = unjoinedPublicChannels(listed);
-  if (unjoined.length) {
-    logger.warn(
-      { channels: unjoined },
-      "brain-ingest slack: public channels the bot is not in, so not indexed; /invite @LoveIQ Brain to read one"
-    );
-  }
-
   const channels = listed.filter(isIndexedChannel);
   // Membership is the boundary: the bot reads only channels somebody added it to,
   // and Slack enforces that regardless of scope.
@@ -694,6 +686,7 @@ export async function ingestSlack(
       private: channels.filter((c) => c.is_private).length,
       groupDms: channels.filter((c) => c.is_mpim).length,
       privateScopesMissing,
+      publicButNotIn: unjoinedPublicChannels(listed),
     },
     "brain-ingest slack: conversations discovered"
   );
