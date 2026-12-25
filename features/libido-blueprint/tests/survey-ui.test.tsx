@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +7,8 @@ import { track } from "@features/analytics/client";
 import { DRAFT_KEY } from "@features/libido-blueprint/logic/draft";
 import { ITEMS as SURVEY, type Item } from "@features/libido-blueprint/logic/items";
 import LibidoBlueprintSurvey from "@features/libido-blueprint/ui/LibidoBlueprintSurvey";
+import { SHEET_AFTER } from "@features/libido-blueprint/ui/LibidoSheets";
+import { __resetOverlayHistoryForTests } from "@shared/ui/overlay-history";
 
 vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
 
@@ -129,7 +131,19 @@ afterEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  __resetOverlayHistoryForTests();
+  // The next run starts on an entry the survey hasn't marked, as a new visit does.
+  window.history.pushState(null, "", "/");
 });
+
+/** The phone's or the browser's Back (an iPhone's edge swipe too), and Forward. */
+const traverse = (by: -1 | 1) =>
+  act(async () => {
+    window.history.go(by);
+    await new Promise((done) => setTimeout(done, 30));
+  });
+/** How many of the survey's own entries lie under the one on screen. */
+const entries = () => (window.history.state?.libidoStep as number | undefined) ?? 0;
 
 describe("Libido Blueprint screens", () => {
   it("the first page says the test describes, never that it screens (DPIA §8.9; Mark, 24 Dec, M16)", () => {
@@ -199,10 +213,11 @@ describe("Libido Blueprint screens", () => {
       })
     );
     vi.stubGlobal("fetch", fetchMock);
-    const assign = vi.fn();
+    // Back from the report leaves it: neither "Working out your results…" nor a question lies behind it.
+    const replace = vi.fn(() => expect(entries()).toBe(0));
     const original = window.location;
     Object.defineProperty(window, "location", {
-      value: { ...original, assign },
+      value: { ...original, replace },
       configurable: true,
     });
     try {
@@ -213,8 +228,11 @@ describe("Libido Blueprint screens", () => {
       for (const box of screen.getAllByRole("checkbox")) await user.click(box);
       await user.click(screen.getByRole("button", { name: "I agree" }));
       await screen.findByRole("button", { name: "Next" }, { timeout: 2000 });
+      expect(entries()).toBe(3);
       await fillDetails(user);
-      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/libido-blueprint/report/abc"));
+      await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/libido-blueprint/report/abc"));
+      await new Promise((done) => setTimeout(done, 700));
+      expect(replace).toHaveBeenCalledOnce();
     } finally {
       Object.defineProperty(window, "location", { value: original, configurable: true });
     }
@@ -640,10 +658,10 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
       })
     );
     vi.stubGlobal("fetch", fetchMock);
-    const assign = vi.fn();
+    const replace = vi.fn();
     const original = window.location;
     Object.defineProperty(window, "location", {
-      value: { ...original, assign },
+      value: { ...original, replace },
       configurable: true,
     });
     try {
@@ -656,7 +674,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
         name: "What’s your email? Feel free to use an anonymous one.",
       });
       await fillDetails(user);
-      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/libido-blueprint/report/abc"));
+      await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/libido-blueprint/report/abc"));
       const sent = sentBody(fetchMock);
       expect(sent.consentAt).not.toBe(oldConsentAt);
       expect(Date.now() - Date.parse(sent.consentAt)).toBeLessThan(60_000);
@@ -708,5 +726,197 @@ describe("Libido Blueprint: LoveIQ's reviews after About you (Mark, 21 Dec, M4)"
     const user = userEvent.setup();
     await run(user);
     expect(screen.queryByText(/Very interesting report/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Back goes one screen back, never out of the survey and its answers (real phones, 25 Dec 2026)", () => {
+  const age = () => screen.getByRole("textbox", { name: "How old are you?" });
+
+  it("to the question before, its answer kept, and past the first one to the start page", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    await user.click(screen.getByRole("radio", { name: "Woman" }));
+    await user.click(next());
+    await user.type(age(), "30");
+    await user.click(next());
+    expect(screen.getByText("Do you have a regular sexual partner?")).toBeInTheDocument();
+    // Previous takes its entry off, so Back after it goes on to the question before that.
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(await screen.findByDisplayValue("30")).toBe(age());
+    await traverse(-1);
+    expect(screen.getByRole("radio", { name: "Woman" })).toBeChecked();
+    // Forward would pass over what Next checks: it changes nothing.
+    await traverse(1);
+    expect(screen.getByRole("radio", { name: "Woman" })).toBeChecked();
+    await traverse(-1);
+    expect(screen.getByRole("button", { name: "I agree" })).toBeDisabled();
+    await traverse(-1);
+    expect(screen.getByText("Three rules to increase your report quality:")).toBeInTheDocument();
+    await traverse(-1);
+    expect(screen.getByRole("button", { name: /^start$/i })).toBeInTheDocument();
+    // None of ours left under the start page: the next Back leaves, as anywhere.
+    expect(entries()).toBe(0);
+  });
+
+  it("closes a short screen as Esc does, the State of Desire tick kept, and stays on the question", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", fetchMock);
+    const items = [SURVEY.find((i) => SHEET_AFTER[i.id] === "desire")!, ITEMS[2]!];
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={items} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    await user.click((await screen.findAllByRole("radio"))[0]!);
+    await user.click(next());
+    const sheet = await screen.findByRole("dialog");
+    // The sheet ignores taps while it rises.
+    await new Promise((done) => setTimeout(done, 700));
+    await user.click(within(sheet).getByRole("checkbox"));
+    await traverse(-1);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Do you have a regular sexual partner?")).toBeInTheDocument();
+    await user.click(next());
+    await fillDetails(user);
+    expect(sentBody(fetchMock).stateOfDesire).toBe(true);
+  });
+
+  it("Previous, then a quick Next: the reader stays where Next took them", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    await user.click(screen.getByRole("radio", { name: "Woman" }));
+    await user.click(next());
+    expect(await screen.findByRole("textbox")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(await screen.findByRole("radio", { name: "Woman" })).toBeChecked();
+    await user.click(next());
+    // Longer than the wait after which Previous moves without the browser.
+    await new Promise((done) => setTimeout(done, 700));
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("after a reload mid-run, the start page has none of the old entries under it", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    expect(entries()).toBe(3);
+    cleanup();
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await vi.waitFor(() => expect(entries()).toBe(0));
+    expect(screen.getByRole("button", { name: /^start$/i })).toBeInTheDocument();
+  });
+
+  it("through the guide's cards and the consent page, and from the pause to the question", async () => {
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    const card = () => document.querySelector("main")!.textContent;
+    const first = card();
+    await user.click(screen.getAllByRole("button", { name: "Continue to next slide" })[0]!);
+    await vi.waitFor(() => expect(card()).not.toBe(first));
+    await traverse(-1);
+    expect(card()).toBe(first);
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    await traverse(-1);
+    expect(card()).toBe(first);
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    await user.click(await screen.findByRole("button", { name: "Pause" }));
+    expect(screen.getByRole("heading", { name: "Paused" })).toBeInTheDocument();
+    await traverse(-1);
+    expect(screen.getByRole("radio", { name: "Woman" })).toBeInTheDocument();
+  });
+
+  it("not while Mira reads the answer: her question still comes, one screen on", async () => {
+    let answer = (_: Response) => {};
+    vi.stubGlobal("fetch", () => new Promise<Response>((done) => (answer = done)));
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={AI_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    await user.type(await screen.findByRole("textbox", { name: AI_ITEMS[0]!.text }), "We rush.");
+    await user.click(next());
+    await traverse(-1);
+    expect(screen.getByText("Mira is reading your answer…")).toBeInTheDocument();
+    await act(async () =>
+      answer(
+        Response.json({ followUp: { kind: "question", text: "I see. What gets in the way?" } })
+      )
+    );
+    expect(await screen.findByRole("heading", { name: "What gets in the way?" })).toBeVisible();
+    await traverse(-1);
+    expect(screen.getByRole("textbox", { name: AI_ITEMS[0]!.text })).toHaveValue("We rush.");
+  });
+
+  it("from answers that didn’t save to the details, still filled in", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    await screen.findByRole("button", { name: "Next" });
+    await fillDetails(user);
+    expect(await screen.findByText("Your answers didn’t save")).toBeInTheDocument();
+    expect(screen.getByText(/They’re still here/)).toBeInTheDocument();
+    await traverse(-1);
+    expect(screen.getByDisplayValue("mia@example.com")).toBeInTheDocument();
+  });
+});
+
+describe("a phone on its side, or a question longer than the screen (25 Dec 2026)", () => {
+  it("every screen opens at its top, and an answer leaves the page where it is", async () => {
+    // Chrome's own answers with a promise since 2026: handed to React as an effect's clean-up, it broke
+    // the page on the first move (a real phone, 25 Dec).
+    const scrollTo = vi
+      .spyOn(window, "scrollTo")
+      .mockImplementation(() => Promise.resolve() as unknown as void);
+    const user = userEvent.setup();
+    await start(user);
+    scrollTo.mockClear();
+    await user.click(screen.getByRole("radio", { name: "Woman" }));
+    expect(scrollTo).not.toHaveBeenCalled();
+    await user.click(next());
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: "instant" });
+    scrollTo.mockClear();
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    await screen.findByRole("radio", { name: "Woman" });
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: "instant" });
+    scrollTo.mockRestore();
+  });
+
+  it("the browser doesn't put an old position back as a sheet closes or on Back", () => {
+    window.history.scrollRestoration = "auto";
+    const { unmount } = render(
+      <LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />
+    );
+    expect(window.history.scrollRestoration).toBe("manual");
+    unmount();
+    expect(window.history.scrollRestoration).toBe("auto");
+  });
+});
+
+describe("the details screen on a phone's keyboard", () => {
+  it("Go on the email sends, as Next does, and Next on the name moves to the email", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    await user.type(await screen.findByRole("textbox", { name: /call you/ }), "Mia{Enter}");
+    const email = screen.getByRole("textbox", { name: /your email/ });
+    expect(email).toHaveFocus();
+    await user.type(email, "mia{Enter}");
+    expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.type(email, "@example.com{Enter}");
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

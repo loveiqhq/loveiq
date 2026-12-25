@@ -33,7 +33,10 @@ before building on any core file.
   `ui/LibidoSheets.tsx` holds the short screens: LoveIQ's reviews after the relationship question
   (only where Trustpilot is on with its numbers set), research fact after B1.2, expert quote before
   C.4, State of Desire after C.7, the report map before the details screen. `ui/LibidoDetails.tsx` is
-  the details screen, the survey's last.
+  the details screen, the survey's last. `ui/useStepHistory.ts` gives every screen its own history
+  entry, so the phone's Back shows the screen before instead of leaving with the answers; the report's
+  pages (`ReportStories`), the sheets and the price sheet do the same (`useCloseOnBack`). Every screen
+  opens at its top.
 - `app/api/libido-blueprint/route.ts` — the submit: off unless `LIBIDO_BLUEPRINT_ENABLED=true`, scores on the
   server, keeps the details apart (`libido_blueprint_contact`), ties a retake to the same email's
   earlier report, and answers with the private report link (only its token's sha256 is stored).
