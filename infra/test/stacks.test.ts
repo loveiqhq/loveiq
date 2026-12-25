@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { buildBackup, buildStage } from "../lib/app";
 import { BACKUP_EXPIRY_DAYS, BACKUP_LOCK_DAYS } from "../lib/backup-stack";
 import { repositoryName, stageConfig } from "../lib/config";
+import { viewerRequestSource } from "../lib/edge-function";
 import { HOST_AMI, POSTHOG_EU_EGRESS } from "../lib/host-stack";
 import { COMPANY_SITES, siteRequestSource, type StaticSite } from "../lib/sites-stack";
 
@@ -1140,5 +1141,163 @@ describe("company sites (moved off Vercel, 6 Dec 2026)", () => {
       { VersioningConfiguration: { Status: "Enabled" } },
       COMPANY_SITES.length
     );
+  });
+});
+
+describe("the Libido Blueprint on appliedpsychometrics.org (the LoveIQ app, on the company's site)", () => {
+  type Behavior = {
+    PathPattern: string;
+    TargetOriginId: string;
+    CachePolicyId: unknown;
+    OriginRequestPolicyId?: unknown;
+    ResponseHeadersPolicyId?: unknown;
+    AllowedMethods: string[];
+    FunctionAssociations: { FunctionARN: { "Fn::GetAtt": [string, string] } }[];
+  };
+  const distribution = (t: Template, alias: string) =>
+    Object.values(t.findResources("AWS::CloudFront::Distribution"))
+      .map((d) => d.Properties.DistributionConfig)
+      .find((d) => d.Aliases.includes(alias));
+  const ap = distribution(prod.sites!, "appliedpsychometrics.org");
+  const novu = distribution(prod.sites!, "novutalent.com");
+  const app = distribution(prod.edge, "www.loveiq.org");
+  const behaviors: Behavior[] = ap.CacheBehaviors ?? [];
+  const originOf = (d: typeof ap, id: string) =>
+    d.Origins.find((o: { Id: string }) => o.Id === id) as { DomainName: unknown };
+  /** CloudFront's own matching: `*` any run of characters, `?` one, case-sensitive, first match wins. */
+  const answers = (path: string) =>
+    behaviors.find((b) =>
+      new RegExp(
+        `^${b.PathPattern.replace(/[.+^${}()|[\]\\]/g, "\\$&")
+          .replace(/\*/g, ".*")
+          .replace(/\?/g, ".")}$`
+      ).test(path)
+    );
+  const APP = "origin.aws.loveiq.org";
+
+  it("sends the app the test's pages and what they ask for", () => {
+    for (const path of [
+      "/libido-blueprint",
+      "/libido-blueprint/report/some-token",
+      "/libido-blueprint/checkout",
+      "/libido-blueprint/mark.svg",
+      "/api/libido-blueprint",
+      "/api/libido-blueprint/follow-up",
+      "/api/libido-blueprint/request",
+      "/api/stripe/libido-blueprint",
+      "/api/stripe/libido-blueprint/status",
+      "/api/stripe/guide",
+      "/api/mira/event",
+      "/api/consent",
+      "/api/funnel-event",
+      "/api/csp-report",
+      "/clarity-init.js",
+      "/fonts/lora-normal-latin.6b102ab3.woff2",
+      "/fonts/manrope-latin.e310b55a.woff2",
+      "/_next/image",
+    ])
+      expect([path, originOf(ap, answers(path)?.TargetOriginId ?? "")?.DomainName]).toEqual([
+        path,
+        APP,
+      ]);
+  });
+
+  it("keeps the rest of the app, its admin and its crons, off this address, and the site's own files on it", () => {
+    for (const path of [
+      "/",
+      "/libido-test",
+      "/libido-test/methodology",
+      "/privacy",
+      "/fonts/Lora-Variable.woff2",
+      "/fonts/Manrope-Variable.woff2",
+      "/survey",
+      "/report/some-token",
+      "/admin",
+      "/api/admin/login",
+      "/api/cron/nurture-sequence",
+      "/api/mcp",
+      "/api/survey",
+      "/api/stripe/webhook",
+      "/api/health",
+    ])
+      expect([path, answers(path)?.PathPattern]).toEqual([path, undefined]);
+    expect(novu.CacheBehaviors).toBeUndefined();
+  });
+
+  it("treats every one of those paths as www.loveiq.org does: same origin, same cache, same cookies", () => {
+    const own = (d: typeof ap, b: Behavior) => {
+      const { Id: _id, ...origin } = originOf(d, b.TargetOriginId) as Record<string, unknown>;
+      return {
+        origin: JSON.stringify(origin).replace(/"Fn::GetAtt":\["[^"]+/g, '"Fn::GetAtt":["x'),
+        methods: b.AllowedMethods,
+        caches: b.CachePolicyId === CACHING_DISABLED ? "never" : "yes",
+        viewer: b.OriginRequestPolicyId === ALL_VIEWER_EXCEPT_HOST,
+      };
+    };
+    const twins: [string, string | null][] = [
+      ["/libido-blueprint", null],
+      ["/api/libido-blueprint", null],
+      ["/fonts/lora-x.woff2", null],
+      ["/_next/static/chunks/a.js", "/_next/static/*"],
+      ["/_next/image", "/_next/image*"],
+      ["/relay/static/array.js", "/relay/static/*"],
+      ["/relay/array/phc/config.js", "/relay/array/*"],
+      ["/relay/i/v0/e/", "/relay/*"],
+    ];
+    for (const [path, pattern] of twins) {
+      const mine = answers(path);
+      const theirs = pattern
+        ? app.CacheBehaviors.find((b: Behavior) => b.PathPattern === pattern)
+        : app.DefaultCacheBehavior;
+      expect(mine, path).toBeDefined();
+      expect(own(ap, mine!), path).toEqual(own(app, theirs));
+      // The app answers with its own headers: the site's Content-Security-Policy would break it.
+      expect(mine!.ResponseHeadersPolicyId, path).toBeUndefined();
+    }
+  });
+
+  it("lets a refusal of the app through: only a missing page becomes the site's 404 page", () => {
+    const codes = (d: typeof ap) =>
+      d.CustomErrorResponses.map((r: { ErrorCode: number }) => r.ErrorCode);
+    expect(codes(ap)).toEqual([404]);
+    expect(codes(novu)).toEqual([404, 403]);
+  });
+
+  it("stands behind the app's own firewall, so this address is no way around it", () => {
+    expect(ap.WebACLId).toBeDefined();
+    expect(JSON.stringify(ap.WebACLId)).toMatch(/Waf/);
+    expect(novu.WebACLId).toBeUndefined();
+  });
+
+  it("names the viewer's host to the app, and sends www to the apex with path and query", () => {
+    const ids = new Set(behaviors.map((b) => JSON.stringify(b.FunctionAssociations)));
+    expect(ids.size).toBe(1);
+    const id = behaviors[0].FunctionAssociations[0].FunctionARN["Fn::GetAtt"][0];
+    expect(prod.sites!.toJSON().Resources[id].Properties.FunctionCode).toBe(
+      viewerRequestSource({
+        canonical: "appliedpsychometrics.org",
+        serve: ["appliedpsychometrics.org"],
+        redirect: ["www.appliedpsychometrics.org"],
+      })
+    );
+  });
+
+  // The feature arrives with its own pull request; from then on a new route it calls must be here.
+  const feature = `${__dirname}/../../features/libido-blueprint`;
+  it.skipIf(!existsSync(feature))("serves every API route the test's own code calls", () => {
+    const files = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((f) =>
+        f.isDirectory()
+          ? files(`${dir}/${f.name}`)
+          : /\.tsx?$/.test(f.name)
+            ? [`${dir}/${f.name}`]
+            : []
+      );
+    const called = [`${feature}/ui`, `${feature}/logic`]
+      .flatMap(files)
+      .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/["'`](\/api\/[a-z0-9/-]+)/g)])
+      .map((m) => m[1]);
+    expect(called.length).toBeGreaterThan(3);
+    expect(called.filter((path) => !answers(path))).toEqual([]);
   });
 });

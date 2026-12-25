@@ -6,6 +6,10 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import { Construct } from "constructs";
 
+import { appBehaviors } from "./app-behaviors";
+import type { StageConfig } from "./config";
+import { viewerRequestSource } from "./edge-function";
+
 /**
  * The company's static sites, moved off Vercel on 6 Dec 2026. Each repository's `public/` folder
  * is the whole site; its GitHub workflow uploads it here on every push to main. The behaviour
@@ -27,6 +31,12 @@ export interface StaticSite {
   readonly csp: string;
   /** vercel.json's redirects: exact path -> target; permanent is 308, otherwise 307. */
   readonly redirects: Readonly<Record<string, { readonly to: string; readonly status: 307 | 308 }>>;
+  /**
+   * CloudFront path patterns the LoveIQ app answers on this site, never cached; its own files
+   * (/_next, /relay) come with them. Everything else stays the static site's. The host must also be
+   * in the stage's HOST_SITE_HOSTS, or Caddy answers 403 (infra/host/README.md).
+   */
+  readonly appPaths?: readonly string[];
 }
 
 function deploySubject(repo: string, repoId: number): string {
@@ -48,6 +58,23 @@ export const COMPANY_SITES: readonly StaticSite[] = [
       "/datenschutz": { to: "/privacy", status: 308 },
       "/privacy-policy": { to: "/privacy", status: 308 },
     },
+    // The Libido Blueprint (Eman, 24 Dec 2026: this address, not loveiq.org). Its pages and what
+    // they ask for, measured over full walks of the survey, both reports and a purchase
+    // (25 Dec 2026); nothing else of the app, its admin above all, answers here.
+    appPaths: [
+      "/libido-blueprint*",
+      "/api/libido-blueprint*",
+      "/api/stripe/libido-blueprint*",
+      "/api/stripe/guide", // the Body Confidence guide, offered on the report's last pages
+      "/api/mira/event", // that card's clicks
+      "/api/consent",
+      "/api/funnel-event",
+      "/api/csp-report",
+      "/clarity-init.js",
+      // The app's fonts, lower case; the site's own are Lora-Variable.woff2 and Manrope-Variable.woff2.
+      "/fonts/lora-*",
+      "/fonts/manrope-*",
+    ],
   },
   {
     id: "NovuTalent",
@@ -109,9 +136,17 @@ function handler(event) {
 `;
 }
 
-/** Bucket, CloudFront distribution, certificate and a deploy role per site; us-east-1. */
+/**
+ * Bucket, CloudFront distribution, certificate and a deploy role per site; us-east-1. A site with
+ * `appPaths` sends those to the stage's app, behind the app's own firewall (`webAclArn`).
+ */
 export class SitesStack extends Stack {
-  constructor(scope: Construct, id: string, props: StackProps) {
+  constructor(
+    scope: Construct,
+    id: string,
+    cfg: StageConfig,
+    { webAclArn, ...props }: StackProps & { readonly webAclArn?: string }
+  ) {
     super(scope, id, props);
 
     // The account's GitHub provider, made by the staging Ci stack (one per account).
@@ -178,6 +213,24 @@ export class SitesStack extends Stack {
         },
       });
 
+      const app =
+        site.appPaths &&
+        appBehaviors(
+          this,
+          cfg,
+          new cloudfront.Function(this, `${site.id}AppRequest`, {
+            runtime: cloudfront.FunctionRuntime.JS_2_0,
+            comment: `${site.domain}: www, X-Forwarded-Host, /relay prefix (the app's paths)`,
+            code: cloudfront.FunctionCode.fromInline(
+              viewerRequestSource({
+                canonical: site.domain,
+                serve: [site.domain],
+                redirect: [`www.${site.domain}`],
+              })
+            ),
+          })
+        );
+
       const site404 = { responseHttpStatus: 404, responsePagePath: "/404.html" };
       const distribution = new cloudfront.Distribution(this, `${site.id}Site`, {
         comment: `${site.domain} (static site)`,
@@ -205,9 +258,17 @@ export class SitesStack extends Stack {
             { function: request, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST },
           ],
         },
+        additionalBehaviors: app && {
+          ...Object.fromEntries((site.appPaths ?? []).map((path) => [path, app.dynamic])),
+          ...app.nextStatic,
+          ...app.nextImage,
+          ...app.relay,
+        },
+        webAclId: app && webAclArn,
         errorResponses: [
           { httpStatus: 404, ...site404, ttl: Duration.minutes(1) },
-          { httpStatus: 403, ...site404, ttl: Duration.minutes(1) },
+          // Not where the app answers too: its own refusals (403) must reach the page that asked.
+          ...(app ? [] : [{ httpStatus: 403, ...site404, ttl: Duration.minutes(1) }]),
         ],
       });
 
