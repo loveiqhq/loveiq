@@ -20,6 +20,7 @@ import { useAutoAdvance } from "@features/survey/ui/hooks/useAutoAdvance";
 import AlertCircleIcon from "@features/survey/ui/questions/AlertCircleIcon";
 import { stopClarity } from "@shared/consent/browser";
 import { getCsrfToken } from "@shared/http/csrf-client";
+import { CLICK_ID_KEYS } from "@shared/url/utm";
 
 import {
   FOLLOW_UP_QUESTION,
@@ -288,14 +289,18 @@ interface SurveyProps {
   intros: { sesii: string; sdi2: string };
 }
 
-/** A visit or a start, for AP-Analytics: our own count, cookies or not, with the link's tags. */
+/**
+ * A visit or a start, for AP-Analytics: our own count, cookies or not, with the link's tags. An ad
+ * click only Google marked counts as Google's, as proxy.ts counts LoveIQ's visits, and a visit with
+ * neither as the site's that linked here (the landing page passes its own visit's on, libido-test.js).
+ */
 const countStep = (step: "libido_view" | "libido_start") => {
   const link = new URLSearchParams(location.search);
   const tag = (name: string) => link.get(name) ?? undefined;
-  // An ad click only Google marked names no source: Google's, as proxy.ts counts LoveIQ's visits.
-  const google = ["gclid", "gbraid", "wbraid"].some((id) => link.has(id)) ? "google" : undefined;
+  const site = new URL(document.referrer || location.href).hostname.replace(/^www\./, "");
+  const from = CLICK_ID_KEYS.some((id) => link.has(id)) ? "google" : site;
   pingFunnelEvent(step, {
-    utm_source: tag("utm_source") ?? google,
+    utm_source: tag("utm_source") ?? (from === location.hostname ? undefined : from),
     utm_medium: tag("utm_medium"),
     utm_campaign: tag("utm_campaign"),
   });

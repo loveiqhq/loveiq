@@ -24,7 +24,8 @@ than a report: its own table, cookie, checkout, status page and email.
    bearer token (`gde_` + 32) in an httpOnly cookie (`__Host-liq_gd`, 365 days; `__liq_gd` on
    `http://localhost`), then sends the browser to Stripe Checkout (`server/checkout.ts`), which
    closes an unpaid session after an hour. The session's metadata names the row (`purchaseId`)
-   and `journey: guide`, never the token. A second click, or a second tab, reuses the open session.
+   and `journey: guide`, never the token. A second click, or a second tab, reuses the open session,
+   unless its price or the buyer's cookie answer changed since: then it is closed and replaced.
 4. The payment is confirmed exactly once (`server/confirm.ts`), by whichever comes first: the
    webhook (`features/checkout/server/fulfillment.ts` routes on `metadata.journey`) or the page
    Stripe returns to (`/mira/guide/checkout`, `ui/GuideCheckoutStatus.tsx`, which polls

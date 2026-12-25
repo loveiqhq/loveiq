@@ -71,7 +71,7 @@ export default function ApLibidoBlueprint() {
                   id="h-sources"
                   title="Where visits come from"
                   info="libido.sources"
-                  description="The tag each visit arrived with (utm_source), and how many of those visits started the survey."
+                  description="The ad, email or site that sent each visit, and how many of those visits started the survey."
                 />
                 <DataTable table={data.sources} />
               </Card>

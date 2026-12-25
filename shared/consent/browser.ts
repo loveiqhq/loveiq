@@ -157,18 +157,39 @@ export function stopClarity(): void {
 }
 
 function expireCookie(name: string): void {
-  const gone = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+  // A `__Host-` cookie is only ever touched with Secure.
+  const gone = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/${name.startsWith("__Host-") ? "; Secure" : ""}`;
   document.cookie = gone;
   const site = location.hostname.replace(/^www\./, "");
   if (site.includes(".")) document.cookie = `${gone}; domain=.${site}`;
 }
 
-/** Google Analytics' cookies, removed while analytics is declined (CookieYes's list: _ga, _ga_*). */
+/** What analytics keeps on the device: Google Analytics' cookies, all that CookieYes's list held. */
+const GA_COOKIES = /^_ga(_|$)/;
+/**
+ * And all that waits for the yes on the company's site: Clarity's and PostHog's own, our visitor id
+ * (proxy.ts), and the visit's tags and first page (shared/url/utm.ts).
+ */
+const COMPANY_ANALYTICS =
+  /^(_ga(_|$)|_cl[cst]k$|ph_|(__Host-|__)liq_vid$|loveiq-((survey-)?utm|landing)$)/;
+
+/** Removes what analytics keeps, while it is declined. */
 export function clearDeclinedCookies(categories: ConsentCategories): void {
   if (categories.analytics) return;
+  const company = onCompanySite(location.hostname);
+  const declined = company ? COMPANY_ANALYTICS : GA_COOKIES;
   for (const part of document.cookie.split(";")) {
     const name = part.split("=")[0]!.trim();
-    if (name === "_ga" || name.startsWith("_ga_")) expireCookie(name);
+    if (declined.test(name)) expireCookie(name);
+  }
+  if (!company) return;
+  try {
+    for (const store of [localStorage, sessionStorage])
+      Array.from({ length: store.length }, (_, i) => store.key(i)!)
+        .filter((key) => declined.test(key))
+        .forEach((key) => store.removeItem(key));
+  } catch {
+    // Storage blocked: nothing was kept there.
   }
 }
 

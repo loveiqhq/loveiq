@@ -610,6 +610,19 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     ]);
   });
 
+  it.each([
+    ["https://www.reddit.com/r/sex/comments/1?q=words", "reddit.com"],
+    ["https://www.loveiq.org/", "loveiq.org"],
+    // The company's own pages, and no referrer at all.
+    [`${window.location.origin}/libido-test`, undefined],
+    ["", undefined],
+  ])("an untagged visit from %s counts for %s", (referrer, source) => {
+    window.history.pushState(null, "", "/libido-blueprint");
+    vi.spyOn(document, "referrer", "get").mockReturnValue(referrer);
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    expect(vi.mocked(pingFunnelEvent).mock.calls.at(-1)![1]!.utm_source).toBe(source);
+  });
+
   it("I agree waits for both ticks, and says so when pressed without them", async () => {
     const user = userEvent.setup();
     render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);

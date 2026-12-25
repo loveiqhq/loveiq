@@ -487,14 +487,33 @@ export default function PrivacyPolicyPage() {
               <p className="mb-4">
                 The Libido Blueprint&apos;s pages are on appliedpsychometrics.org. There, Google
                 Analytics, PostHog and Microsoft Clarity load only after you say yes to analytics in
-                the cookie banner, and stop when you take that yes back. The legal basis is your
-                consent (Art. 6(1)(a) GDPR). The recordings leave out the questions, your answers,
-                your name and your email address. PostHog also records your report as it appears on
-                the page. Microsoft Clarity records the layout of your report and where you tap and
-                scroll, but not its words. If you buy the full report after that yes, our server
-                tells Google Analytics and PostHog, and PostHog gets the email address you paid
-                with. What we record in our own database doesn&apos;t depend on that yes.
-                Mira&apos;s log also counts presses on the guide&apos;s button in your report.
+                the cookie banner. The legal basis is your consent (Art. 6(1)(a) GDPR). You can take
+                that yes back at any time. Use &quot;Cookie settings&quot; before the first
+                question, on the last page of your report, or at{" "}
+                <a
+                  href="https://appliedpsychometrics.org/cookie-settings"
+                  className="text-[#C2410C] underline hover:text-[#fe6839] transition-colors"
+                >
+                  appliedpsychometrics.org/cookie-settings
+                </a>
+                . The tools then stop, and we remove what they kept in your browser.
+              </p>
+              <p className="mb-4">
+                Before that yes, these pages keep only two cookies: one with your choice and one
+                that protects our forms. If you pause the survey or start a purchase, your browser
+                also keeps what it needs to pick that up again.
+              </p>
+              <p className="mb-4">
+                The recordings leave out the questions, your answers, your name and your email
+                address. PostHog also records your report as it appears on the page. Microsoft
+                Clarity records the layout of your report and where you tap and scroll, but not its
+                words. If you buy the full report or a guide there after that yes, our server tells
+                Google Analytics and PostHog, and PostHog gets the email address you paid with.
+              </p>
+              <p className="mb-4">
+                We count some things ourselves, whatever you choose: visits to the start page,
+                surveys started, the ad or website that brought you, and presses on the guide&apos;s
+                button in your report.
               </p>
 
               <h3 className="text-gray-900 font-medium mb-2">7.5 Advertising and attribution</h3>

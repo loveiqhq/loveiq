@@ -57,6 +57,9 @@ describe("the privacy policy on the Libido Blueprint", () => {
       "Google Analytics, PostHog and Microsoft Clarity load only after you say yes to analytics in the cookie banner"
     );
     expect(text).toMatch(/after that yes, our server tells Google Analytics and PostHog/);
+    // ReportStories' last page, and clearDeclinedCookies.
+    expect(text).toContain("before the first question, on the last page of your report");
+    expect(text).toContain("we remove what they kept in your browser");
     expect(text).toMatch(/The tag isn(&apos;|')t used on the Libido Blueprint/);
   });
 

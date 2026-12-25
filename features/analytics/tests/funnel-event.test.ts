@@ -96,6 +96,23 @@ describe("POST /api/funnel-event", () => {
     });
   });
 
+  it("dates the Libido Blueprint's steps by the Berlin day, as its finished surveys are counted", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-01T23:30:00Z"), toFake: ["Date"] });
+    try {
+      mockSupabaseFetch.mockImplementation(async () => new Response(null, { status: 201 }));
+      const dayOf = async (event: string) => {
+        await POST(makeRequest({ event, visitor_id: VALID_UUID }));
+        return JSON.parse((mockSupabaseFetch.mock.lastCall![1] as { body: string }).body).day;
+      };
+      expect(await dayOf("libido_view")).toBe("2026-12-02");
+      expect(await dayOf("libido_start")).toBe("2026-12-02");
+      // LoveIQ's own steps keep the day they always had.
+      expect(await dayOf("survey_engine_mount")).toBe("2026-12-01");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("writes nothing for our own probes, and answers them the same", async () => {
     mockSupabaseFetch.mockResolvedValue(new Response(null, { status: 201 }));
     const probe = makeRequest({ event: "intro_view", visitor_id: VALID_UUID });

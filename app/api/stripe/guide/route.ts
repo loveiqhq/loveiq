@@ -11,6 +11,7 @@ import type { GuideCheckoutResponse } from "@features/guide-purchase/logic/api";
 import {
   BODY_CONFIDENCE_GUIDE,
   GUIDE_CHECKOUT_PATH,
+  GUIDE_LANDING_PATH,
   GUIDE_PRICE_CENTS,
   readGuideToken,
 } from "@features/guide-purchase/logic/journey";
@@ -19,6 +20,7 @@ import {
   guideSessionExpiresAt,
 } from "@features/guide-purchase/server/checkout";
 import { confirmGuideSession } from "@features/guide-purchase/server/confirm";
+import { buildGuideOpenUrl } from "@features/guide-purchase/server/emails/confirmation";
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
 import {
   GUIDE_COOKIE,
@@ -46,8 +48,9 @@ export const runtime = "nodejs";
  * confirmed by the webhook, the status page or this route, whichever comes first.
  *
  * A browser that already holds a token never pays twice: paid sends it to the guide, an open
- * session is handed back (closed instead when its price is no longer the one on sale), and an
- * expired or failed one is replaced under the same token. A refunded purchase starts afresh.
+ * session is handed back (closed instead when its price is no longer the one on sale, or the
+ * cookie banner's answer changed since), and an expired or failed one is replaced under the same
+ * token. A refunded purchase starts afresh.
  */
 
 const RATE_LIMIT = { bucket: "guide-checkout", limit: 10, windowMs: 60_000 };
@@ -69,6 +72,26 @@ const bodySchema = z.object({
 
 function reply(body: GuideCheckoutResponse, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE });
+}
+
+/**
+ * From the company's site to a guide bought there (useGuideCheckout's "paid"): the purchase cookie
+ * is that host's and the guide is on LoveIQ, so this goes on to the email's private link, which
+ * opens it. A redirect, because no page script may read the token.
+ */
+export async function GET(request: Request) {
+  const rateLimit = await checkRateLimit(getClientIp(request), {
+    ...RATE_LIMIT,
+    bucket: "guide-owned",
+  });
+  if (!rateLimit.allowed) {
+    return NextResponse.json({ error: "Please try again later." }, { status: 429 });
+  }
+  const token = readGuideToken(request.headers.get("cookie"));
+  return NextResponse.redirect(
+    token ? buildGuideOpenUrl(siteUrl, token) : siteUrl + GUIDE_LANDING_PATH,
+    { status: 303, headers: { ...NO_STORE, "Referrer-Policy": "no-referrer" } }
+  );
 }
 
 async function alertCheckoutFailure(detail: string): Promise<void> {

@@ -54,11 +54,11 @@ export interface LibidoCheckout {
   paidCents: number;
 }
 
-/** The start page shown, or a survey started ("I agree"): one row per visitor and UTC day. */
+/** The start page shown, or a survey started ("I agree"): one row per visitor and Berlin day. */
 export interface LibidoStep {
   day: string;
   started: boolean;
-  /** The address's utm_source, as the ads and posts set it; null without one. */
+  /** The link's utm_source, else the site it was on (LibidoBlueprintSurvey's countStep); null: neither. */
   source: string | null;
 }
 
@@ -178,7 +178,7 @@ function slice(r: LibidoReads, from: string, to: string) {
     visits: steps.filter((s) => !s.started),
     starts: steps.filter((s) => s.started),
     surveys: r.surveys.filter((s) => within(s.day)),
-    started: r.checkouts.filter((c) => within(c.startDay)),
+    opened: r.checkouts.filter((c) => within(c.startDay)),
     paid: r.checkouts.filter((c) => c.status === "paid" && within(c.paidDay)),
     // The table keeps no refund time: a refund is dated by its payment, or its checkout if unconfirmed.
     refunded: r.checkouts.filter((c) => c.status === "refunded" && within(c.paidDay ?? c.startDay)),
@@ -212,8 +212,8 @@ function figures(r: LibidoReads, from: string, to: string, cut = Infinity): Figu
     newsletter: x.surveys.filter((s) => s.newsletter).length,
     stateOfDesire: x.surveys.filter((s) => s.stateOfDesire).length,
     retakes: x.surveys.filter((s) => s.retake).length,
-    checkouts: x.started.length,
-    readers: new Set(x.started.map((c) => c.report)).size,
+    checkouts: x.opened.length,
+    readers: new Set(x.opened.map((c) => c.report)).size,
     payments: x.paid.length,
     revenueCents: x.paid.reduce((a, c) => a + c.paidCents, 0),
     refunds: x.refunded.length,
@@ -309,8 +309,10 @@ const PICK_LABEL = new Map<string, string>([
   ]),
   ["custom", "Own amount (custom)"],
 ]);
+/** A visit with no tag and no site that sent it, as AP's other pages call one. */
+const DIRECT = "Direct";
 const SOURCE_COLUMNS: Column[] = [
-  { label: "Tag", unit: "text" },
+  { label: "Source", unit: "text" },
   { label: "Visits", unit: "count", info: "libido.visits" },
   { label: "Surveys started", unit: "count", info: "libido.starts" },
   { label: "Of visits", unit: "pct", info: "libido.sources" },
@@ -341,7 +343,7 @@ export interface LibidoBlueprintPayload extends PageHead {
   /** Why nothing is counted (the tables aren't on this database), or null. */
   missing: string | null;
   tiles: Tile[];
-  /** Per utm_source: the visits and the surveys started. */
+  /** Per source: the visits and the surveys started. */
   sources: Table;
   /** Per price pick: the checkouts started, the payments and their revenue. */
   prices: Table;
@@ -406,18 +408,16 @@ export function buildLibidoBlueprintPage(input: {
     ...(t.share ? { share: t.share(x) } : {}),
   }));
 
-  const { visits, starts, surveys, started, paid } = slice(reads, f.from, f.to);
+  const { visits, starts, surveys, opened, paid } = slice(reads, f.from, f.to);
   const of = (steps: LibidoStep[], source: string | null) =>
     steps.filter((s) => s.source === source).length;
   const sourceRows = [...new Set([...visits, ...starts].map((s) => s.source))]
     .map((source) => {
       const seen = of(visits, source);
       const begun = of(starts, source);
-      return { label: source ?? "No tag", values: [seen, begun, ratio(begun, seen)] };
+      return { label: source ?? DIRECT, values: [seen, begun, ratio(begun, seen)] };
     })
-    .sort(
-      (a, b) => +(a.label === "No tag") - +(b.label === "No tag") || b.values[0]! - a.values[0]!
-    );
+    .sort((a, b) => +(a.label === DIRECT) - +(b.label === DIRECT) || b.values[0]! - a.values[0]!);
   const known: readonly string[] = LIBIDO_PRICE_OPTIONS;
   const pickOf = (c: LibidoCheckout) => (c.option && known.includes(c.option) ? c.option : "other");
   const priceRows = [...known, "other"]
@@ -426,7 +426,7 @@ export function buildLibidoBlueprintPage(input: {
       return {
         label: PICK_LABEL.get(o) ?? "Other",
         values: [
-          started.filter((c) => pickOf(c) === o).length,
+          opened.filter((c) => pickOf(c) === o).length,
           sold.length,
           sold.reduce((a, c) => a + c.paidCents, 0) / 100,
         ],

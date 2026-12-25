@@ -9,10 +9,11 @@ import { notFound } from "next/navigation";
 import { ITEMS, withWording } from "@features/libido-blueprint/logic/items";
 import { libidoBlueprintEnabled, licensedText } from "@features/libido-blueprint/server/store";
 import LibidoBlueprintSurvey from "@features/libido-blueprint/ui/LibidoBlueprintSurvey";
+import { PRIVATE_PAGE_METADATA } from "@shared/seo/private-page";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = { ...PRIVATE_PAGE_METADATA };
 
 export default async function LibidoBlueprintPage() {
   if (!libidoBlueprintEnabled()) notFound();

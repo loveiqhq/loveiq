@@ -48,12 +48,12 @@ const CATEGORY_TEXT: { key: keyof Toggles; title: string; text: string }[] = [
   { key: "functional", title: "Reviews", text: "Shows reviews from Trustpilot on the site." },
 ];
 
-/** What the Libido Blueprint's pages on the company's site use: no ads, no review widget. */
+/** What the company's site uses, the Libido Blueprint's pages included: no ads, no review widget. */
 const COMPANY_TEXT: typeof CATEGORY_TEXT = [
   {
     key: "analytics",
     title: "Analytics",
-    text: "Google Analytics, PostHog and Microsoft Clarity show us how people use the test and its report. Your answers to the questions are left out.",
+    text: "Google Analytics, PostHog and Microsoft Clarity show us how people use this site, our test and its report. Your answers to the questions are left out.",
   },
 ];
 
@@ -236,7 +236,7 @@ export default function ConsentBanner({
               <p className="m-0 font-serif text-[22px] leading-tight">Can we use cookies?</p>
               <p className="m-0 text-[15px] leading-relaxed text-white/80">
                 {companySite
-                  ? "With your yes, Google Analytics, PostHog and Microsoft Clarity show us how people use this test. Without it, none of them loads. Choose in "
+                  ? "With your yes, Google Analytics, PostHog and Microsoft Clarity show us how people use this site. Without it, none of them loads. Choose in "
                   : "We use cookies to understand how people use LoveIQ and to measure our ads. Choose which ones you allow in "}
                 <button
                   type="button"

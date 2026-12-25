@@ -16,6 +16,8 @@ import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type FC, type MouseEvent } from "react";
 
 import { track } from "@features/analytics/client";
+import { onCompanySite } from "@shared/env/company-site";
+import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
 import { LIBIDO_PAID_PARAM } from "../../logic/payment";
 import { PageColour } from "../LibidoParts";
@@ -310,6 +312,11 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
               onUnlock={onUnlock}
               onRequest={onRequest}
             />
+            {/* The company's other pages have a button for this in their corner. The first page is the
+                only one the server draws, and it always has a next one. */}
+            {!next && onCompanySite(location.hostname) && (
+              <CookieSettingsButton className="mt-[10px] self-start py-3 text-[12.5px] leading-[19px] text-[#6b6678] underline underline-offset-2 focus-visible-ring" />
+            )}
           </div>
           <div
             aria-hidden

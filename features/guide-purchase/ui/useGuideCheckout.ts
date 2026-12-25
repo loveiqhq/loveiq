@@ -10,6 +10,7 @@ import {
   type GuideId,
 } from "@features/guide-purchase/logic/journey";
 import { trackGuide } from "@features/guides/ui/track";
+import { onCompanySite } from "@shared/env/company-site";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { siteUrl } from "@shared/seo/site-url";
 import { getStoredUtm } from "@shared/url/utm";
@@ -70,7 +71,8 @@ function reasonForStatus(status: number): CheckoutFailure {
  * pressed, then wherever its answer says.
  *
  *   redirect       → Stripe Checkout (or the status page while a payment settles)
- *   paid           → this browser already owns the guide: open it
+ *   paid           → this browser already owns the guide: open it (from the company's site by way of
+ *                    the route, as the purchase cookie is that host's)
  *   price_changed  → the price changed under the page: reload, never charge one not shown
  *   unavailable    → checkout is paused: say so beside the button
  *   404            → the guide stopped selling: it is free, so open it
@@ -159,7 +161,7 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
         }
 
         if (answer.state === "paid") {
-          window.location.assign(GUIDE_URL);
+          window.location.assign(onCompanySite(location.hostname) ? GUIDE_CHECKOUT_API : GUIDE_URL);
           return;
         }
         // Stripe's page; our own status page (a payment still settling) is no checkout begun.

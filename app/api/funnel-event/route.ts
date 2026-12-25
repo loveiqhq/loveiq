@@ -23,6 +23,7 @@ import { z } from "zod";
 import { verifyCsrfHeaderOrBody } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { supabaseFetch } from "@features/admin/server/supabase";
+import { reportingDay } from "@shared/time/reporting-day";
 import { sanitizeUtmSource } from "@shared/url/utm";
 import { cookies } from "next/headers";
 import { isLandingVariant, LANDING_VARIANT_COOKIE } from "@shared/experiments/landingVariant";
@@ -85,7 +86,8 @@ const PAY_TO_START_EVENTS: ReadonlySet<string> = new Set([
 
 /**
  * The Libido Blueprint's start page shown, and "I agree" pressed on it. It lives on the company's
- * site and is no LoveIQ visit, so it carries no landing arm, and a bucket of its own.
+ * site and is no LoveIQ visit, so it carries no landing arm, and has a bucket of its own. Its day is
+ * Berlin's, as its surveys and payments are counted beside it (features/admin/server/ap/libido-blueprint.ts).
  */
 const LIBIDO_EVENTS: ReadonlySet<string> = new Set(["libido_view", "libido_start"]);
 
@@ -200,7 +202,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         visitor_id,
-        day: new Date().toISOString().slice(0, 10),
+        day: LIBIDO_EVENTS.has(event) ? reportingDay() : new Date().toISOString().slice(0, 10),
         event_type: event,
         ...(cleanUtm ? { utm_source: cleanUtm } : {}),
         ...(medium ? { utm_medium: medium } : {}),

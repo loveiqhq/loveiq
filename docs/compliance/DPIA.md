@@ -1128,7 +1128,8 @@ and its emails carry the Applied Psychometrics name.
    this yet (8.7).
 9. Counting use: AP-Analytics' Libido Blueprint page, from our own tables: with the surveys and
    payments, how often the start page was opened and a survey started (`funnel_event`, with the
-   link's `utm_source`, `utm_medium` and `utm_campaign`; as ROPA activity 8). And the analytics
+   link's `utm_source`, `utm_medium` and `utm_campaign`, or without a source the hostname of the
+   site the link was on; as ROPA activity 8). And the analytics
    tools in 8.3, which on the company's site wait for the visitor's yes.
 
 **Data subjects**: adults (18+) who take the survey and give an email, and those who pay for the
@@ -1242,9 +1243,14 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   `shared/consent/browser.ts`, since 2026-12-25). Taken back in another tab, it also ends what an
   open page sends. That site's own privacy policy promises it, and one answer holds for both. The
   Google Ads tag and the tag manager never load there. A purchase begun there, LoveIQ's guide
-  included, reaches Google Analytics and PostHog from our server only with the buyer's yes
-  (`server/confirm.ts` here and in `features/guide-purchase`). Our own counts (8.2, 9) don't depend
-  on it.
+  included, reaches Google Analytics and PostHog only with the buyer's yes (`server/confirm.ts` here
+  and in `features/guide-purchase`). Without it the guide's return page on LoveIQ sends no `purchase`
+  either (`measured`); the page itself is measured as LoveIQ's pages are. Our own counts (8.2, 9)
+  don't depend on that yes.
+- Before the yes these pages keep the banner's answer and the form protection's cookie on the
+  device, nothing else; a paused survey, a purchase begun and the auto-advance switch keep what they
+  need. A no after a yes removes the tools' cookies and storage, our visitor id and the visit's tags
+  (`clearDeclinedCookies`). "Cookie settings" is on the consent screen and the report's last page.
 - PostHog (on every environment) and, on production, Google Analytics get the named events: the
   short guide's cards, the consent screen seen and agreed, each answer's question id and part (never
   the answer), skips, pauses and resumes, the short screens with the State of Desire tick

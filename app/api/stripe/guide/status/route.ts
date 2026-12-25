@@ -78,7 +78,11 @@ export async function GET(request: Request) {
 
     const response =
       settled.state === "paid"
-        ? reply({ state: "paid", purchase: summaryOf(purchase, sessionId) })
+        ? reply({
+            state: "paid",
+            purchase: summaryOf(purchase, sessionId),
+            ...(settled.session?.metadata?.measured === "0" && { measured: false }),
+          })
         : reply({ state: settled.state });
 
     const handOver =

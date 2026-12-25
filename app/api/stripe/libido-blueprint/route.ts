@@ -50,7 +50,8 @@ export const runtime = "nodejs";
  *   price here.
  * - Nobody pays twice: an open report answers `paid`, and this report's recent checkouts are
  *   settled first. Paid opens the report, a payment still settling goes to the status page, an open
- *   one at this price is handed back, and one at another price is closed so it can't be paid too.
+ *   one at this price is handed back, and one at another price, or opened under another answer to
+ *   the cookie banner, is closed so it can't be paid too.
  *
  * Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true"; `unavailable` while STRIPE_CHECKOUT_ENABLED
  * is not. CSRF, and 10 a minute per IP.
