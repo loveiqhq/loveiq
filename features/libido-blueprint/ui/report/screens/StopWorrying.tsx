@@ -2,11 +2,11 @@
 
 /**
  * "What you can stop worrying about" (board Report-Mia-12-Stop-Worrying): the intro with the count
- * line, then each rule-out with its tick, which fills as the item scrolls up past 72% of the page
- * (all at once at the end, or with reduced motion), and the closing lines when there are reasons
- * (none for D0). Every word comes from the payload.
+ * line, then each rule-out with its tick: the first is filled, the others fill once the reader
+ * scrolls, as they pass 72% of the story's window (all at the page's end, or with reduced motion),
+ * and the closing lines when there are reasons (none for D0). Every word comes from the payload.
  */
-import { useEffect, useRef, useState, type FC } from "react";
+import { useLayoutEffect, useRef, useState, type FC } from "react";
 
 import { prefersReducedMotion } from "@features/survey/ui/sheets/SurveySheetShell";
 
@@ -21,32 +21,26 @@ const StopWorrying: FC<ScreenProps> = ({ payload }) => {
   const list = useRef<HTMLUListElement>(null);
   const [seen, setSeen] = useState(1);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const el = list.current?.closest<HTMLElement>("[role='region']");
     const items = [...(list.current?.children ?? [])];
-    if (prefersReducedMotion() || typeof IntersectionObserver === "undefined") {
-      const frame = requestAnimationFrame(() => setSeen(items.length));
-      return () => cancelAnimationFrame(frame);
-    }
-    // Whatever scrolls (the page or the story), an item counts once its top is above 72% of the
-    // screen, and all of them once the last is wholly in view (a short list, the end of the page).
-    const line = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries)
-          if (e.isIntersecting) setSeen((s) => Math.max(s, items.indexOf(e.target) + 1));
-      },
-      { rootMargin: "0px 0px -28% 0px" }
-    );
-    const end = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.intersectionRatio >= 0.98)) setSeen(items.length);
-      },
-      { threshold: 0.98 }
-    );
-    items.forEach((it) => line.observe(it));
-    if (items.length) end.observe(items[items.length - 1]!);
+    // The window may still stand where the story before was left.
+    if (el) el.scrollTop = 0;
+    const look = () => {
+      if (!el || prefersReducedMotion() || el.scrollHeight - el.clientHeight - el.scrollTop <= 60)
+        setSeen(items.length);
+      else if (el.scrollTop > 0) {
+        const line = el.getBoundingClientRect().top + el.clientHeight * 0.72;
+        const past = items.filter((it) => it.getBoundingClientRect().top < line).length;
+        setSeen((s) => Math.max(s, past));
+      }
+    };
+    look();
+    el?.addEventListener("scroll", look, { passive: true });
+    window.addEventListener("resize", look);
     return () => {
-      line.disconnect();
-      end.disconnect();
+      el?.removeEventListener("scroll", look);
+      window.removeEventListener("resize", look);
     };
   }, []);
 

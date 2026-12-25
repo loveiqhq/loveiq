@@ -234,9 +234,10 @@ export function trustpilotSheetReady(): boolean {
   return !!config.score && !!config.reviewCount && Number.isFinite(Number.parseFloat(config.score));
 }
 
-/** Sheet 2, after 03008: the TrustScore and one real review. */
-export const TrustpilotSheet: FC<InfoSheetHandlers & { open: boolean }> = ({
+/** Sheet 2, after 03008: the TrustScore and one real review, under Trustpilot's `logo`. */
+export const TrustpilotSheet: FC<InfoSheetHandlers & { open: boolean; logo?: ReactNode }> = ({
   open,
+  logo = <TrustpilotMark />,
   ...handlers
 }) => {
   const titleId = useId();
@@ -256,7 +257,7 @@ export const TrustpilotSheet: FC<InfoSheetHandlers & { open: boolean }> = ({
     >
       <div className="flex flex-col items-start gap-[10px] px-4 pb-4 pt-[2px]">
         <div className="sheet-in flex flex-col items-start gap-[10px]" style={order(0)}>
-          <TrustpilotMark />
+          {logo}
           <h2
             id={titleId}
             ref={headingRef}
@@ -705,7 +706,7 @@ export const DesireSheet: FC<InfoSheetHandlers & { open: boolean }> = ({ open, .
           </span>
           <span className="font-sans text-[14px] leading-[21px] text-[#3f3a4d]">
             {copy.tickLead}
-            <b className="font-extrabold text-[#2e7d5b]">{copy.tickEmphasis}</b>
+            <b className="inline-block font-extrabold text-[#2e7d5b]">{copy.tickEmphasis}</b>
             {copy.tickEnd}
           </span>
         </label>
