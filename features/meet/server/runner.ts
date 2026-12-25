@@ -142,8 +142,10 @@ export function toJoin(
   return out;
 }
 
+/** What scripts/jarvis-meet-selftest.ts runs, in AP's words. */
+const SUITES = { daily: "Daily self-test", full: "Nightly full self-test", chaos: "Chaos night" };
 /** One self-test's result, as scripts/jarvis-meet-selftest.ts appends it to selftest-history.jsonl. */
-export type SelfTestRun = { at: string; suite: "daily" | "full"; pass: boolean; result: string };
+export type SelfTestRun = { at: string; suite: keyof typeof SUITES; pass: boolean; result: string };
 
 const HOUR_MS = 3_600_000;
 const berlinTime = (iso: string) =>
@@ -158,7 +160,6 @@ const berlinTime = (iso: string) =>
  * two hours, which alerts the team once; after that, and for a failed nightly full test, the failure
  * stays in the detail for a day. A later pass of the same test clears it.
  */
-/** The last 7 days of self-tests in one line, for AP's Meet bot page (20 Dec). */
 /** The last accuracy run for AP's note: "answers right 7 of 9 (21 Dec)", if it ran in the last 3 days. */
 export function accuracyLine(
   s: { at: string; gold?: { right: number; of: number } } | null,
@@ -173,13 +174,18 @@ export function accuracyLine(
   return `answers right ${s.gold.right} of ${s.gold.of} (${day})`;
 }
 
+/** The last 7 days of self-tests in one line, for AP's Meet bot page (20 Dec). */
 export function selfTestWeek(runs: SelfTestRun[], now: Date): string | undefined {
   const week = runs.filter((r) => now.getTime() - Date.parse(r.at) < 7 * 24 * HOUR_MS);
-  const count = (suite: "daily" | "full", name: string) => {
+  const count = (suite: SelfTestRun["suite"], name: string) => {
     const s = week.filter((r) => r.suite === suite);
     return s.length ? `${name} ${s.filter((r) => r.pass).length} of ${s.length} passed` : null;
   };
-  const parts = [count("daily", "daily"), count("full", "nightly")].filter(Boolean);
+  const parts = [
+    count("daily", "daily"),
+    count("full", "nightly"),
+    count("chaos", "chaos night"),
+  ].filter(Boolean);
   return parts.length ? "Self-tests, last 7 days: " + parts.join(", ") : undefined;
 }
 
@@ -188,15 +194,47 @@ export function selfTestStatus(
   now: Date
 ): { state: "idle" | "stuck"; detail?: string } {
   const age = (r: SelfTestRun) => now.getTime() - Date.parse(r.at);
-  const failed = (["daily", "full"] as const)
+  const failed = (["daily", "full", "chaos"] as const)
     .map((suite) => runs.filter((r) => r.suite === suite).at(-1))
     .filter((r): r is SelfTestRun => !!r && !r.pass && age(r) < 26 * HOUR_MS);
   if (!failed.length) return { state: "idle" };
   const say = (r: SelfTestRun) =>
-    `${r.suite === "daily" ? "Daily" : "Nightly full"} self-test failed at ${berlinTime(r.at)}: ` +
-    r.result.replace(/^fail:\s*/, "");
+    `${SUITES[r.suite]} failed at ${berlinTime(r.at)}: ` + r.result.replace(/^fail:\s*/, "");
   const daily = failed.find((r) => r.suite === "daily");
   if (daily && age(daily) < 2 * HOUR_MS)
     return { state: "stuck", detail: say(daily).slice(0, 300) };
   return { state: "idle", detail: failed.map(say).join(" ").slice(0, 300) };
+}
+
+/**
+ * Chaos night, Sundays at 05:00 (25 Dec): in one test call his records, his voice, the captions and
+ * the call itself fail him in turn (scripts/jarvis-meet-chaos.mjs). Read from his own log of it: did
+ * he get over each, so that he answered the next question?
+ */
+export function chaosChecks(events: Record<string, unknown>[]): [string, boolean][] {
+  const from = (type: string, question = /(?:)/) => {
+    const i = events.findIndex((e) => e.type === type && question.test(String(e.request ?? "")));
+    return i < 0 ? [] : events.slice(i);
+  };
+  const answer = (question: RegExp, list = events) =>
+    String(
+      list.find((e) => e.type === "answer" && question.test(String(e.request ?? "")))?.text ?? ""
+    );
+  // an answer is logged once he has said it, so what failed on the way stands before it
+  const mended = from("answer", /how are you/i);
+  return [
+    // a number he had from before is fine, as long as he says he can't look it up now
+    [
+      "without the records he said so",
+      /reach|access|connect|available|technical/i.test(answer(/last month/i)),
+    ],
+    ["the records came back", /\d/.test(answer(/october/i))],
+    ["the Mac's voice stood in", from("voice_fallback").length > 0],
+    [
+      "his voice came back",
+      !!answer(/joke/i, mended) && !mended.some((e) => e.type === "voice_fallback"),
+    ],
+    ["the captions came back", !!answer(/last week/i, from("captions_were_off"))],
+    ["he came back into the call", !!answer(/miss me/i, from("rejoin"))],
+  ];
 }

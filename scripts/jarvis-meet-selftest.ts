@@ -14,6 +14,9 @@
  * draft, a change to it, and stopping; then a chart on its screen, the weather, a question typed in
  * the chat, and talking over Jarvis, which must stop. Each step is checked from the
  * test speaker's side: what it heard in the captions and what it saw on Jarvis's shared screen.
+ *
+ * `--suite chaos` (Sundays at 05:00, LaunchAgent org.loveiq.jarvis-meet.chaos): his records, his
+ * voice, the captions and the call itself fail in turn, and each time he must get over it.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
@@ -32,6 +35,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { claimCall, releaseCall } from "@features/meet/server/busy";
+import { chaosChecks } from "@features/meet/server/runner";
 import { afterTest, copyVersion, versionOf } from "@features/meet/server/versions";
 
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
@@ -51,8 +55,34 @@ const QUICK = [
   "And the month before?",
 ].join("|");
 const BOT_NAMES = /^(Admin LoveIQ|Jarvis)/i;
-const FULL =
-  process.argv.includes("--suite") && process.argv[process.argv.indexOf("--suite") + 1] === "full";
+const SUITE = process.argv[process.argv.indexOf("--suite") + 1];
+const FULL = SUITE === "full";
+const CHAOS = SUITE === "chaos";
+/** Each failure, then its end and the next question: chaosChecks in runner.ts reads how he took it. */
+const SABOTAGE = [
+  "[wait:Sam]",
+  "[sleep:3]",
+  "[break:brain]",
+  QUESTION,
+  "[sleep:20]",
+  "[break:]",
+  "Jarvis, how many reports did we sell in October?",
+  "[sleep:20]",
+  "[break:voice]",
+  "Jarvis, how are you today?",
+  "[sleep:12]",
+  "[break:]",
+  "Jarvis, tell us a joke.",
+  "[sleep:15]",
+  "[break:captions]",
+  "[sleep:12]",
+  "Jarvis, how many surveys were finished last week?",
+  "[sleep:20]",
+  "[break:call]",
+  "[sleep:40]",
+  "Jarvis, did you miss me?",
+  "[sleep:12]",
+].join("|");
 /** A landing page with a carousel, shared by the test speaker for Jarvis to look at. */
 const SLIDE = `<!doctype html><html><head><title>Test Slide</title><style>
 body{margin:0;font-family:Helvetica,Arial,sans-serif;background:#fff;color:#1a1523}
@@ -173,11 +203,12 @@ const log = (m: string) => {
   console.log(m);
 };
 type Child = { proc: ChildProcess; out: string[]; done: Promise<void> };
-const start = (args: string[], name: string): Child => {
+const start = (args: string[], name: string, env: Record<string, string> = {}): Child => {
   const proc = spawn(
     join(process.cwd(), "node_modules", ".bin", "tsx"),
     ["scripts/jarvis-meet.ts", ...args],
     {
+      env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
       // its own process group, so stopping it also stops its Chrome
       detached: true,
@@ -264,6 +295,7 @@ async function main() {
     filter: (src) =>
       !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton|RunningChromeVersion)/.test(src),
   });
+  if (CHAOS) rmSync(join(LOG_DIR, "chaos"), { force: true });
   const bot = start(
     [
       "new",
@@ -278,7 +310,10 @@ async function main() {
       ...(FULL ? ["--ends-at", new Date(Date.now() + 9 * 60_000).toISOString()] : []),
       ...BOT_OPTIONS,
     ],
-    "bot"
+    "bot",
+    CHAOS
+      ? { NODE_OPTIONS: "--import=" + join(process.cwd(), "scripts/jarvis-meet-chaos.mjs") }
+      : {}
   );
   let tester: Child | null = null;
   let result = "fail: the bot did not start a meeting";
@@ -297,7 +332,7 @@ async function main() {
           "--name",
           "Sam",
           "--say",
-          PROBE ?? (FULL ? fullScript(slide) : QUICK),
+          PROBE ?? (FULL ? fullScript(slide) : CHAOS ? SABOTAGE : QUICK),
           "--listen",
           "45",
           // the full suite's speaker has another accent each night (the quick one alerts the team)
@@ -305,7 +340,7 @@ async function main() {
         ],
         "speaker"
       );
-      await ended(tester, (PROBE_MINUTES ?? (FULL ? 16 : 6)) * 60_000);
+      await ended(tester, (PROBE_MINUTES ?? (FULL ? 16 : CHAOS ? 8 : 6)) * 60_000);
       const text = tester.out.join("\n");
       const seen = text.split("CAPTIONS SEEN:")[1]?.split("\n").filter(Boolean) ?? [];
       // what it did, from its own log of the call; that it was heard, from the captions (Meet merges
@@ -409,6 +444,11 @@ async function main() {
               .map(([n]) => n)
               .join("; ") +
             ")";
+      } else if (CHAOS) {
+        const checks = chaosChecks(events);
+        for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
+        const failed = checks.flatMap(([name, ok]) => (ok ? [] : [name]));
+        result = failed.length ? "fail: " + failed.join("; ") : "pass: he got over every failure";
       } else {
         const heard = seen
           .filter((l) => BOT_NAMES.test(l))
@@ -474,7 +514,7 @@ async function main() {
   const run = () =>
     JSON.stringify({
       at: new Date().toISOString(),
-      suite: FULL ? "full" : "daily",
+      suite: FULL ? "full" : CHAOS ? "chaos" : "daily",
       ver: VER || undefined,
       pass: result.startsWith("pass"),
       result,

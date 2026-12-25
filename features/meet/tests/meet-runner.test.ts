@@ -3,6 +3,7 @@ import type { Meeting } from "@features/meet/server/calendar";
 import {
   accuracyLine,
   toJoin,
+  chaosChecks,
   selfTestStatus,
   selfTestWeek,
   externalGuests,
@@ -157,7 +158,7 @@ describe("meet runner: write-back", () => {
 
 describe("meet runner: the self-tests' results in AP", () => {
   const run = (
-    suite: "daily" | "full",
+    suite: "daily" | "full" | "chaos",
     pass: boolean,
     at: string,
     result = pass ? "pass" : "fail: it answered twice"
@@ -176,9 +177,10 @@ describe("meet runner: the self-tests' results in AP", () => {
       run("daily", true, "2026-12-17T06:00:00Z"),
       run("full", true, "2026-12-18T02:30:00Z"),
       run("full", true, "2026-12-19T02:30:00Z"),
+      run("chaos", true, "2026-12-20T04:00:00Z"),
     ];
     expect(selfTestWeek(runs, now)).toBe(
-      "Self-tests, last 7 days: daily 2 of 3 passed, nightly 2 of 2 passed"
+      "Self-tests, last 7 days: daily 2 of 3 passed, nightly 2 of 2 passed, chaos night 1 of 1 passed"
     );
     expect(selfTestWeek([], now)).toBeUndefined();
   });
@@ -216,6 +218,14 @@ describe("meet runner: the self-tests' results in AP", () => {
     });
   });
 
+  it("shows a failed chaos night the same way (25 Dec)", () => {
+    const failed = run("chaos", false, "2026-12-20T04:05:00Z", "fail: the voice came back");
+    expect(selfTestStatus([failed], now)).toEqual({
+      state: "idle",
+      detail: "Chaos night failed at 05:05: the voice came back",
+    });
+  });
+
   it("forgets a failure after a day, or once the same test passes again", () => {
     expect(selfTestStatus([run("daily", false, "2026-12-18T06:00:00Z")], now)).toEqual({
       state: "idle",
@@ -226,6 +236,62 @@ describe("meet runner: the self-tests' results in AP", () => {
         now
       )
     ).toEqual({ state: "idle" });
+  });
+});
+
+describe("meet runner: chaos night (25 Dec)", () => {
+  const answer = (request: string, text: string) => ({ type: "answer", request, text });
+  const good = [
+    answer("how many reports did we sell last month?", "29, but I can't reach the dashboard now."),
+    answer("how many reports did we sell in October?", "In October we sold 12 reports."),
+    { type: "voice_fallback", error: "TypeError: fetch failed" },
+    answer("how are you today?", "Good, thanks."),
+    answer("tell us a joke.", "Why did the report cross the road?"),
+    { type: "captions_were_off", on: true },
+    answer("how many surveys were finished last week?", "86 surveys."),
+    { type: "rejoin", try: 1 },
+    answer("did you miss me?", "Every second."),
+  ];
+  const failed = (events: Record<string, unknown>[]) =>
+    chaosChecks(events).flatMap(([name, ok]) => (ok ? [] : [name]));
+  const without = (type: string) => good.filter((e) => e.type !== type);
+  const but = (i: number) => good.filter((_, j) => j !== i);
+
+  it("passes when he got over all four failures", () => {
+    expect(failed(good)).toEqual([]);
+  });
+
+  it("takes his own words for it", () => {
+    const said = "Our records aren't available at the moment, sorry.";
+    expect(failed([answer("how many reports did we sell last month?", said), ...but(0)])).toEqual(
+      []
+    );
+  });
+
+  it.each<[string, Record<string, unknown>[], string]>([
+    [
+      "took no records for nothing sold",
+      [answer("how many reports did we sell last month?", "We have nothing on that."), ...but(0)],
+      "without the records he said so",
+    ],
+    [
+      "made a number up without his records",
+      [answer("how many reports did we sell last month?", "We sold 29."), ...good.slice(1)],
+      "without the records he said so",
+    ],
+    ["had no records afterwards", but(1), "the records came back"],
+    ["said nothing without his voice", without("voice_fallback"), "the Mac's voice stood in"],
+    [
+      "kept the Mac's voice",
+      [...good.slice(0, 4), { type: "voice_fallback" }, ...good.slice(4)],
+      "his voice came back",
+    ],
+    ["never noticed the captions", without("captions_were_off"), "the captions came back"],
+    ["heard nothing after the captions", but(6), "the captions came back"],
+    ["stayed out of the call", without("rejoin"), "he came back into the call"],
+    ["came back deaf", good.slice(0, -1), "he came back into the call"],
+  ])("fails when he %s", (_what, events, name) => {
+    expect(failed(events)).toEqual([name]);
   });
 });
 

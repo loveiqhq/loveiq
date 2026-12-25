@@ -454,7 +454,7 @@ async function main() {
     await sleep(3_000);
     // Lines to say, plus test steps in brackets: [present:file.html] [stop-present]
     // [wait:words] (until someone else's caption has them, up to 3 min), [wait-new:words] (only
-    // words said after it starts) [shot:name] [sleep:seconds] [chat:text]
+    // words said after it starts) [shot:name] [sleep:seconds] [chat:text] [break:what] (chaos night)
     for (const line of values
       .say!.split("|")
       .map((s) => s.trim())
@@ -527,7 +527,8 @@ async function main() {
             say(
               self ? "shot: the test speaker is presenting itself" : "shot: nobody is presenting"
             );
-        } else if (kind === "sleep") await sleep(Number(arg) * 1_000);
+        } else if (kind === "break") writeFileSync(join(LOG_DIR, "chaos"), arg);
+        else if (kind === "sleep") await sleep(Number(arg) * 1_000);
         continue;
       }
       say("saying: " + line);

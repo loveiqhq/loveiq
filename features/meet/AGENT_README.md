@@ -109,6 +109,8 @@ a JSON-lines log to `~/.local/share/jarvis-meet/`.
   called Sam (`--own-account-as`), with faint room noise: with a digitally silent mic, Meet left out a
   sentence's last word until more sound came. Each result goes to `selftest-history.jsonl`; the
   runner shows a failure in AP, and a failed daily test as "stuck" for two hours (one #ops alert).
+  On Sundays at 05:00 `--suite chaos` takes his records, his voice, the captions and the call itself
+  away in turn, and he must get over each (`scripts/jarvis-meet-chaos.mjs`, loaded into that call only).
 - Write-back (`--write-back`, on for calls without guests): "Jarvis, add a task for …" goes to the
   team's Board backlog, by id (two Notion databases are called "Board"), and the chat says so only
   when Notion took it. After a recap, Jarvis lists the call's to-dos and decisions in the chat and

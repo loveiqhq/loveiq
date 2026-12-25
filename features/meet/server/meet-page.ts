@@ -735,12 +735,12 @@ export async function openMeet(o: MeetPageOptions) {
     photo: async (p: SitePage, stagingSession?: string) =>
       photograph(await signedOut(), p, stagingSession),
 
-    /** True while Meet shows the bot presenting. */
-    async presenting(): Promise<boolean> {
-      if (await isVisible('[aria-label^="Stop presenting"], [aria-label^="Stop sharing"]'))
-        return true;
-      return /you(?:'re| are) presenting/i.test(await bodyText());
-    },
+    /** True while Meet shows the bot presenting. Its own button says so all through a share and not
+     *  after it (25 Dec); the page's text won't do: a caption "you're presenting" is in it too. */
+    presenting: (): Promise<boolean> =>
+      isVisible(
+        '[aria-label^="You are presenting"], [aria-label^="Stop presenting"], [aria-label^="Stop sharing"]'
+      ),
     /** Share the board in the call; true once Meet shows it presenting. */
     async present(): Promise<boolean> {
       // on screen already: the board just changed there, and Meet has no share button now (25 Dec live)
