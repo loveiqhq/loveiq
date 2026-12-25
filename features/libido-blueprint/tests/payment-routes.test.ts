@@ -354,6 +354,28 @@ describe("POST /api/stripe/libido-blueprint: never twice", () => {
     });
   });
 
+  it("opens no second checkout while the first can't be closed: paid a moment ago, or still payable", async () => {
+    const open = {
+      state: "open" as const,
+      payment: pending,
+      session: { url: "https://checkout.stripe.com/c/old", amount_subtotal: 399 } as never,
+      firstFlip: false,
+    };
+    // Stripe closes only an open one: this was paid between our look at it and the close.
+    sessionsExpire.mockRejectedValue(new Error("not open any more"));
+    vi.mocked(confirmLibidoSession)
+      .mockResolvedValueOnce(open)
+      .mockResolvedValueOnce({ ...open, state: "paid" });
+    expect(await (await post(VALID)).json()).toEqual({ state: "paid" });
+
+    // Stripe didn't answer, and it can still be paid: no other one, the reader tries again.
+    vi.mocked(confirmLibidoSession).mockResolvedValue(open);
+    expect((await post(VALID)).status).toBe(500);
+    expect(createPendingPayment).not.toHaveBeenCalled();
+    expect(sessionsCreate).not.toHaveBeenCalled();
+    expect(markPaymentClosed).not.toHaveBeenCalled();
+  });
+
   it("opens a new checkout after an expired or failed one", async () => {
     vi.mocked(confirmLibidoSession).mockResolvedValue({
       state: "expired",
