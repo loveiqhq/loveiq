@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // The page routes' own wiring: what each reads for the comparison and the visitor filter.
 const mockVerifyAdminSession = vi.fn();
@@ -34,6 +34,7 @@ import { GET as reportGet } from "@/app/api/admin/ap/report/route";
 import { GET as surveyGet } from "@/app/api/admin/ap/survey/route";
 import { clearFactsCache } from "@features/admin/server/ap/facts";
 import type { PriceTestBlock } from "@features/admin/server/ap/gate-price-test";
+import { clearTeamCache } from "@features/admin/server/ap/team";
 import { GATE_PICKER_COUNT_FROM_AT, GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -114,6 +115,35 @@ const skipped = async () => {
 };
 
 describe("GET /api/admin/ap/report", () => {
+  it("shows who listened to a chapter in the range, and keeps the page when it can't be read", async () => {
+    const listened = async () => {
+      const res = await reportGet(
+        new Request(
+          `http://localhost/api/admin/ap/report?period=custom&from=${THIS.from}&to=2026-10-12`
+        )
+      );
+      expect(res.status).toBe(200);
+      const { chapters } = (await res.json()) as {
+        chapters: Array<{ id: string; listened: unknown }>;
+      };
+      return chapters.find((c) => c.id === "summary")!.listened;
+    };
+    expect(await listened()).toBeNull();
+    const rest = mockSupabaseFetch.getMockImplementation()!;
+    mockSupabaseFetch.mockImplementation(async (path: string, init?: { body?: string }) =>
+      path.startsWith("/rest/v1/ap_team_user?") ? json([]) : rest(path, init)
+    );
+    onTestFinished(clearTeamCache);
+    mockFetchAllRows.mockImplementation(async (path: string) =>
+      path.startsWith("/rest/v1/analytics_event?")
+        ? [{ event_type: "report_listen_started", section: "summary", survey_submission_id: 1 }]
+        : undefined
+    );
+    expect(await listened()).toEqual({ readers: 1, finished: 0 });
+    const asked = mockFetchAllRows.mock.calls.map(([path]) => decodeURIComponent(String(path)));
+    expect(asked.at(-1)).toContain("event_time=gte.2026-10-05T22:00:00.000Z");
+  });
+
   it("compares Skipped intro with the earlier period's own presses", async () => {
     expect(await skipped()).toMatchObject({ value: 1 / 4, prev: 2 / 4 });
     const extrasCalls = mockSupabaseFetch.mock.calls
