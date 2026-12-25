@@ -1239,10 +1239,12 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 
 - On the company's site none of these tools loads before the visitor says yes to analytics in the
   cookie banner, and taking the yes back reloads the page without them (`whenAnalyticsAllowed`,
-  `shared/consent/browser.ts`, since 2026-12-25). That site's own privacy policy promises it, and
-  one answer holds for both. The Google Ads tag and the tag manager never load there. A purchase
-  reaches Google Analytics and PostHog from our server only with the buyer's yes
-  (`server/confirm.ts`). Our own counts (8.2, 9) don't depend on it.
+  `shared/consent/browser.ts`, since 2026-12-25). Taken back in another tab, it also ends what an
+  open page sends. That site's own privacy policy promises it, and one answer holds for both. The
+  Google Ads tag and the tag manager never load there. A purchase begun there, LoveIQ's guide
+  included, reaches Google Analytics and PostHog from our server only with the buyer's yes
+  (`server/confirm.ts` here and in `features/guide-purchase`). Our own counts (8.2, 9) don't depend
+  on it.
 - PostHog (on every environment) and, on production, Google Analytics get the named events: the
   short guide's cards, the consent screen seen and agreed, each answer's question id and part (never
   the answer), skips, pauses and resumes, the short screens with the State of Desire tick

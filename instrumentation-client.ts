@@ -1,6 +1,10 @@
 import posthog from "posthog-js";
 import { config as zodConfig } from "zod";
-import { startCompanyTrackers, whenAnalyticsAllowed } from "@shared/consent/browser";
+import {
+  analyticsAllowed,
+  startCompanyTrackers,
+  whenAnalyticsAllowed,
+} from "@shared/consent/browser";
 import { onCompanySite } from "@shared/env/company-site";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import { POSTHOG_PROXY_PATH, POSTHOG_UI_HOST } from "@shared/analytics/posthog-proxy";
@@ -135,8 +139,11 @@ function startPostHog(token: string): void {
      * A `$dead_swipe` says a swipe moved nothing, never why; `scrollState()` says
      * whether we had frozen the page, the reader was zoomed in, or at the end.
      * Wrapped so a failure to describe the page can never drop the event itself.
+     *
+     * And on the company's site nothing leaves once the yes is taken back, in any tab.
      */
     before_send: (event) => {
+      if (!analyticsAllowed()) return null;
       if (event?.event === "$dead_swipe") {
         try {
           Object.assign(event.properties, scrollState());

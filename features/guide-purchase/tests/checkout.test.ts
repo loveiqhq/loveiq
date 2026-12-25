@@ -18,6 +18,7 @@ function params(overrides: Partial<Parameters<typeof buildGuideSessionParams>[0]
     gaClientId: "123.456",
     gaSessionId: "789",
     gaConsent: true,
+    measured: true,
     posthogDistinctId: "anon-1",
     utmTracker: '{"utm_source":"instagram","utm_campaign":"guide <b>"}',
     requestIp: "1.2.3.4",

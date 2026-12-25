@@ -72,7 +72,8 @@ before building on any core file.
 - On the company's site nothing that measures loads before the visitor's yes in the cookie banner,
   because that site's privacy policy promises it: PostHog, GA4, Clarity and the ad's stored tags wait
   (`whenAnalyticsAllowed`), Google Ads and the tag manager never load, taking the yes back reloads
-  the page, and a purchase reaches GA4 and PostHog only with the buyer's yes. Our own counts take
+  the page (taken back in another tab, it ends what this one sends: `analyticsAllowed`), and a
+  purchase, the guide's too, reaches GA4 and PostHog only with the buyer's yes. Our own counts take
   everyone: `libido_view` and `libido_start` in `funnel_event`, for AP-Analytics › Libido Blueprint.
   The banner has its own words there (`COMPANY_TEXT`), and the consent screen a "Cookie settings"
   button in place of that site's round one.

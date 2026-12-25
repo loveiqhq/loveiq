@@ -129,6 +129,34 @@ describe("nothing measures before the visitor's yes", () => {
   });
 });
 
+/** The website's own tab: the cookie changes, and this tab gets no event. */
+const answerElsewhere = (analytics: "yes" | "no") => {
+  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:no,other:no; path=/`;
+};
+
+describe("a yes taken back in another tab", () => {
+  it("ends what this tab still sends, without a reload that would lose a survey's answers", async () => {
+    await import("@/instrumentation-client");
+    answer("yes");
+    const { before_send: beforeSend } = ph.init.mock.calls[0]![1];
+    const off = () => (window as unknown as Record<string, unknown>)["ga-disable-G-QTYY69L46N"];
+    const clarity = vi.fn();
+    win.clarity = clarity;
+    const event = { event: "$snapshot", properties: { a: 1 } };
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(beforeSend(event)).toBe(event);
+    expect(off()).toBe(false);
+    expect(clarity).not.toHaveBeenCalled();
+
+    answerElsewhere("no");
+    expect(beforeSend(event)).toBeNull();
+    expect(off()).toBe(true);
+    // Back in this tab.
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(clarity).toHaveBeenCalledWith("stop");
+  });
+});
+
 describe("no advertising tool, whatever the shared cookie says", () => {
   // CookieYes's "Accept all" on the site's other pages says yes to a category its banner never names.
   const all = categoriesFor("accept_all");
