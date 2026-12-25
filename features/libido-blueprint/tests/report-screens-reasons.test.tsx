@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { track } from "@features/analytics/client";
 import InTheWay from "@features/libido-blueprint/ui/report/screens/InTheWay";
 import Reason from "@features/libido-blueprint/ui/report/screens/Reason";
 import StopWorrying from "@features/libido-blueprint/ui/report/screens/StopWorrying";
@@ -168,6 +169,12 @@ describe("a reason page", () => {
     // The next step is story 14 in Mia's report.
     await user.click(screen.getByRole("button", { name: "Page 14" }));
     expect(go).toHaveBeenCalledWith("next_step");
+    // The reason itself is a finding of the report: never Google's.
+    expect(track).toHaveBeenLastCalledWith(
+      "libido_report_next_step_link",
+      { screen: "reason_1" },
+      { reason: "D1" }
+    );
   });
 
   it("Lena, reason 4 (D10): a safety page, with the doctor and no pointer", () => {

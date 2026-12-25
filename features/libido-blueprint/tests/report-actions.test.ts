@@ -64,10 +64,12 @@ describe("the report's last-page buttons", () => {
     fetchMock.mockClear();
     nextStepAction({ kind: "soon", key: "B", on: false });
     expect(sent()).toEqual({ token: TOKEN, kind: "stress_guide", on: false });
-    expect(track).toHaveBeenCalledWith("libido_next_step_notify", {
-      kind: "stress_guide",
-      on: false,
-    });
+    // Which card it was follows from the report (the therapist's, say): never Google's.
+    expect(track).toHaveBeenCalledWith(
+      "libido_next_step_notify",
+      { on: false },
+      { kind: "stress_guide" }
+    );
   });
 
   it("a save nobody answers has not been stored after 15 seconds; leaving the page doesn't stop one", async () => {

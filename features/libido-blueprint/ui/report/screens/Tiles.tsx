@@ -95,13 +95,12 @@ export const Tiles: FC<ScreenProps & { ch: "ch7" | "ch8" }> = ({ payload, screen
 
   const opened = useCallback(
     (k: number, via: "tap" | "key" | "scroll", on = true) =>
-      track("libido_report_tile", {
-        screen: screen.key,
-        source: boxes![k]!.src,
-        index: k + 1,
-        open: on,
-        via,
-      }),
+      track(
+        "libido_report_tile",
+        { screen: screen.key, index: k + 1, open: on, via },
+        // A finding of the report, which PostHog's recording shows and Google never gets.
+        { source: boxes![k]!.src }
+      ),
     [boxes, screen.key]
   );
 

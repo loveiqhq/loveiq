@@ -49,7 +49,8 @@ export async function nextStepAction(a: NextStepAction): Promise<boolean> {
     track("libido_next_step_guide", { guide: a.guide, amount_cents: a.cents });
   } else if (a.kind === "soon") {
     const kind = SOON_REQUEST[a.key];
-    track("libido_next_step_notify", { kind, on: a.on });
+    // Which card it was follows from the report (the therapist's, say), so Google doesn't get it.
+    track("libido_next_step_notify", { on: a.on }, { kind });
     return sendRequest({ kind, on: a.on });
   } else {
     track("libido_next_step_explore");
