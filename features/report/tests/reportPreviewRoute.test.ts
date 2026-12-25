@@ -1,7 +1,12 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const recorded = vi.hoisted(() => ({}) as Record<string, { seconds: number; sha256: string }>);
+vi.mock("@/data/report3-audio/manifest.json", () => ({ default: recorded }));
+
 import { GET } from "@/app/api/report/preview/route";
 import { getReport2Section } from "@/data/report2";
 import { KNOWN_ARCHETYPES } from "@features/report/server/archetypeSlug";
+import { recordingFile, spokenWords, wordsHash } from "@features/report/server/chapterAudio";
 
 /**
  * `/api/report/preview` — the report with no database behind it (`?preview=1`),
@@ -198,6 +203,25 @@ describe("GET /api/report/preview — the initial unlock", () => {
     expect(json.summaryChapter.locked).toBe(true);
     expect(json.pricingQuotes.full_report.chargedPriceCents).toBe(2999);
     expect(json.pricingQuotes.full_report.creditKind).toBeUndefined();
+  });
+});
+
+/** "Listen to your report" (server/chapterAudio.ts), as its switch will give it. */
+describe("GET /api/report/preview — a recorded chapter", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is offered to a reader the chapter is open to, while the switch is on", async () => {
+    const sha256 = wordsHash(spokenWords("Spark Seeker", "summary")!);
+    recorded[recordingFile("Spark Seeker", "summary")] = { seconds: 131, sha256 };
+    const offered = async (query: string) =>
+      (await get(`archetype=spark-seeker&${query}`)).json.chapterAudio;
+    vi.stubEnv("SYSTEM_FLAG_report_listen", "true");
+    expect(await offered("plan=full_report&v4=1")).toEqual({ summary: 131 });
+    expect(await offered("plan=initial&v4=1")).toEqual({ summary: 131 });
+    expect(await offered("plan=&v4=1")).toBeUndefined();
+    expect(await offered("plan=full_report")).toBeUndefined();
+    vi.stubEnv("SYSTEM_FLAG_report_listen", "false");
+    expect(await offered("plan=full_report&v4=1")).toBeUndefined();
   });
 });
 

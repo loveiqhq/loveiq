@@ -60,6 +60,10 @@ vi.mock("@features/pricing/logic/reportPricing", () => ({
   getReportPriceQuotesForContext: vi.fn().mockResolvedValue(null),
 }));
 
+// "Listen to your report": the recordings a test says were made (chapterAudio.test.ts).
+const recorded = vi.hoisted(() => ({}) as Record<string, { seconds: number; sha256: string }>);
+vi.mock("@/data/report3-audio/manifest.json", () => ({ default: recorded }));
+
 // The EUR 1.99 gate's state and switch. Every resetAllMocks unsets the switch, which then
 // reads as off: the suites above run as production does until the gate launches.
 const mockGateEnabled = vi.fn();
@@ -119,6 +123,7 @@ import {
   resolveUnlockedArchetypes,
 } from "@features/report/server/personalReport";
 import { getReportPriceQuotesForContext } from "@features/pricing/logic/reportPricing";
+import { recordingFile, spokenWords, wordsHash } from "@features/report/server/chapterAudio";
 import { KNOWN_ARCHETYPES } from "@features/report/server/archetypeSlug";
 import { flushAfterResponse } from "@shared/http/after-response";
 import { assignGateRevealArm } from "@shared/experiments/gateRevealArm";
@@ -1078,6 +1083,27 @@ describe("GET /api/report — the initial unlock", () => {
     expect(json.contentArchetype).toBe("Loyal Ritualist");
     expect(json.archetypeCard.locked).toBe(true);
     expect(json.summaryChapter.locked).toBe(true);
+  });
+
+  // "Listen to your report" (server/chapterAudio.ts): offered with the whole chapter, never before.
+  it("offers a recording with the chapter it opens, and leaves no hint of one it doesn't", async () => {
+    for (const name of ["Spark Seeker", "Loyal Ritualist"]) {
+      const sha256 = wordsHash(spokenWords(name, "summary")!);
+      recorded[recordingFile(name, "summary")] = { seconds: 131, sha256 };
+    }
+    vi.mocked(resolveUnlockedArchetypes).mockReturnValue(["Spark Seeker", "Loyal Ritualist"]);
+    const read = async (initialUnlock: boolean, query: string) => {
+      vi.mocked(getReportAccessPlanForSubmission).mockResolvedValue(access(initialUnlock));
+      queueSubmission("Spark Seeker");
+      return (await GET(makeRequest("02d88f31-eceb-4402-940d-c8cd98d01848", query))).json();
+    };
+    expect((await read(true, "&v4=1")).chapterAudio).toEqual({ summary: 131 });
+    expect(await read(false, "&v4=1")).not.toHaveProperty("chapterAudio");
+    expect(await read(true, "&v4=1&archetype=loyal-ritualist")).not.toHaveProperty("chapterAudio");
+    // An older page has no player to play it.
+    expect(await read(true, "")).not.toHaveProperty("chapterAudio");
+    mockIsFeatureEnabled.mockImplementation(async (key?: string) => key !== "report_listen");
+    expect(await read(true, "&v4=1")).not.toHaveProperty("chapterAudio");
   });
 });
 

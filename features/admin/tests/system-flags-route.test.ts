@@ -80,6 +80,17 @@ describe("the switches of the tests that went live on 26 Nov", () => {
   );
 });
 
+/** "Listen to your report": it changes what every reader sees, so an admin turns it on and off. */
+describe("the report's listening switch", () => {
+  it("report_listen can be switched on (and off) by an admin", async () => {
+    const on = await toggle("report_listen", true);
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ ok: true, flag: { key: "report_listen" } });
+    const off = await toggle("report_listen", false);
+    expect(off.status).toBe(200);
+  });
+});
+
 /**
  * The short guide for every survey run (Mark, 8 Dec 2026): it changes what every survey taker sees
  * first, so it is turned on and off with an admin session once its row exists (20261208150000).

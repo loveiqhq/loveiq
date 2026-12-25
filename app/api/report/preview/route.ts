@@ -7,6 +7,7 @@ import { buildPartnership } from "@/data/report3-partnership";
 import { buildFantasy } from "@/data/report3-fantasy";
 import { buildArchetypeCard } from "@/data/report3-archetype-card";
 import { buildSummary } from "@/data/report3-summary";
+import { listenableChapters } from "@features/report/server/chapterAudio";
 import { buildChapterReadingTimes } from "@features/report/server/chapterReadingTimes";
 import {
   buildArchetypeContentForUser,
@@ -14,7 +15,11 @@ import {
   splitArticleForReader,
   stripLockedEduBodyFromPayload,
 } from "@features/report/server/contentGating";
-import { isSectionUnlockedForPlan, isReportPurchasePlan } from "@features/report/server/access";
+import {
+  isSectionUnlockedForPlan,
+  isReportPurchasePlan,
+  mayReadChapter,
+} from "@features/report/server/access";
 import { buildPartnershipCopy } from "@features/report/server/partnershipCopy";
 import { buildFantasyCopy } from "@features/report/server/fantasyCopy";
 import { buildReport2ChapterCopies, forV4Page } from "@features/report/server/report2ChapterCopies";
@@ -189,7 +194,9 @@ export async function GET(request: Request) {
 
   // Part II of the slimmed report: the card and the Summary, half-locked behind the
   // Summary's own gate (Essentials), as on the real route.
-  const summaryUnlocked = unlocked("summary") || initialUnlock;
+  const mayRead = (sectionId: string) =>
+    mayReadChapter({ sectionId, accessPlan, archetypeTier, initialUnlock });
+  const summaryUnlocked = mayRead("summary");
   const beliefsUnlocked = unlocked("typical_beliefs");
   const beliefsSection = getReport2Section(archetype, "beliefs");
   const accelUnlocked = unlocked("typical_arousal_accelerators_turn_ons_of_the_core_archetype");
@@ -252,6 +259,8 @@ export async function GET(request: Request) {
     archetypeCard: isV4Request ? buildArchetypeCard(archetype, { locked: !summaryUnlocked }) : null,
     summaryChapter: isV4Request ? buildSummary(archetype, { locked: !summaryUnlocked }) : null,
     chapterReadingTimes: isV4Request ? buildChapterReadingTimes(archetype) : null,
+    // As on the real route, its switch included (AGENT_README.md, "Listen to your report").
+    chapterAudio: isV4Request ? await listenableChapters(archetype, mayRead) : undefined,
 
     beliefsCopy: {
       "edu.eyebrow": beliefsSection["edu.eyebrow"] ?? null,
