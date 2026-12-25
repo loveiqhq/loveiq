@@ -54,6 +54,7 @@ vi.mock("@features/funding/server/collect", () => ({
     newsletterKeys: [],
     sourceUpdates: [],
   }),
+  readPage: async () => null,
 }));
 
 afterEach(() => {
