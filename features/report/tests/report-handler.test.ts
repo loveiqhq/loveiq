@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The switch in lockedBlurCopy.ts decides what rides under the blur. These tests run
 // in its decoy position (nothing paid past the wall) unless one says otherwise; the
@@ -122,6 +122,8 @@ import { getReportPriceQuotesForContext } from "@features/pricing/logic/reportPr
 import { KNOWN_ARCHETYPES } from "@features/report/server/archetypeSlug";
 import { flushAfterResponse } from "@shared/http/after-response";
 import { assignGateRevealArm } from "@shared/experiments/gateRevealArm";
+import { buildTypicalBeliefs } from "@/data/report3-typical-beliefs";
+import { madeUp, plant, unplant } from "./evidenceTestKit";
 
 function makeRequest(sessionId = "550e8400-e29b-41d4-a716-446655440000", query = "") {
   return new Request(`http://localhost:3000/api/report?sessionId=${sessionId}${query}`);
@@ -1596,5 +1598,131 @@ describe("GET /api/report — the EUR 1.99 gate", () => {
       await flushAfterResponse();
       expect(mockNoteReaderReturn).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+/**
+ * "How do you know?" (features/report/server/evidence.ts, whose own tests cover every wall):
+ * the real route sends the studies behind its switch, by the plan the reader holds.
+ */
+describe("GET /api/report — the studies behind the report's claims", () => {
+  const chapter = buildTypicalBeliefs("Emotional Voyeur", { locked: false })!;
+  const paragraph = (block: (typeof chapter.intro)[number]) =>
+    block.kind === "para" ? block.runs.map((run) => run.text).join("") : "";
+  const READABLE = madeUp("readable", "typical_beliefs", paragraph(chapter.intro[0]!));
+  const PAID = madeUp("paid", "typical_beliefs", paragraph(chapter.practice.free.at(-1)!));
+
+  const switches = (evidence: () => Promise<boolean>) =>
+    mockIsFeatureEnabled.mockImplementation(async (key: string) =>
+      key === "report_evidence" ? evidence() : true
+    );
+  const holds = (accessPlan: "full_report" | null) =>
+    vi.mocked(getReportAccessPlanForSubmission).mockResolvedValue({
+      accessPlan,
+      anyPlan: accessPlan,
+      initialUnlock: false,
+      archetypeTiers: {},
+      personalReportId: 99,
+      unlockedArchetypeColumn: [],
+    });
+  const open = async (query = "&v4=1", token = "rpt_abcdefghij0123456789") => {
+    const res = await GET(new Request(`http://localhost:3000/api/report?token=${token}${query}`));
+    expect(res.status).toBe(200);
+    return res.json();
+  };
+  const ids = (json: { evidence: { id: string }[] }) => json.evidence.map((e) => e.id);
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    blurCopy.mode = "real";
+    plant(READABLE, PAID);
+    mockGetClientIp.mockReturnValue("1.2.3.4");
+    allowCsrf();
+    allowRateLimit();
+    switches(async () => true);
+    holds(null);
+    mockFetchWithTimeout.mockImplementation(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        if (url.includes("/report_access_token?token=eq.")) return [{ survey_submission_id: 55 }];
+        if (url.includes("/survey_submission?")) {
+          return [
+            {
+              id: 55,
+              user_id: 77,
+              utm_tracker: null,
+              created_date_time: "2026-12-20T08:00:00.000Z",
+              app_user: { first_name: "Ana", email: "ana@example.com" },
+            },
+          ];
+        }
+        if (url.includes("/scoring_result?")) {
+          return [
+            {
+              primary_archetype: "Spark Seeker",
+              v5_primary_archetype: "Emotional Voyeur",
+              percentages: {},
+              v5_percentages: { "Emotional Voyeur": 63 },
+              diagnostics: null,
+            },
+          ];
+        }
+        return [];
+      },
+    }));
+  });
+  afterEach(() => {
+    blurCopy.mode = "decoy";
+    unplant();
+  });
+
+  it("sends a reader who hasn't paid only the study behind copy they can read", async () => {
+    const json = await open();
+    expect(ids(json)).toEqual(["readable"]);
+    // The paid paragraph itself does travel, under the blur: its study is what stays behind.
+    expect(JSON.stringify(json.typicalBeliefs)).toContain(JSON.stringify(PAID.claim).slice(1, 40));
+  });
+
+  it("sends a buyer both", async () => {
+    holds("full_report");
+    expect(ids(await open())).toEqual(["readable", "paid"]);
+  });
+
+  it.each([
+    ["unpaid", null, ["readable"]],
+    ["paid", "full_report" as const, ["readable", "paid"]],
+  ])("sends a friend the studies of the owner's %s report", async (_what, plan, sent) => {
+    holds(plan);
+    mockResolveShare.mockResolvedValue({
+      share: { id: 12, recipient_email: "friend@example.com", last_viewed_at: null },
+      submissionId: 55,
+      ownerFirstName: "Ana",
+      ownerEmail: "ana@example.com",
+    });
+    mockVerifyShareCookie.mockReturnValue(true);
+    const json = await open("&v4=1", "rpts_abcdefghijklmnopqrst");
+    expect(json.viewMode).toBe("shared");
+    expect(ids(json)).toEqual(sent);
+  });
+
+  it.each([
+    ["while the switch is off", async () => false],
+    ["when the switch can't be read", async () => Promise.reject(new Error("no answer"))],
+  ])("sends none %s", async (_when, evidence) => {
+    switches(evidence);
+    holds("full_report");
+    expect(await open()).not.toHaveProperty("evidence");
+  });
+
+  it("sends none to an older page, nor with the tour before the gate", async () => {
+    expect(await open("")).not.toHaveProperty("evidence");
+    mockGateEnabled.mockResolvedValue(true);
+    mockReadGateState.mockResolvedValue({ cohortAt: "2026-12-20T08:00:00.000Z", seenAt: null });
+    mockLivePayToStart.mockResolvedValue(false);
+    const tourFirst = await open();
+    expect(tourFirst.initialGate.gate).toBe("initial_unlock");
+    expect(tourFirst).not.toHaveProperty("evidence");
+    expect(JSON.stringify(tourFirst)).not.toContain("made-up study");
   });
 });
