@@ -125,6 +125,8 @@ export async function POST(request: Request) {
   const { host, origin: visited } = publicUrl(request);
   const company = onCompanySite(host);
   const origin = company ? siteUrl : visited;
+  // The company's site promises that no analytics tool hears of a visitor who hasn't said yes.
+  const measured = !company || parsed.data.gaConsent === true;
 
   try {
     let reuse: GuidePurchase | null = null;
@@ -152,10 +154,15 @@ export async function POST(request: Request) {
             url: `${origin}${GUIDE_CHECKOUT_PATH}?session_id=${encodeURIComponent(existing.stripe_session_id)}`,
           });
         case "open":
-          if (settled.session?.url && settled.session.amount_subtotal === GUIDE_PRICE_CENTS) {
+          if (
+            settled.session?.url &&
+            settled.session.amount_subtotal === GUIDE_PRICE_CENTS &&
+            (settled.session.metadata?.measured !== "0") === measured
+          ) {
             return reply({ state: "redirect", url: settled.session.url });
           }
-          // At a price no longer on sale: closed, so it cannot be paid as well.
+          // At a price no longer on sale, or before the cookie banner's answer changed: closed, so it
+          // cannot be paid as well.
           await stripe.checkout.sessions.expire(existing.stripe_session_id).catch(() => {
             logger.warn("guide purchase: expiring a stale session failed");
           });
@@ -204,8 +211,7 @@ export async function POST(request: Request) {
       gaClientId: parsed.data.gaClientId ?? null,
       gaSessionId: parsed.data.gaSessionId ?? null,
       gaConsent: parsed.data.gaConsent === true,
-      // The company's site promises that no analytics tool hears of a visitor who hasn't said yes.
-      measured: !company || parsed.data.gaConsent === true,
+      measured,
       posthogDistinctId: parsed.data.posthogDistinctId ?? null,
       utmTracker: purchase.utm_tracker ?? utmTracker,
       requestIp: ip,

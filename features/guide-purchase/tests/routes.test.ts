@@ -269,6 +269,33 @@ describe("POST /api/stripe/guide", () => {
     expect(sessionsCreate).not.toHaveBeenCalled();
   });
 
+  it("opens a new session when a yes to analytics on the company's site was taken back", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ stripe_session_id: "cs_test_open" }));
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "open",
+      purchase: row({ stripe_session_id: "cs_test_open" }),
+      session: {
+        url: "https://checkout.stripe.com/c/open",
+        amount_subtotal: 399,
+        metadata: { measured: "1" },
+      } as never,
+      firstFlip: false,
+    });
+    const response = await POST(
+      new Request("https://0.0.0.0:3000/api/stripe/guide", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          host: "appliedpsychometrics.org",
+          cookie: `__liq_gd=${TOKEN}`,
+        },
+        body: JSON.stringify({ ...VALID, gaConsent: false }),
+      })
+    );
+    expect(sessionsExpire).toHaveBeenCalledWith("cs_test_open");
+    expect((await response.json()).url).toBe("https://checkout.stripe.com/c/new");
+  });
+
   it("closes an open session at an old price and opens a new one under the same token", async () => {
     vi.mocked(findPurchaseByToken).mockResolvedValue(row({ stripe_session_id: "cs_test_open" }));
     vi.mocked(confirmGuideSession).mockResolvedValue({

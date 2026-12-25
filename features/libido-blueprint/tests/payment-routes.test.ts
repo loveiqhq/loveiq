@@ -325,22 +325,28 @@ describe("POST /api/stripe/libido-blueprint: never twice", () => {
     expect(sessionsCreate).not.toHaveBeenCalled();
   });
 
-  it("hands back an open checkout at the same price", async () => {
+  it.each([
+    ["the same no to analytics", "0", false, "old"],
+    ["the same yes", "1", true, "old"],
+    // It would tell the tools of the sale after all.
+    ["a yes since taken back", "1", false, "new"],
+  ])("an open checkout at the same price, with %s", async (_, stored, gaConsent, answered) => {
     vi.mocked(confirmLibidoSession).mockResolvedValue({
       state: "open",
       payment: pending,
       session: {
         url: "https://checkout.stripe.com/c/old",
         amount_subtotal: 699,
+        metadata: { gaAnalyticsConsent: stored },
       } as never,
       firstFlip: false,
     });
-    expect(await (await post(VALID)).json()).toEqual({
+    expect(await (await post({ ...VALID, gaConsent })).json()).toEqual({
       state: "redirect",
-      url: "https://checkout.stripe.com/c/old",
+      url: `https://checkout.stripe.com/c/${answered}`,
     });
-    expect(sessionsExpire).not.toHaveBeenCalled();
-    expect(sessionsCreate).not.toHaveBeenCalled();
+    expect(sessionsExpire).toHaveBeenCalledTimes(answered === "old" ? 0 : 1);
+    expect(sessionsCreate).toHaveBeenCalledTimes(answered === "old" ? 0 : 1);
   });
 
   it("closes an open checkout at another price, so it can't be paid as well", async () => {
