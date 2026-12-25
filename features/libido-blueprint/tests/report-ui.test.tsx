@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { REASON_NAMES } from "@features/libido-blueprint/logic/report";
 import LibidoReportStories from "@features/libido-blueprint/ui/report/ReportStories";
 import { __resetOverlayHistoryForTests } from "@shared/ui/overlay-history";
 
@@ -43,6 +44,9 @@ describe("what a report link sends", () => {
     const sent = Object.entries(p.report).filter(([, v]) => v && Object.keys(v).length > 0);
     expect(sent.map(([k]) => k).sort()).toEqual(["ch2", "ch3", "ch4", "ch5", "ch6", "results"]);
     expect(p.report.ch6.pages_after).toBe(10);
+    // "One line per shown reason, without naming it" (the Manual): nor does a page's title.
+    for (const name of Object.values(REASON_NAMES)) expect(JSON.stringify(p)).not.toContain(name);
+    expect(testPayload("Mia").screens[8]).toMatchObject({ title: REASON_NAMES.D1 });
     expect(p.screens.filter((sc) => !sc.locked).map((sc) => sc.key)).toEqual([
       "cover",
       "profile",
