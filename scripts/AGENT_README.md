@@ -31,3 +31,4 @@ One-off Node.js / Python scripts for data generation and database tooling. Not p
 | `rescore-submissions.ts`               | Recompute scores for existing submissions                                                                      |
 | `delete-short-duration-submissions.ts` | Clean up abnormally short/test submissions                                                                     |
 | `sync-stripe-promo-codes.js`           | Sync promo codes between Stripe and the database                                                               |
+| `record-report-audio.ts`               | Record the report's chapters at ElevenLabs into `data/report3-audio/` (it costs money: `--dry-run` first)      |
