@@ -14804,14 +14804,14 @@
 @media (max-width: 640px) {
   .report-share-modal__viewport {
     padding: 0;
-    align-items: stretch;
   }
 
+  /* At least the screen, and as tall as what is in it: stretched, it stopped at the screen and
+     the rest of a longer window stood on the dark backdrop. */
   .report-share-modal__dialog {
     width: 100%;
     max-width: none;
-    min-height: 100vh;
-    min-height: 100svh;
+    min-height: 100%;
     margin: 0;
     border-radius: 0;
     padding: 1.25rem 1rem calc(1.5rem + env(safe-area-inset-bottom));
