@@ -11,10 +11,13 @@ export const GRADIENT_TEXT: CSSProperties = {
   backgroundClip: "text",
 };
 
-/** The brand gradient as a 2px ring around a pale tile (the boards' icon tiles). */
+/**
+ * The brand gradient as a 2px ring around a pale tile (the boards' icon tiles). `--sheet-mid`: the
+ * Libido Blueprint's sheets have the middle colour at 43%.
+ */
 export const GRADIENT_RING: CSSProperties = {
   background:
-    "linear-gradient(#fcf9ff, #fcf9ff) padding-box, linear-gradient(135deg, #fe6839 0%, #bf66d9 50%, #958ef6 100%) border-box",
+    "linear-gradient(#fcf9ff, #fcf9ff) padding-box, linear-gradient(135deg, #fe6839 0%, #bf66d9 var(--sheet-mid, 50%), #958ef6 100%) border-box",
 };
 
 /** A delay for the motion classes in sheets-motion.css. */
@@ -76,11 +79,12 @@ const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
  * never re-wraps (proportional figures, as the board sets the number), a screen reader hears only the final value, and under reduced motion the
  * value simply stands.
  */
-export const CountUpPercent: FC<{ value: number; ms?: number; at?: number }> = ({
-  value,
-  ms = COUNT_MS,
-  at = COUNT_AT_MS,
-}) => {
+export const CountUpPercent: FC<{
+  value: number;
+  ms?: number;
+  at?: number;
+  style?: CSSProperties;
+}> = ({ value, ms = COUNT_MS, at = COUNT_AT_MS, style }) => {
   const digits = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     const el = digits.current;
@@ -119,7 +123,7 @@ export const CountUpPercent: FC<{ value: number; ms?: number; at?: number }> = (
         aria-hidden
         data-count-up
         className="absolute inset-0 text-transparent"
-        style={GRADIENT_TEXT}
+        style={{ ...GRADIENT_TEXT, ...style }}
       >
         {`${value}%`}
       </span>

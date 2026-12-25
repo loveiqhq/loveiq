@@ -15,10 +15,11 @@ import Image from "next/image";
 import type { FC, ReactNode } from "react";
 
 import { track } from "@features/analytics/client";
-import { GRADIENT_RING, GradientText } from "@features/survey/ui/sheets/parts";
+import { GradientText } from "@features/survey/ui/sheets/parts";
 
 import { Md } from "../Md";
 import { s, type ScreenProps } from "../types";
+import { RING } from "./reason-parts";
 
 type Page = ScreenProps["payload"]["report"]["reason_pages"][number];
 
@@ -76,8 +77,7 @@ export const Product: FC<Pick<ScreenProps, "payload" | "screen" | "go"> & { page
       <div className="flex items-center gap-3.5">
         <span
           aria-hidden
-          className="flex h-14 w-14 flex-none items-center justify-center rounded-full border-2 border-transparent"
-          style={GRADIENT_RING}
+          className={`flex h-14 w-14 flex-none items-center justify-center rounded-full border-2 border-transparent ${RING}`}
         >
           <svg
             width="26"

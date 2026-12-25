@@ -564,8 +564,16 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     expect(screen.getByText(/It takes about 10 minutes from start to finish/)).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: /continue/i })[0]!);
     expect(await screen.findByText("Answer from the perspective of today")).toBeInTheDocument();
+    // Only the last card's board has a Back; the arrow key (a swipe, the browser's) goes back too.
+    const back = { name: "Go to previous slide" };
+    expect(screen.queryByRole("button", back)).toBeNull();
+    await user.keyboard("{ArrowLeft}");
+    expect(await screen.findByText(/^Three rules/)).toBeInTheDocument();
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByText("Answer from the perspective of today")).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: /continue/i })[0]!);
     expect(await screen.findByText("Your Privacy Matters")).toBeInTheDocument();
+    expect(screen.getByRole("button", back)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "> Trust Zone" })).toHaveAttribute(
       "href",
       "https://www.loveiq.org/trust-zone"

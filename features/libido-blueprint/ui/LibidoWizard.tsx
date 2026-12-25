@@ -6,7 +6,8 @@
  * cards take the main survey's desktop layout. That survey keeps its own guide and consent.
  *
  * The third card's board is an older draft (header, progress, Back and a lighter title elsewhere),
- * so that card follows the other two. The words are the boards', two typos and the minutes apart.
+ * so that card follows the other two. Only that board has a Back: from the second card a swipe, the
+ * left arrow and the browser's own go back. The words are the boards', two typos and the minutes apart.
  */
 import { useEffect, useState, type FC, type ReactNode } from "react";
 
@@ -230,7 +231,7 @@ export const LibidoGuide: FC<{
             aria-hidden
             className="pointer-events-none fixed inset-x-0 bottom-[var(--liq-consent-h,0px)] hidden h-[104px] bg-[linear-gradient(to_top,#733a46_72%,rgba(115,58,70,0)_100%)] [@media(max-width:639px)_and_(max-height:640px)]:block"
           />
-          {card > 0 ? (
+          {n === GUIDE_CARDS ? (
             <button
               type="button"
               onClick={handlePrev}
