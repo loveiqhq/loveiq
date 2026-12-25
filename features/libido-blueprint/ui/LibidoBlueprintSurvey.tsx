@@ -8,27 +8,15 @@
  * browser until the end, and stay on the device only once Pause is pressed (logic/draft.ts); the
  * server scores them.
  *
- * The question screens wear the main survey's design, built from its own parts in features/survey:
- * the card, answer buttons, ring scale, progress, Auto-advance and Pause, and the Previous / Next
- * footer (LoveIQ Sync, 4 Dec 2026: keep the existing button design for the new survey for now).
+ * Drawn as on the Master File's boards, from the survey's own parts: the short guide and the consent
+ * (LibidoWizard.tsx), the question screens (LibidoParts.tsx) and the short screens (LibidoSheets.tsx).
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { SurveyQuestion } from "@/data/survey-data";
 import { track } from "@features/analytics/client";
 import { useCloseOnBack } from "@features/report/ui/hooks/useCloseOnBack";
-import ConsentScreen, { ConsentLink } from "@features/survey/ui/ConsentScreen";
-import { GuideScreen } from "@features/survey/ui/guide/SurveyGuide";
-import { GUIDE_CARD_COUNT } from "@features/survey/ui/guide/guideContent";
-import { GuidanceRow } from "@features/survey/ui/GuidancePanel";
-import SurveyControls from "@features/survey/ui/SurveyControls";
-import SurveyNav from "@features/survey/ui/SurveyNav";
-import SurveyProgress from "@features/survey/ui/SurveyProgress";
 import { useAutoAdvance } from "@features/survey/ui/hooks/useAutoAdvance";
 import AlertCircleIcon from "@features/survey/ui/questions/AlertCircleIcon";
-import ChoiceCard from "@features/survey/ui/questions/ChoiceCard";
-import QuestionHeading from "@features/survey/ui/questions/QuestionHeading";
-import ScaleQuestion from "@features/survey/ui/questions/ScaleQuestion";
 import { stopClarity } from "@shared/consent/browser";
 import { getCsrfToken } from "@shared/http/csrf-client";
 
@@ -55,6 +43,22 @@ import LibidoDetails, {
   type DetailsValue,
 } from "./LibidoDetails";
 import {
+  ClosingCard,
+  Dots,
+  FOCUS,
+  Footer,
+  GRADIENT,
+  HELP_ICONS,
+  Heading,
+  LINE_FIELD,
+  Line,
+  PageColour,
+  Row,
+  Tile,
+  TopRow,
+  moveByArrows,
+} from "./LibidoParts";
+import {
   DesireSheet,
   ExpertSheet,
   ReportMapSheet,
@@ -64,6 +68,7 @@ import {
   trustpilotSheetReady,
   type LibidoSheetId,
 } from "./LibidoSheets";
+import { GUIDE_CARDS, LibidoConsent, LibidoGuide } from "./LibidoWizard";
 import { useStepHistory } from "./useStepHistory";
 
 const PART_LABEL: Record<Part, string> = {
@@ -85,13 +90,8 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "About 8 seconds a screen" (Flow, Screen behaviour, 16 Dec 2026): minutes left = screens left × 8 s. */
 const SECONDS_PER_SCREEN = 8;
 const NEXT_HINT_ID = "lb-next-hint";
-const ANSWER_TYPE = {
-  single: "single",
-  multi: "multiple",
-  number: "open",
-  scale: "scale",
-  text: "open",
-} as const;
+/** The closing questions answered on cards, not tiles (boards "final, 17 Dec 2026"). */
+const ON_CARDS = new Set(["END.6", "END.1"]);
 
 type AiItem = "AI.1" | "AI.2";
 type Screen =
@@ -190,27 +190,17 @@ export function splitMira(text: string): { empathy: string; ask: string } {
 const sourceOf = (item: Item): AiItem | null =>
   item.id === "AI.1.M" ? "AI.1" : item.id === "AI.2.M" ? "AI.2" : null;
 
-/** An item in the main survey's question shape, for its heading, guide lines and scale. */
-function asQuestion(item: Item, a: Answers): SurveyQuestion {
+/** A question's title: Mira's own question for her follow-ups. */
+function titleOf(item: Item, a: Answers): string {
   const source = sourceOf(item);
-  const asked = source ? String(a[FOLLOW_UP_QUESTION[source]!] ?? "") : "";
-  return {
-    qId: item.id,
-    cId: 0,
-    chapter: PART_LABEL[item.part],
-    question: source ? splitMira(asked).ask : (textOf(item, a) ?? ""),
-    answerType: ANSWER_TYPE[item.type],
-    options: [],
-    required: item.required,
-    guide: item.guide ?? "",
-    supportAndGuidance: "",
-    formatGuidance: item.format,
-    howAnswerIsUsed: WHY[item.part] ?? "",
-    ...(item.scale && {
-      scaleLabels: { low: item.scale.minLabel ?? "", high: item.scale.maxLabel ?? "" },
-    }),
-  };
+  return source
+    ? splitMira(String(a[FOLLOW_UP_QUESTION[source]!] ?? "")).ask
+    : (textOf(item, a) ?? "");
 }
+
+/** The AI questions and the closing cards begin at the top, as drawn; the others sit in the middle. */
+const beginsAtTop = (s: Screen | undefined) =>
+  s?.kind === "note" || (s?.kind === "item" && (s.item.type === "text" || ON_CARDS.has(s.item.id)));
 
 /** "What the answers mean": each answer with its explanation, our own questions only. */
 function meanings(item: Item): string {
@@ -257,55 +247,55 @@ async function askMira(
   }
 }
 
-/** The main survey's orange button (its intro's Continue). */
-const cta =
-  "inline-flex h-[54px] items-center justify-center gap-3 self-start rounded-full bg-[#fe6839] px-8 text-[16px] font-bold uppercase tracking-[0.1em] text-white shadow-[0_15px_22px_rgba(254,104,57,0.2),0_6px_9px_rgba(254,104,57,0.2)] transition hover:-translate-y-[2px] hover:shadow-[0_18px_28px_rgba(254,104,57,0.28),0_8px_12px_rgba(254,104,57,0.24)] focus-visible-ring disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none sm:h-[60px] sm:gap-4 sm:px-9 sm:text-[18px]";
+/** The boards' gradient button. */
+const gradientButton = `rounded-full text-white shadow-[0_10px_26px_-12px_rgba(191,102,217,0.75)] ${GRADIENT} ${FOCUS}`;
+/** The start page's. */
+const cta = `mt-10 flex h-[54px] min-w-[190px] items-center justify-center gap-3 px-8 text-[15px] font-bold uppercase tracking-[0.12em] ${gradientButton}`;
+/** A smaller one, on a page with nothing else to press (Resume, Try again). */
+const again = `h-11 px-6 text-[16px] font-semibold ${gradientButton}`;
 
 /** A quiet button that reads as a link ("Skip this question", "Start over"). */
-const quiet =
-  "min-h-[44px] self-start font-sans text-[14px] font-semibold text-[#6b5b95] underline underline-offset-[3px] focus-visible-ring";
+const quiet = `min-h-[44px] text-[14px] font-semibold text-[#6b5b95] underline underline-offset-[3px] ${FOCUS}`;
 
-const ArrowRight = () => (
-  <svg
-    aria-hidden
-    className="h-5 w-5 sm:h-6 sm:w-6"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M5 12h14" />
-    <path d="m12 5 7 7-7 7" />
-  </svg>
-);
+/** The one-line pages' title (under 18, sending, not saved). */
+const pageTitle = "font-serif text-[29px] leading-9 tracking-[-0.01em] text-[#161021]";
 
-/** The main survey's page: white, with its two soft blurs. */
-function Page({ children }: { children: ReactNode }) {
+const ArrowRight = () => <Line d="M5 12h14M13 6l6 6-6 6" size={16} stroke={2.2} />;
+
+/** The page: white, with the start board's two soft glows, and on a wide screen the main survey's blurs. */
+function Page({ glow = false, children }: { glow?: boolean; children: ReactNode }) {
   return (
     <main
       id="main-content"
       className="relative flex min-h-dvh flex-col bg-white font-sans text-ap-body"
     >
+      <PageColour colour="#ffffff" />
       <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -left-40 -top-40 h-[500px] w-[500px] rounded-full bg-[rgba(167,139,250,0.10)] blur-[120px]" />
-        <div className="absolute -bottom-40 -right-40 h-[500px] w-[500px] rounded-full bg-[rgba(254,104,57,0.08)] blur-[120px]" />
+        {glow && (
+          <div className="absolute left-1/2 top-[60px] h-[760px] w-[553px] -translate-x-1/2 bg-[radial-gradient(ellipse_260px_300px_at_50%_72%,rgba(255,184,150,0.18)_0%,rgba(255,184,150,0)_70%),radial-gradient(ellipse_280px_260px_at_50%_30%,rgba(196,168,255,0.12)_0%,rgba(196,168,255,0)_70%)]" />
+        )}
+        <div className="absolute -left-40 -top-40 hidden h-[500px] w-[500px] rounded-full bg-[rgba(167,139,250,0.10)] blur-[120px] sm:block" />
+        <div className="absolute -bottom-40 -right-40 hidden h-[500px] w-[500px] rounded-full bg-[rgba(254,104,57,0.08)] blur-[120px] sm:block" />
       </div>
       {children}
     </main>
   );
 }
 
-export default function LibidoBlueprintSurvey({
-  items,
-  intros,
-}: {
+interface SurveyProps {
   items: readonly Item[];
   intros: { sesii: string; sdi2: string };
-}) {
+}
+
+/** Back on the start page a new run begins, with nothing of the last one: it may be someone else's. */
+export default function LibidoBlueprintSurvey(props: SurveyProps) {
+  const [run, setRun] = useState(0);
+  return <Run key={run} {...props} toStart={() => setRun(run + 1)} />;
+}
+
+function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) {
   const [stage, setStage] = useState<Stage>("intro");
-  /** The short guide's card (Mark, 21 Dec 2026, M5: the Pre-Survey Wizard, the main survey's guide). */
+  /** The short guide's card, from 0. */
   const [guideCard, setGuideCard] = useState(0);
   /** When "I agree" was pressed: stored with the answers (L14). */
   const [consentAt, setConsentAt] = useState<string | null>(null);
@@ -317,8 +307,9 @@ export default function LibidoBlueprintSurvey({
   const [pos, setPos] = useState(0);
   /** Next was tapped on a required question left empty: the footer says what is missing. */
   const [blocked, setBlocked] = useState(false);
-  /** Waiting for Mira's follow-up after an AI answer. */
+  /** Waiting for Mira's follow-up after an AI answer, and which wait: one that has ended is ignored. */
   const [asking, setAsking] = useState(false);
+  const wait = useRef<object | null>(null);
   const [sheet, setSheet] = useState<LibidoSheetId | null>(null);
   const seenSheets = useRef(new Set<LibidoSheetId>());
   /** The State of Desire box was ticked (the sheet after C7): sent with the answers. */
@@ -346,12 +337,13 @@ export default function LibidoBlueprintSurvey({
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
   );
 
-  // Placed as the main survey places its card: from 640px the card sits a little above the middle
-  // of the window, on a phone the question a little above the middle of the room over the buttons.
-  // Once per screen, so a pick grows the card downward instead of moving what was just pressed.
+  const atTop = beginsAtTop(screen);
+  // From 640px the card sits a little above the middle of the window, as the main survey's; on a phone
+  // the question sits in the middle of the room between the top row and the buttons, as drawn.
+  // Once per screen, so what opens under a question grows downward instead of moving what was pressed.
   // ponytail: a copy of SurveyEngine's effect; share one hook when this survey leaves beta.
   useLayoutEffect(() => {
-    if (stage !== "survey") return;
+    if (stage !== "survey" && stage !== "paused") return;
     let placedWidth = -1;
     const place = () => {
       const wrap = wrapRef.current;
@@ -376,12 +368,18 @@ export default function LibidoBlueprintSurvey({
       }
       const first = body.firstElementChild;
       const last = body.lastElementChild;
-      if (!first || !last) return;
+      if (stage === "paused" || atTop || !first || !last) return;
       const content = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
-      const top = parseFloat(getComputedStyle(body).paddingTop) || 0;
-      // 24px always kept between the content and the buttons.
-      const free = room - foot.offsetHeight - top - content - 24;
-      if (free > 0) body.style.paddingTop = `${top + Math.floor(free * 0.4)}px`;
+      const { paddingTop, paddingBottom } = getComputedStyle(body);
+      const top = parseFloat(paddingTop) || 0;
+      const free =
+        room -
+        body.offsetTop -
+        top -
+        content -
+        (parseFloat(paddingBottom) || 0) -
+        foot.offsetHeight;
+      if (free > 0) body.style.paddingTop = `${top + free / 2}px`;
     };
     const onResize = () => {
       if (window.innerWidth !== placedWidth) place();
@@ -389,7 +387,7 @@ export default function LibidoBlueprintSurvey({
     place();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [stage, pos, total]);
+  }, [stage, pos, total, atTop]);
 
   // Every screen opens at its top, as the main survey's do: on a phone on its side the next question
   // opened as far down as the last one had been read. At once, not in the site's smooth scroll: a
@@ -416,9 +414,28 @@ export default function LibidoBlueprintSurvey({
     });
   }, [keepDraft, stage, screens, pos, answers, consentAt]);
 
-  const stopTimer = () => {
+  // Until they are sent, or Pause keeps them, the answers live in this page alone: closing it or
+  // loading it again asks first, and pulling it down on a phone no longer loads it again.
+  const unsent =
+    !keepDraft && (stage === "survey" || stage === "error") && Object.keys(answers).length > 0;
+  useEffect(() => {
+    if (!unsent) return;
+    const root = document.documentElement;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    root.style.overscrollBehaviorY = "none";
+    window.addEventListener("beforeunload", ask);
+    return () => {
+      root.style.overscrollBehaviorY = "";
+      window.removeEventListener("beforeunload", ask);
+    };
+  }, [unsent]);
+
+  /** Nothing moves on by itself any more: not Auto-advance, nor Mira's follow-up. */
+  const stopWaiting = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+    wait.current = null;
+    setAsking(false);
   };
 
   async function submit(a: Answers) {
@@ -430,20 +447,22 @@ export default function LibidoBlueprintSurvey({
         body: JSON.stringify({
           answers: a,
           consent: true,
-          consentAt,
+          // How long ago, by this phone's clock alone: one set wrong would name a day we refuse.
+          consentAgo: Math.max(0, Date.now() - Date.parse(consentAt!)),
           contact: asContact(details),
           ...(stateOfDesire && { stateOfDesire: true }),
         }),
       });
-      if (res.status === 400) {
+      const body = (await res.json()) as { reportUrl?: string; error?: string };
+      if (body.error === "Invalid email") {
         setRefused(true);
         setStage("survey");
         void steps.unwind(1);
         track("libido_blueprint_details_refused");
         return;
       }
-      if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { reportUrl: string };
+      // Without a report to open, the answers stay here to be sent again.
+      if (!body.reportUrl) throw new Error("no report");
       dropDraft();
       track("libido_blueprint_finish");
       // The report takes the survey's place, so Back from it leaves: an iPhone brought back "Working
@@ -460,8 +479,8 @@ export default function LibidoBlueprintSurvey({
    * follow-up first, a short screen may open over the next question, and the last screen sends.
    */
   async function goNext(a: Answers) {
-    stopTimer();
-    if (asking) return;
+    if (wait.current) return;
+    stopWaiting();
     let cur = screensFor(items, a, notes)[pos];
     let nextNotes = notes;
     if (cur?.kind === "details") {
@@ -480,13 +499,9 @@ export default function LibidoBlueprintSurvey({
         return;
       }
       if (cur.item.id === "INT.A" && typeof v === "number" && v < 18) {
-        setAnswers({});
-        setNotes({});
-        setPos(0);
-        // Under 18 keeps nothing (L1), on this device either.
+        // Under 18 keeps nothing (L1), on this device either. The run ends here.
         dropDraft();
-        setKeepDraft(false);
-        setStateOfDesire(false);
+        setAnswers({});
         setStage("adults");
         return;
       }
@@ -495,9 +510,12 @@ export default function LibidoBlueprintSurvey({
       const asked = FOLLOW_UP_QUESTION[cur.item.id];
       const source = cur.item.id as AiItem;
       if (asked && typeof v === "string" && v.trim() && !a[asked] && !notes[source]) {
+        const mine = (wait.current = {});
         setAsking(true);
         const got = await askMira(source, v, hasPartner(a));
-        setAsking(false);
+        // They changed or skipped the answer, paused or went back: her words are too late.
+        if (wait.current !== mine) return;
+        stopWaiting();
         if (got?.kind === "question") {
           a = { ...a, [asked]: got.text };
           setAnswers(a);
@@ -529,12 +547,12 @@ export default function LibidoBlueprintSurvey({
   }
 
   /**
-   * One screen back, by Previous or Back (useStepHistory). Not while Mira reads an answer or the
-   * answers are being sent: what comes next is already on its way.
+   * One screen back, by Previous or Back (useStepHistory). Not while the answers are being sent: the
+   * report is already on its way.
    */
   function goBack() {
-    if (asking || stage === "sending") return;
-    stopTimer();
+    if (stage === "sending") return;
+    stopWaiting();
     setBlocked(false);
     if (stage === "paused") track("libido_blueprint_resume", { via: "pause" });
     if (stage === "paused" || stage === "error") setStage("survey");
@@ -543,13 +561,6 @@ export default function LibidoBlueprintSurvey({
     else if (stage === "consent" && !resumeFrom) setStage("guide");
     else if (stage === "guide" && guideCard > 0) setGuideCard(guideCard - 1);
     else toStart();
-  }
-
-  /** The start page, with none of the run's entries left over it. */
-  function toStart() {
-    setResumeFrom(null);
-    setStage("intro");
-    void steps.unwind();
   }
 
   /**
@@ -577,7 +588,7 @@ export default function LibidoBlueprintSurvey({
 
   /** Records an answer. With Auto-advance on, a single choice or a scale point moves on 350 ms later. */
   function setAnswer(item: Item, value: Answers[string] | undefined, advance = false) {
-    stopTimer();
+    stopWaiting();
     const pruned = withAnswer(item, value);
     setAnswers(pruned);
     setBlocked(false);
@@ -586,6 +597,7 @@ export default function LibidoBlueprintSurvey({
 
   /** "Skip this question" on an AI question: nothing is kept, and Mira asks nothing. */
   function skip(item: Item) {
+    stopWaiting();
     const pruned = withAnswer(item, undefined);
     setAnswers(pruned);
     track("libido_blueprint_skip", { item: item.id });
@@ -606,7 +618,7 @@ export default function LibidoBlueprintSurvey({
 
   /** Pause: the draft is kept on this device from now on, and the survey waits. */
   function pause() {
-    stopTimer();
+    stopWaiting();
     setBlocked(false);
     setKeepDraft(true);
     steps.forward();
@@ -656,11 +668,10 @@ export default function LibidoBlueprintSurvey({
 
   if (stage === "guide")
     return (
-      <GuideScreen
-        cardIndex={guideCard}
-        minutes={SURVEY_MINUTES}
-        onContinue={() => {
-          if (guideCard === GUIDE_CARD_COUNT - 1) return toConsent();
+      <LibidoGuide
+        card={guideCard}
+        onNext={() => {
+          if (guideCard === GUIDE_CARDS - 1) return toConsent();
           steps.forward();
           setGuideCard(guideCard + 1);
         }}
@@ -669,25 +680,12 @@ export default function LibidoBlueprintSurvey({
           track("libido_blueprint_guide_skip", { card: guideCard + 1 });
           toConsent();
         }}
-        ping={(event) => track(`libido_blueprint_${event}`)}
       />
     );
 
   if (stage === "consent")
     return (
-      <ConsentScreen
-        survey2
-        dataConsent={
-          <>
-            I agree that Applied Psychometrics processes my answers, including answers about my sex
-            life and my mood, worry and stress, to create my report. I can withdraw my consent at
-            any time.{" "}
-            <ConsentLink href="/privacy-policy" nowrap>
-              Privacy Policy
-            </ConsentLink>
-          </>
-        }
-        onView={() => track("libido_blueprint_consent_view")}
+      <LibidoConsent
         onAgree={() => {
           // Before the first question: Clarity would see which answer is tapped, masked or not.
           stopClarity();
@@ -706,54 +704,77 @@ export default function LibidoBlueprintSurvey({
       />
     );
 
-  if (stage === "survey" && screen) {
+  if ((stage === "survey" || stage === "paused") && screen) {
+    const paused = stage === "paused";
     const item = screen.kind === "item" ? screen.item : null;
     const value = item ? answers[item.id] : undefined;
     const onDetails = screen.kind === "details";
     const hasAnswer = onDetails ? detailsIssues(details).length === 0 : value !== undefined;
     // The details screen names what is missing under each field, not in the footer.
     const showHint = blocked && !hasAnswer && !onDetails;
-    const label =
-      screen.kind === "part"
+    const label = paused
+      ? "Paused"
+      : screen.kind === "part"
         ? PART_LABEL[screen.part]
         : screen.kind === "note"
           ? "Mira"
           : onDetails
             ? "Your details"
-            : "";
-    const spoken = item ? asQuestion(item, answers).question : label;
+            : `Question ${done + 1} of ${total}`;
     const meaning = item ? meanings(item) : "";
+    const opened = (section: "why" | "meanings", expanded: boolean) =>
+      track("libido_blueprint_guidance", { item: item?.id ?? null, section, expanded });
     return (
       <Page>
-        {/* The main survey's question screen (SurveyEngine): on a phone the card is the screen,
-            from 640px a 720px card with a border. */}
+        {/* On a phone the card is the screen, from 640px a 720px card with a border. */}
         <div
           ref={wrapRef}
           className="relative z-10 mx-auto flex w-full max-w-[768px] flex-1 flex-col sm:flex-none sm:px-6 sm:pb-6"
         >
           <section
             ref={cardRef}
-            aria-label={item ? `Question ${done + 1} of ${total}` : label}
+            aria-label={label}
             data-clarity-mask="true"
             className="relative flex flex-1 flex-col bg-white sm:rounded-[22px] sm:border sm:border-[rgba(22,16,33,0.09)]"
           >
             {/* PostHog leaves this copy of the question out too: END.7's names the END.6 answer. */}
             <p className="ph-no-capture sr-only" aria-live="polite">
-              {item ? `Question ${done + 1} of ${total}: ${spoken}` : label}
+              {item && !paused ? `${label}: ${titleOf(item, answers)}` : label}
             </p>
-            <div className="px-[18.4px] pt-3 sm:px-[35px] sm:pt-[22px]">
-              <SurveyControls
-                onPause={pause}
-                autoAdvance={autoAdvance}
-                onToggleAutoAdvance={toggleAutoAdvance}
-              />
-            </div>
+            <TopRow
+              autoAdvance={autoAdvance}
+              onAutoAdvance={toggleAutoAdvance}
+              paused={paused}
+              onPause={paused ? steps.back : pause}
+            />
             <div
-              key={pos}
+              key={paused ? "paused" : pos}
               ref={bodyRef}
-              className="ph-no-capture flex flex-1 flex-col gap-5 px-[18.4px] pb-3 pt-[22.4px] motion-safe:animate-[survey-fade-up_0.4s_cubic-bezier(0.16,1,0.3,1)_backwards] sm:px-[35px] sm:pt-[33px]"
+              className={`ph-no-capture flex flex-1 flex-col px-5 motion-safe:animate-[survey-fade-up_0.4s_cubic-bezier(0.16,1,0.3,1)_backwards] sm:px-[35px] ${
+                paused
+                  ? "items-center justify-center gap-3 text-center sm:py-16"
+                  : `sm:pt-[33px] ${atTop ? "pb-6 pt-7" : "pb-9 pt-4"}`
+              }`}
             >
-              {screen.kind === "item" ? (
+              {paused ? (
+                <>
+                  <h1 className="font-serif text-[22.5px] font-medium leading-[27px] tracking-[-0.01em] text-[#161021]">
+                    Paused
+                  </h1>
+                  <p id="lb-paused-kept" className="max-w-[326px] text-[13.5px] leading-5">
+                    Your answers so far are kept on this device, so you can pick up within 7 days.
+                  </p>
+                  <button
+                    type="button"
+                    className={`mt-2.5 ${again}`}
+                    onClick={steps.back}
+                    aria-describedby="lb-paused-kept"
+                    autoFocus
+                  >
+                    Resume
+                  </button>
+                </>
+              ) : screen.kind === "item" ? (
                 <>
                   <Question
                     item={screen.item}
@@ -763,33 +784,23 @@ export default function LibidoBlueprintSurvey({
                     onEnter={() => void goNext(answers)}
                     onSkip={() => skip(screen.item)}
                   />
-                  {WHY[screen.item.part] && (
-                    <GuidanceRow
-                      label="Why we ask this"
-                      text={WHY[screen.item.part]!}
-                      questionId={screen.item.id}
-                      onToggle={(expanded) =>
-                        track("libido_blueprint_guidance", {
-                          item: screen.item.id,
-                          section: "why",
-                          expanded,
-                        })
-                      }
-                    />
-                  )}
-                  {meaning && (
-                    <GuidanceRow
-                      label="What the answers mean"
-                      text={meaning}
-                      questionId={screen.item.id}
-                      onToggle={(expanded) =>
-                        track("libido_blueprint_guidance", {
-                          item: screen.item.id,
-                          section: "meanings",
-                          expanded,
-                        })
-                      }
-                    />
+                  {(WHY[screen.item.part] || meaning) && (
+                    <div className="mt-5 flex flex-col gap-3">
+                      {WHY[screen.item.part] && (
+                        <Row
+                          label="Why we ask this"
+                          text={WHY[screen.item.part]!}
+                          onToggle={(expanded) => opened("why", expanded)}
+                        />
+                      )}
+                      {meaning && (
+                        <Row
+                          label="What the answers mean"
+                          text={meaning}
+                          onToggle={(expanded) => opened("meanings", expanded)}
+                        />
+                      )}
+                    </div>
                   )}
                 </>
               ) : screen.kind === "note" ? (
@@ -806,7 +817,7 @@ export default function LibidoBlueprintSurvey({
                     showIssues={blocked}
                   />
                   {refused && (
-                    <p role="alert" className="font-sans text-[13px] font-medium text-[#d93a3a]">
+                    <p role="alert" className="mt-4 text-[13px] font-medium text-[#d93a3a]">
                       That email address didn’t go through. Check it and try again.
                     </p>
                   )}
@@ -820,6 +831,8 @@ export default function LibidoBlueprintSurvey({
             </div>
             <div
               ref={footRef}
+              // The page scrolls a focused answer clear of a footer marked like this (globals.css).
+              data-survey-footer
               className="sticky bottom-[var(--liq-consent-h,0px)] z-20 bg-white sm:rounded-b-[21px] [@media(max-height:500px)]:static"
             >
               <p
@@ -827,7 +840,7 @@ export default function LibidoBlueprintSurvey({
                 aria-live="polite"
                 className={
                   showHint || asking
-                    ? "flex items-center gap-1.5 px-[18.4px] pt-5 font-sans text-[13px] font-medium text-[#ef4444] sm:px-[35px]"
+                    ? "flex items-center gap-1.5 px-5 pt-5 text-[13px] font-medium text-[#d93a3a] sm:px-[35px]"
                     : "sr-only"
                 }
               >
@@ -840,16 +853,15 @@ export default function LibidoBlueprintSurvey({
                   </>
                 ) : null}
               </p>
-              <SurveyNav
-                canGoBack={!asking}
-                canGoNext={!asking && (!item || hasAnswer || !item.required)}
-                // Drawn ready on an optional question left empty: Next skips it. The details
-                // screen is drawn ready once its email is there.
-                hasAnswer={onDetails ? hasAnswer : hasAnswer || !item?.required}
+              <Footer
+                done={done}
+                total={total}
+                minutes={minutes}
+                hintId={NEXT_HINT_ID}
+                // An optional question left empty is ready: Next skips it.
+                nextOff={asking || ((onDetails || !!item?.required) && !hasAnswer)}
                 onPrevious={steps.back}
-                onNext={() => void goNext(answers)}
-                nextHintId={NEXT_HINT_ID}
-                progress={<SurveyProgress index={done} total={total} minutes={minutes} />}
+                onNext={paused ? undefined : () => void goNext(answers)}
               />
             </div>
           </section>
@@ -875,29 +887,31 @@ export default function LibidoBlueprintSurvey({
   }
 
   return (
-    <Page>
-      <div className="relative z-10 mx-auto w-full max-w-[560px] px-5 pb-16 pt-10 sm:pt-16">
+    <Page glow={stage === "intro"}>
+      <div className="relative z-10 mx-auto flex w-full max-w-[560px] flex-1 flex-col items-center px-8 text-center">
         {stage === "intro" && (
-          <section aria-labelledby="lb-title" className="flex flex-col gap-6">
-            <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-ap-plum">
+          <section
+            aria-labelledby="lb-title"
+            className="flex flex-1 flex-col items-center sm:my-auto sm:flex-none"
+          >
+            <p className="mt-[72px] text-[13px] font-semibold leading-[14px] text-[#6b6678] sm:mt-10">
               Applied Psychometrics · Beta
             </p>
             <h1
               id="lb-title"
-              className="font-serif text-[36px] leading-[1.1] text-ap-ink sm:text-[44px]"
+              className="mt-5 text-balance font-serif text-[36px] leading-[42px] tracking-[-0.01em] text-[#161021] sm:text-[44px] sm:leading-[1.15]"
             >
-              Libido Blueprint
+              Discover{" "}
+              <span className="bg-[linear-gradient(90deg,#ff5f33_0%,#e2607a_35%,#b06fe0_70%,#d9c6ff_100%)] bg-clip-text text-transparent">
+                your Libido Blueprint
+              </span>
             </h1>
-            <p className="text-[18px] leading-relaxed">
+            <p className="mt-[26px] text-balance text-[15px] leading-6 text-[#4a4558]">
               What turns you on, what turns you off, and how much you want right now.
             </p>
-            <ul className="flex flex-col gap-1.5 text-[15px] text-ap-muted">
-              <li>About {SURVEY_MINUTES} minutes</li>
-              <li>For adults 18 and over</li>
-            </ul>
             {draft ? (
-              <div className="flex flex-col gap-3">
-                <p className="text-[15px] text-ap-ink">
+              <>
+                <p className="mt-6 text-balance text-[15px] leading-6 text-[#161021]">
                   <span className="font-semibold">
                     Your answers so far are kept on this device.
                   </span>{" "}
@@ -915,65 +929,56 @@ export default function LibidoBlueprintSurvey({
                   Continue
                   <ArrowRight />
                 </button>
-                <button type="button" className={quiet} onClick={startOver}>
+                <button type="button" className={`mt-4 ${quiet}`} onClick={startOver}>
                   Start over
                 </button>
-              </div>
+              </>
             ) : (
               <button type="button" className={cta} onClick={toGuide}>
                 Start
                 <ArrowRight />
               </button>
             )}
-            <p className="text-[13px] text-ap-muted">
-              This test describes how your desire works. It’s not a diagnosis.
-            </p>
-          </section>
-        )}
-
-        {stage === "paused" && (
-          <section aria-labelledby="lb-paused" className="flex flex-col gap-5">
-            <h1 id="lb-paused" className="font-serif text-[30px] text-ap-ink">
-              Paused
-            </h1>
-            <p id="lb-paused-kept" className="text-[17px]">
-              Your answers so far are kept on this device, so you can pick up within 7 days.
-            </p>
-            {/* Focus on Resume: the Pause button that had it is gone. */}
-            <button
-              type="button"
-              className={cta}
-              onClick={steps.back}
-              aria-describedby="lb-paused-kept"
-              autoFocus
-            >
-              Resume
-              <ArrowRight />
-            </button>
+            <div className="mb-9 mt-auto w-full pt-10">
+              <div className="flex flex-col gap-1.5 rounded-[14px] border border-[#e8e8ee] bg-[#f3f4f7] px-4 py-3.5 text-left text-[12.5px] leading-[19px] text-[#3f3a4d]">
+                <p>About {SURVEY_MINUTES} minutes. For adults 18 and over.</p>
+                <p>This test describes how your desire works. It’s not a diagnosis.</p>
+              </div>
+            </div>
           </section>
         )}
 
         {stage === "adults" && (
-          <section className="flex flex-col gap-5">
-            <h1 className="font-serif text-[30px] text-ap-ink">This one is for adults</h1>
-            <p className="text-[17px]">This survey is only for people aged 18 and over.</p>
-            <button type="button" className={cta} onClick={toStart}>
+          <section className="my-auto flex flex-col items-center gap-3.5">
+            <h1 className={pageTitle}>This one is for adults</h1>
+            <p className="text-[15px] leading-6 text-[#4a4558]">
+              This survey is only for people aged 18 and over.
+            </p>
+            <button
+              type="button"
+              className={`mt-4 h-11 rounded-full border border-[#ebeaeb] bg-white px-[22px] text-[14.5px] font-medium text-[#3f3a4d] [line-height:normal] ${FOCUS}`}
+              onClick={toStart}
+            >
               Back to start
             </button>
           </section>
         )}
 
         {(stage === "sending" || stage === "error") && (
-          <section className="flex flex-col gap-5" role="status">
-            <h1 className="font-serif text-[30px] text-ap-ink">
+          <section className="my-auto flex flex-col items-center gap-3.5" role="status">
+            <h1 className={pageTitle}>
               {stage === "sending" ? "Working out your results…" : "Your answers didn’t save"}
             </h1>
             {stage === "error" && (
               <>
-                <p className="text-[17px]">
+                <p className="text-[15px] leading-6 text-[#4a4558]">
                   They’re still here. Check your connection, then try again.
                 </p>
-                <button type="button" className={cta} onClick={() => void submit(answers)}>
+                <button
+                  type="button"
+                  className={`mt-4 ${again}`}
+                  onClick={() => void submit(answers)}
+                >
                   Try again
                 </button>
               </>
@@ -988,14 +993,10 @@ export default function LibidoBlueprintSurvey({
 /** The instructions before the SESII-W/M and the SDI-2, from their licensed wording. */
 function PartIntro({ part, text }: { part: "sesii" | "sdi2"; text: string }) {
   return (
-    <div className="flex flex-col gap-[8.8px]">
-      <h2 className="break-words font-serif text-[22.4px] font-medium leading-[1.2] text-[#161021] sm:text-[32px]">
-        {PART_LABEL[part].split(" · ")[1]}
-      </h2>
-      <p className="whitespace-pre-line font-sans text-[15px] leading-[1.6] text-[#4a4458]">
-        {text}
-      </p>
-    </div>
+    <>
+      <Heading text={PART_LABEL[part].split(" · ")[1]!} />
+      <p className="mt-3 whitespace-pre-line text-[15px] leading-6 text-[#3f3a4d]">{text}</p>
+    </>
   );
 }
 
@@ -1014,85 +1015,88 @@ function Question({
   onEnter: () => void;
   onSkip: () => void;
 }) {
-  const question = asQuestion(item, answers);
-  if (item.type === "text") {
-    const source = sourceOf(item);
-    return (
-      <div className="flex flex-col gap-5">
-        {source ? (
-          <MiraAsks
-            wrote={String(answers[source] ?? "")}
-            text={String(answers[FOLLOW_UP_QUESTION[source]!] ?? "")}
-            format={item.format}
-          />
-        ) : (
-          <QuestionHeading question={question} />
-        )}
-        <TextAnswer
-          label={question.question}
-          value={value}
-          onAnswer={onAnswer}
-          max={item.maxLength}
-        />
-        <button type="button" onClick={onSkip} className={quiet}>
-          Skip this question
-        </button>
-      </div>
-    );
-  }
-  if (item.type === "scale")
-    return (
-      <ScaleQuestion
-        question={question}
-        value={typeof value === "number" ? value : null}
-        onChange={(v) => onAnswer(v, true)}
-        min={item.scale!.min}
-        max={item.scale!.max}
-        uniform={item.scale!.uniform}
-        pointLabels={item.scale!.pointLabels}
-      />
-    );
+  const title = titleOf(item, answers);
+  const source = sourceOf(item);
+  const onCards = ON_CARDS.has(item.id);
+  const several = item.type === "multi";
   const picked: readonly string[] = Array.isArray(value) ? value : [];
-
+  const Answer = onCards ? ClosingCard : Tile;
   return (
-    <div className="flex flex-col gap-5">
-      <QuestionHeading question={question} />
+    <>
+      {source ? (
+        <MiraAsks
+          wrote={String(answers[source] ?? "")}
+          text={String(answers[FOLLOW_UP_QUESTION[source]!] ?? "")}
+        />
+      ) : (
+        <Heading
+          text={title}
+          guide={item.guide}
+          format={onCards ? undefined : item.format}
+          closing={onCards || item.type === "text"}
+        />
+      )}
 
-      {item.type === "single" && (
-        <div className="flex flex-col gap-3" role="radiogroup" aria-label={question.question}>
-          {optionsFor(item, answers).map((o) => (
-            <ChoiceCard
-              key={String(o.value)}
-              label={sentence(o.label ?? String(o.value))}
-              selected={value === o.value}
-              dimmed={value !== undefined && value !== o.value}
-              onClick={() => onAnswer(o.value, true)}
-            />
-          ))}
+      {(several || item.type === "single") && (
+        <div
+          role={several ? "group" : "radiogroup"}
+          aria-label={title}
+          onKeyDown={several ? undefined : moveByArrows}
+          className={`flex flex-col ${onCards ? "mt-5 gap-2" : "mt-[22px] gap-3.5"}`}
+        >
+          {optionsFor(item, answers).map((o) => {
+            const id = String(o.value);
+            return (
+              <Answer
+                key={id}
+                multi={several}
+                label={sentence(o.label ?? id)}
+                icon={HELP_ICONS[id]}
+                picked={several ? picked.includes(id) : value === o.value}
+                onPick={() => {
+                  if (!several) return onAnswer(o.value, true);
+                  const next = toggleNone(picked, id);
+                  onAnswer(next.length ? next : undefined);
+                }}
+              />
+            );
+          })}
         </div>
       )}
 
-      {item.type === "multi" && (
-        <div className="flex flex-col gap-3" role="group" aria-label={question.question}>
-          {optionsFor(item, answers).map((o) => (
-            <ChoiceCard
-              key={String(o.value)}
-              multi
-              label={sentence(o.label ?? String(o.value))}
-              selected={picked.includes(String(o.value))}
-              onClick={() => {
-                const next = toggleNone(picked, String(o.value));
-                onAnswer(next.length ? next : undefined);
-              }}
-            />
-          ))}
+      {item.scale && (
+        <div className="mt-6">
+          <Dots
+            name={title}
+            min={item.scale.min}
+            max={item.scale.max}
+            labels={item.scale.pointLabels}
+            ends={[item.scale.minLabel ?? "", item.scale.maxLabel ?? ""]}
+            value={typeof value === "number" ? value : null}
+            onPick={(v) => onAnswer(v, true)}
+          />
         </div>
       )}
 
       {item.type === "number" && (
-        <NumberField label={item.text ?? ""} value={value} onAnswer={onAnswer} onEnter={onEnter} />
+        <NumberField label={title} value={value} onAnswer={onAnswer} onEnter={onEnter} />
       )}
-    </div>
+
+      {item.type === "text" && (
+        <>
+          <TextAnswer
+            label={title}
+            value={value}
+            onAnswer={onAnswer}
+            max={item.maxLength}
+            low={!!source}
+          />
+          <button type="button" onClick={onSkip} className={`mt-3.5 self-start ${quiet}`}>
+            Skip this question
+          </button>
+        </>
+      )}
+    </>
   );
 }
 
@@ -1102,25 +1106,28 @@ function TextAnswer({
   value,
   onAnswer,
   max = TEXT_MAX,
+  low,
 }: {
   label: string;
   value: Answers[string];
   onAnswer: OnAnswer;
   max?: number;
+  /** The lower box under Mira's question. It still grows with a longer answer. */
+  low: boolean;
 }) {
   const text = typeof value === "string" ? value : "";
   return (
-    <div>
+    <div className="mt-5">
       <textarea
         aria-label={label}
         value={text}
         maxLength={max}
         placeholder="Type your answer"
         onChange={(e) => onAnswer(e.target.value.trim() ? e.target.value : undefined)}
-        className="block min-h-[150px] w-full resize-y rounded-[14px] border border-[#e8e8ee] bg-[#f3f4f7] px-4 py-[14px] font-sans text-[16.5px] leading-[26px] text-[#161021] placeholder:text-[#6b6678] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#795fc8]"
+        className={`block w-full resize-none rounded-[12px] border-2 border-[#795fc8] bg-white px-4 py-3.5 text-[16px] leading-[25px] text-[#161021] [field-sizing:content] placeholder:text-[#6b6678] ${low ? "min-h-[112px]" : "min-h-[160px]"} ${FOCUS}`}
       />
-      <p className="mt-1.5 text-right font-sans text-[12px] tabular-nums text-[#6b6678]">
-        {text.length}/{max}
+      <p className="mt-1.5 text-right text-[12px] tabular-nums leading-4 text-[#6b6678]">
+        {text.length} / {max}
       </p>
     </div>
   );
@@ -1161,49 +1168,40 @@ function MiraBadge() {
 }
 
 /** Mira's follow-up: what the person wrote, her warm sentence, then her question (L16). */
-function MiraAsks({ wrote, text, format }: { wrote: string; text: string; format?: string }) {
+function MiraAsks({ wrote, text }: { wrote: string; text: string }) {
   const { empathy, ask } = splitMira(text);
   return (
-    <div className="flex flex-col">
+    <>
       {wrote && (
         <div className="mb-6 flex flex-col items-end gap-1.5">
-          <span className="font-sans text-[12px] font-semibold leading-4 text-[#6b6678]">
-            You wrote
-          </span>
-          <p className="max-w-[82%] whitespace-pre-line rounded-[18px_18px_4px_18px] bg-[#f5f6f8] px-[14px] py-2.5 font-sans text-[14px] leading-[21px] text-[#3f3a4d]">
+          <span className="text-[12px] font-semibold leading-4 text-[#6b6678]">You wrote</span>
+          <p className="max-w-[82%] whitespace-pre-line break-words rounded-[18px_18px_4px_18px] bg-[#f5f6f8] px-3.5 py-2.5 text-[14px] leading-[21px] text-[#3f3a4d]">
             {wrote}
           </p>
         </div>
       )}
       <MiraBadge />
       {empathy && (
-        <p className="mt-[14px] font-serif text-[16px] italic leading-6 text-[#3f3a4d]">
-          {empathy}
-        </p>
+        <p className="mt-3.5 font-serif text-[16px] italic leading-6 text-[#3f3a4d]">{empathy}</p>
       )}
-      <h2 className="mt-2 break-words font-serif text-[22.4px] font-medium leading-[1.2] text-[#161021] sm:text-[28px]">
-        {ask}
-      </h2>
-      {format && (
-        <p className="mt-2 font-sans text-[13px] font-medium leading-[18.583px] text-[#a78bfa]">
-          {format}
-        </p>
-      )}
-    </div>
+      <div className="mt-2">
+        <Heading closing text={ask} />
+      </div>
+    </>
   );
 }
 
 /** Mira asked nothing: her answer was about self-harm, abuse or feeling unsafe (AI Prompt §10). */
 function MiraNote({ text }: { text: string }) {
   return (
-    <div className="flex flex-col gap-[14px]" role="note">
+    <div className="flex flex-col gap-3.5" role="note">
       <MiraBadge />
-      <p className="font-sans text-[16px] leading-[25px] text-[#161021]">{text}</p>
+      <p className="text-[16px] leading-[25px] text-[#161021]">{text}</p>
     </div>
   );
 }
 
-/** The age, in the main survey's text field: digits only, kept once it reads as an age. Enter is Next. */
+/** The age: digits only, kept once it reads as an age. Enter is Next. */
 function NumberField({
   label,
   value,
@@ -1219,6 +1217,7 @@ function NumberField({
   return (
     <form
       noValidate
+      className="mt-[38px]"
       onSubmit={(e) => {
         e.preventDefault();
         onEnter();
@@ -1230,7 +1229,7 @@ function NumberField({
         autoComplete="off"
         maxLength={3}
         aria-label={label}
-        placeholder="Type your answer…"
+        placeholder="e.g. 34"
         value={text}
         onChange={(e) => {
           const digits = e.target.value.replace(/\D/g, "");
@@ -1238,7 +1237,7 @@ function NumberField({
           const n = Number(digits);
           onAnswer(digits && n >= 1 && n <= 120 ? n : undefined);
         }}
-        className="w-full border-b-2 border-[rgba(107,91,149,0.2)] bg-transparent pb-3 pt-2 font-sans text-[22px] text-[#161021] placeholder:text-black/30 focus:border-[rgba(107,91,149,0.4)] focus:outline-none sm:text-[24px]"
+        className={LINE_FIELD}
       />
     </form>
   );

@@ -1178,8 +1178,10 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 3. The last screen asks for an optional name, the email and the newsletter switch. The submit
    (CSRF, 5 an hour per IP) refuses an age under 18 and a consent older than 7 days, drops answers
    to questions the person didn't see, scores on the server, stores the response and the contact
-   row, and answers with the private link `/libido-blueprint/report/<token>`. If the person ticked
-   State of Desire, one line with their email address goes to Slack (8.3).
+   row in one step (`libido_blueprint_save`: both or neither, so no answers stay behind that a
+   request for them couldn't find), and answers with the private link
+   `/libido-blueprint/report/<token>`. If the person ticked State of Desire, one line with their
+   email address goes to Slack (8.3).
 4. With the emails on, the link goes to the address typed, at most 3 emails a day to one mailbox. A
    retake reminder goes once, on its day, while the report is open. It links to the survey, never to
    the report.

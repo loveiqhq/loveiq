@@ -160,9 +160,7 @@ describe("show/skip rules", () => {
       expect(WHY[part], part).toBeTruthy();
   });
 
-  it("dots are one size except on C.9 and C.13, and Part 1 labels every dot", () => {
-    const wide = ITEMS.filter((i) => i.scale && !i.scale.uniform).map((i) => i.id);
-    expect(wide).toEqual(["C.9", "C.13"]);
+  it("Part 1 labels every dot", () => {
     const wording = new Map([
       ["A2.3", { text: "Statement", labels: ["SD", "D", "A", "SA"] }],
       [guideKey("A2.3"), { text: "Go with your first reaction.", labels: null }],
@@ -349,7 +347,6 @@ describe("licensed wording joined by id (withWording)", () => {
     expect(items.find((i) => i.id === "C.3")!.scale).toEqual({
       min: 0,
       max: 8,
-      uniform: true,
       minLabel: "low",
       maxLabel: "high",
     });

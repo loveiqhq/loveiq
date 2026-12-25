@@ -143,33 +143,14 @@ export function newReportToken(): { token: string; hash: string } {
 export const hashToken = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
 
-/** Stores one finished survey, with when its consent was given and its private link, and returns its id. */
-export async function saveResponse(
-  answers: Answers,
-  result: LibidoResult,
-  consentAt: string,
-  link?: { tokenHash: string; reportVersion: string; previousResponseId?: string | null }
-): Promise<string> {
-  const res = await supabaseFetch("/rest/v1/libido_blueprint_response?select=id", {
-    method: "POST",
-    headers: { Prefer: "return=representation" },
-    body: JSON.stringify({
-      spec_version: SPEC_VERSION,
-      consent_version: CONSENT_VERSION,
-      consent_at: consentAt,
-      answers,
-      result,
-      ...(link && {
-        report_token_hash: link.tokenHash,
-        report_version: link.reportVersion,
-        previous_response_id: link.previousResponseId ?? null,
-      }),
-    }),
-  });
-  if (!res.ok) throw new Error(`libido_blueprint_response insert failed: ${res.status}`);
-  const [row] = (await res.json()) as { id: string }[];
-  if (!row) throw new Error("libido_blueprint_response insert returned no row");
-  return row.id;
+/** One finished survey: the answers, the server's result, when consent was given, the private link. */
+export interface Survey {
+  answers: Answers;
+  result: LibidoResult;
+  consentAt: string;
+  tokenHash: string;
+  reportVersion: string;
+  previousResponseId: string | null;
 }
 
 export interface Contact {
@@ -181,27 +162,40 @@ export interface Contact {
 }
 
 /**
- * The details screen, kept apart from the answers. The email is stored trimmed and in lower case. A
- * State of Desire tick is stamped with its time and the version of the box's words, which are the
+ * Stores a finished survey and, apart from its answers, the details screen; returns its id. One call
+ * writes both rows or neither (libido_blueprint_save): answers without their details could never be
+ * found for the person who asks to see or erase them. The email is stored trimmed and in lower case.
+ * A State of Desire tick is stamped with its time and the version of the box's words, which are the
  * main survey's sheet's.
  */
-export async function saveContact(responseId: string, c: Contact): Promise<void> {
-  const res = await supabaseFetch("/rest/v1/libido_blueprint_contact", {
+export async function saveSurvey(s: Survey, c: Contact): Promise<string> {
+  const res = await supabaseFetch("/rest/v1/rpc/libido_blueprint_save", {
     method: "POST",
-    headers: { Prefer: "return=minimal" },
     body: JSON.stringify({
-      response_id: responseId,
-      email: c.email.trim().toLowerCase(),
-      name: c.name?.trim() || null,
-      newsletter_optin: c.optin,
-      optin_terms_version: c.optin ? OPTIN_TERMS_VERSION : null,
-      ...(c.stateOfDesire && {
-        state_of_desire_opt_in_at: new Date().toISOString(),
-        state_of_desire_opt_in_version: DESIRE_SHEET_COPY_VERSION,
-      }),
+      p_response: {
+        spec_version: SPEC_VERSION,
+        consent_version: CONSENT_VERSION,
+        consent_at: s.consentAt,
+        answers: s.answers,
+        result: s.result,
+        report_token_hash: s.tokenHash,
+        report_version: s.reportVersion,
+        previous_response_id: s.previousResponseId,
+      },
+      p_contact: {
+        email: c.email.trim().toLowerCase(),
+        name: c.name?.trim() || null,
+        newsletter_optin: c.optin,
+        optin_terms_version: c.optin ? OPTIN_TERMS_VERSION : null,
+        ...(c.stateOfDesire && {
+          state_of_desire_opt_in_at: new Date().toISOString(),
+          state_of_desire_opt_in_version: DESIRE_SHEET_COPY_VERSION,
+        }),
+      },
     }),
   });
-  if (!res.ok) throw new Error(`libido_blueprint_contact insert failed: ${res.status}`);
+  if (!res.ok) throw new Error(`libido_blueprint_save failed: ${res.status}`);
+  return (await res.json()) as string;
 }
 
 /** The details screen's address and name for this report, or null. */

@@ -102,6 +102,10 @@ export function readFollowUp(raw: string): FollowUp | "nothing_asked" | null {
   return { kind: "question", text };
 }
 
+/** The support words for an answer about self-harm or suicide, which never reaches the model; else null. */
+export const crisisSupport = (answer: string, country: string | null): FollowUp | null =>
+  isCrisisMessage(answer) ? { kind: "support", text: supportText(country) } : null;
+
 /** Mira's follow-up to one answer, or null when the survey should simply move on. */
 export async function followUp(
   item: FollowUpItem,
@@ -109,7 +113,8 @@ export async function followUp(
   hasPartner: boolean,
   country: string | null
 ): Promise<FollowUp | null> {
-  if (isCrisisMessage(answer)) return { kind: "support", text: supportText(country) };
+  const support = crisisSupport(answer, country);
+  if (support) return support;
   const user = `${answer.trim()}\n\n(They ${hasPartner ? "have" : "don't have"} a partner.)`;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!(await mayCallModel())) return null;

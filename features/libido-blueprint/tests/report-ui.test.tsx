@@ -237,6 +237,12 @@ describe("Back (a phone's, the browser's, an iPhone's edge swipe)", () => {
     expect(screen.getByText("3 of 16")).toBeInTheDocument();
     await back();
     expect(screen.getByText("2 of 16")).toBeInTheDocument();
+    // The site's skip link leaves no entry of its own to step back over.
+    await act(async () => {
+      window.location.hash = "main-content";
+      await new Promise((done) => setTimeout(done, 60));
+    });
+    expect(window.location.hash).toBe("#2");
   });
 
   it("closes the price sheet and stays on the paywall; the next one turns the page", async () => {

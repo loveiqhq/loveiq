@@ -1,7 +1,7 @@
 /**
  * POST /api/libido-blueprint — a finished Libido Blueprint survey: { answers, consent: true,
- * consentAt, contact, stateOfDesire? }. consentAt is when "I agree" was pressed (L14); contact is the
- * details screen, stored apart from the answers, and so is stateOfDesire: true, the tick on the State
+ * consentAgo, contact, stateOfDesire? }. consentAgo is how many milliseconds ago "I agree" was pressed
+ * (L14), so a phone's wrong clock changes nothing; contact is the details screen, stored apart from the answers, and so is stateOfDesire: true, the tick on the State
  * of Desire sheet after C7. Answers { success, reportUrl }: the private link to the report.
  *
  * Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true": staging only until launch. Keys that are not
@@ -27,8 +27,7 @@ import {
   newReportToken,
   previousResponseId,
   reportTexts,
-  saveContact,
-  saveResponse,
+  saveSurvey,
   SPEC_VERSION,
 } from "@features/libido-blueprint/server/store";
 import { mailboxKey, sendReportReadyEmail } from "@features/libido-blueprint/server/emails";
@@ -52,7 +51,7 @@ const value = z.union([
 const schema = z.object({
   answers: z.record(z.string().max(20), value).refine((a) => Object.keys(a).length <= 100),
   consent: z.literal(true),
-  consentAt: z.string().datetime({ offset: true }),
+  consentAgo: z.number().min(0).max(CONSENT_MAX_AGE_MS),
   // The details screen (DET.NAME optional, DET.EMAIL, DET.OPTIN). No country since 19 Dec 2026: a
   // page opened before then still sends one, which zod drops here.
   contact: z.object({
@@ -80,13 +79,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Please try again later." }, { status: 429 });
   }
   const parsed = schema.safeParse(await request.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
-
-  const consentAt = Date.parse(parsed.data.consentAt);
-  const now = Date.now();
-  if (consentAt > now + 5 * 60_000 || now - consentAt > CONSENT_MAX_AGE_MS) {
-    return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+  if (!parsed.success) {
+    // The survey shows its email field again for this one, and only for this one.
+    const email = parsed.error.issues.some((i) => i.path.join(".") === "contact.email");
+    return NextResponse.json({ error: email ? "Invalid email" : "Invalid input" }, { status: 400 });
   }
+
   const answers = pruneHidden(
     Object.fromEntries(
       Object.entries(parsed.data.answers).filter(
@@ -106,17 +104,22 @@ export async function POST(request: Request) {
     // The texts' version goes with the report, so a later library change is traceable.
     const texts = await reportTexts().catch(() => null);
     const { token, hash } = newReportToken();
-    const id = await saveResponse(answers, result, new Date(consentAt).toISOString(), {
-      tokenHash: hash,
-      reportVersion: `spec ${SPEC_VERSION} · ${texts?.version ?? "texts not loaded"}`,
-      previousResponseId: await previousResponseId(contact.email),
-    });
-    await saveContact(id, {
-      email: contact.email,
-      name: contact.name ?? null,
-      optin: contact.optin,
-      stateOfDesire: parsed.data.stateOfDesire === true,
-    });
+    const id = await saveSurvey(
+      {
+        answers,
+        result,
+        consentAt: new Date(Date.now() - parsed.data.consentAgo).toISOString(),
+        tokenHash: hash,
+        reportVersion: `spec ${SPEC_VERSION} · ${texts?.version ?? "texts not loaded"}`,
+        previousResponseId: await previousResponseId(contact.email),
+      },
+      {
+        email: contact.email,
+        name: contact.name ?? null,
+        optin: contact.optin,
+        stateOfDesire: parsed.data.stateOfDesire === true,
+      }
+    );
     const reportPath = `/libido-blueprint/report/${token}`;
     // State of Desire (Mark, 21 Dec 2026, M3): he sends the 5€ code by hand, so each tick posts one
     // line where the main survey's ticks show, with the address to send it to. The journey bot posts

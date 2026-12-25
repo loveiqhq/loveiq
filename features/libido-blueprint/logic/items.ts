@@ -60,8 +60,6 @@ export interface Item {
     maxLabel?: string;
     /** Part 1: every dot carries its answer label underneath (licensed, so from the database). */
     pointLabels?: readonly string[];
-    /** The dots are one size, except on C.9 and C.13 (much less to much more), whose ends are bigger. */
-    uniform?: boolean;
   };
   /** A free-text answer: at most this many characters. */
   maxLength?: number;
@@ -143,15 +141,13 @@ export const SESII_ORDER = [
 const SESII_REVERSED = new Set<string>(["A3.1", "B3.3", "A3.2"]);
 /** SDI-2 frequency items, answered 0 to 7. C.3 to C.13 otherwise use a 0 to 8 scale. C.14 is not asked (8 Dec 2026). */
 const SDI_FREQUENCY = new Set<string>(["C.1", "C.2", "C.10"]);
-/** C.9 and C.13 run from much less to much more: the only scales whose end dots are bigger. */
-const SDI_WIDE_ENDS = new Set<string>(["C.9", "C.13"]);
 
 /** Part 1: four dots, each with its licensed answer label underneath; stored 1 to 4 as answered. */
 const sesii = SESII_ORDER.map((id): Item => ({
   id,
   part: "sesii",
   type: "scale",
-  scale: { min: 1, max: 4, uniform: true },
+  scale: { min: 1, max: 4 },
   format: TAP,
   required: true,
   shownTo: "everyone",
@@ -172,7 +168,7 @@ const sdi2 = Array.from({ length: 13 }, (_, i): Item => {
   return {
     ...base,
     type: "scale",
-    scale: { min: 0, max: 8, uniform: !SDI_WIDE_ENDS.has(id) },
+    scale: { min: 0, max: 8 },
     format: TAP,
   };
 });
@@ -642,7 +638,7 @@ export const ITEMS: readonly Item[] = [
     part: "relationship",
     text: "How much does this difference cause tension?",
     type: "scale",
-    scale: { min: 1, max: 5, minLabel: "Not at all", maxLabel: "A lot", uniform: true },
+    scale: { min: 1, max: 5, minLabel: "Not at all", maxLabel: "A lot" },
     guide: "Think of tension, arguments or hurt feelings.",
     format: TAP,
     explain: {
@@ -762,7 +758,6 @@ export const ITEMS: readonly Item[] = [
       max: 7,
       minLabel: "Not at all important",
       maxLabel: "Extremely important",
-      uniform: true,
     },
     guide: "Think about the next few months.",
     format: TAP,
@@ -803,7 +798,7 @@ export const ITEMS: readonly Item[] = [
     part: "closing",
     text: "How much did you enjoy taking this survey?",
     type: "scale",
-    scale: { min: 1, max: 7, minLabel: "Not at all", maxLabel: "Extremely", uniform: true },
+    scale: { min: 1, max: 7, minLabel: "Not at all", maxLabel: "Extremely" },
     guide: "Go with your overall feeling, not just the last few questions.",
     format: TAP,
     required: true,

@@ -28,6 +28,7 @@ import {
   reportUrl,
   type LibidoStatusResponse,
 } from "../logic/payment";
+import { PageColour } from "./LibidoParts";
 
 export const STATUS_COPY = {
   title: "Your payment",
@@ -233,6 +234,7 @@ export function LibidoCheckoutStatus() {
       id="main-content"
       className="flex min-h-dvh items-center justify-center bg-[#f6f3fb] px-5 py-10 font-sans text-[#3f3a4d]"
     >
+      <PageColour colour="#f6f3fb" />
       <div className="w-full max-w-[430px] rounded-[28px] bg-white px-6 py-8 shadow-[0_24px_60px_rgba(22,16,33,0.12)]">
         <h1 className="font-serif text-[28px] font-semibold leading-[1.15] text-[#161021]">
           {STATUS_COPY.title}
