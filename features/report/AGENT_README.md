@@ -162,8 +162,9 @@ its head, read by an AI voice. A tap turns it into a small player in the same sp
   chapter. Nothing plays or loads before a tap, and one recording plays at a time.
 - **Counted.** `report_listen_started`, `_paused`, `_rewound`, `_finished`, `_failed` and `_left`
   (the page went while it played), each with the chapter, the archetype, the position and the
-  seconds heard, in PostHog and `analytics_event`. AP's Report page shows who listened, and who to
-  the end, under Chapters. A shared view or a preview leaves no row.
+  seconds heard so far (each second of the recording once), in PostHog and `analytics_event`. AP's
+  Report page shows who listened, and who to the end, under Chapters. A shared view or a preview
+  leaves no row.
 - **On a laptop.** `SYSTEM_FLAG_report_listen=true npm run dev`, then
   `/report?preview=1&v4=1&plan=full_report`. A chapter without a recording draws nothing.
 - **Tests.** `tests/chapterAudio.test.ts`, `tests/reportAudioRoute.test.ts`,
