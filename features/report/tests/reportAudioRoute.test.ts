@@ -283,6 +283,10 @@ describe("who may listen", () => {
     const cookie = buildVerifyCookieHeader(7, "ana@example.com").split(";")[0]!;
     expect(await status({ token: SHARE })).toBe(401);
     expect(await status({ token: SHARE }, { cookie })).toBe(200);
+    // The gate stands before the report's owner alone.
+    switches.set("report_initial_unlock_gate", true);
+    reader = { ...nothingBought, initial_gate_cohort_at: "2026-12-01T00:00:00Z" };
+    expect(await status({ token: SHARE, sectionId: FREE_CHAPTER }, { cookie })).toBe(200);
     reader = { ...reader, share_revoked_at: "2026-12-01T00:00:00Z" };
     expect(await status({ token: SHARE }, { cookie })).toBe(404);
   });
