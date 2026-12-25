@@ -96,10 +96,10 @@ const T_STEPS: FieldTable = {
   table: "funnel_event",
   columns: "visitor_id, day, event_type, utm_source",
   filters: "Period (day). Steps libido_view and libido_start.",
-  watch: "One row per visitor, UTC day and step: someone back on another day counts again.",
+  watch: "One row per visitor, Berlin day and step: someone back on another day counts again.",
 };
 const STEPS_CAVEAT =
-  "The browser sends it for every visitor, cookies or not. Without a yes to cookies nothing on the device tells a visitor apart, so loading the page again counts again. The team's own visits are in it: the rows name nobody. Our site checks are left out. Days are UTC, one or two hours behind Berlin's.";
+  "The browser sends it for every visitor, cookies or not. Without a yes to cookies nothing on the device tells a visitor apart, so loading the page again counts again. The team's own visits are in it: the rows name nobody. Our site checks are left out.";
 
 const LEFT_OUT =
   "The team's own runs are left out: a details email of ours (ADMIN_TEST_EMAIL_REGEX, @loveiq.org by default) or a payment made with one (is_test). The Libido Blueprint has no accounts, so the address is all there is.";
@@ -144,20 +144,20 @@ export const fields: FieldRegistry = {
   },
   "libido.sources": {
     label: "Where visits come from",
-    what: "The visits and the surveys started, by the utm_source tag in the address: our ads, emails and posts carry one. Of visits is the share that started.",
+    what: "The visits and the surveys started, by where they came from: the link's utm_source tag, which our ads, emails and posts carry, or without one the site the link was on. Of visits is the share that started.",
     good: "up",
     stat: "Count",
     per: "per visitor and day",
     formula: {
-      num: "Surveys started with the tag",
-      den: "Visits with the tag",
+      num: "Surveys started from the source",
+      den: "Visits from the source",
       mult: "× 100",
     },
-    caveat: `No tag means a visit without one: the website's own links, a bookmark, or a link shared by hand. ${STEPS_CAVEAT}`,
+    caveat: `A Google ad click without a tag counts as google. Direct means neither a tag nor a site that sent the visit: a bookmark, a typed address, an app that names no sender, or another page of the company's own site. ${STEPS_CAVEAT}`,
     tables: [T_STEPS],
     query: {
       lang: "SQL",
-      text: `select coalesce(utm_source, 'No tag') as tag,
+      text: `select coalesce(utm_source, 'Direct') as source,
        count(*) filter (where event_type = 'libido_view') as visits,
        count(*) filter (where event_type = 'libido_start') as starts
   from funnel_event

@@ -116,12 +116,12 @@ describe("the Libido Blueprint page", () => {
     expect(screen.getByRole("button", { name: "About Requests from the report" })).toBeTruthy();
   });
 
-  it("tables the visits' tags, the price picks and the requests", () => {
+  it("tables where the visits come from, the price picks and the requests", () => {
     view.payload = payload();
     render(<ApLibidoBlueprint />);
-    expect(rowsOf("Tag")).toEqual([
+    expect(rowsOf("Source")).toEqual([
       ["google", "1", "1", "100.0%"],
-      ["No tag", "1", "0", "0.0%"],
+      ["Direct", "1", "0", "0.0%"],
     ]);
     expect(rowsOf("Price pick")).toEqual([
       ["€6.99 (fair)", "1", "1", "€6.99"],

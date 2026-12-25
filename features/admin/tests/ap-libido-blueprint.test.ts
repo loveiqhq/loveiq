@@ -410,10 +410,10 @@ describe("buildLibidoBlueprintPage", () => {
     expect(quiet.prices.rows.map((r) => r.label)).not.toContain("Other");
   });
 
-  it("tables the visits by the ad's tag, the most visited first and the untagged last", () => {
+  it("tables the visits by source, the most visited first and those without one last", () => {
     expect(build().sources.rows.map((r) => [r.label, ...r.values])).toEqual([
       ["google", 3, 2, 2 / 3],
-      ["No tag", 7, 3, 3 / 7],
+      ["Direct", 7, 3, 3 / 7],
     ]);
   });
 

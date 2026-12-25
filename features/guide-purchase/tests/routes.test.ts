@@ -35,7 +35,7 @@ vi.mock("@features/guide-purchase/server/purchase", async (importOriginal) => {
   };
 });
 
-import { POST } from "@/app/api/stripe/guide/route";
+import { GET as OWNED, POST } from "@/app/api/stripe/guide/route";
 import { GET as STATUS } from "@/app/api/stripe/guide/status/route";
 import { GET as OPEN } from "@/app/mira/guide/open/route";
 import {
@@ -366,6 +366,40 @@ describe("POST /api/stripe/guide", () => {
   });
 });
 
+describe("GET /api/stripe/guide (a guide bought on the company's site)", () => {
+  const owned = (cookie?: string) =>
+    OWNED(
+      new Request("https://appliedpsychometrics.org/api/stripe/guide", {
+        headers: cookie ? { cookie } : {},
+      })
+    );
+
+  it("opens it on LoveIQ through the buyer's own private link, which no page script sees", async () => {
+    const response = await owned(`__liq_gd=${TOKEN}`);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      `https://www.loveiq.org/mira/guide/open?t=${TOKEN}`
+    );
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
+  it("shows a browser without a purchase what the guide is", async () => {
+    expect((await owned()).headers.get("location")).toBe(
+      "https://www.loveiq.org/guides/body-confidence"
+    );
+  });
+
+  it("is rate limited", async () => {
+    vi.mocked(checkRateLimit).mockResolvedValue({
+      allowed: false,
+      remaining: 0,
+      resetAt: new Date(),
+    } as Awaited<ReturnType<typeof checkRateLimit>>);
+    expect((await owned(`__liq_gd=${TOKEN}`)).status).toBe(429);
+  });
+});
+
 function status(sessionId: string, cookie?: string) {
   return STATUS(
     new Request(`${ORIGIN}/api/stripe/guide/status?session_id=${sessionId}`, {
@@ -400,6 +434,20 @@ describe("GET /api/stripe/guide/status", () => {
       },
     });
     expect(setCookie(response)).toContain(`__liq_gd=${TOKEN}`);
+  });
+
+  it("says when the tools may not hear of the sale: bought on the company's site without a yes", async () => {
+    const paid = (measured: string) =>
+      vi.mocked(confirmGuideSession).mockResolvedValue({
+        state: "paid",
+        purchase: row({ status: "paid", amount_cents: 399, paid_at: new Date().toISOString() }),
+        session: { metadata: { measured } } as never,
+        firstFlip: false,
+      });
+    paid("0");
+    expect((await (await status("cs_test_abcdefghij")).json()).measured).toBe(false);
+    paid("1");
+    expect(await (await status("cs_test_abcdefghij")).json()).not.toHaveProperty("measured");
   });
 
   it("does not hand the cookie over hours after the payment", async () => {

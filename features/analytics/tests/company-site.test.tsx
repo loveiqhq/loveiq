@@ -6,7 +6,7 @@
  * policy promises that nothing which measures loads, and nothing is stored, before the visitor says
  * yes, and that it never uses advertising tools. On loveiq.org neither holds (app/layout.tsx).
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ph = vi.hoisted(() => ({
@@ -19,8 +19,10 @@ vi.mock("posthog-js", () => ({ default: ph }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/libido-blueprint" }));
 
 import { trackReportPurchase } from "@features/analytics/client";
+import { useGuideCheckout } from "@features/guide-purchase/ui/useGuideCheckout";
 import {
   CONSENT_CHANGE_EVENT,
+  clearDeclinedCookies,
   pushConsentUpdate,
   startCompanyTrackers,
   stopClarity,
@@ -28,7 +30,9 @@ import {
   whenAnalyticsAllowed,
 } from "@shared/consent/browser";
 import { CONSENT_VERSION, categoriesFor, readConsent } from "@shared/consent/consent";
+import { testPayload } from "@features/libido-blueprint/tests/reportFixture";
 import { LibidoConsent } from "@features/libido-blueprint/ui/LibidoWizard";
+import LibidoReportStories from "@features/libido-blueprint/ui/report/ReportStories";
 import ConsentBanner from "@shared/ui/consent/ConsentBanner";
 import UtmCapture from "@shared/ui/UtmCapture";
 
@@ -194,6 +198,75 @@ describe("no advertising tool, whatever the shared cookie says", () => {
     trackReportPurchase(sale);
     expect(gtag).not.toHaveBeenCalledWith("event", "conversion", expect.anything());
     expect(JSON.stringify(win.dataLayer)).toContain('"purchase"');
+  });
+});
+
+describe("the body confidence guide, sold from the report", () => {
+  it("opens on LoveIQ for a buyer Stripe never brought back, and its button stores nothing before the yes", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, hostname: "appliedpsychometrics.org", assign });
+    sent.mockImplementation(async (url: string) =>
+      url === "/api/stripe/guide"
+        ? Response.json({ state: "paid" })
+        : new Response(null, { status: 204 })
+    );
+    const { result } = renderHook(() =>
+      useGuideCheckout({ guide: "body_confidence", priceCents: 399 })
+    );
+    await act(() => result.current.start("card", "libido-report"));
+    // The purchase cookie is this site's, the guide LoveIQ's: the route hands the buyer over.
+    expect(assign.mock.calls).toEqual([["/api/stripe/guide"]]);
+    expect(localStorage).toHaveLength(0);
+  });
+});
+
+describe("a no after a yes", () => {
+  it("removes what the yes let onto the device, and nothing the test needs", () => {
+    const kept = ["cookieyes-consent", "__Host-csrf"];
+    const gone = [
+      "_ga",
+      "_ga_QTYY69L46N",
+      "_clck",
+      "_clsk",
+      "ph_phc_test_posthog",
+      "__Host-liq_vid",
+    ];
+    for (const name of [...kept, ...gone]) document.cookie = `${name}=x; path=/; Secure`;
+    for (const key of ["loveiq-utm", "loveiq-survey-utm", "loveiq-landing", "ph_phc_test_posthog"])
+      localStorage.setItem(key, "x");
+    for (const key of ["_cltk", "ph_phc_test_window_id"]) sessionStorage.setItem(key, "x");
+    localStorage.setItem("libido-blueprint-draft", "x");
+    sessionStorage.setItem("libido-blueprint-return", "x");
+    const names = () => document.cookie.split("; ").map((c) => c.split("=")[0]);
+
+    clearDeclinedCookies(categoriesFor("custom", { analytics: true }));
+    expect(names()).toEqual([...kept, ...gone]);
+    clearDeclinedCookies(categoriesFor("reject_all"));
+    expect(names()).toEqual(kept);
+    const keys = (store: Storage) => Array.from({ length: store.length }, (_, i) => store.key(i));
+    expect(keys(localStorage)).toEqual(["libido-blueprint-draft"]);
+    expect(keys(sessionStorage)).toEqual(["libido-blueprint-return"]);
+    document.cookie = "__Host-csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; Secure";
+  });
+
+  it("is a press away on the report's last page too, paid or not", () => {
+    for (const paid of [true, false]) {
+      window.history.replaceState(null, "", "#16");
+      render(
+        <>
+          <ConsentBanner offerReviews companySite />
+          <LibidoReportStories payload={testPayload("Mia", paid)} />
+        </>
+      );
+      const settings = () => document.querySelector("dialog")!.hasAttribute("open");
+      expect(settings()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Cookie settings" }));
+      expect(settings()).toBe(true);
+      cleanup();
+    }
+    window.history.replaceState(null, "", "#1");
+    render(<LibidoReportStories payload={testPayload("Mia")} />);
+    expect(screen.queryByRole("button", { name: "Cookie settings" })).toBeNull();
   });
 });
 

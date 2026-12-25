@@ -24,7 +24,7 @@ import { redactReportToken } from "@shared/format/redact-report-token";
 const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
 
 /** Google Ads click identifiers appended by auto-tagging (gbraid/wbraid are iOS). */
-const CLICK_ID_KEYS = ["gclid", "gbraid", "wbraid"] as const;
+export const CLICK_ID_KEYS = ["gclid", "gbraid", "wbraid"] as const;
 
 /**
  * Google Ads ValueTrack detail, when the Final URL suffix supplies it.

@@ -18,7 +18,7 @@
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { onCompanySite } from "@shared/env/company-site";
+import { COMPANY_SITE, onCompanySite } from "@shared/env/company-site";
 import { verifyCsrfHeaderOrBody } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { isProbeRequest } from "@shared/http/probe-cookie";
@@ -73,11 +73,13 @@ export async function POST(request: Request) {
   const a = parsed.data;
   // The company's banner asks about analytics alone, so that is all its Accept all covers.
   const company = !sister && onCompanySite(request.headers.get("host"));
-  const all = a.choice === "accept_all";
-  const rest = all && !company;
+  const acceptAll = a.choice === "accept_all";
+  const beyondAnalytics = acceptAll && !company;
   if (
     a.choice !== "custom" &&
-    (a.analytics !== all || a.functional !== rest || a.advertisement !== rest)
+    (a.analytics !== acceptAll ||
+      a.functional !== beyondAnalytics ||
+      a.advertisement !== beyondAnalytics)
   ) {
     return reply(400, { error: "Invalid input." });
   }
@@ -100,7 +102,7 @@ export async function POST(request: Request) {
       method: "POST",
       headers: { Prefer: "return=minimal" },
       body: JSON.stringify({
-        site: sister ?? (company ? "appliedpsychometrics.org" : "loveiq.org"),
+        site: sister ?? (company ? new URL(COMPANY_SITE).host : "loveiq.org"),
         consent_id: a.consentId,
         choice: a.choice,
         functional: a.functional,

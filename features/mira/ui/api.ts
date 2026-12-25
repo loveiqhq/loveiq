@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { analyticsAllowed } from "@shared/consent/browser";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { captureUtmFromUrl, getStoredUtm } from "@shared/url/utm";
 import { SOURCE_COOKIE, SOURCE_HEADER, VOICE_NOTICE_VERSION } from "../server/config";
@@ -36,7 +37,8 @@ export const SIGNED_OUT_EVENT = "mira:signed-out";
  * record it (server/attribution.ts).
  */
 export function miraSource(): string {
-  captureUtmFromUrl(); // this page's own tags, should Mira call before the site-wide capture ran
+  // This page's own tags, should Mira call before the site-wide capture (UtmCapture) ran.
+  if (analyticsAllowed()) captureUtmFromUrl();
   let tracker: Record<string, unknown> = {};
   try {
     const v: unknown = JSON.parse(getStoredUtm() ?? "{}");

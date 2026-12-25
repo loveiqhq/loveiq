@@ -120,6 +120,15 @@ describe("the guide's checkout status page", () => {
     expect(replace).toHaveBeenCalledWith("https://www.loveiq.org/mira/guide");
   });
 
+  it("tells the tools nothing of a sale whose buyer said no on the company's site, and opens the guide", async () => {
+    fetchMock.mockImplementation(() => json({ state: "paid", purchase, measured: false }));
+    render(<GuideCheckoutStatus />);
+    await flush();
+    await wait(1_200);
+    expect(analytics.trackReportPurchase).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith("https://www.loveiq.org/mira/guide");
+  });
+
   it("waits on a payment still settling, then opens the guide", async () => {
     fetchMock
       .mockReturnValueOnce(json({ state: "processing" }))
