@@ -184,7 +184,13 @@ const V4EvidenceWindow: FC<{ entry: ReaderEvidence; onClose: () => void }> = ({
             </svg>
           </button>
           <div className="report-share-modal__inner">
-            <h2 ref={titleRef} id={titleId} tabIndex={-1} className="rv4-evidence-window__claim">
+            <h2
+              ref={titleRef}
+              id={titleId}
+              tabIndex={-1}
+              className="rv4-evidence-window__claim"
+              data-long={claim.length > 110 || undefined}
+            >
               {claim}
             </h2>
             {[

@@ -9086,6 +9086,11 @@ body:has(.rv3.rv4 [data-invite-modal]) .report-sticky-unlock {
   padding-right: 40px;
   text-wrap: balance;
 }
+/* A claim of several lines: at full size it filled half a phone before the study began. */
+.rv4-evidence-window__claim[data-long] {
+  font-size: 19px;
+  line-height: 1.4;
+}
 .rv4-evidence-window__claim::first-letter {
   text-transform: uppercase;
 }
