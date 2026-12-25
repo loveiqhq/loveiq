@@ -60,9 +60,9 @@ const HowYourLibidoWorks: FC<ScreenProps> = ({ payload }) => {
           {s(payload, "C02-STYLE-HEAD")}
         </h2>
         <p className={BODY}>{ch3.style_line}</p>
-        <StyleCards payload={payload} />
+        <StyleCards payload={payload} pad="px-3.5 pb-3 pt-3.5" />
       </section>
-      <Md as="p" className={BODY} text={ch3.expl} />
+      <Md as="p" className={`${BODY} [&_strong]:font-extrabold`} text={ch3.expl} />
       <section className="flex flex-col gap-2 rounded-[20px] bg-[#f7f6f9] px-4 py-3.5">
         <h2 className="font-serif text-[18px] font-bold leading-[1.2] tracking-[-0.01em] text-[#161021] [text-wrap:balance]">
           {s(payload, "C03-RES-HEAD")}

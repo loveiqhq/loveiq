@@ -72,8 +72,7 @@ describe("a reason page", () => {
     expect(screen.queryByText(/C09-COUNT|C09-PTR/)).not.toBeInTheDocument();
   });
 
-  it("Mia, reason 2 (D7): Mark's diagram under its title, stepping with the button", async () => {
-    const user = userEvent.setup();
+  it("Mia, reason 2 (D7): Mark's diagram under its title, with one caption and no button", () => {
     const p = testPayload("Mia");
     drawReason(p, 1);
     expect(screen.getByText("C09-D7-DIAG")).toBeInTheDocument();
@@ -98,16 +97,9 @@ describe("a reason page", () => {
       expect(screen.getByText(a)).toBeInTheDocument();
     const img = screen.getByRole("img", { name: "C09-D7-DIAG" });
     expect(img).toHaveAccessibleDescription("cap-1");
-    await user.click(screen.getByRole("button", { name: "add" }));
-    expect(screen.getByText("cap-2")).toBeInTheDocument();
-    expect(screen.getAllByText("new")).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "add" }));
-    await user.click(screen.getByRole("button", { name: "add" }));
-    expect(screen.getByText("cap-4")).toBeInTheDocument();
-    expect(screen.getAllByText("new")).toHaveLength(3);
-    await user.click(screen.getByRole("button", { name: "again" }));
-    expect(screen.getByText("cap-1")).toBeInTheDocument();
-    expect(screen.queryByText("new")).not.toBeInTheDocument();
+    // The library still has a button and three more captions; no board draws them.
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText(/cap-[234]|add|again/)).not.toBeInTheDocument();
   });
 
   it("Mia, reason 3 (D2): Mira's card", () => {
@@ -115,6 +107,35 @@ describe("a reason page", () => {
     expect(screen.getByRole("img", { name: "Mira" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "On WhatsApp" })).toBeInTheDocument();
     expect(screen.getByText("C09-D2-PROD")).toBeInTheDocument();
+  });
+
+  it("Lena, reason 2 (D4): the therapists' faces beside the title, as decoration", () => {
+    const p = withStatics(testPayload("Lena"), { "C09-D4-PTITLE": "A way back, with support" });
+    expect(p.report.reason_pages[1]!.code).toBe("D4");
+    const { container } = drawReason(p, 1);
+    // AI-made pictures (Mark, 21 Dec 2026, M8): nothing names them as our therapists.
+    expect(
+      [...container.querySelectorAll("img")].map((i) => [i.getAttribute("src"), i.alt])
+    ).toEqual([1, 2, 3].map((k) => [`/libido-blueprint/therapist-${k}.webp`, ""]));
+    expect(screen.getByText("with support")).toHaveClass("italic");
+    cleanup();
+    // A reason with a guide has the book instead.
+    expect(drawReason(testPayload("Mia"), 0).container.querySelector("img")).toBeNull();
+  });
+
+  it("breaks before a guide's name only after a short lead-in, as the boards do", () => {
+    const p = testPayload("Mia");
+    const [guide] = p.report.guides[0]!;
+    const brBefore = () => screen.getByText(guide).previousElementSibling?.tagName === "BR";
+    for (const [lead, breaks] of [
+      ["Twenty characters it", true],
+      ["Twenty-one characters", false],
+    ] as const) {
+      p.report.reason_pages[0]!.texts.PROD = `${lead} ${guide} guide.`;
+      drawReason(p, 0);
+      expect(brBefore()).toBe(breaks);
+      cleanup();
+    }
   });
 
   it("fills the counter, the meter's words, the guide and its page once the payload sends them", async () => {
@@ -192,7 +213,9 @@ describe("What you can stop worrying about", () => {
     const p = testPayload("Mia");
     draw(p, "stop_worrying");
     expect(h1().map((h) => h.textContent)).toEqual(["C12-HEAD"]);
-    expect(screen.getByText("C12-INTRO C12-COUNT-N")).toBeInTheDocument();
+    expect(screen.getByText("C12-COUNT-N").parentElement).toHaveTextContent(
+      "C12-INTRO C12-COUNT-N"
+    );
     const items = within(screen.getByRole("list")).getAllByRole("listitem");
     expect(items.map((li) => li.textContent)).toEqual(p.report.ch12!.item_ids);
     expect(screen.getByText("C12-CLOSE-FIX C12-CLOSE-WORK")).toBeInTheDocument();

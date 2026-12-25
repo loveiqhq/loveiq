@@ -38,6 +38,10 @@ describe("what a report link sends", () => {
     expect(JSON.stringify(p)).not.toMatch(/C09-D1-|C07-|C08-|C12-RO|C13-LINE/);
     // The free part is all there, and the paywall can count what is behind it.
     expect(p.report.ch3.head).toBe("C03-HEAD-S4");
+    // Nothing else the engine works out goes along, such as the reasons that fired (`fired`), which
+    // tell the turn-offs the profile holds back. A new part has to be let out here on purpose.
+    const sent = Object.entries(p.report).filter(([, v]) => v && Object.keys(v).length > 0);
+    expect(sent.map(([k]) => k).sort()).toEqual(["ch2", "ch3", "ch4", "ch5", "ch6", "results"]);
     expect(p.report.ch6.pages_after).toBe(10);
     expect(p.screens.filter((sc) => !sc.locked).map((sc) => sc.key)).toEqual([
       "cover",
@@ -125,11 +129,13 @@ describe("the stories", () => {
     expect(screen.getByRole("main")).toHaveAttribute("data-clarity-mask", "true");
   });
 
-  it("goes back one story from the bar; the cover has nothing before it, the last story closes to it", async () => {
+  it("goes back one story from the bar; the cover closes the report, the last story closes to the cover", async () => {
     const user = userEvent.setup();
     render(<LibidoReportStories payload={testPayload("Mia")} />);
     expect(screen.queryByRole("button", { name: /^Previous story/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Close the report" })).toHaveAttribute("href", "/");
     await user.keyboard("{ArrowRight}{ArrowRight}");
+    expect(screen.queryByRole("link", { name: "Close the report" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Previous story: Your profile" }));
     expect(screen.getByText("2 of 16")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Go to story 16/ }));
@@ -159,21 +165,25 @@ describe("the stories", () => {
     ]);
   });
 
-  it("says Scroll while a story runs on below, until it is scrolled", () => {
+  it("says Scroll until the story's end is near; on the pages of tiles, until the first scroll", () => {
     const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1200);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
-    window.location.hash = "#7";
-    const { unmount } = render(<LibidoReportStories payload={testPayload("Mia")} />);
-    const cue = () => screen.getByText("Scroll").parentElement!;
-    expect(cue()).toHaveClass("opacity-100");
-    const story = screen.getByRole("region");
-    story.scrollTop = 80;
-    fireEvent.scroll(story);
-    expect(cue()).toHaveClass("opacity-0");
-    unmount();
+    const cueAt = (story: number, ...tops: number[]) => {
+      window.location.hash = `#${story}`;
+      const { unmount } = render(<LibidoReportStories payload={testPayload("Mia")} />);
+      const seen = tops.map((top) => {
+        const region = screen.getByRole("region");
+        region.scrollTop = top;
+        fireEvent.scroll(region);
+        return screen.getByText("Scroll").classList.contains("opacity-100");
+      });
+      unmount();
+      return seen;
+    };
+    expect(cueAt(9, 0, 80, 530, 545)).toEqual([true, true, true, false]);
+    expect(cueAt(7, 0, 80)).toEqual([true, false]);
     height.mockReturnValue(610);
-    render(<LibidoReportStories payload={testPayload("Mia")} />);
-    expect(cue()).toHaveClass("opacity-0");
+    expect(cueAt(9, 0)).toEqual([false]);
   });
 
   it("a story can be read with the keyboard alone: its scrolling part takes the focus, by its name", async () => {
@@ -196,6 +206,8 @@ describe("the stories", () => {
       })
     );
     expect(screen.getByText("This page is in your full report.")).toBeInTheDocument();
+    // The open tiles stand in the whole window; the page that says they are locked keeps its margins.
+    expect(screen.getByRole("region")).toHaveClass("px-[26px]");
     await user.click(screen.getByRole("button", { name: "See the full report" }));
     expect(screen.queryByRole("navigation", { name: "Stories" })).not.toBeInTheDocument();
     expect(

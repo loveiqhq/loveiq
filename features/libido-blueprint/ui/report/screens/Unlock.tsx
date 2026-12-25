@@ -1,12 +1,12 @@
+import Image from "next/image";
 import type { FC } from "react";
 
 import { GradientText } from "@features/survey/ui/sheets/parts";
 
 import { Md } from "../Md";
 import type { ScreenProps } from "../types";
-
-const RING =
-  "[background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box]";
+import InTheWay from "./InTheWay";
+import { RING } from "./reason-parts";
 
 /** One story back, in the boards' ring: in the bottom bar, and here, where there is none. */
 export const PreviousStory: FC<{ title: string; onClick: () => void }> = ({ title, onClick }) => (
@@ -33,11 +33,57 @@ export const PreviousStory: FC<{ title: string; onClick: () => void }> = ({ titl
 );
 
 /**
- * Story 6, the paywall (board Report-Mia-06c, 18 Dec 2026): one card over a stack of locked pages,
- * no top or bottom bar, so it has its own way back. The page under the card is drawn as blurred
- * shapes: a locked page's texts never reach the browser.
+ * The page under the card, as the boards blur it: the one before "Your next step". A locked page's
+ * texts never reach the browser, so its layout is filled with the teaser's words, just seen.
  */
-const Unlock: FC<ScreenProps> = ({ payload, go, onUnlock }) => {
+const LockedPage: FC<ScreenProps> = (props) => {
+  const { report, screens } = props.payload;
+  const { ch5 } = report;
+  const [page, next] = screens.slice(-4);
+  const some = ch5.close.slice(0, 41);
+  const ch13 = {
+    head: page!.title,
+    intro: some,
+    lines: ch5.lines.map((line) => `**${line.split(" ").slice(0, 5).join(" ")}.** ${line} ${some}`),
+    gn_head: ch5.close,
+    gn_body: ch5.intro,
+  };
+  return (
+    <div
+      aria-hidden
+      inert
+      className="flex h-[125%] w-[125%] origin-top-left scale-[0.8] flex-col bg-white blur-[8px]"
+    >
+      <div className="flex gap-1 px-3 pt-[13.5px]">
+        {screens.map((sc, k) => (
+          <span
+            key={sc.key}
+            className={`h-[3px] flex-1 rounded-full ${k < screens.length - 3 ? "bg-[#795fc8]" : "bg-[#161021]/10"}`}
+          />
+        ))}
+      </div>
+      <div className="mt-3.5 flex items-center gap-2.5 px-4 text-[13px] font-bold text-[#161021]">
+        <Image src="/libido-blueprint/mark.svg" alt="" width={28} height={28} unoptimized />
+        {page!.title}
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden px-[26px] pt-[37px]">
+        <InTheWay {...props} payload={{ ...props.payload, report: { ...report, ch13 } }} />
+      </div>
+      <div className="flex h-[86px] flex-none justify-between border-t border-[#e9e6ee] bg-white px-4 pt-3 font-serif text-[16px] font-bold leading-[56px] text-[#161021]">
+        <span className="h-11 w-11 rounded-full border border-[#e9e6ee]" />
+        {next!.title}
+        <span className="h-11 w-11 rounded-full bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)]" />
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Story 6, the paywall (board Report-Mia-06c, 18 Dec 2026): one card over a stack of locked pages,
+ * no top or bottom bar, so it has its own way back.
+ */
+const Unlock: FC<ScreenProps> = (props) => {
+  const { payload, go, onUnlock } = props;
   const { ch6 } = payload.report;
   // C06-COUNT is set in two lines, the first in the gradient.
   const words = ch6.title.split(" ");
@@ -46,7 +92,7 @@ const Unlock: FC<ScreenProps> = ({ payload, go, onUnlock }) => {
   const back = payload.screens.find((sc) => sc.key === "teaser")?.title ?? "";
 
   return (
-    <div className="-mx-[26px] -mb-6 -mt-[35px] flex flex-1 flex-col bg-[linear-gradient(180deg,#faf8fd_0%,#f3eefb_100%)] px-5 pb-10 pt-5">
+    <div className="flex flex-1 flex-col bg-[linear-gradient(180deg,#faf8fd_0%,#f3eefb_100%)] px-[19.5px] pb-10 pt-5">
       <PreviousStory title={back} onClick={() => go("teaser")} />
 
       <div className="relative mt-5 flex max-h-[80dvh] flex-1 flex-col pr-10">
@@ -59,24 +105,10 @@ const Unlock: FC<ScreenProps> = ({ payload, go, onUnlock }) => {
             style={{ transform: `translateX(${x}px)`, opacity: 1 - x / 100 }}
           />
         ))}
-        <div className="relative flex flex-1 flex-col items-center justify-center gap-3.5 rounded-[26px] border border-[#e6e1ef] bg-white px-4 py-5 shadow-[0_22px_44px_-18px_rgba(60,30,110,0.45)]">
+        {/* The board's front card is 2px wider and taller than the ones behind it. */}
+        <div className="relative -mb-0.5 -mr-0.5 flex flex-1 flex-col items-center justify-center gap-3.5 rounded-[26px] border border-[#e6e1ef] bg-white px-4 py-5 shadow-[0_22px_44px_-18px_rgba(60,30,110,0.45)]">
           <div aria-hidden className="absolute inset-0 overflow-hidden rounded-[25px]">
-            <div className="flex h-full flex-col gap-3 px-5 pb-4 pt-3 blur-[8px]">
-              <div className="h-[3px] rounded-full bg-[#795fc8]" />
-              <div className="mt-8 h-6 w-4/5 rounded-md bg-[#161021]/50" />
-              <div className="h-6 w-3/5 rounded-md bg-[#161021]/50" />
-              <div className="mt-3 h-3 rounded bg-[#3f3a4d]/25" />
-              <div className="h-3 w-11/12 rounded bg-[#3f3a4d]/25" />
-              <div className="mt-3 h-28 rounded-2xl bg-[#f3ecff]" />
-              <div className="h-3 w-4/5 rounded bg-[#3f3a4d]/25" />
-              <div className={`mt-3 h-24 rounded-2xl border-2 border-transparent ${RING}`} />
-              <div className="mt-3 h-3 rounded bg-[#3f3a4d]/25" />
-              <div className="h-3 w-2/3 rounded bg-[#3f3a4d]/25" />
-              <div className="mt-auto flex justify-between border-t border-[#e9e6ee] pt-3">
-                <div className="h-9 w-9 rounded-full border border-[#e9e6ee]" />
-                <div className="h-9 w-9 rounded-full bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)]" />
-              </div>
-            </div>
+            <LockedPage {...props} />
             <div className="absolute inset-0 bg-white/55" />
           </div>
 
@@ -166,9 +198,8 @@ const Unlock: FC<ScreenProps> = ({ payload, go, onUnlock }) => {
 
           <button
             type="button"
-            // 19px bold: white on the gradient reaches 3:1, AA for large text (15px fell under 4.5:1).
             onClick={() => onUnlock?.()}
-            className="relative flex h-[52px] w-full flex-none items-center justify-center rounded-full bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_100%)] px-5 text-[19px] font-extrabold leading-6 text-white shadow-[0_10px_26px_-12px_rgba(191,102,217,0.75)] focus-visible-ring"
+            className="relative flex h-[52px] w-full flex-none items-center justify-center rounded-full bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_100%)] px-5 text-[15px] font-extrabold text-white shadow-[0_10px_26px_-12px_rgba(191,102,217,0.75)] focus-visible-ring"
           >
             {ch6.button}
           </button>

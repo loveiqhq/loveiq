@@ -9,11 +9,10 @@
 import { useId, type FC } from "react";
 
 import { track } from "@features/analytics/client";
-import { GRADIENT_RING } from "@features/survey/ui/sheets/parts";
 
 import { Md } from "../Md";
 import { s, type ScreenProps } from "../types";
-import { titled } from "./reason-parts";
+import { RING, titled } from "./reason-parts";
 
 const InTheWay: FC<ScreenProps> = ({ payload, screen, go }) => {
   const id = useId();
@@ -40,8 +39,7 @@ const InTheWay: FC<ScreenProps> = ({ payload, screen, go }) => {
             <li key={k} className="flex items-start gap-3">
               <span
                 aria-hidden
-                className="flex h-6 w-6 flex-none items-center justify-center rounded-full border-2 border-transparent text-[11px] font-bold text-[#795fc8]"
-                style={GRADIENT_RING}
+                className={`flex h-6 w-6 flex-none items-center justify-center rounded-full border-2 border-transparent text-[11px] font-bold text-[#795fc8] ${RING}`}
               >
                 {k + 1}
               </span>
@@ -82,7 +80,7 @@ const InTheWay: FC<ScreenProps> = ({ payload, screen, go }) => {
               track("libido_report_next_step_link", { screen: screen.key });
               go("next_step");
             }}
-            className="mt-1.5 self-center text-[13px] font-semibold italic leading-[18px] text-[#6b6678] focus-visible-ring"
+            className="relative mt-1.5 self-center font-[Manrope,system-ui] text-[13px] font-semibold italic leading-[18px] text-[#6b6678] after:absolute after:-inset-3 after:content-[''] focus-visible-ring"
           >
             {teaser}
           </button>

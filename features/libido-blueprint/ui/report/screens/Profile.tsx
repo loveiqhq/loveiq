@@ -1,46 +1,11 @@
 "use client";
 
-import { useId, useState, type FC } from "react";
+import { useId, useState, type FC, type ReactNode } from "react";
 
 import { s, type LibidoReportPayload, type ScreenProps } from "../types";
-import { clamp, parts, Scale, StyleCards, type L3 } from "./profile-parts";
+import { clamp, Lock, parts, Scale, StyleCards, type L3 } from "./profile-parts";
 
 type Report = LibidoReportPayload["report"];
-
-/** z for a percentile (Abramowitz & Stegun 26.2.23, error below 0.0005). */
-function zOf(pct: number): number {
-  const p = clamp(pct, 0.5, 99.5) / 100;
-  const t = Math.sqrt(-2 * Math.log(Math.min(p, 1 - p)));
-  const x =
-    t -
-    (2.515517 + t * (0.802853 + t * 0.010328)) /
-      (1 + t * (1.432788 + t * (0.189269 + t * 0.001308)));
-  return p < 0.5 ? -x : x;
-}
-
-/**
- * Where a dial sits along the map, in % (the generator's mappos): the middle band (z within ±0.5) is
- * 30 to 70 %, the outer bands run on to z = ±2.5, and the dot stays 6 % off the edges. The payload has
- * the dial's rounded percentile, not its z, so z comes back from the percentile (up to about 1 % of
- * the map off) and is held inside the dial's band, so the dot never sits in a square its band doesn't
- * name. ponytail: put the dials' z in the payload's results to place it exactly.
- */
-function mapPos(pct: number, band: L3): number {
-  const z0 = zOf(pct);
-  const z =
-    band === "high"
-      ? Math.max(z0, 0.5)
-      : band === "low"
-        ? Math.min(z0, -0.5)
-        : clamp(z0, -0.5, 0.5);
-  const v =
-    Math.abs(z) <= 0.5
-      ? 50 + z * 40
-      : z > 0
-        ? 70 + ((z - 0.5) / 2) * 30
-        : 30 - ((-z - 0.5) / 2) * 30;
-  return Math.round(clamp(v, 6, 94) * 10) / 10;
-}
 
 const BAND_FILL = [0.14, 0.28, 0.46, 0.28, 0.14];
 // The five bands' edges on the bar as the board draws it (16/22/24/22/16), and as percentiles (z ±1, ±0.5).
@@ -115,7 +80,7 @@ const DialBands: FC<{ title: string; pct: number; me: number; bands: string[] }>
 const DialMap: FC<{ payload: LibidoReportPayload }> = ({ payload }) => {
   const [open, setOpen] = useState(false);
   const tipId = useId();
-  const { pct, band3, band5i } = payload.report.results;
+  const { pct, band3, band5i, map } = payload.report.results;
   const on = s(payload, "C02-MAP-ON");
   const off = s(payload, "C02-MAP-OFF");
   // More than most · Like most · Less than most: top to bottom, and the other way along the bottom.
@@ -123,20 +88,20 @@ const DialMap: FC<{ payload: LibidoReportPayload }> = ({ payload }) => {
   const level = (b: L3) => levels[{ high: 0, middle: 1, low: 2 }[b]];
   const accBand = band3.ACC as L3;
   const brkBand = band3.BRK as L3;
-  const x = mapPos(pct.BRK!, brkBand);
-  const y = Math.round((100 - mapPos(pct.ACC!, accBand)) * 10) / 10;
+  const { x, y } = map;
   // Far right, the name goes left of the dot so it stays on the map.
   const flip = x > 85;
   const bands = parts(s(payload, "C02-SCALE-BANDS"));
   // Manrope has no arrow: the system font's, as on the board, not the Arial of our fallback face.
-  const arrow = <span className="font-[system-ui] text-[#795fc8]">→</span>;
+  const arrow = <span className="font-[Manrope,system-ui] text-[#795fc8]">→</span>;
 
   return (
     <div className="pb-2.5 pt-1.5">
       <div className="grid grid-cols-[18px_50px_minmax(0,245px)] justify-center gap-2">
         <span aria-hidden className="relative">
           <span className="absolute inset-0 flex rotate-180 items-center justify-center whitespace-nowrap text-[13px] font-bold leading-[1.2] text-[#161021] [writing-mode:vertical-rl]">
-            {on}&nbsp;{arrow}
+            {on}
+            {arrow}
           </span>
         </span>
         <span aria-hidden className="grid grid-rows-[30fr_40fr_30fr]">
@@ -239,34 +204,58 @@ const DialMap: FC<{ payload: LibidoReportPayload }> = ({ payload }) => {
   );
 };
 
-/** Turn-ons or turn-offs in the reader's order (ch2.on_rank / off_rank), each on its slider. */
+/** Where the free view blurs the top two names: what stands there instead, as the names aren't sent. */
+const HELD = ["In your full report", "Also in your full report"];
+const Blurred: FC<{ children: ReactNode }> = ({ children }) => (
+  <span className="inline-block min-w-0 select-none blur-[3px] [text-shadow:0_0_0.5px_currentColor]">
+    {children}
+  </span>
+);
+
+/**
+ * Turn-ons or turn-offs in the reader's order (ch2.on_rank / off_rank), each on its slider. Before
+ * payment the top two are blurred and locked (board Report-Mia-02-Profile-Locked).
+ */
 const Ranked: FC<{
   head: string;
   rank: Report["ch2"]["on_rank"];
-  level3: Report["results"]["level3"];
   labels: string[];
-}> = ({ head, rank, level3, labels }) => (
+}> = ({ head, rank, labels }) => (
   <div className="flex flex-col gap-3.5">
     <h2 className="font-sans text-[15px] font-bold text-[#161021]">{head}</h2>
     <ol className="flex flex-col gap-5">
-      {rank.map(([src, name, , pct], i) => (
-        <Scale key={src} name={`${i + 1}. ${name}`} pct={pct} band={level3[src]!} labels={labels} />
+      {rank.map(({ name, pct, band }, i) => (
+        <Scale
+          key={i}
+          name={name ? `${i + 1}. ${name}` : <Blurred>{`${i + 1}. ${HELD[i]}`}</Blurred>}
+          pct={pct}
+          band={band}
+          labels={labels}
+          locked={!name}
+        />
       ))}
     </ol>
     {/* The board names them once more as a list; the sliders above already say it to a screen reader. */}
     <ol aria-hidden className="flex flex-col">
-      {rank.map(([src, name], i) => (
+      {rank.map(({ name }, i) => (
         <li
-          key={src}
+          key={i}
           className={`flex items-center gap-3 py-3 ${i ? "border-t border-[#e9e6ee]" : ""}`}
         >
           <span className="flex w-6 flex-none justify-center text-[13px] font-extrabold text-[#795fc8]">
             {i + 1}
           </span>
           <span
-            className={`flex-1 text-[14px] leading-[1.35] text-[#161021] ${i ? "font-semibold" : "font-bold"}`}
+            className={`flex min-w-0 flex-1 items-center justify-between gap-2 text-[14px] leading-[1.35] text-[#161021] ${i ? "font-semibold" : "font-bold"}`}
           >
-            {name}
+            {name ?? (
+              <>
+                <Blurred>{HELD[i]}</Blurred>
+                <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#795fc8]">
+                  <Lock size={11} stroke={2.59} />
+                </span>
+              </>
+            )}
           </span>
         </li>
       ))}
@@ -299,20 +288,10 @@ const Profile: FC<ScreenProps> = ({ payload }) => {
           <StyleCards payload={payload} />
         </div>
         <div aria-hidden className="h-px bg-[#e9e6ee]" />
-        <Ranked
-          head={s(payload, "C02-ON-HEAD")}
-          rank={ch2.on_rank}
-          level3={results.level3}
-          labels={scale}
-        />
+        <Ranked head={s(payload, "C02-ON-HEAD")} rank={ch2.on_rank} labels={scale} />
       </section>
       <section className={CARD}>
-        <Ranked
-          head={s(payload, "C02-OFF-HEAD")}
-          rank={ch2.off_rank}
-          level3={results.level3}
-          labels={scale}
-        />
+        <Ranked head={s(payload, "C02-OFF-HEAD")} rank={ch2.off_rank} labels={scale} />
       </section>
       <section className={`${CARD} gap-3`}>
         <h2 className="font-serif text-[20px] font-semibold text-[#161021]">
@@ -330,7 +309,9 @@ const Profile: FC<ScreenProps> = ({ payload }) => {
           ))}
         </ul>
       </section>
-      <p className="text-[14px] leading-[1.6] text-[#3f3a4d]">{s(payload, "C02-LINES-NORM")}</p>
+      <p className="mb-[22px] text-[14px] leading-[1.6] text-[#3f3a4d]">
+        {s(payload, "C02-LINES-NORM")}
+      </p>
     </div>
   );
 };

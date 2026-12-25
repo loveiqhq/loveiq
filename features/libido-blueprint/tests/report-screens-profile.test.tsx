@@ -18,11 +18,11 @@ import { testPayload, type TestPerson } from "./reportFixture";
 afterEach(cleanup);
 
 /**
- * A free (unpaid) payload. The fixture's texts are bare ids, so the library's list cells ("A · B")
- * and the two style rows ("Name. Text") get stand-in parts, to see which part lands where.
+ * A payload whose list cells ("A · B") and two style rows ("Name. Text") get stand-in parts, to see
+ * which part lands where: the fixture's texts are bare ids.
  */
-function payloadOf(name: TestPerson): LibidoReportPayload {
-  const p = testPayload(name, false);
+function payloadOf(name: TestPerson, unlocked = true): LibidoReportPayload {
+  const p = testPayload(name, unlocked);
   Object.assign(p.statics, {
     "C02-MAP-LEVELS": "lv-more · lv-like · lv-less",
     "C02-SCALE-BANDS": "b0 · b1 · b2 · b3 · b4",
@@ -84,7 +84,7 @@ describe("story 2, your profile", () => {
     expect(screen.getByText("C02-LINES-NORM")).toBeInTheDocument();
 
     // Ranked as the engine ranks them, knob at the percentile, band from level3 (Mia's board).
-    const names = (rank: typeof p.report.ch2.on_rank) => rank.map(([, n], i) => `${i + 1}. ${n}`);
+    const names = (rank: typeof p.report.ch2.on_rank) => rank.map((r, i) => `${i + 1}. ${r.name}`);
     const [a1, a2, a3] = names(p.report.ch2.on_rank);
     expect(sliders(listUnder("C02-ON-HEAD"))).toEqual([
       { said: `${a1}, s-more`, knob: "94%" },
@@ -118,9 +118,8 @@ describe("story 2, your profile", () => {
     expect(screen.getByText("C02-MAP-CENTER")).toBeInTheDocument();
 
     const you = screen.getByRole("button", { name: "C02-MAP-YOU" });
-    // The board: left 80.8 %, top 20.2 % (from z; the payload has the rounded percentiles).
-    expect(Math.abs(pos(you.style.left) - 80.8)).toBeLessThan(0.5);
-    expect(Math.abs(pos(you.style.top) - 20.2)).toBeLessThan(0.5);
+    // The board: left 80.8 %, top 20.2 %; the server places the dot, from the exact z scores.
+    expect([pos(you.style.left), pos(you.style.top)]).toEqual([80.8, 20.2]);
 
     expect(you).toHaveAttribute("title", "C02-MAP-HINT");
     expect(you).toHaveAttribute("aria-expanded", "false");
@@ -199,10 +198,48 @@ describe("story 2, your profile", () => {
     ]);
     expect(sliders(listUnder("C02-ON-HEAD")).map((r) => r.said)).toEqual(
       p.report.ch2.on_rank.map(
-        ([src, n], i) =>
-          `${i + 1}. ${n}, ${{ low: "s-less", middle: "s-avg", high: "s-more" }[p.report.results.level3[src]!]}`
+        ({ name, band }, i) =>
+          `${i + 1}. ${name}, ${{ low: "s-less", middle: "s-avg", high: "s-more" }[band]}`
       )
     );
+  });
+});
+
+describe("story 2 before payment (board Report-Mia-02-Profile-Locked)", () => {
+  it("holds back the top two of each: their place shows, their names stay on the server", () => {
+    const paid = payloadOf("Mia").report.ch2;
+    const free = payloadOf("Mia", false);
+    render(<Profile payload={free} screen={free.screens[1]!} go={() => {}} />);
+
+    expect(sliders(listUnder("C02-ON-HEAD"))).toEqual([
+      { said: "1. In your full report, s-more", knob: "94%" },
+      { said: "2. Also in your full report, s-more", knob: "73%" },
+      { said: `3. ${paid.on_rank[2]!.name}, s-avg`, knob: "65%" },
+    ]);
+    expect(sliders(listUnder("C02-OFF-HEAD"))).toEqual([
+      { said: "1. In your full report, s-more", knob: "93%" },
+      { said: "2. Also in your full report, s-more", knob: "82%" },
+      { said: `3. ${paid.off_rank[2]!.name}, s-more`, knob: "73%" },
+    ]);
+    const sent = JSON.stringify(free);
+    for (const { name } of [...paid.on_rank.slice(0, 2), ...paid.off_rank.slice(0, 2)])
+      expect(sent).not.toContain(name);
+  });
+
+  it("sends no score of a single source, paid or not: only the dials and the desire lines", () => {
+    for (const unlocked of [true, false]) {
+      const { results } = payloadOf("Mia", unlocked).report;
+      expect(Object.keys(results).sort()).toEqual([
+        "band3",
+        "band5",
+        "band5i",
+        "level3",
+        "map",
+        "pct",
+      ]);
+      expect(Object.keys(results.pct)).toEqual(["ACC", "BRK", "P", "O", "S"]);
+      expect(Object.keys(results.level3)).toEqual(["P", "O", "S"]);
+    }
   });
 });
 

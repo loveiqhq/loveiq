@@ -13,8 +13,8 @@ const inWeeks = (n: number) => {
   return d;
 };
 
-const longDate = (d: Date) =>
-  d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+const shortDate = (d: Date) =>
+  d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" });
 
 const ICON = {
   width: 20,
@@ -35,8 +35,9 @@ const CARD =
   "rounded-[20px] border border-[#e9e6ee] bg-white shadow-[0_2px_5px_rgba(20,15,33,0.05)]";
 
 /**
- * Story 15 (board Report-Mia-15): take the test again (4 weeks, 3 months or 6 months; the date
- * follows the choice), a reminder, when to get help, and the way to the sources.
+ * Story 15 (board Report-Mia-15): take the test again (4 weeks, 3 months or 6 months), a reminder
+ * for that day, when to get help, and the ways to the sources and back to the report's start. The
+ * library's "Retake on {date}" line (C15-CHECKIN-WHEN) is on none of the boards.
  *
  * The reminder is stored with its day (ui/report/actions.ts): `onRemind` gets the date when it is
  * set and null when it is taken off, and answers false when that couldn't be stored.
@@ -62,7 +63,7 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void | Promise
     return saved;
   });
   // A reminder set on an earlier visit keeps its own day.
-  const date = longDate(on && held?.remind_on ? new Date(`${held.remind_on}T12:00:00`) : next);
+  const date = shortDate(on && held?.remind_on ? new Date(`${held.remind_on}T12:00:00`) : next);
   // "Remind me · Reminder set for {date} ✓": the button before and after it is pressed.
   const [remind = "", reminded = remind] = t("C15-REMIND").split(" · ");
 
@@ -73,7 +74,7 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void | Promise
   };
 
   return (
-    <div className="flex flex-col gap-[22px] pb-2">
+    <div className="flex flex-col gap-[22px]">
       <h1 className="font-serif text-[24px] font-semibold leading-[1.18] tracking-[-0.3px] text-[#161021] [text-wrap:balance]">
         {t("C15-HEAD")}
       </h1>
@@ -114,20 +115,17 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void | Promise
                   onChange={() => void pick(i)}
                   className="peer sr-only"
                 />
-                <span className="flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-full px-1 text-center text-[13px] font-bold text-[#6b6678] peer-checked:bg-white peer-checked:text-[#795fc8] peer-checked:shadow-[0_1px_3px_rgba(22,16,33,0.08)] peer-focus-visible:ring-2 peer-focus-visible:ring-[#795fc8] motion-safe:transition-colors">
+                <span className="flex flex-1 cursor-pointer items-center justify-center rounded-full px-1 py-2 text-center text-[13px] font-bold text-[#6b6678] peer-checked:bg-white peer-checked:text-[#795fc8] peer-focus-visible:ring-2 peer-focus-visible:ring-[#795fc8] motion-safe:transition-colors">
                   {option}
                 </span>
               </label>
             ))}
         </div>
-        <p aria-live="polite" className="text-[13.5px] leading-5 text-[#3f3a4d]">
-          {t("C15-CHECKIN-WHEN").replace("{date}", date)}
-        </p>
         <button
           type="button"
           aria-pressed={on}
           onClick={() => void set(!on)}
-          className={`min-h-11 rounded-full border-[1.5px] bg-white px-5 py-2.5 text-[14.5px] font-extrabold focus-visible-ring motion-safe:transition-colors ${
+          className={`rounded-full border-[1.5px] bg-white px-5 py-[13px] text-[14.5px] font-extrabold focus-visible-ring motion-safe:transition-colors ${
             on ? "border-[#bf66d9] text-[#795fc8]" : "border-[#d9d3e3] text-[#3a2a55]"
           }`}
         >
@@ -138,7 +136,7 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void | Promise
 
       <section
         aria-labelledby={`${uid}-help`}
-        className="flex flex-col gap-1 rounded-[14px] bg-[#f7f6f9] px-3.5 py-3"
+        className="mt-[22px] flex flex-col gap-1 rounded-[14px] bg-[#f7f6f9] px-3.5 py-3"
       >
         <h2
           id={`${uid}-help`}
@@ -159,14 +157,14 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void | Promise
             <path d="M9 3h6" />
             <path d="M10 3v6.2L4.6 18.4A1.7 1.7 0 0 0 6.1 21h11.8a1.7 1.7 0 0 0 1.5-2.6L14 9.2V3" />
             <path d="M7.2 15h9.6" />
+            <circle cx="10.5" cy="18" r="0.6" />
+            <circle cx="13.8" cy="17.2" r="0.6" />
           </svg>
         </span>
         <span className="flex min-w-0 flex-1 basis-[7rem] flex-col gap-0.5">
-          <span className="text-[15px] font-bold leading-5 text-[#161021]">
-            {t("C15-SOURCES-HEAD")}
-          </span>
+          <span className="text-[15px] font-bold text-[#161021]">{t("C15-SOURCES-HEAD")}</span>
           {payload.sourceCount > 0 && (
-            <span className="text-[12.5px] leading-[18px] text-[#6b6678]">
+            <span className="text-[12.5px] text-[#6b6678]">
               {t("C15-SOURCES-COUNT").replace("{n}", String(payload.sourceCount))}
             </span>
           )}
@@ -177,6 +175,14 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void | Promise
             <path d="M9 18l6-6-6-6" />
           </svg>
         </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => go("cover")}
+        className="min-h-12 rounded-full border-[1.5px] border-[#d9d3e3] bg-white px-5 text-[15px] font-extrabold text-[#3a2a55] focus-visible-ring"
+      >
+        Back to your report
       </button>
     </div>
   );
