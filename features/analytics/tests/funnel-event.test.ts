@@ -340,24 +340,26 @@ describe("POST /api/funnel-event", () => {
       // 00:30 on 2 Dec in Berlin.
       const report = { created_at: "2026-12-01T23:30:00+00:00", unlocked_at: null };
       const as = reportCounter(token, report)!;
-      expect(await stored({ event: "libido_paywall", ...as })).toMatchObject({
-        visitor_id: as.visitor_id,
-        day: "2026-12-02",
-      });
+      for (const event of LIBIDO_STEPS.slice(-3))
+        expect(await stored({ event, ...as })).toMatchObject({
+          visitor_id: as.visitor_id,
+          day: "2026-12-02",
+        });
       expect(reportCounter(token, report)).toEqual(as);
       expect(reportCounter("u".repeat(32), report)!.visitor_id).not.toBe(as.visitor_id);
       // Nothing we keep leads from the row to the report: we store the link's own hash.
       expect(hashToken(token)).not.toContain(as.visitor_id.slice(0, 8));
       // Paid, its reader is no longer on the way to the paywall.
       expect(reportCounter(token, { ...report, unlocked_at: "2026-12-03T10:00:00Z" })).toBeNull();
-      // A day to come is no survey's, and LoveIQ's own steps name none.
+      // A day to come is no survey's, and no other step may name one: that changes a day gone by.
       expect((await stored({ event: "libido_paywall", ...as, day: "2026-12-10" })).day).toBe(
         "2026-12-09"
       );
-      expect(
-        (await stored({ event: "survey_engine_mount", visitor_id: VALID_UUID, day: "2026-12-02" }))
-          .day
-      ).toBe("2026-12-09");
+      for (const event of [...LIBIDO_STEPS.slice(0, -3), "survey_engine_mount"])
+        expect(
+          (await stored({ event, visitor_id: VALID_UUID, day: "2026-12-02" })).day,
+          event
+        ).toBe("2026-12-09");
       const odd = await POST(makeRequest({ event: "libido_paywall", ...as, day: "yesterday" }));
       expect(odd.status).toBe(400);
     } finally {
