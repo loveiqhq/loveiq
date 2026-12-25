@@ -285,6 +285,7 @@
 | Commit Slack notifications               | `.github/workflows/slack-commits.yml`                          |
 | Visual regression testing                | `.github/workflows/visual-regression.yml`                      |
 | Weekly database backup (S3, Object Lock) | `.github/workflows/db-backup.yml`, `infra/lib/backup-stack.ts` |
+| Alarms that ring the on-call phone       | `docs/runbooks/WAKE_ALARMS.md`, `infra/lib/`                   |
 
 ## Miscellaneous
 

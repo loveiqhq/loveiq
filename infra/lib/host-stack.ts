@@ -53,6 +53,7 @@ export class HostStack extends Stack {
     vpc: ec2.IVpc,
     dbSecurityGroup: ec2.ISecurityGroup,
     alerts: sns.ITopic,
+    wake: sns.ITopic | undefined,
     props?: StackProps
   ) {
     super(scope, id, props);
@@ -198,6 +199,43 @@ export class HostStack extends Stack {
         resources: [appLogs.logGroupArn],
       })
     );
+    if (wake) {
+      // A broken checkout, read from the logs: /api/health stays 200 while Stripe fails. A 5xx answer on
+      // /api/stripe/* counts 50, a health check without a good answer from Stripe 1 (about 12 a minute).
+      // So 100 in 30 minutes is two failed answers, or about 9 minutes without Stripe. Caddy logs an error
+      // of its own twice: the line with an err_id is the second one, and doesn't count.
+      const failures = {
+        metricNamespace: `LoveIQ/${cfg.stage}/app`,
+        metricName: "CheckoutFailures",
+        // Zeros in between, or a quiet half hour has no data and the alarm stays on its last bad one.
+        defaultValue: 0,
+      };
+      appLogs.addMetricFilter("CheckoutFailed", {
+        ...failures,
+        metricValue: "50",
+        filterPattern: logs.FilterPattern.literal(
+          '{ ($.service = "caddy") && ($.log.request.uri = "/api/stripe/*") && ($.log.status >= 500) && ($.log.err_id NOT EXISTS) }'
+        ),
+      });
+      const checkoutBroken = appLogs
+        .addMetricFilter("StripeUnreachable", {
+          ...failures,
+          metricValue: "1",
+          filterPattern: logs.FilterPattern.literal(
+            '{ ($.service = "web_*") && ($.log.msg = "Health check degraded*") && ($.log.stripeOk IS FALSE) }'
+          ),
+        })
+        .metric({ statistic: "Sum", period: Duration.minutes(30) })
+        .createAlarm(this, "CheckoutBroken", {
+          threshold: 100,
+          evaluationPeriods: 1,
+          treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+          alarmDescription: `loveiq ${cfg.stage}: checkout is failing (two 5xx answers on /api/stripe, or no good answer from Stripe)`,
+        });
+      const ring = new cwActions.SnsAction(wake);
+      checkoutBroken.addAlarmAction(new cwActions.SnsAction(alerts), ring);
+      checkoutBroken.addOkAction(ring);
+    }
     // The google-token sidecar mints an OIDC JWT for Google's workload identity federation:
     // for that one audience and algorithm only, so a stolen role can't sign for anyone else.
     if (cfg.googleWifAudience) {

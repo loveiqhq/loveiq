@@ -271,22 +271,27 @@ export class EdgeStack extends Stack {
         },
         healthCheckTags: [{ key: "Name", value: `loveiq-${cfg.stage}-site` }],
       });
-      new cloudwatch.Metric({
+      const siteDown = new cloudwatch.Metric({
         namespace: "AWS/Route53",
         metricName: "HealthCheckStatus",
         statistic: "Minimum",
         period: Duration.minutes(1),
         dimensionsMap: { HealthCheckId: health.attrHealthCheckId },
-      })
-        .createAlarm(this, "SiteDown", {
-          threshold: 1,
-          comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
-          evaluationPeriods: 3,
-          datapointsToAlarm: 3,
-          treatMissingData: cloudwatch.TreatMissingData.BREACHING,
-          alarmDescription: `loveiq ${cfg.stage}: https://${canonical}/api/health failing from outside for 3 min`,
-        })
-        .addAlarmAction(new cwActions.SnsAction(topic));
+      }).createAlarm(this, "SiteDown", {
+        threshold: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+        evaluationPeriods: 3,
+        datapointsToAlarm: 3,
+        treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+        alarmDescription: `loveiq ${cfg.stage}: https://${canonical}/api/health failing from outside for 3 min`,
+      });
+      // One of the three that ring the on-call phone, so it also says when the site is back
+      // (docs/runbooks/WAKE_ALARMS.md). An alarm acts only on topics in its own region.
+      const ring = new cwActions.SnsAction(
+        new sns.Topic(this, "EdgeWake", { topicName: `loveiq-${cfg.stage}-edge-wake` })
+      );
+      siteDown.addAlarmAction(new cwActions.SnsAction(topic), ring);
+      siteDown.addOkAction(ring);
     }
 
     new CfnOutput(this, "SiteDomainName", { value: this.site.distributionDomainName });

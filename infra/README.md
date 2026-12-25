@@ -24,7 +24,7 @@ When the limit rises, staging moves to its own account and prod stays where it i
 
 | Stack                    | Region       | What                                                                                                                                                                                                                         |
 | ------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LoveIQ-<stage>-Alerts`  | eu-central-1 | Alarm topic.                                                                                                                                                                                                                 |
+| `LoveIQ-<stage>-Alerts`  | eu-central-1 | Alarm topic, and (prod) one for alarms that ring the on-call phone.                                                                                                                                                          |
 | `LoveIQ-<stage>-Network` | eu-central-1 | Dual-stack VPC, 2 zones, no NAT gateway. Database subnets have no internet route.                                                                                                                                            |
 | `LoveIQ-<stage>-Data`    | eu-central-1 | RDS PostgreSQL 17: private, encrypted, TLS only, point-in-time recovery (14 days prod, 7 staging), alarms.                                                                                                                   |
 | `LoveIQ-<stage>-Host`    | eu-central-1 | The EC2 host (Docker Compose, see `infra/host/`), Elastic IP, recover and reboot alarms, image registry, static-files bucket, host role (its own parameters only), host watch alarms, Route 53 sub-zone for the origin name. |
@@ -84,6 +84,8 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
 8. **Secrets:** before the first deploy, put each app value in Parameter Store as a SecureString
    `/loveiq/<stage>/app/<KEY>` (eu-central-1; `infra/host/README.md`, "App environment"), and a
    random 48-character String `/loveiq/<stage>/origin-verify` in us-east-1 (CloudFront's header).
+9. **On-call phone:** subscribe the phone service to prod's two wake topics
+   ([`docs/runbooks/WAKE_ALARMS.md`](../docs/runbooks/WAKE_ALARMS.md)). Until then nothing rings.
 
 ## Alarms (email to the stage's alerts topic)
 
@@ -99,8 +101,14 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
 | Host / Data `CpuHigh`                                                                                      | CPU above 85% (host) or 80% (database) for 15 min                                  | what is busy, then size up within the family                          |
 | Data `LowMemory`, `LowStorage`, `ManyConnections`, `CpuCreditsCharged`; Host status checks; Edge `Edge5xx` | as named                                                                           |                                                                       |
 | Edge `SiteDown` (prod)                                                                                     | `https://www.loveiq.org/api/health` failing from 3 outside regions for 3 min       | the other alarms, then DNS, certificate, WAF                          |
+| Host `CheckoutBroken` (prod)                                                                               | two 5xx on `/api/stripe/*` in 30 min, or ~9 min without a good answer from Stripe  | Stripe's status page, then `docs/runbooks/WAKE_ALARMS.md`             |
+| Data `LowMemoryLasting` (prod)                                                                             | under 10% of memory free for 30 min. It only rings: `LowMemory` mails at 15        | Performance Insights: which query uses the memory                     |
 | Alerts `SesBounceRate`, `SesComplaintRate` (prod: the account's SES)                                       | bounces at 4% or complaints at 0.08% in an hour; AWS pauses sending near 5% / 0.1% | SES reputation metrics and the suppression list; what was just sent   |
 | Alerts rule `GuardDutyFindings` (prod: the account)                                                        | a GuardDuty finding of medium severity or higher                                   | GuardDuty > Findings; the email names the type                        |
+
+`SiteDown`, `CheckoutBroken` and `LowMemoryLasting` ring the on-call phone, through topics of their
+own that hear "broken" and "fine again":
+[`docs/runbooks/WAKE_ALARMS.md`](../docs/runbooks/WAKE_ALARMS.md).
 
 The host metrics come from `infra/host/watch.sh` (systemd timer `loveiq-watch`, every 5 minutes,
 installed by `deploy.sh`) in namespace `LoveIQ/<stage>`, which only that stage's host may write.

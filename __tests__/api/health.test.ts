@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "../__fixtures__/msw-server";
@@ -116,6 +117,27 @@ describe("GET /api/health", () => {
     const res = await GET();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
+  });
+
+  // The checkout alarm finds this line in the logs by its words, and infra's tests don't run when
+  // only app/ changes: a reworded message would switch that half of the alarm off unnoticed.
+  it("logs an unreachable Stripe in the words the checkout alarm listens for", async () => {
+    const [, words] = /\$\.log\.msg = "([^"*]+)\*"/.exec(
+      readFileSync("infra/lib/host-stack.ts", "utf8")
+    )!;
+    process.env.STRIPE_SECRET_KEY = "sk_test_x";
+    server.use(
+      okSupabase,
+      http.get("https://api.stripe.com/v1/balance", () => HttpResponse.error())
+    );
+    const warn = vi.spyOn(logger, "warn");
+
+    await GET();
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ stripeOk: false }),
+      expect.stringMatching(`^${words}`)
+    );
+    warn.mockRestore();
   });
 
   it("returns 200 when KV is unconfigured (in-memory fallback active)", async () => {
