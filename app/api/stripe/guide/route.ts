@@ -139,11 +139,25 @@ export async function POST(request: Request) {
       return response;
     }
     if (existing?.status === "pending" && existing.stripe_session_id) {
-      const settled = await confirmGuideSession({
-        sessionId: existing.stripe_session_id,
-        source: "checkout",
-        stripe,
-      });
+      const sessionId = existing.stripe_session_id;
+      const look = () => confirmGuideSession({ sessionId, source: "checkout", stripe });
+      let settled = await look();
+      const canReuse =
+        !!settled.session?.url &&
+        settled.session.amount_subtotal === GUIDE_PRICE_CENTS &&
+        (settled.session.metadata?.measured !== "0") === measured;
+      if (settled.state === "open" && !canReuse) {
+        // At a price no longer on sale, or before the cookie banner's answer changed: closed, so it
+        // cannot be paid as well. Stripe closes only an open one: a refusal most likely means it was
+        // paid a moment ago, so look again. While it can still be paid no other opens beside it: the
+        // buyer gets an error and presses again.
+        const closed = await stripe.checkout.sessions.expire(sessionId).then(
+          () => true,
+          () => false
+        );
+        settled = closed ? { ...settled, state: "expired" } : await look();
+        if (settled.state === "open") throw new Error("guide_stale_checkout_still_open");
+      }
       switch (settled.state) {
         case "paid":
           return reply({ state: "paid" });
@@ -151,23 +165,10 @@ export async function POST(request: Request) {
           // Paid with a method that is still settling: the status page waits for it.
           return reply({
             state: "redirect",
-            url: `${origin}${GUIDE_CHECKOUT_PATH}?session_id=${encodeURIComponent(existing.stripe_session_id)}`,
+            url: `${origin}${GUIDE_CHECKOUT_PATH}?session_id=${encodeURIComponent(sessionId)}`,
           });
         case "open":
-          if (
-            settled.session?.url &&
-            settled.session.amount_subtotal === GUIDE_PRICE_CENTS &&
-            (settled.session.metadata?.measured !== "0") === measured
-          ) {
-            return reply({ state: "redirect", url: settled.session.url });
-          }
-          // At a price no longer on sale, or before the cookie banner's answer changed: closed, so it
-          // cannot be paid as well.
-          await stripe.checkout.sessions.expire(existing.stripe_session_id).catch(() => {
-            logger.warn("guide purchase: expiring a stale session failed");
-          });
-          reuse = existing;
-          break;
+          return reply({ state: "redirect", url: settled.session!.url! });
         case "expired":
         case "failed":
           reuse = existing;
