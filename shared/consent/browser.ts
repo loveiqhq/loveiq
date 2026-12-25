@@ -40,6 +40,10 @@ const win = () => window as ConsentWindow;
 /** Fired on window after every answer, with the new categories as its detail. */
 export const CONSENT_CHANGE_EVENT = "liq:consent-change";
 
+/** Whether analytics may run now. Reads the cookie, so an answer given in another tab counts too. */
+export const analyticsAllowed = (): boolean =>
+  !onCompanySite(location.hostname) || readConsent(document.cookie).categories.analytics;
+
 /**
  * Runs `start`, which measures or stores something: at once on loveiq.org, where that doesn't wait
  * for the banner (owner decision, app/layout.tsx). On the company's site only once the visitor
@@ -49,8 +53,7 @@ export const CONSENT_CHANGE_EVENT = "liq:consent-change";
 export function whenAnalyticsAllowed(start: () => void): () => void {
   const stop = () => window.removeEventListener(CONSENT_CHANGE_EVENT, check);
   function check() {
-    if (onCompanySite(location.hostname) && !readConsent(document.cookie).categories.analytics)
-      return;
+    if (!analyticsAllowed()) return;
     stop();
     start();
   }
@@ -121,6 +124,16 @@ export function startCompanyTrackers(): void {
     page_path: location.pathname,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
+  });
+  // A yes taken back in another tab ends what this one sends, without a reload: a survey may be open
+  // here. Google asks this switch before every hit, PostHog in before_send (instrumentation-client.ts).
+  // Clarity has no such question, so it stops when this tab is next seen.
+  Object.defineProperty(page, `ga-disable-${GOOGLE_TAG_IDS[0]}`, {
+    configurable: true,
+    get: () => !analyticsAllowed(),
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!analyticsAllowed()) stopClarity();
   });
   addScript(`https://www.googletagmanager.com/gtag/js?id=${GOOGLE_TAG_IDS[0]}`);
   // Already there: stopClarity's stand-in, the visitor's yes came after the first question.

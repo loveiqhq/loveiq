@@ -230,6 +230,22 @@ describe("POST /api/stripe/guide", () => {
     expect(params.metadata.origin).toBe("https://www.loveiq.org");
   });
 
+  it.each([
+    ["appliedpsychometrics.org", false, "0"],
+    ["appliedpsychometrics.org", true, "1"],
+    ["www.loveiq.org", false, "1"],
+  ])("a sale begun on %s with analytics %s is measured: %s", async (host, gaConsent, measured) => {
+    await POST(
+      new Request("https://0.0.0.0:3000/api/stripe/guide", {
+        method: "POST",
+        headers: { "content-type": "application/json", host },
+        body: JSON.stringify({ ...VALID, gaConsent }),
+      })
+    );
+    const [params] = sessionsCreate.mock.calls[0] as [{ metadata: Record<string, string> }];
+    expect(params.metadata.measured).toBe(measured);
+  });
+
   it("sends a browser that already owns the guide straight to it, charging nothing", async () => {
     vi.mocked(findPurchaseByToken).mockResolvedValue(row({ status: "paid" }));
     const response = await post(VALID, `__liq_gd=${TOKEN}`);

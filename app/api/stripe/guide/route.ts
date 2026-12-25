@@ -123,7 +123,8 @@ export async function POST(request: Request) {
   // Where Stripe brings the buyer back, and the email's link. The Libido Blueprint's report sells the
   // guide from the company's site too, but the guide and its pages are only on LoveIQ.
   const { host, origin: visited } = publicUrl(request);
-  const origin = onCompanySite(host) ? siteUrl : visited;
+  const company = onCompanySite(host);
+  const origin = company ? siteUrl : visited;
 
   try {
     let reuse: GuidePurchase | null = null;
@@ -203,6 +204,8 @@ export async function POST(request: Request) {
       gaClientId: parsed.data.gaClientId ?? null,
       gaSessionId: parsed.data.gaSessionId ?? null,
       gaConsent: parsed.data.gaConsent === true,
+      // The company's site promises that no analytics tool hears of a visitor who hasn't said yes.
+      measured: !company || parsed.data.gaConsent === true,
       posthogDistinctId: parsed.data.posthogDistinctId ?? null,
       utmTracker: purchase.utm_tracker ?? utmTracker,
       requestIp: ip,

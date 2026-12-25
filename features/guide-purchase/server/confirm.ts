@@ -308,33 +308,36 @@ export async function runGuideFirstPaymentEffects({
     ...promoParams,
   };
 
-  await step("ga4", () =>
-    sendGa4PurchaseEvent({
-      clientId: metadata.gaClientId || null,
-      sessionId: metadata.gaSessionId || null,
-      consentGranted: metadata.gaAnalyticsConsent === "1",
-      transactionId: session.id,
-      value: amountCents / 100,
-      currency,
-      itemName: GUIDE_PRODUCT_NAME,
-      isTest,
-      params,
-    })
-  );
+  // Every sale, except one begun on the company's site without a yes to analytics (the route).
+  if (metadata.measured !== "0") {
+    await step("ga4", () =>
+      sendGa4PurchaseEvent({
+        clientId: metadata.gaClientId || null,
+        sessionId: metadata.gaSessionId || null,
+        consentGranted: metadata.gaAnalyticsConsent === "1",
+        transactionId: session.id,
+        value: amountCents / 100,
+        currency,
+        itemName: GUIDE_PRODUCT_NAME,
+        isTest,
+        params,
+      })
+    );
 
-  await step("posthog", () =>
-    sendPosthogPurchaseEvent({
-      email,
-      anonDistinctId: metadata.posthogDistinctId || null,
-      transactionId: session.id,
-      value: amountCents / 100,
-      currency,
-      plan: GUIDE_JOURNEY,
-      itemName: GUIDE_PRODUCT_NAME,
-      isTest,
-      params: { ...params, purchase_id: purchase.id },
-    })
-  );
+    await step("posthog", () =>
+      sendPosthogPurchaseEvent({
+        email,
+        anonDistinctId: metadata.posthogDistinctId || null,
+        transactionId: session.id,
+        value: amountCents / 100,
+        currency,
+        plan: GUIDE_JOURNEY,
+        itemName: GUIDE_PRODUCT_NAME,
+        isTest,
+        params: { ...params, purchase_id: purchase.id },
+      })
+    );
+  }
 
   const riskLevel = charge?.outcome?.risk_level ?? null;
   if (riskLevel === "elevated" || riskLevel === "highest") {
