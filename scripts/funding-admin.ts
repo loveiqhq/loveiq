@@ -14,6 +14,8 @@
  *   npx tsx scripts/funding-admin.ts check-sources           re-read every source now; refresh "Check by hand"
  *   npx tsx scripts/funding-admin.ts review [--all]          re-judge rows against the company facts (no web);
  *                                                            --all: every row, else tonight's slice
+ *   npx tsx scripts/funding-admin.ts draft-preview           print the first drafts the next night would write;
+ *                                                            nothing is saved
  *   npx tsx scripts/funding-admin.ts link-report             Ajna's pages no row matches yet, with the closest rows
  *   npx tsx scripts/funding-admin.ts link <row-id> <page-id> tie a row to one of Ajna's Notion pages
  *   npx tsx scripts/funding-admin.ts sync                    run the hourly sync now (the first big Notion publish)
@@ -27,6 +29,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { dailyEmail, wantsReminders } from "@features/funding/logic/alerts";
+import { draftText } from "@features/funding/logic/draft";
 import { composeDaily, composeLastCall } from "@features/funding/logic/emails";
 import { matchExisting, mergeFinding } from "@features/funding/logic/merge";
 import { queryNotionDatabase } from "@features/brain/server/act/notion";
@@ -68,7 +71,7 @@ import {
   patchSource,
 } from "@features/funding/server/store";
 import { runSync } from "@features/funding/server/sync";
-import { runReview } from "@features/funding/server/scout";
+import { DRAFT_IO, runDrafts, runReview } from "@features/funding/server/scout";
 import { REVIEW_PER_NIGHT, rowsToReview } from "@features/funding/logic/review";
 import { isRuledOut } from "@features/funding/logic/types";
 
@@ -280,6 +283,17 @@ async function main(): Promise<number> {
       console.log(JSON.stringify(c));
       for (const r of out) console.log(`ruled out: ${r.name} | ${r.eligibility_reason ?? ""}`);
       return c.failed && !c.reviewed ? 1 : 0;
+    }
+    case "draft-preview": {
+      // A dry run of the night's grant drafts: the same reading and the same model, printed and not
+      // saved. Works before the draft columns exist. Needs BRAIN_LLM_CLI and LOVEIQ_MCP_TOKEN.
+      const rows = (await loadRows()).map((r) => ({ ...r, draft: r.draft ?? null }));
+      const c = await runDrafts(now, rows, {
+        ...DRAFT_IO,
+        save: async (id, blocks) => console.log(`===== ${id}\n\n${draftText(blocks)}\n`),
+      });
+      console.log(`${JSON.stringify(c)} (a dry run: nothing was saved)`);
+      return c.failed.length ? 1 : 0;
     }
     case "link-report": {
       // Ajna's pages the radar cannot tie to a row by name or page, with the closest rows.
