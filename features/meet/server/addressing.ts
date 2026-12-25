@@ -11,6 +11,18 @@
 import { languageWord, type Lang } from "./language";
 
 export type Mode = "quiet" | "answer" | "suggest" | "correct";
+/** Whom he plays in the practice room. */
+export type PracticeAs = "journalist" | "investor" | "reader";
+/** "Be a journalist", "practise with me as an investor", "grill me like an unhappy reader" (24 Dec). */
+const PRACTICE =
+  /^(?:(?:let s |i want to |i d like to )?(practi[cs]e|rehearse|interview me|grill me|question me)(?: with me)?(?: as| like| with| for)?|be|play|act as|pretend to be)(?: (?:an?|the|my)(?: (?:tough|angry|unhappy|critical|disappointed|sceptical|skeptical))? (journalist|reporter|investor|reader|customer))?(?: and (?:interview|grill|question) me)?$/;
+const PLAYS: Record<string, PracticeAs> = {
+  journalist: "journalist",
+  reporter: "journalist",
+  investor: "investor",
+  reader: "reader",
+  customer: "reader",
+};
 export type Command =
   | { kind: "pause" }
   | { kind: "resume" }
@@ -21,10 +33,14 @@ export type Command =
   | { kind: "recap" }
   | { kind: "language"; lang: Lang }
   | { kind: "no-notes" }
+  | { kind: "strike" }
   | { kind: "park"; topic?: string }
   | { kind: "standup" }
   | { kind: "next" }
   | { kind: "standup-end" }
+  | { kind: "tour" }
+  | { kind: "practice"; as?: PracticeAs }
+  | { kind: "tour-end" }
   | { kind: "translate" }
   | { kind: "translate-off" }
   | { kind: "review" }
@@ -71,7 +87,7 @@ const TRAILERS = new Set([
   "hvala",
   "sada",
 ]);
-const MAX_COMMAND_WORDS = 6;
+const MAX_COMMAND_WORDS = 7;
 
 const norm = (w: string) =>
   w
@@ -104,8 +120,9 @@ export function isName(word: string, names: readonly string[]): boolean {
   return names.some((n) => w === n || (w.length >= 5 && w[0] === n[0] && editDistance(w, n) <= 1));
 }
 
-/** The bot's name as Meet's English, German and Serbian captions write it ("Chavez", "Džervis", "Đarvić"). */
-export const BOT_NAMES = ["jarvis", "chavez", "dzarvis", "đarvis"];
+/** The bot's name as Meet's English, German and Serbian captions write it ("Chavez", "Džervis", "Đarvić",
+ *  "George" on 25 Dec). */
+export const BOT_NAMES = ["jarvis", "chavez", "george", "dzarvis", "đarvis"];
 
 /** The start of a name, as Meet shows it before the rest arrives ("Jar.", 20 Dec full suite). */
 function cutName(word: string, names: readonly string[]): boolean {
@@ -150,6 +167,10 @@ const COMMANDS: [RegExp, Command][] = [
     { kind: "no-notes" },
   ],
   [
+    /^(strike( (it|that|this|the last minute)( from the (notes|record))?)?|(scratch|delete|erase) (that|this|the last minute)|that (was|s) off the record|streich(e)? das|losch(e)? das|(iz|o)?brisi to)$/,
+    { kind: "strike" },
+  ],
+  [
     /^(park (it|that|this)( for later)?|let s park (it|that|this)|put (it|that|this) in the parking lot|park das|parken|parkiraj( to| ovo)?|ostavi (to )?za kasnije)$/,
     { kind: "park" },
   ],
@@ -158,13 +179,23 @@ const COMMANDS: [RegExp, Command][] = [
     { kind: "standup" },
   ],
   [
-    /^(next|next person|skip|skip me|you re next|naechste|nachste|sljedeci|dalje|preskoci)$/,
+    /^(?:ok(?:ay)? )?(next|next one|next question|next person|skip|skip (?:me|it|this|that)(?: one)?|you re next|naechste|nachste|sljedeci|dalje|preskoci)$/,
     { kind: "next" },
   ],
   [
     /^(end the stand ?up|stop the stand ?up|finish the stand ?up|that s the stand ?up|stand ?up beenden|zavrsi stand ?up|kraj stand ?upa)$/,
     { kind: "standup-end" },
   ],
+  // the practice room is a round too
+  [
+    /^(stop|end|finish|quit) (the |this |our |my )?(practi[cs]e|practi[cs]ing|rehearsal|interview)( room)?$/,
+    { kind: "standup-end" },
+  ],
+  [
+    /^((give|show) me (the |a )?tour|(start|do|run) (the|a|my) tour|(the |a )?tour|show me what you can do|show me around)$/,
+    { kind: "tour" },
+  ],
+  [/^(stop|end|finish|quit) (the |this |my )?tour$/, { kind: "tour-end" }],
   [
     /^(forecast|a forecast|the forecast|month forecast|how will (the|this) month end|where will (we|the month) end|projection|prognose|monatsprognose|prognoza)$/,
     { kind: "forecast" },
@@ -199,6 +230,8 @@ function commandOf(request: string): Command | undefined {
     )
     .replace(/\s+/g, " ")
     .trim();
+  const play = PRACTICE.exec(r);
+  if (play && (play[1] || play[2])) return { kind: "practice", as: PLAYS[play[2] ?? ""] };
   if (!r || r.split(" ").length > MAX_COMMAND_WORDS) return undefined;
   for (const [re, command] of COMMANDS) if (re.test(r)) return command;
   // "park the Black Friday banner": the topic it names, as said (20 Dec)
@@ -226,6 +259,32 @@ const JOHN_THIS = /^john this\b(?! is\b)/i;
 
 export function parseAddress(said: string, names: readonly string[]): Address {
   const text = said.replace(JOHN_THIS, names[0]!);
+  // "We pay the agency five thousand a month. Jarvis, strike that.": it counts wherever in the turn it comes
+  for (const s of text.split(/(?<=[.!?…])\s+/)) {
+    const name = [...s.matchAll(/[\p{L}\p{N}'’]+/gu)].findLast((m) => isName(m[0], names));
+    const sides = name ? [s.slice(0, name.index), s.slice(name.index + name[0].length)] : [];
+    const request = sides.find((x) => commandOf(x)?.kind === "strike");
+    if (request)
+      return {
+        addressed: true,
+        request: request.replace(/^[\s,:;-]+/, "").trim(),
+        command: { kind: "strike" },
+      };
+  }
+  const whole = addressIn(text, names);
+  // "I looked at the numbers. Jarvis, what did we sell?": a later sentence may be the one for him
+  for (let rest = text; !whole.addressed;) {
+    const cut = /[.!?…]\s+(?=\S)/.exec(rest);
+    if (!cut) break;
+    rest = rest.slice(cut.index + cut[0].length);
+    const later = addressIn(rest, names, true);
+    if (later.addressed) return later;
+  }
+  return whole;
+}
+
+/** `later`: his name must be called there, not only talked about ("Jarvis will send the notes"). */
+function addressIn(text: string, names: readonly string[], later = false): Address {
   const tokens = [...text.matchAll(/[\p{L}\p{N}'’]+/gu)].map((m) => ({
     w: m[0],
     start: m.index!,
@@ -244,6 +303,8 @@ export function parseAddress(said: string, names: readonly string[]): Address {
   const before = text.slice(0, tok.start);
   const after = text.slice(tok.end);
   let request: string;
+  if (later && !/^\s*[,.!?…]|\?\s*$|^\s+(show|tell|give)\b/i.test(after))
+    return { addressed: false };
   if (tokens.slice(0, i).every((t) => GREETINGS.has(norm(t.w)))) {
     request = after.replace(/^[\s,.:;!?-]+/, "");
   } else if (tokens.slice(i + 1).every((t) => TRAILERS.has(norm(t.w)))) {

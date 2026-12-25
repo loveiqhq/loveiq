@@ -10046,3 +10046,66 @@ describe("long input is refused or read in bounded time", () => {
     expect(toolCalls()).toHaveLength(0);
   });
 });
+
+/** AP's "Leave now" (Eman, 24 Dec 2026): a running call asks if AP's switch was used since it began. */
+describe("the Meet bot's look at AP's switch", () => {
+  const used = "2026-12-24T09:20:00.000Z";
+  const sold = "2026-12-24T09:40:00.000Z";
+  const table = async (path: string) => {
+    const since = /=gt\.(\d{4}[^&]+)/.exec(path)?.[1];
+    const at = path.includes("/payment?") ? sold : used;
+    const hit = since && Date.parse(at) > Date.parse(decodeURIComponent(since));
+    return { ok: true, status: 200, json: async () => (hit ? [{ key: "meet_bot" }] : []) };
+  };
+  const ask = async (args: Record<string, unknown>) => {
+    const params = { name: "meet_bot_switch", arguments: args };
+    const res = await POST(rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params }));
+    await flushAfterResponse();
+    return (await res.json()).result.content[0].text as string;
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRateLimit.mockResolvedValue({ allowed: true });
+    mockSupabaseFetch.mockImplementation(table);
+    vi.stubEnv("LOVEIQ_MCP_TOKEN", TOKEN);
+    vi.stubEnv("SYSTEM_FLAG_meet_bot", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("tells a call to leave once the switch was used since it began", async () => {
+    expect(await ask({ since: "2026-12-24T09:00:00Z" })).toMatch(/^LEAVE/);
+    expect(await ask({ since: "2026-12-24T09:30:00Z" })).toMatch(/^ON/);
+    expect(await ask({})).toBe("ON");
+  });
+
+  it("counts the paid sales since the call began, for its smile", async () => {
+    expect(await ask({ since: "2026-12-24T09:30:00Z" })).toBe("ON. Paid sales since then: 1.");
+    expect(await ask({ since: "2026-12-24T09:50:00Z" })).toBe("ON. Paid sales since then: 0.");
+    const asked = mockSupabaseFetch.mock.calls
+      .map((c) => String(c[0]))
+      .find((p) => p.includes("/payment?"));
+    // money a customer paid: no test, no gift, nothing pending or refunded
+    expect(asked).toMatch(/is_test=is\.false&amount=gt\.0&status=eq\.succeeded/);
+  });
+
+  it("says OFF while the switch is off, before a call and during one", async () => {
+    vi.stubEnv("SYSTEM_FLAG_meet_bot", "false");
+    expect(await ask({})).toMatch(/^OFF/);
+    expect(await ask({ since: "2026-12-24T09:30:00Z" })).toMatch(/^OFF/);
+  });
+
+  it("never ends a call over a switch it can't read, or a time that isn't one", async () => {
+    expect(await ask({ since: "yesterday" })).toBe("ON");
+    mockSupabaseFetch.mockResolvedValue({ ok: false, status: 503, json: async () => ({}) });
+    expect(await ask({ since: "2026-12-24T09:00:00Z" })).toMatch(/^ON/);
+    mockSupabaseFetch.mockRejectedValue(new Error("unreachable"));
+    expect(await ask({ since: "2026-12-24T09:00:00Z" })).toMatch(/^ON/);
+  });
+
+  it("keeps the look a call takes every few seconds out of the usage log, and only that", async () => {
+    await ask({ since: "2026-12-24T09:30:00Z" });
+    expect(writes()).toEqual([]);
+    await ask({});
+    expect(writes()).toHaveLength(1);
+  });
+});

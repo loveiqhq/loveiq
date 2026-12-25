@@ -5,7 +5,7 @@
  *   → { flags: [{ key, enabled, description, updated_at, updated_by }] }
  *
  * PATCH /api/admin/system-flags
- *   Body: { key: string, enabled: boolean }
+ *   Body: { key: string, enabled: boolean } ({ key: "meet_bot" } alone: leave its calls)
  *   → { ok: true, flag: {...} }
  *
  * Admin role required. CSRF + rate-limited. Every flip is recorded via
@@ -24,10 +24,13 @@ import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { notifySlack, escapeSlack, maskEmail } from "@shared/observability/slack";
 import logger from "@shared/observability/logger";
 
-const patchSchema = z.object({
-  key: z.string().min(1).max(64),
-  enabled: z.boolean(),
-});
+const patchSchema = z
+  .object({
+    key: z.string().min(1).max(64),
+    // left out for the Meet bot only: the switch stays, and it leaves the calls it is in
+    enabled: z.boolean().optional(),
+  })
+  .refine((b) => b.enabled !== undefined || b.key === "meet_bot");
 
 // Toggleable from the admin panel. GET lists every row in the table, so a flag
 // missing from this set shows up in the UI and then refuses to move. That is how
@@ -192,7 +195,7 @@ export async function PATCH(request: Request) {
 
     await logAdminAction({
       admin_email: admin.email,
-      action: "toggle_system_flag",
+      action: parsed.data.enabled === undefined ? "meet_bot_leave" : "toggle_system_flag",
       resource_type: "system_flag",
       resource_id: parsed.data.key,
       metadata: { prior: priorEnabled, next: parsed.data.enabled },
@@ -202,7 +205,7 @@ export async function PATCH(request: Request) {
     await notifySlack({
       channel: "ops",
       kind: "system_flag_toggle",
-      text: `:control_knobs: *${escapeSlack(parsed.data.key)}* set to *${parsed.data.enabled ? "ENABLED" : "DISABLED"}* by ${escapeSlack(maskEmail(admin.email))}`,
+      text: `:control_knobs: *${escapeSlack(parsed.data.key)}* ${parsed.data.enabled === undefined ? "asked to leave its calls" : `set to *${parsed.data.enabled ? "ENABLED" : "DISABLED"}*`} by ${escapeSlack(maskEmail(admin.email))}`,
       username: "ops_alerts",
     });
 

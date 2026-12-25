@@ -15,7 +15,7 @@
  * the chat, and talking over Jarvis, which must stop. Each step is checked from the
  * test speaker's side: what it heard in the captions and what it saw on Jarvis's shared screen.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
@@ -32,8 +32,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { claimCall, releaseCall } from "@features/meet/server/busy";
+import { afterTest, copyVersion, versionOf } from "@features/meet/server/versions";
 
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
+const HISTORY = join(LOG_DIR, "selftest-history.jsonl");
+/** The code this run tests, and the one that last passed the full test (24 Dec). */
+const VER = versionOf(process.cwd());
+const LAST_GOOD = join(LOG_DIR, "last-good");
 const QUESTION = "Jarvis, how many reports did we sell last month?";
 /** The daily run: its hello by name, a reply to it without the name, a question, a follow-up without the name. */
 const QUICK = [
@@ -157,6 +162,11 @@ const PROBE_MINUTES = process.argv.includes("--minutes")
   ? Number(process.argv[process.argv.indexOf("--minutes") + 1]) || undefined
   : undefined;
 
+/** `--bot "--tour|Ana Test"`: more options for the bot in a probe (24 Dec). */
+const BOT_OPTIONS = process.argv.includes("--bot")
+  ? (process.argv[process.argv.indexOf("--bot") + 1] ?? "").split("|")
+  : [];
+
 const log = (m: string) => {
   mkdirSync(LOG_DIR, { recursive: true });
   appendFileSync(join(LOG_DIR, "selftest.log"), new Date().toISOString() + " " + m + "\n");
@@ -266,6 +276,7 @@ async function main() {
       ...(FULL ? ["--topic", "LoveIQ Sync"] : []),
       // a meeting that "ends" 9 minutes in, so the 5-minute check against the agenda runs (20 Dec)
       ...(FULL ? ["--ends-at", new Date(Date.now() + 9 * 60_000).toISOString()] : []),
+      ...BOT_OPTIONS,
     ],
     "bot"
   );
@@ -460,23 +471,43 @@ async function main() {
     releaseCall("selftest");
     process.exit(0);
   }
-  log(result);
-  // the runner shows the last results in AP, and a failed daily test as "stuck" (19 Dec)
-  appendFileSync(
-    join(LOG_DIR, "selftest-history.jsonl"),
+  const run = () =>
     JSON.stringify({
       at: new Date().toISOString(),
       suite: FULL ? "full" : "daily",
+      ver: VER || undefined,
       pass: result.startsWith("pass"),
       result,
-    }) + "\n"
-  );
+    });
+  // only tested versions (24 Dec); a run the code changed under says nothing about either version
+  const past = existsSync(HISTORY) ? readFileSync(HISTORY, "utf8").split("\n") : [];
+  const next =
+    FULL && VER && versionOf(process.cwd()) === VER
+      ? afterTest([...past, run()], VER, versionOf(LAST_GOOD))
+      : "";
+  if (next === "keep") copyVersion(process.cwd(), LAST_GOOD);
+  // never under a running call: the next night decides again
+  if (next === "back" && claimCall("selftest")) {
+    copyVersion(LAST_GOOD, process.cwd());
+    result = result.replace("full suite", "full suite, back to " + versionOf(LAST_GOOD));
+    // the runner has the newer rules in memory and gives calls options the older script doesn't know
+    spawnSync("launchctl", ["kickstart", "-k", `gui/${process.getuid!()}/org.loveiq.jarvis-meet`]);
+    releaseCall("selftest");
+  }
+  log(result);
+  // the runner shows the last results in AP, and a failed daily test as "stuck" (19 Dec)
+  appendFileSync(HISTORY, run() + "\n");
   if (result.startsWith("pass")) backupProfile();
   if (!result.startsWith("pass")) {
     log("bot said: " + bot.out.slice(-12).join(" | ").slice(-1500));
     if (tester) log("test speaker said: " + tester.out.slice(-12).join(" | ").slice(-1500));
   }
   await ping(result.startsWith("pass"), result);
+  if (next === "again") {
+    log(VER + " is new and failed: once more before it counts");
+    const args = [...process.execArgv, ...process.argv.slice(1)];
+    spawnSync(process.argv[0]!, args, { stdio: "inherit" });
+  }
   process.exit(result.startsWith("pass") ? 0 : 1);
 }
 

@@ -25,9 +25,10 @@ vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+import { notifySlack } from "@shared/observability/slack";
 import { PATCH } from "@/app/api/admin/system-flags/route";
 
-const toggle = (key: string, enabled: boolean) =>
+const toggle = (key: string, enabled?: boolean) =>
   PATCH(
     new Request("http://localhost/api/admin/system-flags", {
       method: "PATCH",
@@ -106,5 +107,23 @@ describe("the premium survey upsell's switch", () => {
     expect(await on.json()).toMatchObject({ ok: true, flag: { key: "survey_sheet_upsell" } });
     const off = await toggle("survey_sheet_upsell", false);
     expect(off.status).toBe(200);
+  });
+});
+
+/** AP's "Leave now" (Eman, 24 Dec 2026): the switch stays as it is, only its time moves. */
+describe("asking the Meet bot to leave", () => {
+  it("moves the switch's time and not its value, and tells ops what was asked", async () => {
+    const res = await toggle("meet_bot");
+    expect(res.status).toBe(200);
+    const patch = mockSupabaseFetch.mock.calls.find(([, init]) => init?.method === "PATCH");
+    const row = JSON.parse(String(patch?.[1]?.body));
+    expect(row).toMatchObject({ updated_by: "admin@loveiq.org" });
+    expect(row).toHaveProperty("updated_at");
+    expect(row).not.toHaveProperty("enabled");
+    expect(vi.mocked(notifySlack).mock.calls[0]?.[0].text).toMatch(/asked to leave/);
+  });
+
+  it("still needs a value for every other switch", async () => {
+    expect((await toggle("survey_2")).status).toBe(400);
   });
 });

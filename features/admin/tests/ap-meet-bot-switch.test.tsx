@@ -77,3 +77,41 @@ describe("AP Meet bot page: the off switch", () => {
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ key: "meet_bot", enabled: false });
   });
 });
+
+/** Eman, 24 Dec 2026: he is out and at his phone, and Jarvis has to leave a call he isn't in. */
+describe("AP Meet bot page: leave now", () => {
+  const at = "2026-12-24T09:01:00Z";
+  const page = (state: string, stale = false) => {
+    const live = { state, meeting: "LoveIQ Sync", detail: null, since: at, updated_at: at, stale };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+      String(url).startsWith("/api/admin/ap/meet-bot")
+        ? json({ days: 30, switchOn: true, kpis: meetBotKpis([]), calls: [], live })
+        : json({ ok: true }, init?.method === "PATCH" ? 200 : 405)
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ApMeetBot />);
+    return fetchMock;
+  };
+
+  it("asks him to leave without touching the switch", async () => {
+    const fetchMock = page("in_call");
+    fireEvent.click(await screen.findByRole("button", { name: "Leave now" }));
+    expect(await screen.findByRole("button", { name: "Leaving…" })).toBeTruthy();
+    const call = fetchMock.mock.calls.find(([u]) => u === "/api/admin/system-flags");
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ key: "meet_bot" });
+    expect(screen.getByRole("button", { name: "On" })).toBeTruthy();
+  });
+
+  it("offers it only while he is in a call or joining one", async () => {
+    for (const [state, stale, offered] of [
+      ["joining", false, true],
+      ["idle", false, false],
+      ["in_call", true, false],
+    ] as const) {
+      page(state, stale);
+      await screen.findByText("Joins calls");
+      expect(!!screen.queryByRole("button", { name: "Leave now" }), state).toBe(offered);
+      cleanup();
+    }
+  });
+});

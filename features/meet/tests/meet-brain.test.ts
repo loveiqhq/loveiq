@@ -117,6 +117,14 @@ describe("meet brain: search results the bot can read in a second", () => {
     expect(await found("doc/features/newsletter/AGENT_README.md")).toEqual([1]);
   });
 
+  it("doesn't open an ignored record by its id either", async () => {
+    const fetchImpl = vi.fn(async () => new Response("{}", { status: 200 }));
+    const ignore = ["decision/decision:2026-10-27-318e520866"];
+    const brain = createBrainClient({ url: "u", token: "t", fetchImpl, ignore });
+    expect(await brain.call("fetch_document", { id: ignore[0] + "#2" })).toBe("");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("says plainly when the brain refuses or fails", async () => {
     const denied = createBrainClient({
       url: "u",

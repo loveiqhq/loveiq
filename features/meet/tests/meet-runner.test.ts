@@ -35,8 +35,8 @@ describe("meet runner: which calendar meetings to join", () => {
     const [j] = toJoin([meeting()], at("2026-12-15T08:59:30Z"), new Set(), CFG);
     expect(j!.args).toEqual([
       "https://meet.google.com/abc-defg-hij",
-      "--topic",
-      "Pricing sync",
+      // one word with its value: a title that starts with a dash is no option of its own (24 Dec)
+      "--topic=Pricing sync",
       "--ends-at",
       "2026-12-15T09:30:00.000Z",
     ]);
@@ -57,6 +57,16 @@ describe("meet runner: which calendar meetings to join", () => {
     ).toHaveLength(1);
   });
 
+  it("joins for anyone at a company domain when that domain is on the list (24 Dec)", () => {
+    const now = at("2026-12-15T09:00:00Z");
+    const cfg = { ...CFG, organizers: ["@loveiq.org"] };
+    const from = (organizer?: string) => toJoin([meeting({ organizer })], now, new Set(), cfg);
+    expect(from("colleague@loveiq.org")).toHaveLength(1);
+    expect(from("someone@notloveiq.org")).toEqual([]);
+    expect(from("someone@loveiq.org.example.com")).toEqual([]);
+    expect(from(undefined)).toEqual([]);
+  });
+
   it("follows the invite: 'jarvis: off' keeps it out, 'jarvis: quiet' sets the mode", () => {
     const now = at("2026-12-15T09:00:00Z");
     expect(toJoin([meeting({ description: "Agenda\njarvis: off" })], now, new Set(), CFG)).toEqual(
@@ -65,6 +75,39 @@ describe("meet runner: which calendar meetings to join", () => {
     expect(
       toJoin([meeting({ description: "Jarvis: quiet" })], now, new Set(), CFG)[0]!.args
     ).toContain("quiet");
+  });
+
+  it("takes along what someone who can't come wrote to Jarvis with their no (24 Dec)", () => {
+    const now = at("2026-12-15T09:00:00Z");
+    const ana = (o: Partial<Meeting["attendees"][number]>) => ({
+      email: "ana.test@loveiq.org",
+      status: "DECLINED",
+      note: "Jarvis: I'm for option B.\nPlease move the launch to Friday.",
+      ...o,
+    });
+    const away = (...people: Meeting["attendees"]) =>
+      toJoin(
+        [meeting({ attendees: [...meeting().attendees, ...people] })],
+        now,
+        new Set(),
+        CFG
+      )[0]!.args.filter((a) => a.startsWith("--away"));
+    expect(away(ana({}))).toEqual([
+      "--away=ana.test@loveiq.org I'm for option B. Please move the launch to Friday.",
+    ]);
+    // a note to the others is not for Jarvis, and someone who comes speaks for themselves
+    expect(away(ana({ note: "At the dentist, sorry" }))).toEqual([]);
+    expect(away(ana({ note: undefined }))).toEqual([]);
+    expect(away(ana({ status: "ACCEPTED" }))).toEqual([]);
+    // never into a call set up from outside (a shared calendar may be anyone's), or with a guest on it
+    for (const organizer of ["x@example.com", "x@group.calendar.google.com", null])
+      expect(
+        toJoin([meeting({ organizer, attendees: [ana({})] })], now, new Set(), {
+          ...CFG,
+          organizers: [],
+        })[0]!.args.slice(3)
+      ).toEqual(["2026-12-15T09:30:00.000Z", "--outsiders"]);
+    expect(away(ana({}), { email: "guest@example.com", status: "ACCEPTED" })).toEqual([]);
   });
 
   it("marks a call with anyone outside the company, but not room calendars", () => {

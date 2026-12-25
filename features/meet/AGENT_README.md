@@ -17,11 +17,32 @@ npx tsx scripts/jarvis-meet.ts https://meet.google.com/abc-defg-hij --mode answe
   `--no-voice`, `--headless`, `--model` (default `haiku`).
 - Test speaker: `--name "Test Speaker" --say "Jarvis, how many reports did we sell?|Thanks"`
   joins as a second bot and says the lines, to test without people.
-- In the call: "Jarvis, stop", "Jarvis, resume", "Jarvis, leave".
+- In the call: "Jarvis, stop", "Jarvis, resume", "Jarvis, leave". "Jarvis, strike that" takes the last
+  minute out of the notes, the follow-ups and the call's log on the Studio; Meet's chat, what was
+  already saved and the brain's usage log (a question he searched for) keep it.
+- With someone from outside on the call (24 Dec): their questions go to a session that never gets a
+  company record, so they hear general knowledge only, a repeat or recap starts at their arrival, and
+  nothing is looked up. From then on the call's log keeps what happened and when, not what was said;
+  no notes, no follow-up drafts.
+- One rule holds both, `stale()` in `server/agent.ts`: work begun in a struck minute, or for the team
+  before a guest came, ends at its next step, and nothing more of it is said, posted, logged or kept.
+  Start new work through `later`, `background` or `run`, so the rule covers it.
+- A screen he shares comes down at once when a guest joins or its minute is struck, even behind an answer
+  still in the works, and he presses stop every five seconds until Meet has taken it down (25 Dec).
+- Meet asks whoever has been alone in a call for an hour whether they're still there and ends the call
+  two minutes later: he presses "stay" (`stay()`, logged as `still_there`). He leaves on his own ten
+  minutes after everyone has gone, or two after the planned end (`emptyCall`). A screen he shares is a tile
+  in the call too, not a person. A call nobody came to isn't counted in AP.
+- Dropped out, he joins again from the start, up to three times (`rejoin`; Meet's own Rejoin button only
+  leads to its join page), with his captions, chat and tile as they were. Captions that go off come back on
+  within seconds (`captions_were_off`): he hears through them.
+- When our records or the dashboard can't be reached he says so, never that there is nothing on it, and
+  puts nothing to the Night Shift (`brain_error` in the log).
 
 Secrets stay out of the repo, in 0600 files under `~/.config/jarvis-meet/`:
 `claude-token` (from `claude setup-token` with the browser on teamwork@) and `brain-token`
-(the brain's shared `LOVEIQ_MCP_TOKEN`). Test calls (`new`), `--check` and the bench mark their
+(the brain's shared `LOVEIQ_MCP_TOKEN`). `staging-session`, the sha256 of staging's password, opens
+staging's previews for "show me"; without it those pages don't open. Test calls (`new`), `--check` and the bench mark their
 brain calls `battery`, so their questions stay out of the brain's usage report. The ElevenLabs
 key comes from `ELEVENLABS_API_KEY` or the macOS keychain item `elevenlabs-mcp`. Each call writes
 a JSON-lines log to `~/.local/share/jarvis-meet/`.
@@ -36,12 +57,14 @@ a JSON-lines log to `~/.local/share/jarvis-meet/`.
   fixes a sentence's last words only when its speaker talks again, often 20 s later: a rewritten last
   word, or a lowercase ending of a sentence already said, is not new speech (19 Dec). A turn waits
   while the call's audio says someone is still talking (`__jm.voice()`, WebRTC levels, when Meet
-  sends them), and 1.6 s when it stops on a word nobody ends on ("the", "to", "How's").
+  sends them), and 1.6 s when it stops on a word nobody ends on ("the", "to", "How's"). A last word Meet
+  completes within half a second of the turn ("payw." to "paywall") starts the question over (25 Dec).
 - `server/eot.ts`: the end-of-turn model, anyreach-ai/semantic-turn-taking at `e3a3738` (Apache-2.0,
   int8 ONNX). Since 20 Dec it decides, in English calls only: words that stop for 0.1 s get a score; at
   0.9 or more the turn ends 0.2 s after the last word, at 0.15 or less it waits 1.6 s, and a word nobody
   ends on still wins (it scored Meet's mid-sentence "how many?" 0.99). Each turn's score goes to the
-  call's log as `eot`, for tuning the thresholds on our own calls. A question for our records gets its
+  call's log as `eot`, for tuning the thresholds on our own calls, without its words when they were struck,
+  rehearsed, off the record or said while he was paused. A question for our records gets its
   filler ("One sec.") at once instead of after 0.45 s. It runs only on the Studio, which needs
   `npm install onnxruntime-node @huggingface/transformers` in `~/jarvis-meet` and the model's files in
   `~/.cache/jarvis-meet/eot/anyreach`. About 2 s to load, 0.1 to 0.3 s a turn.
@@ -95,6 +118,49 @@ a JSON-lines log to `~/.local/share/jarvis-meet/`.
   adds the main reason the number moved when the records show one. The chart covers the period asked
   about, up to 180 days; "last week" is Monday to Sunday, as on the KPI board, and "the past week" the
   last seven days (`period.ts`).
+- A tour for one person (24 Dec): "Jarvis, give me the tour" (or `--tour "<full name>"` on a call started for
+  it, picked while it joins). The stronger model picks three questions for that person's own job and looks
+  up each answer; Jarvis reads one out, they ask it and get the real answer, and 8 s of quiet later comes
+  the next. "Next" and "stop the tour" need no name. It ends with "which one would you use this week?"
+  (what they say goes to the call's log as `tour_end`) and the lines in the chat. Nothing unasked meanwhile; never with guests.
+- Repeat topics (24 Dec): after every ten minutes of talk, six times a call at most, he compares what
+  the room is weighing with what the notes of earlier LoveIQ Syncs list under "Needs further discussion"
+  (60 days; never a one-to-one's, whose open points are not the room's business). Left open in two or
+  more, with no decision on record since, he says so once and asks to settle it (`open_before` in the log).
+- Next test (24 Dec): after "Jarvis, weekly review" he names one experiment to run next, from the drop-off
+  numbers and the experiments on record. He looks the idea up first and says nothing when it's live,
+  planned or decided against (`next_test` in the log).
+- A month on (24 Dec): three minutes into a planned call of three people or more, he looks at the decisions taken 30
+  days ago (on a Monday the days before the weekend too; only about the product, never people, pay or contracts), picks one whose effect the numbers show, and says the number
+  before and since: "Keep it, change it or undo it?" What the room answers is noted as a decision (`month_on`).
+- Only tested versions (24 Dec, `server/versions.ts`): code that passes the nightly full test is kept in
+  `~/.local/share/jarvis-meet/last-good/`. A newer version that fails is tested once more at once; if the same check
+  fails again, the kept code goes back, the runner restarts and AP's note says "back to <commit>". It goes by the
+  VERSION file, so write that with every copy to the Studio.
+- Asks who knows (24 Dec): when neither the first answer nor the deeper look finds it, he asks the colleague the
+  people list points to, in the next pause when they're here, else in the next call with them (`questions.jsonl` in the
+  log folder; only a LoveIQ Sync's wait, as the whole team heard them). What they say goes into the chat ("Noted: …") and under "Answers
+  our records didn't have" in the notes, so the brain has it an hour later. Never about pay, contracts or health
+  (`PERSONAL` in `server/prompts.ts`, in the calls' three languages), and never with a guest.
+- Back then (24 Dec): "what did we believe about pricing on 1 October, and what changed our mind?" goes to the
+  stronger model, which searches by date: up to that day for the belief, from it on for what changed it.
+- Show me (24 Dec): "Jarvis, show me the paywall on a phone" puts the page itself on his screen, as a
+  visitor meets it right now: three phone screens side by side, or one from a computer
+  (`server/site-page.ts`). What only exists inside a reader's report comes from staging's previews. The
+  look writes nothing: a signed-out browser, marked as one of our probes, that fetches only the files the
+  page is drawn from. Never with guests.
+- Sent in someone's place (24 Dec): whoever can't come answers the calendar invite with "No" and a note that starts
+  "Jarvis:" ("Jarvis: I'm for option B"). The runner hands it over (`--away`), and he says it once, in their words,
+  in the first pause after a minute and a half, unless they came after all or a guest is there. Asked "what would
+  Mark say?", for anyone who isn't on the call, he answers as a guess from the records, with its date, and never
+  agrees or decides in their name. The notes end with a line for each person who sent him.
+- Practice room (24 Dec): "Jarvis, be a journalist" (or an investor, or an unhappy reader) asks whoever said it
+  five questions, one at a time like a standup, then says which three answers were weakest and why; a
+  better one for each goes to the chat. What they say to him meanwhile is an answer, unless it's a command;
+  "next" and "stop the practice" need no name. The rehearsal stays out of the notes, follow-ups and word
+  counts, like a pause. Never with guests.
+- Sale bell (24 Dec): `meet_bot_switch` also tells a call how many paid sales came in since it began. At
+  one more his tile smiles and shows a card, without a word; never with a guest there or in a pause.
 - Decisions tied to results (20 Dec): "did the price change work?", "since we switched…" go to the stronger
   model with the decision log, which finds when it was decided and compares the number it was meant to
   move before and after, saying it is a comparison, not proof.
@@ -107,8 +173,8 @@ a JSON-lines log to `~/.local/share/jarvis-meet/`.
   "agreed" or "dogovoreno" asks the fast model, at most every 45 s; never with guests).
 - Its own notes (20 Dec, with write-back): after a team call Jarvis files topics, decisions, to-dos,
   open questions and numbers below "Jarvis call notes" in Notion (Core Links), where the brain indexes
-  them. Never for a test call, with a guest seen at any point (checked every 10 s, a failed check counts
-  as a guest), or after "Jarvis, off the record"; the intro chat says so. What was said while it was
+  them. Never for a test call, with a guest seen at any point (he looks every 5 s and as he leaves; a failed
+  check counts as a guest, and what came after his last look stays out), or after "Jarvis, off the record"; the intro chat says so. What was said while it was
   paused stays out, and so does anything personal or sensitive.
 - `scripts/jarvis-work.ts` (`--work`, on when `runner.json` has `"work": true`, never with guests): "Jarvis,
   fix the typo on the landing page" gets "Shall I open a pull request?", and after a yes Claude Code
@@ -131,8 +197,8 @@ and 1.40 s for a follow-up. Meet's captions trail the voice by more, not measure
 
 On the Mac Studio (same quality as a cloud server, no extra cost), as the background service
 `org.loveiq.jarvis-meet`. Every minute it reads the bot's calendar and joins the meetings the
-bot is invited to, from a minute before the start, but only meetings set up by the people in
-`~/.config/jarvis-meet/runner.json`. A line `jarvis: off` or `jarvis: quiet` in the invite
+bot is invited to, from a minute before the start, but only meetings set up by the people or
+domains (`@loveiq.org`) in `~/.config/jarvis-meet/runner.json`. A line `jarvis: off` or `jarvis: quiet` in the invite
 changes that. `npx tsx scripts/jarvis-meet.ts --check` tests the voice, the brain, Claude and
 the Google sign-in without a call. Off switch: create `~/.config/jarvis-meet/paused`.
 
@@ -142,7 +208,10 @@ AP-Analytics › Meet bot (`/admin/ap/meet-bot`) shows the calls it joined, how 
 answered, how fast it started answering, its remarks and how they were taken. At the end of each
 call the bot sends those counts through the brain's `record_meet_call` tool (table
 `meet_bot_call`, counts and timings only). The page's switch is the system flag `meet_bot`: the
-runner asks `meet_bot_switch` before each call and joins nothing while it is off.
+runner asks `meet_bot_switch` before each call and joins nothing while it is off. A call asks it
+too, every 10 seconds, with the time it began: once the switch is off, or "Leave now" was tapped
+(a PATCH without `enabled`, which moves only the flag's `updated_at`), he leaves every call he is in,
+files the notes and doesn't come back to that meeting.
 What it is doing right now goes to `report_meet_status` (table `meet_bot_status`, one row): the runner
 says idle or paused every 5 minutes, a call says joining, then in a call every 2 minutes, or stuck
 (not let in, no captions, three crashes), which alerts #prod-alerts once. AP's "Right now" tile
