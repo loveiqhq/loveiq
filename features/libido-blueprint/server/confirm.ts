@@ -432,10 +432,6 @@ export async function syncLibidoRefund(charge: Stripe.Charge): Promise<boolean> 
 }
 
 /**
- * A dispute on a Libido Blueprint payment: opened locks the report (unless another paid payment
- * still opens it), won opens it again, lost leaves it locked. False when it is not one of ours.
- */
-/**
  * Whether the disputed charge was refunded in full: then a won dispute gives nothing back to open the
  * report for, and it stays locked. A failed lookup throws, so Stripe sends the event again.
  */
@@ -447,6 +443,11 @@ async function refundedInFull(dispute: Stripe.Dispute): Promise<boolean> {
   return (await stripe.charges.retrieve(charge)).refunded;
 }
 
+/**
+ * A dispute on a Libido Blueprint payment: opened locks the report (unless another paid payment
+ * still opens it), lost leaves it locked. Won opens it again, and so does a bank's inquiry that ended
+ * without a chargeback (warning_closed): either way the money stayed. False when it is not one of ours.
+ */
 export async function syncLibidoDispute({
   dispute,
   outcome,
@@ -459,12 +460,12 @@ export async function syncLibidoDispute({
   const payment = paymentIntentId ? await findPaymentByIntent(paymentIntentId) : null;
   if (!payment || !paymentIntentId) return false;
 
-  const won = outcome === "closed" && dispute.status === "won";
+  const kept = outcome === "closed" && ["won", "warning_closed"].includes(dispute.status);
   let reopened = false;
   if (outcome === "opened") {
     await voidPaymentByIntent(paymentIntentId);
     await relockOrAlert(payment, "a dispute");
-  } else if (won && !(await refundedInFull(dispute))) {
+  } else if (kept && !(await refundedInFull(dispute))) {
     await restorePaymentByIntent(paymentIntentId);
     await unlockResponse(payment.response_id, new Date().toISOString());
     reopened = true;
@@ -476,7 +477,7 @@ export async function syncLibidoDispute({
     text:
       outcome === "opened"
         ? `:rotating_light: Dispute opened on Libido Blueprint payment ${shortId(payment.id)}; the report is locked unless another payment opens it. Reason: ${escapeSlack(dispute.reason ?? "unknown")}`
-        : `Dispute resolved (${won ? ":trophy: WON" : `:no_entry: ${escapeSlack(dispute.status)}`}) on Libido Blueprint payment ${shortId(payment.id)}: ${reopened ? "the report is open again." : won ? "it stays locked: the charge was refunded in full." : "it stays locked."}`,
+        : `Dispute resolved (${dispute.status === "won" ? ":trophy: WON" : `${reopened ? ":ok:" : ":no_entry:"} ${escapeSlack(dispute.status)}`}) on Libido Blueprint payment ${shortId(payment.id)}: ${reopened ? "the report is open again." : kept ? "it stays locked: the charge was refunded in full." : "it stays locked."}`,
     username: "ops_alerts",
   }).catch(() => undefined);
   return true;

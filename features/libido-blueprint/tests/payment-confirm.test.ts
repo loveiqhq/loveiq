@@ -415,6 +415,26 @@ describe("refunds and disputes", () => {
     expect(slackOf("libido_blueprint_relock_failed")?.channel).toBe("ops");
   });
 
+  it("a bank's inquiry that took no money back opens it again", async () => {
+    const closed = (charge?: object) =>
+      syncLibidoDispute({
+        dispute: {
+          status: "warning_closed",
+          reason: "general",
+          charge,
+        } as unknown as Stripe.Dispute,
+        outcome: "closed",
+        paymentIntentId: "pi_test_1",
+      });
+    // Ended by a full refund: nothing left to open it for.
+    await closed({ refunded: true });
+    expect(unlockResponse).not.toHaveBeenCalled();
+    await closed();
+    expect(restorePaymentByIntent).toHaveBeenCalledWith("pi_test_1");
+    expect(unlockResponse).toHaveBeenCalledWith(RESPONSE_ID, expect.any(String));
+    expect(slackOf("stripe_dispute_resolved")?.text).toContain("warning_closed");
+  });
+
   it("a dispute locks it; won opens it again; lost leaves it locked", async () => {
     const dispute = (status: string) => ({ status, reason: "fraudulent" }) as Stripe.Dispute;
     expect(

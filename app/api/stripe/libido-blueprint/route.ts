@@ -144,7 +144,28 @@ export async function POST(request: Request) {
     const since = new Date(Date.now() - RECENT_MS);
     for (const pending of await recentPendingPayments(report.id, since)) {
       const sessionId = pending.stripe_session_id!;
-      const settled = await confirmLibidoSession({ sessionId, source: "checkout", stripe });
+      let settled = await confirmLibidoSession({ sessionId, source: "checkout", stripe });
+      const canReuse =
+        !reuse && !!settled.session?.url && settled.session.amount_subtotal === priceCents;
+      if (settled.state === "open" && !canReuse) {
+        // At another price, or a second open one: closed, so it can't be paid as well.
+        const closed = await stripe.checkout.sessions.expire(sessionId).then(
+          () => true,
+          () => false
+        );
+        if (closed) {
+          await markPaymentClosed({
+            id: pending.id,
+            status: "expired",
+            stripeSessionId: sessionId,
+          });
+          continue;
+        }
+        // Stripe closes only an open one: most likely this was paid a moment ago, so look again. While
+        // it can still be paid no other opens beside it: the reader gets an error and presses again.
+        settled = await confirmLibidoSession({ sessionId, source: "checkout", stripe });
+        if (settled.state === "open") throw new Error("libido_stale_checkout_still_open");
+      }
       if (settled.state === "paid") return reply({ state: "paid" });
       if (settled.state === "processing") {
         return reply({
@@ -152,20 +173,7 @@ export async function POST(request: Request) {
           url: `${origin}${LIBIDO_CHECKOUT_PATH}?session_id=${encodeURIComponent(sessionId)}`,
         });
       }
-      if (settled.state !== "open") continue;
-      if (!reuse && settled.session?.url && settled.session.amount_subtotal === priceCents) {
-        reuse = settled.session.url;
-        continue;
-      }
-      // At another price, or a second open one: closed, so it can't be paid as well.
-      const closed = await stripe.checkout.sessions.expire(sessionId).then(
-        () => true,
-        () => false
-      );
-      if (closed)
-        await markPaymentClosed({ id: pending.id, status: "expired", stripeSessionId: sessionId });
-      else
-        logger.warn({ paymentId: pending.id }, "libido payment: closing a stale checkout failed");
+      if (settled.state === "open") reuse = settled.session!.url;
     }
     if (reuse) return reply({ state: "redirect", url: reuse });
 
