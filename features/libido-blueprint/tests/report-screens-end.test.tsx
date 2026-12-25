@@ -293,6 +293,8 @@ describe("what the reader asked for stays on", () => {
     await user.click(screen.getByRole("radio", { name: "later" }));
     await user.click(screen.getByRole("button", { name: "remind me" }));
     await go(user, "Sources");
+    // The board's page: only the company's site adds its cookie settings (company-site.test.tsx).
+    expect(screen.queryByRole("button", { name: "Cookie settings" })).not.toBeInTheDocument();
     await go(user, "Track your change");
     expect(screen.getByRole("button", { name: /^set for / })).toHaveAttribute(
       "aria-pressed",
