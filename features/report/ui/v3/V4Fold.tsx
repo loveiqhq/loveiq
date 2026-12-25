@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from "react";
+import { openForEvidence } from "./V4Evidence";
 
 /**
  * A sneak peek — the slimmed report's fold (16.10; Figma 1709:1486, 1709:1493, 1686:10619,
@@ -80,7 +81,13 @@ const V4Fold: FC<Props> = ({ lines = 6, label, children, nodeId, holdsWall = fal
       className={`rv4-fold${folded ? " is-folded" : ""}${holdsWall ? " has-wall" : ""}`}
       data-node-id={nodeId}
     >
-      <div className="rv4-fold__copy" id={copyId} ref={copyRef} tabIndex={-1}>
+      <div
+        className="rv4-fold__copy"
+        id={copyId}
+        ref={copyRef}
+        tabIndex={-1}
+        onFocus={openForEvidence(setOpen)}
+      >
         {children}
       </div>
       {folded ? <span className="rv4-fold__fade" aria-hidden="true" /> : null}

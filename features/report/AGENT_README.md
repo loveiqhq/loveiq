@@ -286,6 +286,31 @@ page `1604:2374`, its sticky bar `1650:2667`; Notion "RFD > Pre-Unlock"). Runboo
   `e2e/report-paygate-exit.spec.ts`; the logos, `tests/PaymentLogos.test.ts`; a preview's
   buttons, `tests/previewCheckout.test.ts`.
 
+**"How do you know?" (2026-12-25).** A text button right behind a sentence of the V4 report opens
+the study behind it: what they did, what they found, what it can't tell us, and the paper. The
+switch is `report_evidence` in `system_flags`, off until the owner turns it on; off, the payload
+has no `evidence` and the page draws nothing.
+
+- **The list.** `data/report3-evidence.ts`, one entry a sentence. A `claim` is the shipped copy
+  letter for letter, inside one paragraph or list item. Words the copy doesn't have draw no button
+  and throw nothing, so `tests/evidenceList.test.ts` checks the whole list and names each fault.
+- **Who gets what.** A claim is paid copy. `payloadForReader` (`server/evidence.ts`) sends a study
+  only where its claim stands in text this reader can read, field by field: a locked payload
+  carries walled copy to draw it blurred, so "it is in the payload" is not enough. A shared view
+  gets the studies of the copy it shows. The gate's payload and the tour's first report are
+  allow-lists and carry none.
+- **Where a button can stand.** At the sentence's end, wherever `ui/v3/V4Runs.tsx` draws the copy.
+  Not in the archetype card, the belief and trigger cards, the fantasy table, the partnership
+  loop, Attachment's five patterns, the 2.0 charts or a heading. A closed article or practice
+  shows none in its peek; the open one does.
+- **The window.** `ui/v3/V4Evidence.tsx`: the share window's look in a native `<dialog>`. Time in
+  it counts as reading time of the chapter behind it.
+- **Counted.** `report_evidence_opened` and `report_evidence_paper_opened`, with `evidence_id` and
+  `section_id`, in PostHog and `analytics_event`; AP's Report page shows both under Chapters.
+- **Preview.** `/report?preview=1&v4=1&evidence=1`, off production; `&plan=full_report` for a buyer's.
+- **Tests.** `tests/reportEvidence.test.ts` (who gets what), `tests/V4Evidence.test.tsx` (the page),
+  with made-up studies from `tests/evidenceTestKit.ts`.
+
 **Belongs:** report rendering, plan-based gating, share verification, personalization.
 
 **Does NOT belong:**

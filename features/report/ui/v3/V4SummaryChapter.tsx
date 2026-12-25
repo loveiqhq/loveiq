@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from "react";
 import type { Report3SummaryView } from "@/data/report3-summary";
+import { openForEvidence } from "./V4Evidence";
 import V4PremiumCard from "./V4PremiumCard";
 import V4Rating from "./V4Rating";
 import V4Runs from "./V4Runs";
@@ -111,6 +112,7 @@ const V4SummaryChapter: FC<Props> = ({ archetype, summary, onUnlock, feedback })
                 id={copyId}
                 ref={copyRef}
                 tabIndex={-1}
+                onFocus={openForEvidence(setOpen)}
               >
                 {summary.paragraphs.map((runs, i) => (
                   <p key={i}>
