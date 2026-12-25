@@ -86,7 +86,7 @@ export type SystemFlagKey =
   | "email_c2"
   | "email_s3_s5"
   | "email_pts_reminders"
-  // Mark's Choose to Pay journey (16 Dec 2026): one switch per new email, all off.
+  // Mark's Choose to Pay journey (16 Dec 2026): one switch per new email, all on since 25 Dec 2026.
   // "You choose the price" (email_i3_price) replaces the day-1 gift: on, the gift stops.
   | "email_i3_price"
   | "email_i4_price"
@@ -109,9 +109,9 @@ export type SystemFlagKey =
   // Survey 2.0 (Mark's Survey Review, 19 Nov 2026): fresh runs get the new guide and the 2.0
   // screens. Every fresh run since it won its test (17 Dec 2026).
   | "survey_2"
-  // The test of Survey 2.0's last questions (Mark, 17 Dec 2026): versions A and B. Off.
+  // The test of Survey 2.0's last questions (Mark, 17 Dec 2026): versions A and B. On since 25 Dec 2026.
   | "survey_2_details"
-  // Mark's six micro-rewards in Survey 2.0 (17 Dec 2026): half of new runs see them. Off.
+  // Mark's six micro-rewards in Survey 2.0 (17 Dec 2026): half of new runs see them. On since 25 Dec 2026.
   | "survey_2_micro_rewards"
   // The body confidence guide (2 Dec 2026): its paywall, off until the checkout is built, and
   // its specialist lead form in production, off until leads are cleared.
