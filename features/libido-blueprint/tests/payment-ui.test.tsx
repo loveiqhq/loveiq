@@ -114,7 +114,10 @@ const cta = () => screen.getByRole("button", { name: /^(Unlock for|Enter your am
 describe("the price sheet", () => {
   it("opens from the paywall's button with the main report's default menu, EUR 6.99 picked", async () => {
     await openSheet();
-    expect(screen.getByRole("dialog", { name: /Choose a price that’s fair to you/ })).toBeVisible();
+    const sheet = screen.getByRole("dialog", { name: /Choose a price that’s fair to you/ });
+    expect(sheet).toBeVisible();
+    // Never taller than the room above the open cookie banner: its words scroll instead.
+    expect(sheet).toHaveClass("max-h-[calc(100%-var(--liq-consent-h,0px)-8px)]");
     const radios = screen.getAllByRole("radio");
     expect(radios).toHaveLength(4);
     expect(radios[0]).toBeChecked();

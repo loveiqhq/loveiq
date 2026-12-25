@@ -146,9 +146,13 @@ export async function POST(request: Request) {
       const sessionId = pending.stripe_session_id!;
       let settled = await confirmLibidoSession({ sessionId, source: "checkout", stripe });
       const canReuse =
-        !reuse && !!settled.session?.url && settled.session.amount_subtotal === priceCents;
+        !reuse &&
+        !!settled.session?.url &&
+        settled.session.amount_subtotal === priceCents &&
+        settled.session.metadata?.gaAnalyticsConsent === (parsed.data.gaConsent ? "1" : "0");
       if (settled.state === "open" && !canReuse) {
-        // At another price, or a second open one: closed, so it can't be paid as well.
+        // At another price, a second open one, or opened under another answer to the cookie banner,
+        // which it would tell the tools: closed, so it can't be paid as well.
         const closed = await stripe.checkout.sessions.expire(sessionId).then(
           () => true,
           () => false
