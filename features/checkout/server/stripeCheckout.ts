@@ -381,10 +381,7 @@ export async function getStripeCheckoutCustomerEmail({
 
   if (reportToken) {
     const tokenResponse = await fetchWithTimeout(
-      // Reject revoked or expired tokens here too — a leaked token shouldn't
-      // be able to initiate a Stripe session that would later unlock the
-      // report. expires_at IS NULL means permanent (the default per F-17).
-      `${supabaseUrl}/rest/v1/report_access_token?token=eq.${encodeURIComponent(reportToken)}&revoked_at=is.null&or=(expires_at.is.null,expires_at.gt.${encodeURIComponent(new Date().toISOString())})&select=survey_submission_id&limit=1`,
+      `${supabaseUrl}/rest/v1/report_access_token?token=eq.${encodeURIComponent(reportToken)}&select=survey_submission_id,revoked_at,expires_at&limit=1`,
       {
         cache: "no-store",
         headers,
@@ -396,11 +393,21 @@ export async function getStripeCheckoutCustomerEmail({
       return null;
     }
 
-    const tokenRows = (await tokenResponse.json()) as Array<{ survey_submission_id: number }>;
-    submissionId = tokenRows[0]?.survey_submission_id ?? null;
+    const [token] = (await tokenResponse.json()) as Array<{
+      survey_submission_id: number;
+      revoked_at?: string | null;
+      expires_at?: string | null;
+    }>;
+    // Refuse revoked or expired tokens here too, with a session or without — a leaked token
+    // shouldn't be able to initiate a Stripe session that would later unlock the report.
+    // No expires_at means permanent (the default per F-17).
+    if (token?.revoked_at || (token?.expires_at && Date.parse(token.expires_at) <= Date.now())) {
+      return null;
+    }
+    submissionId = token?.survey_submission_id ?? null;
   }
 
-  // A token we don't know falls back to the session, as in `resolveSubmissionAccessContext`.
+  // Only a token we don't know falls back to the session, as in `resolveSubmissionAccessContext`.
   if (!submissionId && reportSessionId) {
     const submissionResponse = await fetchWithTimeout(
       `${supabaseUrl}/rest/v1/survey_submission?session_id=eq.${encodeURIComponent(reportSessionId)}&select=id&limit=1`,
