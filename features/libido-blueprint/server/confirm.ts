@@ -259,9 +259,8 @@ export async function runLibidoFirstPaymentEffects({
     })
   );
 
-  const via = [metadata.utmSource, metadata.utmCampaign]
-    .filter(Boolean)
-    .map((v) => escapeSlack(v!));
+  const from = payment.libido_blueprint_response;
+  const via = [from?.utm_source, from?.utm_campaign].filter(Boolean).map((v) => escapeSlack(v!));
   const line = [
     `${internalTag}:moneybag: Libido Blueprint, full report: *${eurosText(amountCents)}* paid`,
     `pick ${escapeSlack(payment.price_option ?? "?")}`,

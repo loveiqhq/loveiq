@@ -75,8 +75,6 @@ const bodySchema = z.object({
   gaSessionId: z.string().max(64).nullable().optional(),
   gaConsent: z.boolean().nullable().optional(),
   posthogDistinctId: z.string().max(200).nullable().optional(),
-  /** The page's attribution snapshot (shared/url/utm.ts); over 1,000 characters is dropped. */
-  utmTracker: z.string().max(10_000).nullable().optional(),
 });
 
 function reply(body: LibidoCheckoutResponse, status = 200) {
@@ -202,10 +200,6 @@ export async function POST(request: Request) {
       gaSessionId: parsed.data.gaSessionId ?? null,
       gaConsent: parsed.data.gaConsent === true,
       posthogDistinctId: parsed.data.posthogDistinctId ?? null,
-      utmTracker:
-        parsed.data.utmTracker && parsed.data.utmTracker.length <= 1000
-          ? parsed.data.utmTracker
-          : null,
     });
     // One row per checkout, so a retry of this request (and only that) gets the same session.
     const idempotencyKey = createHash("sha256")

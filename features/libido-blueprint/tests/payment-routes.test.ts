@@ -190,7 +190,7 @@ describe("POST /api/stripe/libido-blueprint: the gates", () => {
 
 describe("POST /api/stripe/libido-blueprint: the session", () => {
   it("records the pick, then a session naming its row and never the report's token", async () => {
-    const response = await post({ ...VALID, utmTracker: '{"utm_source":"instagram"}' });
+    const response = await post(VALID);
     expect(await response.json()).toEqual({
       state: "redirect",
       url: "https://checkout.stripe.com/c/new",
@@ -232,7 +232,6 @@ describe("POST /api/stripe/libido-blueprint: the session", () => {
         paymentId: PAYMENT_ID,
         priceOption: "fair",
         listPriceCents: "699",
-        utmSource: "instagram",
       },
       payment_intent_data: { metadata: { journey: "libido_blueprint", paymentId: PAYMENT_ID } },
       success_url: `${ORIGIN}/libido-blueprint/checkout?session_id={CHECKOUT_SESSION_ID}`,

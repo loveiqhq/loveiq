@@ -38,6 +38,7 @@ import {
   type Part,
 } from "../logic/items";
 import { DRAFT_KEY, openDraft, type Draft } from "../logic/draft";
+import { PART_STEP, type LibidoStepName } from "../logic/steps";
 import LibidoDetails, {
   asContact,
   detailsIssues,
@@ -290,20 +291,30 @@ interface SurveyProps {
 }
 
 /**
- * A visit or a start, for AP-Analytics: our own count, cookies or not, with the link's tags. An ad
- * click only Google marked counts as Google's, as proxy.ts counts LoveIQ's visits, and a visit with
- * neither as the site's that linked here (the landing page passes its own visit's on, libido-test.js).
+ * What brought this visit: the link's tags. An ad click only Google marked counts as Google's, as
+ * proxy.ts counts LoveIQ's visits, and a visit with neither as the site's that linked here (the
+ * landing page passes its own visit's on, libido-test.js).
  */
-const countStep = (step: "libido_view" | "libido_start") => {
+const cameFrom = () => {
   const link = new URLSearchParams(location.search);
   const tag = (name: string) => link.get(name) ?? undefined;
   const site = new URL(document.referrer || location.href).hostname.replace(/^www\./, "");
   const from = CLICK_ID_KEYS.some((id) => link.has(id)) ? "google" : site;
-  pingFunnelEvent(step, {
+  return {
     utm_source: tag("utm_source") ?? (from === location.hostname ? undefined : from),
     utm_medium: tag("utm_medium"),
     utm_campaign: tag("utm_campaign"),
-  });
+  };
+};
+
+/** How far people get, for AP-Analytics: our own count, cookies or not, with what brought them. */
+const countStep = (step: LibidoStepName) => pingFunnelEvent(step, cameFrom());
+
+/** The step a screen counts as reached, if it is one (logic/steps.ts). */
+const stepOf = (screen?: Screen): LibidoStepName | undefined => {
+  if (screen?.kind === "details") return "libido_details";
+  if (screen?.kind === "part") return PART_STEP[screen.part];
+  return screen?.kind === "item" ? PART_STEP[screen.item.part] : undefined;
 };
 
 /** Back on the start page a new run begins, with nothing of the last one: it may be someone else's. */
@@ -356,6 +367,11 @@ function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) 
   useCloseOnBack(sheet !== null, () =>
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
   );
+
+  const step = stepOf(screen);
+  useEffect(() => {
+    if (step) countStep(step);
+  }, [step]);
 
   const atTop = beginsAtTop(screen);
   // From 640px the card sits a little above the middle of the window, as the main survey's; on a phone
@@ -484,6 +500,7 @@ function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) 
           consentAgo: Math.max(0, Date.now() - Date.parse(consentAt!)),
           contact: asContact(details),
           ...(stateOfDesire && { stateOfDesire: true }),
+          cameFrom: cameFrom(),
         }),
       });
       const body = (await res.json()) as { reportUrl?: string; error?: string };

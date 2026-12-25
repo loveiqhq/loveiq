@@ -121,6 +121,9 @@ describe("DSAR erasure covers the Libido Blueprint (Art. 17)", () => {
         ai: null,
         report_token_hash: null,
         previous_response_id: null,
+        utm_source: null,
+        utm_medium: null,
+        utm_campaign: null,
       },
     });
     // Payments stay, for accounting, pointing at a survey row with nothing personal left in it.

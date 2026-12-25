@@ -227,6 +227,7 @@ export default function PrivacyPolicyPage() {
                 <li>Your result and your report</li>
                 <li>Your email address and, if you give it, your name, apart from your answers</li>
                 <li>When you gave your consent, and its wording</li>
+                <li>The ad, email or website that brought you</li>
                 <li>
                   What you ask us for: our newsletter, a State of Desire code, a reminder to take
                   the survey again, help finding a therapist, or a note when a guide is ready
@@ -512,8 +513,8 @@ export default function PrivacyPolicyPage() {
               </p>
               <p className="mb-4">
                 We count some things ourselves, whatever you choose: visits to the start page,
-                surveys started, the ad or website that brought you, and presses on the guide&apos;s
-                button in your report.
+                surveys started, how far people get in the survey and in the free report, the ad or
+                website that brought you, and presses on the guide&apos;s button in your report.
               </p>
 
               <h3 className="text-gray-900 font-medium mb-2">7.5 Advertising and attribution</h3>

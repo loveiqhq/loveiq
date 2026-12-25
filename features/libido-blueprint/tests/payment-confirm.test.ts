@@ -77,6 +77,7 @@ function row(overrides: Partial<LibidoPayment> = {}): LibidoPayment {
     status: "pending",
     is_test: false,
     paid_at: null,
+    libido_blueprint_response: { utm_source: "instagram", utm_campaign: "c2-women" },
     ...overrides,
   };
 }
@@ -102,8 +103,6 @@ function checkoutSession(overrides: Record<string, unknown> = {}): Stripe.Checko
       gaSessionId: "789",
       gaAnalyticsConsent: "1",
       posthogDistinctId: "anon-1",
-      utmSource: "instagram",
-      utmCampaign: "",
     },
     payment_intent: {
       id: "pi_test_1",
@@ -206,7 +205,7 @@ describe("confirmLibidoSession: paid", () => {
     expect(paid?.channel).toBe("payments");
     expect(paid?.text).toContain("*€6.99* paid");
     expect(paid?.text).toContain("pick fair");
-    expect(paid?.text).toContain("instagram");
+    expect(paid?.text).toMatch(/instagram.+c2-women/);
     // Nothing that names the reader: the product is about their sex life.
     expect(paid?.text).not.toMatch(/reader|example\.com|@/i);
     expect(sendGa4PurchaseEvent).toHaveBeenCalledWith(

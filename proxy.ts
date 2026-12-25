@@ -312,7 +312,7 @@ export function shouldCountVisit(request: NextRequest): boolean {
     // The team's Jarvis sign-in page, not a visitor.
     path.startsWith("/jarvis") ||
     // The Libido Blueprint is on the company's site and counts its own visits and starts
-    // (funnel_event `libido_view`, `libido_start`): not a LoveIQ visit, and no visit cookie there.
+    // (libido_blueprint_step): not a LoveIQ visit, and no visit cookie there.
     path.startsWith("/libido-blueprint") ||
     path.startsWith("/_next") ||
     path === "/login" ||

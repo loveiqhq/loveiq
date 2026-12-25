@@ -580,16 +580,20 @@ export const trackLandingPageView = () => {
 const sentFunnelEvents = new Set<string>();
 /**
  * Durable top-of-funnel ping to `funnel_event` (keyed by visitor_id + day, NOT a
- * survey_submission): the survey intro's cards and their Back and Skip, for every visitor
- * (funnelVisitorId). Without a CSRF token it does nothing and a later call can still send.
+ * survey_submission): the survey intro's cards and their Back and Skip, and the Libido Blueprint's
+ * steps (into its own table), for every visitor (funnelVisitorId). Without a CSRF token it does
+ * nothing and a later call can still send.
  * PK (visitor_id, day, event_type) dedupes server-side, so each event is sent once per page
  * and UTC day (the route's day): a card seen again after Back would only spend the route's
  * rate limit, and a tab still open the next day records that day too.
- * `tags`: the ad's tags in the page's address, for a step that is its own product's visit.
+ * `tags`: the ad's tags in the page's address, for a step that is its own product's visit; or whom
+ * it counts and on which day, where the server says (a Libido Blueprint report, reportCounter).
  */
 export const pingFunnelEvent = (
   event: string,
-  tags?: Partial<Record<"utm_source" | "utm_medium" | "utm_campaign", string>>
+  tags?: Partial<
+    Record<"utm_source" | "utm_medium" | "utm_campaign" | "visitor_id" | "day", string>
+  >
 ) => {
   const once = `${event}|${new Date().toISOString().slice(0, 10)}`;
   if (typeof window === "undefined" || sentFunnelEvents.has(once)) return;

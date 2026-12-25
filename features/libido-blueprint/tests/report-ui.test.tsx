@@ -8,13 +8,24 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import LibidoReportPage from "@/app/libido-blueprint/report/[token]/page";
+import { pingFunnelEvent } from "@features/analytics/client";
 import { REASON_NAMES } from "@features/libido-blueprint/logic/report";
+import { scoreLibidoBlueprint } from "@features/libido-blueprint/logic/score";
+import { reportCounter, responseByToken } from "@features/libido-blueprint/server/store";
 import LibidoReportStories from "@features/libido-blueprint/ui/report/ReportStories";
 import { __resetOverlayHistoryForTests } from "@shared/ui/overlay-history";
 
-import { testPayload } from "./reportFixture";
+import { MIA } from "./mia";
+import { ID_TEXTS, testPayload } from "./reportFixture";
 
-vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
+vi.mock("@features/analytics/client", () => ({ track: vi.fn(), pingFunnelEvent: vi.fn() }));
+vi.mock("@features/libido-blueprint/server/store", async (real) => ({
+  ...(await real<object>()),
+  libidoBlueprintEnabled: () => true,
+  responseByToken: vi.fn(),
+  reportTexts: async () => ID_TEXTS,
+}));
 
 afterEach(() => {
   cleanup();
@@ -225,6 +236,47 @@ describe("the stories", () => {
     expect(
       screen.queryByRole("contentinfo", { name: "Chapter navigation" })
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("our own count of how far a reader gets", () => {
+  const AS = { visitor_id: "22222222-2222-4222-8222-222222222222", day: "2026-12-02" };
+  const counted = () => vi.mocked(pingFunnelEvent).mock.calls;
+
+  it("counts the report opened, its paywall reached and its prices opened, as the page names it", async () => {
+    vi.mocked(pingFunnelEvent).mockClear();
+    const user = userEvent.setup();
+    render(<LibidoReportStories payload={testPayload("Mia", false)} countAs={AS} />);
+    expect(counted()).toEqual([["libido_report", AS]]);
+    await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    expect(counted()).toHaveLength(1);
+    await user.keyboard("{ArrowRight}");
+    expect(counted().at(-1)).toEqual(["libido_paywall", AS]);
+    expect(counted()).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "C06-BUTTON" }));
+    expect(counted().at(-1)).toEqual(["libido_prices", AS]);
+  });
+
+  it("is named by the page from the report's link and its survey's day", async () => {
+    const token = "t".repeat(32);
+    const stored = {
+      id: "r1",
+      created_at: "2026-12-01T23:30:00Z",
+      answers: MIA,
+      result: scoreLibidoBlueprint(MIA),
+      unlocked_at: null,
+      ai: null,
+    };
+    vi.mocked(responseByToken).mockResolvedValue(stored as never);
+    const page = await LibidoReportPage({ params: Promise.resolve({ token }) });
+    expect(page.props.countAs).toEqual(reportCounter(token, stored));
+    expect(page.props.countAs.day).toBe("2026-12-02");
+  });
+
+  it("counts nothing on a paid report: the server names nobody then", async () => {
+    vi.mocked(pingFunnelEvent).mockClear();
+    render(<LibidoReportStories payload={testPayload("Mia", true)} countAs={null} />);
+    expect(counted()).toEqual([]);
   });
 });
 

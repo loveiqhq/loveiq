@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error — plain .mjs helper, no types
 import { legalPageToMarkdown } from "../../../scripts/lib/legal-page-text.mjs";
@@ -61,6 +61,22 @@ describe("the privacy policy on the Libido Blueprint", () => {
     expect(text).toContain("before the first question, on the last page of your report");
     expect(text).toContain("we remove what they kept in your browser");
     expect(text).toMatch(/The tag isn(&apos;|')t used on the Libido Blueprint/);
+  });
+
+  it("keeps our own counts from the analytics tools: PostHog's copy of our database gets no Libido table", () => {
+    expect(text).toContain("is not shared with any of the recipients above");
+    expect(text).toContain("We count some things ourselves, whatever you choose");
+    const sql = readdirSync("supabase/migrations")
+      .filter((f) => f.includes("libido_blueprint"))
+      .map((f) => readFileSync(`supabase/migrations/${f}`, "utf8"))
+      .join("\n");
+    const tables = [...sql.matchAll(/CREATE TABLE IF NOT EXISTS public\.(\w+)/g)].map((m) => m[1]!);
+    expect(tables).toContain("libido_blueprint_step");
+    // Production gives PostHog's role every new table; each one's migration has to take it back.
+    const closed = [...sql.matchAll(/REVOKE ALL ON ([^;]+) FROM posthog_readonly/g)]
+      .map((m) => m[1]!)
+      .join();
+    for (const table of tables) expect(closed).toMatch(new RegExp(`public\\.${table}\\b`));
   });
 
   it("says how long a paused draft and the answers stay, and that Slack gets one address in full", () => {

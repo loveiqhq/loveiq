@@ -40,7 +40,7 @@ const mainPages: Page[] = [
 // signal for a site that takes payments and handles sensitive data. They sit at
 // a low priority so they never compete with real content.
 const legalPages: Page[] = [
-  { path: "/privacy-policy", lastModified: "2026-12-25" },
+  { path: "/privacy-policy", lastModified: "2026-12-26" },
   { path: "/terms-of-use", lastModified: "2026-11-20" },
   { path: "/terms-and-conditions", lastModified: "2026-11-20" },
   { path: "/digital-content-terms", lastModified: "2026-11-20" },

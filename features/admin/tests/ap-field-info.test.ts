@@ -94,6 +94,7 @@ describe("the field info cards", () => {
       "libido_blueprint_contact",
       "libido_blueprint_request",
       "libido_blueprint_response",
+      "libido_blueprint_step",
       "system_flags",
     ]);
   });

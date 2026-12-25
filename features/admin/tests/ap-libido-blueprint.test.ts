@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockFetchAllRows = vi.fn();
+const mockCountRows = vi.fn();
 const mockSupabaseFetch = vi.fn();
 vi.mock("@features/admin/server/supabase", () => ({
   fetchAllRows: (...args: unknown[]) => mockFetchAllRows(...args),
   supabaseFetch: (...args: unknown[]) => mockSupabaseFetch(...args),
-  countRows: vi.fn(),
+  countRows: (...args: unknown[]) => mockCountRows(...args),
   POSTGREST_MAX_ROWS: 1000,
 }));
 
@@ -20,10 +21,12 @@ import {
   type LibidoSurvey,
 } from "@features/admin/server/ap/libido-blueprint";
 import { FIELDS } from "@features/admin/ui/ap/fields";
+import { LIBIDO_STEPS } from "@features/libido-blueprint/logic/steps";
 import { __resetStaffEmailRegexForTests } from "@shared/env/staff-email";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockCountRows.mockResolvedValue(0);
   delete process.env.ADMIN_TEST_EMAIL_REGEX;
   __resetStaffEmailRegexForTests();
 });
@@ -40,6 +43,8 @@ const response = (over: Record<string, unknown> = {}) => ({
   created_at: "2026-12-02T10:00:00+00:00",
   unlocked_at: null,
   previous_response_id: null,
+  utm_source: null,
+  utm_campaign: null,
   libido_blueprint_contact: READER,
   libido_blueprint_payment: [],
   libido_blueprint_request: [],
@@ -64,7 +69,7 @@ const reads = (
   mockFetchAllRows.mockImplementation(async (path: string) =>
     path.startsWith("/rest/v1/libido_blueprint_response?")
       ? responses
-      : path.startsWith("/rest/v1/funnel_event?")
+      : path.startsWith("/rest/v1/libido_blueprint_step?")
         ? steps
         : payments
   );
@@ -79,8 +84,10 @@ describe("fetchLibidoBlueprint", () => {
     const until = "2026-12-07T23%3A00%3A00.000Z";
     expect(surveys).toBe(
       "/rest/v1/libido_blueprint_response?select=created_at,unlocked_at,previous_response_id," +
+        "utm_source,utm_campaign," +
         "libido_blueprint_contact(email,newsletter_optin,state_of_desire_opt_in_at)," +
-        "libido_blueprint_payment(is_test),libido_blueprint_request(kind,cancelled_at)" +
+        "libido_blueprint_payment(is_test,status,amount_paid_cents)," +
+        "libido_blueprint_request(kind,cancelled_at)" +
         `&created_at=gte.${since}&created_at=lt.${until}&order=created_at.asc,id.asc`
     );
     // A checkout started in the days, or paid in them.
@@ -90,9 +97,10 @@ describe("fetchLibidoBlueprint", () => {
         `&or=(and(created_at.gte.${since},created_at.lt.${until}),and(paid_at.gte.${since},paid_at.lt.${until}))` +
         "&order=created_at.asc,id.asc"
     );
-    // The visit log's rows, which carry a day of their own.
+    // The steps, which carry a day of their own.
     expect(steps).toBe(
-      "/rest/v1/funnel_event?select=day,event_type,utm_source&event_type=in.(libido_view,libido_start)" +
+      "/rest/v1/libido_blueprint_step?select=day,event_type,utm_source,utm_campaign" +
+        "&event_type=in.(libido_view,libido_start)" +
         "&day=gte.2026-12-01&day=lte.2026-12-07&order=day.asc,visitor_id.asc,event_type.asc"
     );
     // Counts only: no name, answer, result or report link is ever read.
@@ -103,19 +111,68 @@ describe("fetchLibidoBlueprint", () => {
     expect(mockSupabaseFetch).not.toHaveBeenCalled();
   });
 
-  it("tells a visit from a start, each with the source its link named", async () => {
+  it("tells a visit from a start, each with the source and campaign its link named", async () => {
     const day = "2026-12-02";
     reads(
       [],
       [],
       [
-        { day, event_type: "libido_view", utm_source: null },
-        { day, event_type: "libido_start", utm_source: "google" },
+        { day, event_type: "libido_view", utm_source: null, utm_campaign: null },
+        { day, event_type: "libido_start", utm_source: "google", utm_campaign: "c1" },
       ]
     );
     expect((await fetchLibidoBlueprint("2026-12-01", "2026-12-07"))?.steps).toEqual([
-      { day, started: false, source: null },
-      { day, started: true, source: "google" },
+      { day, started: false, source: null, campaign: null },
+      { day, started: true, source: "google", campaign: "c1" },
+    ]);
+  });
+
+  it("counts every later step in the range alone, not in the period before", async () => {
+    reads([], []);
+    mockCountRows.mockImplementation(async (path: string) =>
+      path.includes("eq.libido_paywall&") ? 3 : 0
+    );
+    const r = await fetchLibidoBlueprint("2026-12-01", "2026-12-14", "2026-12-08");
+    // The visits and starts are read as rows, for their sources; the rest only as numbers.
+    expect(mockCountRows.mock.calls.map(([p]) => p)).toEqual(
+      LIBIDO_STEPS.slice(2).map(
+        (step) =>
+          `/rest/v1/libido_blueprint_step?select=day&event_type=eq.${step}&day=gte.2026-12-08&day=lte.2026-12-14`
+      )
+    );
+    expect(r?.reached.libido_paywall).toBe(3);
+    expect(Object.keys(r!.reached)).toEqual(LIBIDO_STEPS.slice(2));
+    // One that can't be read is an error, never "nobody got there".
+    mockCountRows.mockResolvedValue(null);
+    mockSupabaseFetch.mockResolvedValue({ ok: true, status: 200 });
+    await expect(fetchLibidoBlueprint("2026-12-01", "2026-12-14")).rejects.toThrow(
+      /could not be read/
+    );
+  });
+
+  it("keeps what each finished survey came from, whether it went to checkout, and what it paid", async () => {
+    const paid = (status: string, amount_paid_cents: number | null) => ({
+      is_test: false,
+      status,
+      amount_paid_cents,
+    });
+    reads(
+      [
+        response({
+          utm_source: "google",
+          utm_campaign: "c1",
+          libido_blueprint_payment: [paid("expired", null), paid("paid", 699), paid("paid", 399)],
+        }),
+        response({ libido_blueprint_payment: [paid("refunded", 699)] }),
+        response(),
+      ],
+      []
+    );
+    const r = await fetchLibidoBlueprint("2026-12-01", "2026-12-07");
+    expect(r?.surveys.map((s) => [s.source, s.campaign, s.wentToCheckout, s.paidCents])).toEqual([
+      ["google", "c1", true, 1098],
+      [null, null, true, 0],
+      [null, null, false, 0],
     ]);
   });
 
@@ -188,6 +245,10 @@ describe("fetchLibidoBlueprint", () => {
       newsletter: true,
       stateOfDesire: true,
       requests: ["novelty_guide", "retake_reminder"],
+      source: null,
+      campaign: null,
+      wentToCheckout: false,
+      paidCents: 0,
     });
     expect(r?.surveys[1]).toMatchObject({
       newsletter: false,
@@ -243,6 +304,10 @@ const survey = (day: string, over: Partial<LibidoSurvey> = {}): LibidoSurvey => 
   newsletter: false,
   stateOfDesire: false,
   requests: [],
+  source: null,
+  campaign: null,
+  wentToCheckout: false,
+  paidCents: 0,
   ...over,
 });
 const checkout = (over: Partial<LibidoCheckout>): LibidoCheckout => ({
@@ -255,30 +320,54 @@ const checkout = (over: Partial<LibidoCheckout>): LibidoCheckout => ({
   ...over,
 });
 
-const step = (day: string, started = false, source: string | null = null): LibidoStep => ({
-  day,
-  started,
-  source,
-});
+const step = (
+  day: string,
+  started = false,
+  source: string | null = null,
+  campaign: string | null = null
+): LibidoStep => ({ day, started, source, campaign });
 
 const READS: LibidoReads = {
   steps: [
-    ...["2026-12-08", "2026-12-08", "2026-12-09"].map((d) => step(d, false, "google")),
-    ...Array.from({ length: 7 }, () => step("2026-12-10")),
-    ...["2026-12-08", "2026-12-09"].map((d) => step(d, true, "google")),
+    ...["2026-12-08", "2026-12-08", "2026-12-09"].map((d) => step(d, false, "google", "c1")),
+    step("2026-12-09", false, "google", "c2"),
+    ...Array.from({ length: 6 }, () => step("2026-12-10")),
+    ...["2026-12-08", "2026-12-09"].map((d) => step(d, true, "google", "c1")),
     ...Array.from({ length: 3 }, () => step("2026-12-14", true)),
     // The period before: four visits, one start.
     ...Array.from({ length: 4 }, () => step("2026-12-03", false, "instagram")),
     step("2026-12-03", true, "instagram"),
   ],
+  reached: {
+    libido_part_1: 5,
+    libido_part_2: 5,
+    libido_part_3: 4,
+    libido_part_4: 4,
+    libido_part_5: 4,
+    libido_closing: 4,
+    libido_details: 4,
+    libido_report: 4,
+    libido_paywall: 2,
+    libido_prices: 0,
+  },
   surveys: [
     survey("2026-12-08", {
       unlockedAt: "2026-12-08T10:00:00Z",
       newsletter: true,
       stateOfDesire: true,
       requests: ["novelty_guide", "retake_reminder"],
+      source: "google",
+      campaign: "c1",
+      wentToCheckout: true,
+      paidCents: 699,
     }),
-    survey("2026-12-09", { retake: true }),
+    // An ad's test finished on another day than its visit, and refunded since.
+    survey("2026-12-09", {
+      retake: true,
+      source: "instagram",
+      campaign: "c9",
+      wentToCheckout: true,
+    }),
     // Unlocked after the range: it still counts for it.
     survey("2026-12-10", {
       unlockedAt: "2026-12-18T10:00:00Z",
@@ -288,6 +377,8 @@ const READS: LibidoReads = {
     survey("2026-12-14", {
       unlockedAt: "2026-12-14T12:00:00Z",
       requests: ["therapist", "novelty_guide"],
+      wentToCheckout: true,
+      paidCents: 1999,
     }),
     // The period before: one unlocked by its own age, one only later, two never.
     survey("2026-12-02", { unlockedAt: "2026-12-02T10:00:00Z" }),
@@ -410,10 +501,45 @@ describe("buildLibidoBlueprintPage", () => {
     expect(quiet.prices.rows.map((r) => r.label)).not.toContain("Other");
   });
 
-  it("tables the visits by source, the most visited first and those without one last", () => {
-    expect(build().sources.rows.map((r) => [r.label, ...r.values])).toEqual([
-      ["google", 3, 2, 2 / 3],
-      ["Direct", 7, 3, 3 / 7],
+  it("tables each source and campaign from its visits to its revenue, those without one last", () => {
+    const { columns, rows } = build().sources;
+    expect(columns.map((c) => c.label)).toEqual([
+      "Source / campaign",
+      "Visits",
+      "Surveys started",
+      "Surveys finished",
+      "Of visits",
+      "Reports unlocked",
+      "Revenue",
+    ]);
+    expect(rows.map((r) => [r.label, ...r.values])).toEqual([
+      ["google / c1", 3, 2, 1, 1 / 3, 1, 6.99],
+      ["google / c2", 1, 0, 0, 0, 0, 0],
+      // Finished in the range, visited before it: no share of nothing.
+      ["instagram / c9", 0, 0, 1, null, 0, 0],
+      ["Direct", 6, 3, 2, 2 / 6, 2, 19.99],
+    ]);
+  });
+
+  it("follows a visit to a payment, each step against the one before it and against the visits", () => {
+    const rows = build().reach.rows.map((r) => [r.label, ...r.values]);
+    expect(rows).toEqual([
+      ["Visits", 10, null, 1],
+      ["Surveys started", 5, 0.5, 0.5],
+      ["Part 1 of 6", 5, 1, 0.5],
+      ["Part 2 of 6", 5, 1, 0.5],
+      ["Part 3 of 6", 4, 0.8, 0.4],
+      ["Part 4 of 6", 4, 1, 0.4],
+      ["Part 5 of 6", 4, 1, 0.4],
+      ["Closing questions", 4, 1, 0.4],
+      ["Your details", 4, 1, 0.4],
+      ["Surveys finished", 4, 1, 0.4],
+      ["Free report opened", 4, 1, 0.4],
+      ["Paywall reached", 2, 0.5, 0.2],
+      ["Prices opened", 0, 0, 0],
+      // Nobody opened the prices, so this has no step before it to share.
+      ["Went to checkout", 3, null, 0.3],
+      ["Reports unlocked", 3, 1, 0.3],
     ]);
   });
 
@@ -438,14 +564,19 @@ describe("buildLibidoBlueprintPage", () => {
   it("says why there is nothing, on a database without the tables", () => {
     const page = build(null);
     expect(page).toMatchObject({ missing: MISSING, compare: null, tiles: [] });
-    expect([page.sources.rows, page.prices.rows, page.requests.rows]).toEqual([[], [], []]);
+    expect([page.reach, page.sources, page.prices, page.requests].map((t) => t.rows)).toEqual([
+      [],
+      [],
+      [],
+      [],
+    ]);
   });
 
   it("gives every figure its info card", () => {
     const page = build();
     const keys = [
       ...page.tiles.map((t) => `libido.${t.key}`),
-      ...[page.sources, page.prices, page.requests].flatMap((t) =>
+      ...[page.reach, page.sources, page.prices, page.requests].flatMap((t) =>
         t.columns.flatMap((c) => (c.info ? [c.info] : []))
       ),
     ];

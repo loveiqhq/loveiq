@@ -1,8 +1,8 @@
 /**
  * Reports › Libido Blueprint, read as the page reads it (features/admin/server/ap/libido-blueprint.ts):
- * the survey's own tables and the visit log, never ap_facts. What a reader does after their survey counts over the
- * surveys finished in the range; money counts on the day it moved. The tables are on staging only
- * until the launch.
+ * the survey's own tables, never ap_facts. What a reader does after their survey counts over the
+ * surveys finished in the range; money counts on the day it moved. The tables are on staging only until
+ * the launch.
  */
 import { fmt } from "@features/admin/server/ap/format";
 import { LIBIDO_MENU } from "@features/libido-blueprint/logic/payment";
@@ -30,7 +30,7 @@ const TEAM = `team as (
 const FINISHED = `with
   ${TEAM},
   finished as (
-    select r.id, r.unlocked_at, r.previous_response_id
+    select r.id, r.unlocked_at, r.previous_response_id, r.utm_source, r.utm_campaign
       from libido_blueprint_response r
      where r.created_at >= (:from::timestamp at time zone 'Europe/Berlin')
        and r.created_at < ((:to + 1)::timestamp at time zone 'Europe/Berlin')
@@ -55,11 +55,11 @@ const PROD = (table: string, columns: string, filters: string, watch?: string): 
 });
 /** The team's copy leaves these out (`LIBIDO_PRIVATE_TABLES`), so the cards link to neither. */
 const PRIVATE =
-  "Not in the catalog or the raw data explorer: the team's copy of the data leaves the Libido Blueprint's answers, details and requests out.";
+  "Not in the catalog or the raw data explorer: the team's copy of the data leaves the Libido Blueprint's answers, details, requests and steps out.";
 const T_RESPONSE: FieldTable = {
   ...PROD(
     "libido_blueprint_response",
-    "id, created_at, unlocked_at, previous_response_id",
+    "id, created_at, unlocked_at, previous_response_id, utm_source, utm_campaign",
     "Period: by the Berlin day each survey was finished (created_at). No other filter reaches it: the Libido Blueprint is a product of its own.",
     "One row per finished survey; a retake is a row of its own. unlocked_at is set by the first payment and cleared by a full refund or an opened dispute."
   ),
@@ -90,13 +90,15 @@ const T_REQUEST: FieldTable = {
   unlisted: PRIVATE,
 };
 
-/** Its visits and starts: the visit log's own two steps. */
+/** How far people get (features/libido-blueprint/logic/steps.ts). */
 const T_STEPS: FieldTable = {
-  source: "production",
-  table: "funnel_event",
-  columns: "visitor_id, day, event_type, utm_source",
-  filters: "Period (day). Steps libido_view and libido_start.",
-  watch: "One row per visitor, Berlin day and step: someone back on another day counts again.",
+  ...PROD(
+    "libido_blueprint_step",
+    "visitor_id, day, event_type, utm_source, utm_campaign",
+    "Period (day). libido_view is the start page and libido_start the consent; the others are the survey's parts and the free report's pages.",
+    "One row per visitor, Berlin day and step: someone back on another day counts again. A report has one row per step, on the day its survey was finished."
+  ),
+  unlisted: PRIVATE,
 };
 const STEPS_CAVEAT =
   "The browser sends it for every visitor, cookies or not. Without a yes to cookies nothing on the device tells a visitor apart, so loading the page again counts again. The team's own visits are in it: the rows name nobody. Our site checks are left out.";
@@ -113,13 +115,13 @@ export const fields: FieldRegistry = {
     good: "up",
     stat: "Count",
     per: "per visitor and day",
-    formula: { num: "Rows of funnel_event with event_type libido_view in the range" },
+    formula: { num: "Rows of libido_blueprint_step with event_type libido_view in the range" },
     caveat: `${STEPS_CAVEAT} The landing page on appliedpsychometrics.org is a page of its own and isn't counted here.`,
     tables: [T_STEPS],
     query: {
       lang: "SQL",
       text: `select count(*) as visits
-  from funnel_event
+  from libido_blueprint_step
  where event_type = 'libido_view' and day between :from and :to;`,
     },
     related: ["libido.starts", "libido.sources"],
@@ -130,42 +132,81 @@ export const fields: FieldRegistry = {
     good: "up",
     stat: "Count",
     per: "per visitor and day",
-    formula: { num: "Rows of funnel_event with event_type libido_start in the range" },
+    formula: { num: "Rows of libido_blueprint_step with event_type libido_start in the range" },
     caveat: `A paused survey picked up again is no new start. ${STEPS_CAVEAT}`,
     tables: [T_STEPS],
     query: {
       lang: "SQL",
       text: `select count(*) filter (where event_type = 'libido_start') as starts,
        count(*) filter (where event_type = 'libido_view') as visits
-  from funnel_event
+  from libido_blueprint_step
  where event_type in ('libido_view', 'libido_start') and day between :from and :to;`,
     },
     related: ["libido.visits", "libido.finished"],
   },
-  "libido.sources": {
-    label: "Where visits come from",
-    what: "The visits and the surveys started, by where they came from: the link's utm_source tag, which our ads, emails and posts carry, or without one the site the link was on. Of visits is the share that started.",
+  "libido.reach": {
+    label: "How far people get",
+    what: "Every step from the test's start page to the full report, and how many got there in the range. Of the step before compares each line with the one above it, and Of visits with the first.",
     good: "up",
     stat: "Count",
-    per: "per visitor and day",
-    formula: {
-      num: "Surveys started from the source",
-      den: "Visits from the source",
-      mult: "× 100",
-    },
-    caveat: `A Google ad click without a tag counts as google. Direct means neither a tag nor a site that sent the visit: a bookmark, a typed address, an app that names no sender, or another page of the company's own site. ${STEPS_CAVEAT}`,
-    tables: [T_STEPS],
+    per: "per visitor and day in the survey, per report after it",
+    formula: { num: "People at the step", den: "People at the step before", mult: "× 100" },
+    caveat: `Part 6 is only for readers with a partner, so it has no line. A survey paused and finished on another day counts each step on the day it was reached, so a short range can show more people at a step than at the one before. The report's steps count each report once, on the day its survey was finished, however often its reader comes back, and only until it is paid. Went to checkout and Reports unlocked are of the surveys finished in the range, whenever it happened. ${STEPS_CAVEAT} The surveys finished, the checkouts and the unlocked reports leave the team out, so a line can be a little under what its neighbours suggest.`,
+    tables: [T_STEPS, T_RESPONSE, T_CONTACT, T_PAYMENT],
     query: {
       lang: "SQL",
-      text: `select coalesce(utm_source, 'Direct') as source,
-       count(*) filter (where event_type = 'libido_view') as visits,
-       count(*) filter (where event_type = 'libido_start') as starts
-  from funnel_event
- where event_type in ('libido_view', 'libido_start') and day between :from and :to
+      text: `${FINISHED}
+select event_type as step, count(*) as reached
+  from libido_blueprint_step
+ where day between :from and :to
+ group by 1
+union all
+select 'finished', count(*) from finished
+union all
+select 'went to checkout', count(distinct p.response_id)
+  from finished f join libido_blueprint_payment p on p.response_id = f.id
+union all
+select 'unlocked', count(*) from finished where unlocked_at is not null
+ order by 2 desc;`,
+    },
+    related: ["libido.starts", "libido.finished", "libido.unlock-rate"],
+  },
+  "libido.sources": {
+    label: "Where visits come from",
+    what: "Each source and campaign, from its visits to what its readers paid: the link's utm_source and utm_campaign tags, which our ads, emails and posts carry, or without a source the site the link was on. Of visits is the share that finished the survey.",
+    good: "up",
+    stat: "Count",
+    per: "per visitor and day, and per finished survey",
+    formula: {
+      num: "Surveys finished from the source and campaign",
+      den: "Visits from it",
+      mult: "× 100",
+    },
+    caveat: `A finished survey counts for the visit that finished it, so someone who paused and came back by a bookmark is Direct. Reports unlocked and Revenue are what those surveys have brought in so far, whenever their readers paid, refunds left out; the Revenue tile counts by the day of the payment. A Google ad click without a tag counts as google. Direct means neither a tag nor a site that sent the visit: a bookmark, a typed address, an app that names no sender, or another page of the company's own site. ${STEPS_CAVEAT} ${LEFT_OUT}`,
+    tables: [T_STEPS, T_RESPONSE, T_CONTACT, T_PAYMENT],
+    query: {
+      lang: "SQL",
+      text: `${FINISHED},
+  rows as (
+    select utm_source, utm_campaign, event_type as step, null::timestamptz as unlocked_at, 0 as paid_cents
+      from libido_blueprint_step
+     where event_type in ('libido_view', 'libido_start') and day between :from and :to
+    union all
+    select f.utm_source, f.utm_campaign, 'finished', f.unlocked_at,
+           coalesce((select sum(p.amount_paid_cents) from libido_blueprint_payment p
+                      where p.response_id = f.id and p.status = 'paid'), 0)
+      from finished f)
+select coalesce(utm_source, 'Direct') || coalesce(' / ' || utm_campaign, '') as source_campaign,
+       count(*) filter (where step = 'libido_view') as visits,
+       count(*) filter (where step = 'libido_start') as starts,
+       count(*) filter (where step = 'finished') as finished,
+       count(unlocked_at) as unlocked,
+       sum(paid_cents) / 100.0 as revenue_eur
+  from rows
  group by 1
  order by 2 desc;`,
     },
-    related: ["libido.visits", "libido.starts"],
+    related: ["libido.visits", "libido.finished", "libido.revenue"],
   },
   "libido.finished": {
     label: "Surveys finished",

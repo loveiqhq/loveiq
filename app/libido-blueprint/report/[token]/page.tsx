@@ -12,6 +12,7 @@ import { reasonParagraphs } from "@features/libido-blueprint/server/aiParagraphs
 import { libidoReportPayload } from "@features/libido-blueprint/server/reportView";
 import {
   libidoBlueprintEnabled,
+  reportCounter,
   reportTexts,
   responseByToken,
 } from "@features/libido-blueprint/server/store";
@@ -39,5 +40,5 @@ export default async function LibidoReportPage({ params }: Props) {
   const texts = await reportTexts();
   const ai = await reasonParagraphs(stored, texts);
   const payload = libidoReportPayload({ ...stored, ai }, texts);
-  return <LibidoReportStories payload={payload} />;
+  return <LibidoReportStories payload={payload} countAs={reportCounter(token, stored)} />;
 }

@@ -1,8 +1,10 @@
 /**
  * POST /api/libido-blueprint — a finished Libido Blueprint survey: { answers, consent: true,
- * consentAgo, contact, stateOfDesire? }. consentAgo is how many milliseconds ago "I agree" was pressed
- * (L14), so a phone's wrong clock changes nothing; contact is the details screen, stored apart from the answers, and so is stateOfDesire: true, the tick on the State
- * of Desire sheet after C7. Answers { success, reportUrl }: the private link to the report.
+ * consentAgo, contact, stateOfDesire?, cameFrom? }. consentAgo is how many milliseconds ago "I agree"
+ * was pressed (L14), so a phone's wrong clock changes nothing; contact is the details screen, stored
+ * apart from the answers, and so is stateOfDesire: true, the tick on the State of Desire sheet after
+ * C7; cameFrom is the ad, email or site that brought the visit, for AP-Analytics. Answers
+ * { success, reportUrl }: the private link to the report.
  *
  * Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true": staging only until launch. Keys that are not
  * questions (or Mira's follow-up questions) are dropped, and so are answers to questions the person
@@ -47,6 +49,7 @@ const value = z.union([
   z.string().max(600),
   z.array(z.string().max(20)).max(9),
 ]);
+const tag = z.string().max(2048).optional();
 const schema = z.object({
   answers: z.record(z.string().max(20), value).refine((a) => Object.keys(a).length <= 100),
   consent: z.literal(true),
@@ -60,6 +63,11 @@ const schema = z.object({
   }),
   // The State of Desire tick ("Email me a 5€ off code"): consent, so anything but true is none.
   stateOfDesire: z.literal(true).optional().catch(undefined),
+  // Text anyone can put in the address: cleaned as it is stored, and never a reason to refuse.
+  cameFrom: z
+    .object({ utm_source: tag, utm_medium: tag, utm_campaign: tag })
+    .optional()
+    .catch(undefined),
 });
 
 export async function POST(request: Request) {
@@ -111,6 +119,7 @@ export async function POST(request: Request) {
         tokenHash: hash,
         reportVersion: `spec ${SPEC_VERSION} · ${texts?.version ?? "texts not loaded"}`,
         previousResponseId: await previousResponseId(contact.email),
+        cameFrom: parsed.data.cameFrom,
       },
       {
         email: contact.email,
