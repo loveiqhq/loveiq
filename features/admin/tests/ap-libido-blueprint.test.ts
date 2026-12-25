@@ -103,6 +103,22 @@ describe("fetchLibidoBlueprint", () => {
     expect(mockSupabaseFetch).not.toHaveBeenCalled();
   });
 
+  it("tells a visit from a start, each with the source its link named", async () => {
+    const day = "2026-12-02";
+    reads(
+      [],
+      [],
+      [
+        { day, event_type: "libido_view", utm_source: null },
+        { day, event_type: "libido_start", utm_source: "google" },
+      ]
+    );
+    expect((await fetchLibidoBlueprint("2026-12-01", "2026-12-07"))?.steps).toEqual([
+      { day, started: false, source: null },
+      { day, started: true, source: "google" },
+    ]);
+  });
+
   it("leaves the team's runs out whole: a details email of ours, or a test payment", async () => {
     const test = [{ is_test: true }];
     reads(
