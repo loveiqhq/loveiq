@@ -151,7 +151,7 @@ export const ExpertSheet: FC<SheetProps> = (props) => {
             id={titleId}
             ref={headingRef}
             tabIndex={-1}
-            className="text-[15px] font-bold leading-5 text-[#161021] outline-none"
+            className="font-sans text-[15px] font-bold leading-5 text-[#161021] outline-none"
           >
             Dr. Dijana Galijašević
           </h2>
@@ -161,7 +161,7 @@ export const ExpertSheet: FC<SheetProps> = (props) => {
           <p className="text-[12px] leading-4 text-[#6b6678]">HHL &amp; ESADE</p>
         </div>
       </div>
-      <blockquote className="border-l-2 border-[#9d8ad7] pl-[14px] font-serif text-[18px] leading-[26px] text-[#161021]">
+      <blockquote className="pl-4 font-serif text-[18px] leading-[26px] text-[#161021]">
         “Not every question made sense to me at first, but in the end{" "}
         <GradientText>all the dots connected</GradientText>.”
       </blockquote>
@@ -198,7 +198,7 @@ const MAP_FREE = [
 const MAP_LOCKED = [
   "What turns you on",
   "What turns you off",
-  "What’s behind it",
+  "Your reasons",
   "What it doesn’t point to",
   "What’s in the way",
   "Your next step",
