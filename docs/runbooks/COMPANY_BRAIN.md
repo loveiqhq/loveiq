@@ -1779,6 +1779,11 @@ reached the end of its queue since 1 December. The list is kept in the process
 (`gaveNothing`), so the first runs after a deploy read them once more and may still say
 `stopped=time-budget`; run after run, that line means something new.
 
+**Somebody else's files stay out by setting.** The walk reads a document whoever owns it, and
+people outside the company share theirs with a colleague. `DRIVE_EXCLUDE` names what to leave
+out: an owner's address, a whole domain of owners, or one file's id. The next daily sweep removes
+what was stored of it.
+
 ~~**PDFs are the known gap.**~~ Fixed 2026-08-30. Drive still refuses to export
 them ("Export only supports Docs Editors files", HTTP 403), so the bytes are
 downloaded with `alt=media` and the text layer is read by `unpdf` — chosen over
