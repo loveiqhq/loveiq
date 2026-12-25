@@ -237,6 +237,18 @@ describe("confirmLibidoSession: paid", () => {
     );
   });
 
+  it("tells Google and PostHog of a purchase only with the buyer's yes to analytics", async () => {
+    const session = checkoutSession();
+    session.metadata!.gaAnalyticsConsent = "0";
+    await confirm(session);
+    expect(sendGa4PurchaseEvent).not.toHaveBeenCalled();
+    expect(sendPosthogPurchaseEvent).not.toHaveBeenCalled();
+    // What is ours doesn't depend on it: the row, the email, #payments.
+    expect(markPaymentPaid).toHaveBeenCalledTimes(1);
+    expect(sendLibidoUnlockedEmail).toHaveBeenCalledTimes(1);
+    expect(slackOf("libido_blueprint_paid")).toBeDefined();
+  });
+
   it("marks a staff payer a test, and says so on #payments", async () => {
     await confirm(
       checkoutSession({ customer_details: { email: "eman@loveiq.org" }, amount_total: 0 })

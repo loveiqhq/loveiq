@@ -217,7 +217,8 @@ export default function PrivacyPolicyPage() {
 
               <h3 className="text-gray-900 font-medium mb-2">3.7 The Libido Blueprint</h3>
               <p className="mb-4">
-                The Libido Blueprint is our survey about sexual desire. When you finish it, we keep:
+                The Libido Blueprint is our survey about sexual desire, on our website
+                appliedpsychometrics.org. When you finish it, we keep:
               </p>
               <ul className="list-disc list-inside mb-4 space-y-1">
                 <li>
@@ -484,11 +485,16 @@ export default function PrivacyPolicyPage() {
                 a cookie on your browser links it and counts your free messages.
               </p>
               <p className="mb-4">
-                On the Libido Blueprint&apos;s pages, their recordings leave out the questions, your
-                answers, your name and your email address. PostHog also records your report as it
-                appears on the page. Microsoft Clarity records the layout of your report and where
-                you tap and scroll, but not its words. Mira&apos;s log also counts presses on the
-                guide&apos;s button in your report.
+                The Libido Blueprint&apos;s pages are on appliedpsychometrics.org. There, Google
+                Analytics, PostHog and Microsoft Clarity load only after you say yes to analytics in
+                the cookie banner, and stop when you take that yes back. The legal basis is your
+                consent (Art. 6(1)(a) GDPR). The recordings leave out the questions, your answers,
+                your name and your email address. PostHog also records your report as it appears on
+                the page. Microsoft Clarity records the layout of your report and where you tap and
+                scroll, but not its words. If you buy the full report after that yes, our server
+                tells Google Analytics and PostHog, and PostHog gets the email address you paid
+                with. What we record in our own database doesn&apos;t depend on that yes.
+                Mira&apos;s log also counts presses on the guide&apos;s button in your report.
               </p>
 
               <h3 className="text-gray-900 font-medium mb-2">7.5 Advertising and attribution</h3>
@@ -498,7 +504,8 @@ export default function PrivacyPolicyPage() {
                   every purchase; without your consent it is sent without cookies or identifiers
                   (Google&apos;s consent mode). The Google Ads tag itself loads on every visit and
                   may set a measurement cookie (<code>_gcl_au</code>) before you answer the cookie
-                  banner. For Google Ads, Google acts as an independent controller.
+                  banner. The tag isn&apos;t used on the Libido Blueprint&apos;s pages. For Google
+                  Ads, Google acts as an independent controller.
                 </li>
               </ul>
 

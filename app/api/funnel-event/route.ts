@@ -13,7 +13,7 @@
  * Body: {
  *   event: one of ALLOWED_EVENTS,
  *   visitor_id: uuid,
- *   utm_source?: string,
+ *   utm_source?, utm_medium?, utm_campaign?: string,
  *   _csrf?: string,  // sendBeacon fallback
  * }
  */
@@ -42,6 +42,7 @@ import { PAY_TO_START_JOURNEY, readPrepaidToken } from "@features/pay-to-start/l
 //     the CHECK kept; pay to start (/sexual-archetype) sends them again since 18.10
 //   • guide_card_1..3, guide_back_2..3, guide_skip_1..3 — the short guide in place of the intro
 //     (Survey 2.0's runs, and every run while survey_guide_all is on; 20261123130000, applied first)
+//   • libido_view / libido_start — the Libido Blueprint's own two (20261225180000, applied first)
 const ALLOWED_EVENTS = [
   "survey_engine_mount",
   "intro_slide_1",
@@ -69,6 +70,8 @@ const ALLOWED_EVENTS = [
   "guide_skip_1",
   "guide_skip_2",
   "guide_skip_3",
+  "libido_view",
+  "libido_start",
 ] as const;
 
 /**
@@ -79,6 +82,12 @@ const PAY_TO_START_EVENTS: ReadonlySet<string> = new Set([
   "prepaid_gate_viewed",
   "prepaid_checkout_started",
 ]);
+
+/**
+ * The Libido Blueprint's start page shown, and "I agree" pressed on it. It lives on the company's
+ * site and is no LoveIQ visit, so it carries no landing arm, and a bucket of its own.
+ */
+const LIBIDO_EVENTS: ReadonlySet<string> = new Set(["libido_view", "libido_start"]);
 
 /**
  * The steps added with the intro cards' Back and Skip, on a rate-limit bucket of their own, and
@@ -114,6 +123,8 @@ const schema = z.object({
   // trimmed-and-stored, NOT rejected, so an over-long UTM never drops the whole
   // survey_engine_mount event (that event is the consent-free start denominator).
   utm_source: z.string().max(2048).optional(),
+  utm_medium: z.string().max(2048).optional(),
+  utm_campaign: z.string().max(2048).optional(),
   _csrf: z.string().optional(),
 });
 
@@ -152,7 +163,9 @@ export async function POST(request: Request) {
       ? "funnel-event-intro"
       : PAY_TO_START_EVENTS.has(parsed.data.event)
         ? "funnel-event-pay-to-start"
-        : "funnel-event",
+        : LIBIDO_EVENTS.has(parsed.data.event)
+          ? "funnel-event-libido"
+          : "funnel-event",
     limit: 30,
     windowMs: 60_000,
   });
@@ -166,12 +179,14 @@ export async function POST(request: Request) {
     return new NextResponse(null, { status: 204 });
   }
 
-  const { event, visitor_id, utm_source } = parsed.data;
+  const { event, visitor_id, utm_source, utm_medium, utm_campaign } = parsed.data;
   void parsed.data._csrf;
   // Authoritative server-side normalization (same policy as proxy.ts) so both
   // funnel_event writers store byte-identical channel labels even if a client
   // sends a raw/dirty value.
   const cleanUtm = sanitizeUtmSource(utm_source);
+  const medium = sanitizeUtmSource(utm_medium);
+  const campaign = sanitizeUtmSource(utm_campaign);
 
   // PK (visitor_id, day, event_type) handles dedup — duplicates are no-ops
   // thanks to Prefer: resolution=ignore-duplicates.
@@ -188,6 +203,8 @@ export async function POST(request: Request) {
         day: new Date().toISOString().slice(0, 10),
         event_type: event,
         ...(cleanUtm ? { utm_source: cleanUtm } : {}),
+        ...(medium ? { utm_medium: medium } : {}),
+        ...(campaign ? { utm_campaign: campaign } : {}),
         // The landing arm, read SERVER-SIDE from the sticky cookie rather than
         // taken from the request body. The body version was client-attested on a
         // surface that decides which homepage ships: this route accepts a
@@ -202,7 +219,7 @@ export async function POST(request: Request) {
         // with a buyer's survey start that no visit of the arm led to.
         ...(PAY_TO_START_EVENTS.has(event) || readPrepaidToken(request.headers.get("cookie"))
           ? { landing_variant: PAY_TO_START_JOURNEY }
-          : isLandingVariant(armFromCookie)
+          : !LIBIDO_EVENTS.has(event) && isLandingVariant(armFromCookie)
             ? { landing_variant: armFromCookie }
             : {}),
       }),

@@ -63,6 +63,19 @@ before building on any core file.
 
 **Rules:**
 
+- The test lives on the company's own site, `https://appliedpsychometrics.org/libido-blueprint`
+  (Eman, 24 Dec 2026), served by this app through that site's CloudFront; `next.config.js` forwards
+  `/libido-blueprint…` on `www.loveiq.org` there. Its landing and methodology pages are that site's own
+  (`/libido-test`, in the appliedpsychometrics-website repo). So a link to anything else of LoveIQ's
+  (legal pages, assessments, the guide) carries its full address (`siteUrl`), and the emails use the
+  company's (`testOrigin`, `server/emails.ts`). The hosts are in `shared/env/company-site.ts`.
+- On the company's site nothing that measures loads before the visitor's yes in the cookie banner,
+  because that site's privacy policy promises it: PostHog, GA4, Clarity and the ad's stored tags wait
+  (`whenAnalyticsAllowed`), Google Ads and the tag manager never load, taking the yes back reloads
+  the page, and a purchase reaches GA4 and PostHog only with the buyer's yes. Our own counts take
+  everyone: `libido_view` and `libido_start` in `funnel_event`, for AP-Analytics › Libido Blueprint.
+  The banner has its own words there (`COMPANY_TEXT`), and the consent screen a "Cookie settings"
+  button in place of that site's round one.
 - The SESII-W/M and SDI-2 are licensed and their wording is confidential. This repo is public, so their
   questions, answer labels and instructions never go in it: only ids, order, answer values and reversals.
 - The report (owned by Eman since 18 Dec): `logic/report.ts` ports Sanjin's Engine · Final, word for
@@ -99,7 +112,9 @@ before building on any core file.
 - Clarity gets no question, answer or word of the report (DPIA §8.3, §8.9): `stopClarity()` at "I
   agree", with a mask on the question card behind it, and `data-clarity-mask` on the whole report. The
   mask empties text, not every attribute: keep a result out of `aria-valuetext` and the like. PostHog
-  records the report, but every copy of a question sits in `ph-no-capture`, the `sr-only` one too. How
+  records the report, but every copy of a question sits in `ph-no-capture`, the `sr-only` one too.
+  Neither hides where a tap lands, which tells the answer: so PostHog's heatmap goes off at "I agree"
+  (`capture_heatmaps`) and the pointer's moves over the card stop at the window. How
   Mira's follow-up ended goes to PostHog only (`track`'s third argument).
 - Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
   Confidence card, straight to the guide's checkout (its own hook, `useGuideCheckout`, source

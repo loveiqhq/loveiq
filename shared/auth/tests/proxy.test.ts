@@ -238,6 +238,14 @@ describe("proxy middleware", () => {
     expect(hsts).toContain("preload");
   });
 
+  it("on the company's site asks for https there only, as that site's own pages do", () => {
+    const request: { headers: Headers } = makeNextRequest("http://localhost:3000/libido-blueprint");
+    request.headers.set("host", "appliedpsychometrics.org");
+    proxy(request as never);
+    // includeSubDomains would bind every address under it, for two years, from this app.
+    expect(mockResponseHeaders.get("Strict-Transport-Security")).toBe("max-age=63072000");
+  });
+
   it("sets Referrer-Policy", () => {
     proxy(makeNextRequest());
     expect(mockResponseHeaders.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
@@ -1140,6 +1148,11 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     expect(
       shouldCountSurveyView(makeVisitRequest({ path: "/survey", dest: null, accept: HTML }))
     ).toBe(false);
+  });
+
+  it("does not count the Libido Blueprint: another site's visitor, counted by its own steps", () => {
+    for (const path of ["/libido-blueprint", "/libido-blueprint/report/abc123"])
+      expect(shouldCountVisit(makeVisitRequest({ path })), path).toBe(false);
   });
 
   it("does not count a file: no page's path holds a dot", () => {

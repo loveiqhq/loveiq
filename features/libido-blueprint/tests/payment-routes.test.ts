@@ -219,6 +219,14 @@ describe("POST /api/stripe/libido-blueprint: the session", () => {
         },
       ],
       consent_collection: { terms_of_service: "required" },
+      custom_text: {
+        terms_of_service_acceptance: {
+          // LoveIQ's pages, whichever site the reader pays from.
+          message: expect.stringMatching(
+            /\(https:\/\/www\.loveiq\.org\/terms-and-conditions\).*\(https:\/\/www\.loveiq\.org\/digital-content-terms\)/
+          ),
+        },
+      },
       metadata: {
         journey: "libido_blueprint",
         paymentId: PAYMENT_ID,

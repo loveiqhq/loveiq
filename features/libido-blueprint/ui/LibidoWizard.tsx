@@ -13,6 +13,9 @@ import { useEffect, useState, type FC, type ReactNode } from "react";
 import { track } from "@features/analytics/client";
 import { useIntroCardNav } from "@features/survey/ui/hooks/useIntroCardNav";
 import { GRADIENT_TEXT } from "@features/survey/ui/sheets/parts";
+import { onCompanySite } from "@shared/env/company-site";
+import { siteUrl } from "@shared/seo/site-url";
+import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
 import { SURVEY_MINUTES } from "../logic/items";
 import { Line, PageColour } from "./LibidoParts";
@@ -107,7 +110,7 @@ const CARDS: readonly { title: string; icon: ReactNode; body: ReactNode }[] = [
         <br />
         Learn more in our {/* Lighter than drawn: #ff5f33 is 3:1 on this background. */}
         <a
-          href="/trust-zone"
+          href={`${siteUrl}/trust-zone`}
           target="_blank"
           rel="noopener noreferrer"
           className={`text-[#ff9f85] underline underline-offset-[3px] hover:text-white ${FOCUS}`}
@@ -254,16 +257,19 @@ export const LibidoGuide: FC<{
   );
 };
 
+const LEGAL = `underline-offset-2 hover:text-white hover:underline ${FOCUS}`;
+
+/** One of LoveIQ's legal pages, by its full address: the test is on the company's site. */
 const Legal: FC<{ href: string; children: ReactNode; className?: string }> = ({
   href,
   children,
   className = "text-[#a98bff]",
 }) => (
   <a
-    href={href}
+    href={siteUrl + href}
     target="_blank"
     rel="noopener noreferrer"
-    className={`underline-offset-2 hover:text-white hover:underline ${FOCUS} ${className}`}
+    className={`${LEGAL} ${className}`}
   >
     {children}
   </a>
@@ -382,6 +388,13 @@ export const LibidoConsent: FC<{ onAgree: () => void; onReturn: () => void }> = 
           <Legal href="/terms-of-use">Terms of Use</Legal>,{" "}
           <Legal href="/digital-content-terms">Digital Content &amp; Subscription Terms</Legal> and{" "}
           <Legal href="/medical-disclaimer">Medical &amp; Psychological Disclaimer</Legal>.
+          {/* This screen only ever shows in the browser. The site's other pages have their own button. */}
+          {onCompanySite(location.hostname) && (
+            <>
+              {" "}
+              <CookieSettingsButton className={`${LEGAL} text-[#a98bff]`} />
+            </>
+          )}
         </p>
       </form>
     </main>

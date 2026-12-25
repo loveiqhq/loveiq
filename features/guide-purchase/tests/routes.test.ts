@@ -211,6 +211,25 @@ describe("POST /api/stripe/guide", () => {
     expect(params.cancel_url.startsWith("https://staging.loveiq.org/")).toBe(true);
   });
 
+  it("brings a buyer from the company's site back to LoveIQ, where the guide is", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://www.loveiq.org");
+    const response = await POST(
+      new Request("https://0.0.0.0:3000/api/stripe/guide", {
+        method: "POST",
+        headers: { "content-type": "application/json", host: "appliedpsychometrics.org" },
+        body: JSON.stringify(VALID),
+      })
+    );
+    expect(response.status).toBe(200);
+    const [params] = sessionsCreate.mock.calls[0] as [
+      { success_url: string; cancel_url: string; metadata: Record<string, string> },
+    ];
+    expect(params.success_url.startsWith("https://www.loveiq.org/mira/guide/checkout?")).toBe(true);
+    expect(params.cancel_url.startsWith("https://www.loveiq.org/mira/guide/")).toBe(true);
+    // The confirmation email's link opens there too.
+    expect(params.metadata.origin).toBe("https://www.loveiq.org");
+  });
+
   it("sends a browser that already owns the guide straight to it, charging nothing", async () => {
     vi.mocked(findPurchaseByToken).mockResolvedValue(row({ status: "paid" }));
     const response = await post(VALID, `__liq_gd=${TOKEN}`);

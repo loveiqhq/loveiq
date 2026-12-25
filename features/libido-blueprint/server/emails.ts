@@ -12,6 +12,8 @@ import { isUndeliverable } from "@shared/emails/suppression";
 import { getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { EMAIL_FONT, escapeHtml, renderCtaButton, wrapEmailShell } from "@shared/emails/shared";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
+import { COMPANY_SITE } from "@shared/env/company-site";
+import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import logger from "@shared/observability/logger";
 
 import { SURVEY_MINUTES } from "../logic/items";
@@ -60,6 +62,9 @@ function shell(title: string, previewText: string, rows: string) {
     hideBrandHeader: true,
   });
 }
+
+/** Where the test lives: on the company's site once live, on the app's own address elsewhere. */
+const testOrigin = () => (isProductionSite() ? COMPANY_SITE : getEmailSiteUrl());
 
 /** The line under a main button, for mail apps that block buttons. */
 const pasteLink = (url: string) =>
@@ -122,7 +127,7 @@ export function retakeReminderEmail({ name }: { name: string | null }) {
   const subject = "You asked us to remind you";
   const previewText = `The day you picked is here. It takes about ${SURVEY_MINUTES} minutes.`;
   const surveyUrl = tagEmailLink(
-    `${getEmailSiteUrl()}/libido-blueprint`,
+    `${testOrigin()}/libido-blueprint`,
     EMAIL_LINKS.libidoRetakeReminder
   );
   const asked =
@@ -188,18 +193,17 @@ async function send(
   return true;
 }
 
-/** After the survey: the private link. `origin` is the site the reader is on. */
+/** After the survey: the private link. */
 export const sendReportReadyEmail = (a: {
   to: string;
   name: string | null;
-  origin: string;
   reportPath: string;
   responseId: string;
 }) =>
   send(
     "libido_report_ready",
     a.to,
-    reportReadyEmail({ name: a.name, reportUrl: `${a.origin}${a.reportPath}` }),
+    reportReadyEmail({ name: a.name, reportUrl: `${testOrigin()}${a.reportPath}` }),
     a.responseId
   );
 

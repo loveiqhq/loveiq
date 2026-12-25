@@ -1,6 +1,6 @@
 /**
  * Reports › Libido Blueprint, read as the page reads it (features/admin/server/ap/libido-blueprint.ts):
- * the survey's own tables, never ap_facts. What a reader does after their survey counts over the
+ * the survey's own tables and the visit log, never ap_facts. What a reader does after their survey counts over the
  * surveys finished in the range; money counts on the day it moved. The tables are on staging only
  * until the launch.
  */
@@ -90,27 +90,98 @@ const T_REQUEST: FieldTable = {
   unlisted: PRIVATE,
 };
 
+/** Its visits and starts: the visit log's own two steps. */
+const T_STEPS: FieldTable = {
+  source: "production",
+  table: "funnel_event",
+  columns: "visitor_id, day, event_type, utm_source",
+  filters: "Period (day). Steps libido_view and libido_start.",
+  watch: "One row per visitor, UTC day and step: someone back on another day counts again.",
+};
+const STEPS_CAVEAT =
+  "The browser sends it for every visitor, cookies or not. Without a yes to cookies nothing on the device tells a visitor apart, so loading the page again counts again. The team's own visits are in it: the rows name nobody. Our site checks are left out. Days are UTC, one or two hours behind Berlin's.";
+
 const LEFT_OUT =
   "The team's own runs are left out: a details email of ours (ADMIN_TEST_EMAIL_REGEX, @loveiq.org by default) or a payment made with one (is_test). The Libido Blueprint has no accounts, so the address is all there is.";
 const AFTER =
   "Counted over the surveys finished in the range, whenever the payment came. Against the period before, its reports count only if they were open by the same age.";
 
 export const fields: FieldRegistry = {
+  "libido.visits": {
+    label: "Visits",
+    what: "How often the test's start page was opened in the range, from the landing page, an ad, an email or a link.",
+    good: "up",
+    stat: "Count",
+    per: "per visitor and day",
+    formula: { num: "Rows of funnel_event with event_type libido_view in the range" },
+    caveat: `${STEPS_CAVEAT} The landing page on appliedpsychometrics.org is a page of its own and isn't counted here.`,
+    tables: [T_STEPS],
+    query: {
+      lang: "SQL",
+      text: `select count(*) as visits
+  from funnel_event
+ where event_type = 'libido_view' and day between :from and :to;`,
+    },
+    related: ["libido.starts", "libido.sources"],
+  },
+  "libido.starts": {
+    label: "Surveys started",
+    what: 'How many pressed "I agree" on the consent page and reached the first question. The line under it is their share of the visits.',
+    good: "up",
+    stat: "Count",
+    per: "per visitor and day",
+    formula: { num: "Rows of funnel_event with event_type libido_start in the range" },
+    caveat: `A paused survey picked up again is no new start. ${STEPS_CAVEAT}`,
+    tables: [T_STEPS],
+    query: {
+      lang: "SQL",
+      text: `select count(*) filter (where event_type = 'libido_start') as starts,
+       count(*) filter (where event_type = 'libido_view') as visits
+  from funnel_event
+ where event_type in ('libido_view', 'libido_start') and day between :from and :to;`,
+    },
+    related: ["libido.visits", "libido.finished"],
+  },
+  "libido.sources": {
+    label: "Where visits come from",
+    what: "The visits and the surveys started, by the utm_source tag in the address: our ads, emails and posts carry one. Of visits is the share that started.",
+    good: "up",
+    stat: "Count",
+    per: "per visitor and day",
+    formula: {
+      num: "Surveys started with the tag",
+      den: "Visits with the tag",
+      mult: "× 100",
+    },
+    caveat: `No tag means a visit without one: the website's own links, a bookmark, or a link shared by hand. ${STEPS_CAVEAT}`,
+    tables: [T_STEPS],
+    query: {
+      lang: "SQL",
+      text: `select coalesce(utm_source, 'No tag') as tag,
+       count(*) filter (where event_type = 'libido_view') as visits,
+       count(*) filter (where event_type = 'libido_start') as starts
+  from funnel_event
+ where event_type in ('libido_view', 'libido_start') and day between :from and :to
+ group by 1
+ order by 2 desc;`,
+    },
+    related: ["libido.visits", "libido.starts"],
+  },
   "libido.finished": {
     label: "Surveys finished",
-    what: "Libido Blueprint surveys finished in the range: sent from the details screen, the survey's last, and stored with their report. A retake counts again.",
+    what: "Libido Blueprint surveys finished in the range: sent from the details screen, the survey's last, and stored with their report. A retake counts again. The line under it is their share of the surveys started in the range.",
     good: "up",
     stat: "Count",
     per: "per finished survey",
     formula: { num: "Rows of libido_blueprint_response created in the range (Berlin days)" },
-    caveat: `Under 18s store nothing, so they never count. ${LEFT_OUT}`,
+    caveat: `Under 18s store nothing, so they never count here, though they started. ${LEFT_OUT} The surveys started can't leave them out.`,
     tables: [T_RESPONSE, T_CONTACT, T_PAYMENT],
     query: {
       lang: "SQL",
       text: `${FINISHED}
 select count(*) as finished from finished;`,
     },
-    related: ["libido.unlock-rate", "libido.retakes"],
+    related: ["libido.starts", "libido.unlock-rate", "libido.retakes"],
   },
   "libido.checkouts": {
     label: "Checkouts started",

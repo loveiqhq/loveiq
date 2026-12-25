@@ -57,20 +57,22 @@ describe("GET /api/admin/ap/libido-blueprint", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store, max-age=0");
     // 1 Dec (the period before's first Berlin day) to the end of 14 Dec.
-    expect(reads()).toHaveLength(2);
-    for (const p of reads()) {
+    expect(reads()).toHaveLength(3);
+    for (const p of reads().slice(0, 2)) {
       expect(p).toContain("gte.2026-11-30T23%3A00%3A00.000Z");
       expect(p).toContain("lt.2026-12-14T23%3A00%3A00.000Z");
     }
+    expect(reads()[2]).toContain("&day=gte.2026-12-01&day=lte.2026-12-14&");
     const body = (await res.json()) as { tiles: unknown[]; compare: { from: string } | null };
-    expect(body.tiles).toHaveLength(10);
+    expect(body.tiles).toHaveLength(12);
     expect(body.compare).toMatchObject({ from: "2026-12-01" });
   });
 
   it("reads only the range while it runs into today, and compares nothing", async () => {
     const res = await GET(new Request(url("period=today")));
     expect(res.status).toBe(200);
-    for (const p of reads()) expect(p).toContain("gte.2026-12-18T23%3A00%3A00.000Z");
+    for (const p of reads().slice(0, 2)) expect(p).toContain("gte.2026-12-18T23%3A00%3A00.000Z");
+    expect(reads()[2]).toContain("&day=gte.2026-12-19&day=lte.2026-12-19&");
     expect(((await res.json()) as { compare: unknown }).compare).toBeNull();
   });
 

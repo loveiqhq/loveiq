@@ -224,6 +224,11 @@ Consequences to expect:
   gates the GA4 and Ads events our code sends (`hasConsent`). It does **not**
   gate our own rows: `persistAnalyticsEvent` writes `analytics_event` whatever the
   visitor chose (seen on production 2026-10-06 after "Reject All").
+- **On the company's site the tools wait for a yes.** The Libido Blueprint is served at
+  `appliedpsychometrics.org/libido-blueprint`, and that site's privacy policy promises that no
+  analytics tool loads before the visitor accepts. So for its host (`onCompanySite`,
+  `shared/env/company-site.ts`) `app/layout.tsx` emits none of the tags, PostHog, GA4 and Clarity
+  start from `whenAnalyticsAllowed` (`shared/consent/browser.ts`), and Google Ads never loads.
 - `sendGa4PurchaseEvent` refuses to send off production too. It runs in the Stripe
   webhook rather than a browser, and staging shares the production database, so a
   sandbox test purchase would otherwise arrive in real GA4 as revenue.

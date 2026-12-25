@@ -13,24 +13,55 @@
  *   - Google Analytics' _ga cookies are removed while analytics is declined, on every page load
  *     and at the answer. _gcl_au stays: it was never on CookieYes's list.
  */
+import { onCompanySite } from "@shared/env/company-site";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import {
+  COMPANY_CONSENT_VERSION,
   CONSENT_COOKIE,
   CONSENT_VERSION,
   type ConsentCategories,
   type ConsentChoice,
+  categoriesFor,
   clarityConsent,
   consentCookieValue,
   googleConsent,
+  readConsent,
 } from "./consent";
 
-type ConsentWindow = Window & {
+type ConsentWindow = Omit<Window, "dataLayer" | "gtag"> & {
   dataLayer?: unknown[];
-  clarity?: (...args: unknown[]) => void;
+  gtag?: unknown;
+  clarity?: ((...args: unknown[]) => void) & { q?: unknown[][] };
   google_tag_manager?: Record<string, unknown>;
 };
 const win = () => window as ConsentWindow;
+
+/** Fired on window after every answer, with the new categories as its detail. */
+export const CONSENT_CHANGE_EVENT = "liq:consent-change";
+
+/**
+ * Runs `start`, which measures or stores something: at once on loveiq.org, where that doesn't wait
+ * for the banner (owner decision, app/layout.tsx). On the company's site only once the visitor
+ * allows analytics, now or on an earlier visit, as that site's privacy policy promises. Returns what
+ * ends the wait.
+ */
+export function whenAnalyticsAllowed(start: () => void): () => void {
+  const stop = () => window.removeEventListener(CONSENT_CHANGE_EVENT, check);
+  function check() {
+    if (onCompanySite(location.hostname) && !readConsent(document.cookie).categories.analytics)
+      return;
+    stop();
+    start();
+  }
+  window.addEventListener(CONSENT_CHANGE_EVENT, check);
+  check();
+  return stop;
+}
+
+/** The company's site uses no advertising tools, whatever the cookie its two banners share says. */
+const allowedHere = (categories: ConsentCategories): ConsentCategories =>
+  onCompanySite(location.hostname) ? { ...categories, advertisement: false } : categories;
 
 /** A year, as CookieYes kept it (its scriptExpiry). */
 const COOKIE_DAYS = 365;
@@ -61,22 +92,52 @@ function gtagPush(..._args: unknown[]): void {
 export function pushConsentUpdate(categories: ConsentCategories): void {
   const layer = win().dataLayer;
   if (!Array.isArray(layer)) return;
-  gtagPush("consent", "update", googleConsent(categories));
+  gtagPush("consent", "update", googleConsent(allowedHere(categories)));
   layer.push({ event: "cookie_consent_update" });
 }
 
 export function tellClarity(categories: ConsentCategories): void {
   const clarity = win().clarity;
-  if (typeof clarity === "function") clarity("consentv2", clarityConsent(categories));
+  if (typeof clarity === "function") clarity("consentv2", clarityConsent(allowedHere(categories)));
+}
+
+function addScript(src: string, onload: (() => void) | null = null): void {
+  const script = document.createElement("script");
+  Object.assign(script, { src, async: true, onload });
+  document.head.append(script);
+}
+
+/**
+ * Google Analytics and Clarity on the company's site, after the visitor's yes. app/layout.tsx loads
+ * them with the page on loveiq.org, along with the ad tags this site goes without.
+ */
+export function startCompanyTrackers(): void {
+  const page = win();
+  page.dataLayer ??= [];
+  page.gtag ??= gtagPush;
+  gtagPush("consent", "default", googleConsent(categoriesFor("custom", { analytics: true })));
+  gtagPush("js", new Date());
+  gtagPush("config", GOOGLE_TAG_IDS[0], {
+    page_path: location.pathname,
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false,
+  });
+  addScript(`https://www.googletagmanager.com/gtag/js?id=${GOOGLE_TAG_IDS[0]}`);
+  // Already there: stopClarity's stand-in, the visitor's yes came after the first question.
+  if (!page.clarity)
+    addScript("/clarity-init.js", () => tellClarity(readConsent(document.cookie).categories));
 }
 
 /**
  * Ends Clarity's recording until the next page load. Its `stop` isn't in Microsoft's documented API,
  * so a page that calls this masks its content too (`data-clarity-mask`), and an error stays here.
+ * Where Clarity isn't there yet, a queue like its own (public/clarity-init.js) keeps the stop for it
+ * and keeps it from starting later (startCompanyTrackers).
  */
 export function stopClarity(): void {
   try {
-    win().clarity?.("stop");
+    const queue: ConsentWindow["clarity"] = (...args) => void (queue!.q ??= []).push(args);
+    (win().clarity ??= queue)("stop");
   } catch {
     // Clarity's script changed: the page goes on, and its mask still hides every word.
   }
@@ -121,7 +182,7 @@ export function logConsent({
         functional: categories.functional,
         analytics: categories.analytics,
         advertisement: categories.advertisement,
-        version: CONSENT_VERSION,
+        version: onCompanySite(location.hostname) ? COMPANY_CONSENT_VERSION : CONSENT_VERSION,
         path,
       }),
     }).catch(() => {});

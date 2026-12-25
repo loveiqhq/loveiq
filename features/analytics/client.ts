@@ -18,6 +18,7 @@ import { getCsrfToken } from "@shared/http/csrf-client";
 import { readConsent } from "@shared/consent/consent";
 import { __resetFunnelVisitorForTests, funnelVisitorId } from "./funnelVisitor";
 import { getSessionId } from "@features/survey/ui/hooks/surveySession";
+import { onCompanySite } from "@shared/env/company-site";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import {
   LANDING_VARIANT_COOKIE,
@@ -584,8 +585,12 @@ const sentFunnelEvents = new Set<string>();
  * PK (visitor_id, day, event_type) dedupes server-side, so each event is sent once per page
  * and UTC day (the route's day): a card seen again after Back would only spend the route's
  * rate limit, and a tab still open the next day records that day too.
+ * `tags`: the ad's tags in the page's address, for a step that is its own product's visit.
  */
-export const pingFunnelEvent = (event: string) => {
+export const pingFunnelEvent = (
+  event: string,
+  tags?: Partial<Record<"utm_source" | "utm_medium" | "utm_campaign", string>>
+) => {
   const once = `${event}|${new Date().toISOString().slice(0, 10)}`;
   if (typeof window === "undefined" || sentFunnelEvents.has(once)) return;
   const visitorId = funnelVisitorId();
@@ -593,7 +598,12 @@ export const pingFunnelEvent = (event: string) => {
   if (!csrf) return;
   sentFunnelEvents.add(once);
   const url = "/api/funnel-event";
-  const payload = JSON.stringify({ event, visitor_id: visitorId, _csrf: csrf });
+  const payload = JSON.stringify({
+    event,
+    visitor_id: visitorId,
+    ...tags,
+    _csrf: csrf,
+  });
   // Beacon survives the page navigation to Stripe; header-CSRF fallback otherwise.
   // A string, not a Blob, as persistAnalyticsEvent's.
   if (navigator.sendBeacon) {
@@ -1337,7 +1347,9 @@ export const trackGoogleAdsPurchaseConversion = (params: ReportPurchaseParams) =
   if (typeof window === "undefined") return;
   if (!isProductionSite()) return;
   // Every buyer (owner decision, 15 Oct 2026): without advertising consent the banner's
-  // denied signal makes it a cookieless conversion ping that Google Ads models.
+  // denied signal makes it a cookieless conversion ping that Google Ads models. Not on the
+  // company's site, which uses no advertising tools.
+  if (onCompanySite(location.hostname)) return;
 
   gtagSend("event", "conversion", {
     send_to: GOOGLE_ADS_PURCHASE_SEND_TO,

@@ -69,6 +69,31 @@ describe("POST /api/funnel-event", () => {
     expect(await bucketOf("intro_slide_2")).toBe("funnel-event");
     for (const e of ["intro_view", "consent_view", "intro_back_2", "intro_skip_4", "consent_back"])
       expect(await bucketOf(e)).toBe("funnel-event-intro");
+    for (const e of ["libido_view", "libido_start"])
+      expect(await bucketOf(e)).toBe("funnel-event-libido");
+  });
+
+  it("stores the Libido Blueprint's visit with the link's tags, and no LoveIQ landing arm", async () => {
+    mockSupabaseFetch.mockResolvedValue(new Response(null, { status: 201 }));
+    mockCookieValue.mockReturnValueOnce("white");
+    await POST(
+      makeRequest({
+        event: "libido_view",
+        visitor_id: VALID_UUID,
+        utm_source: "Google",
+        utm_medium: "CPC",
+        utm_campaign: "22 Libido!",
+      })
+    );
+    const row = JSON.parse((mockSupabaseFetch.mock.calls[0]![1] as { body: string }).body);
+    expect(row).toEqual({
+      visitor_id: VALID_UUID,
+      day: expect.stringMatching(/^\d{4}-\d\d-\d\d$/),
+      event_type: "libido_view",
+      utm_source: "google",
+      utm_medium: "cpc",
+      utm_campaign: "22 libido",
+    });
   });
 
   it("writes nothing for our own probes, and answers them the same", async () => {
