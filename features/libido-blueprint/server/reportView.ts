@@ -112,8 +112,9 @@ const PAID_STATICS = [
   "C13-TEASER",
 ];
 
-/** Stories 7 and 8 share a chapter. */
+/** Stories 7 and 8 share a chapter, and so do the reason pages. */
 const TURNS = "Turn-ons and turn-offs";
+const BEHIND = "What’s behind it";
 
 export function libidoReportPayload(
   stored: Pick<StoredResponse, "answers" | "result" | "unlocked_at"> &
@@ -158,8 +159,9 @@ export function payloadFor(
     { key: "turn_offs", title: "What turns you off", chapter: TURNS, locked: true },
     ...report.reason_pages.map((p, i): ReportScreen => ({
       key: `reason_${i + 1}`,
-      title: p.name,
-      chapter: "What’s behind it",
+      // "Without naming it" (the Manual, free teaser): the name comes with the page.
+      title: unlocked ? p.name : BEHIND,
+      chapter: BEHIND,
       locked: true,
     })),
   ];
