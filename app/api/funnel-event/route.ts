@@ -95,6 +95,9 @@ const PAY_TO_START_EVENTS: ReadonlySet<string> = new Set([
  */
 const LIBIDO_EVENTS: ReadonlySet<string> = new Set(LIBIDO_STEPS);
 
+/** Its report's, the last three. Only these may name an earlier day: their survey's. */
+const REPORT_EVENTS: ReadonlySet<string> = new Set(LIBIDO_STEPS.slice(-3));
+
 /**
  * The steps added with the intro cards' Back and Skip, on a rate-limit bucket of their own, and
  * the short guide's, which takes the intro's place on it.
@@ -212,7 +215,7 @@ export async function POST(request: Request) {
         visitor_id,
         // A Libido Blueprint report's steps count on its survey's day, so a reader who comes back
         // counts once and beside the survey they finished.
-        day: libido && day && day < today ? day : today,
+        day: REPORT_EVENTS.has(event) && day && day < today ? day : today,
         event_type: event,
         ...(cleanUtm ? { utm_source: cleanUtm } : {}),
         ...(medium ? { utm_medium: medium } : {}),
