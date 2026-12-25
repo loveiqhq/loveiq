@@ -31,6 +31,8 @@ export interface MeetPageOptions {
   roomNoise?: boolean;
   /** The face's page code (face.ts): drawn on the tile instead of the orb. */
   face?: string;
+  /** A test's recording (webm, a piece every 2 s): what it hears of the others, or what it says. */
+  tape?: { of: "ears" | "voice"; write: (piece: Buffer, reel: number) => void };
   onCaptions: (blocks: CaptionBlock[], at: number) => void;
   /** A message someone typed in the Meet chat (unverified on a live call). */
   onChat?: (sender: string, text: string) => void;
@@ -142,6 +144,13 @@ export async function openMeet(o: MeetPageOptions) {
   });
   await page.addInitScript(`window.__jmName = ${JSON.stringify(o.botName)};`);
   if (o.roomNoise) await page.addInitScript("window.__jmNoise = true;");
+  const { tape } = o;
+  if (tape) {
+    await page.exposeBinding("__jmReel", (_source, reel: number, piece: string) =>
+      tape.write(Buffer.from(piece, "base64"), reel)
+    );
+    await page.addInitScript(`window.__jmTape = "${tape.of}";`);
+  }
   if (o.face) await page.addInitScript(o.face);
   await page.addInitScript(PAGE_SCRIPT);
 

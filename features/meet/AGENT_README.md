@@ -17,7 +17,7 @@ npx tsx scripts/jarvis-meet.ts https://meet.google.com/abc-defg-hij --mode answe
   `--no-voice`, `--headless`, `--model` (default `haiku`).
 - Test speaker: `--name "Test Speaker" --say "Jarvis, how many reports did we sell?|Thanks"`
   joins as a second bot and says the lines, to test without people.
-- In the call: "Jarvis, stop", "Jarvis, resume", "Jarvis, leave". "Jarvis, strike that" takes the last
+- In the call: "Jarvis, stop" (over his answer it ends the answer; else it pauses him, as "Jarvis, pause" always does), "Jarvis, resume", "Jarvis, leave". "Jarvis, strike that" takes the last
   minute out of the notes, the follow-ups and the call's log on the Studio; Meet's chat, what was
   already saved and the brain's usage log (a question he searched for) keep it.
 - With someone from outside on the call (24 Dec): their questions go to a session that never gets a
@@ -109,6 +109,8 @@ a JSON-lines log to `~/.local/share/jarvis-meet/`.
   called Sam (`--own-account-as`), with faint room noise: with a digitally silent mic, Meet left out a
   sentence's last word until more sound came. Each result goes to `selftest-history.jsonl`; the
   runner shows a failure in AP, and a failed daily test as "stuck" for two hours (one #ops alert).
+  The nightly one also records what he sends and what the second device hears (`server/listen.ts`), and
+  fails when words got lost on the way; `selftest-heard.webm` is what people hear.
   On Sundays at 05:00 `--suite chaos` takes his records, his voice, the captions and the call itself
   away in turn, and he must get over each (`scripts/jarvis-meet-chaos.mjs`, loaded into that call only).
 - Write-back (`--write-back`, on for calls without guests): "Jarvis, add a task for …" goes to the

@@ -35,6 +35,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { claimCall, releaseCall } from "@features/meet/server/busy";
+import { compareSound } from "@features/meet/server/listen";
 import { chaosChecks } from "@features/meet/server/runner";
 import { afterTest, copyVersion, versionOf } from "@features/meet/server/versions";
 
@@ -174,6 +175,35 @@ function backupProfile() {
   }
 }
 
+/** What he sent and what the test speaker's device heard of it, kept until the next nightly test. */
+const TAPES = {
+  said: join(LOG_DIR, "selftest-said.webm"),
+  heard: join(LOG_DIR, "selftest-heard.webm"),
+};
+/** A recording as 8 kHz samples, with the silences Chrome leaves out; none when there is no recording. */
+const samples = (file: string) => {
+  const { stdout: b } = spawnSync(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-i",
+      file,
+      "-af",
+      "aresample=async=1:first_pts=0",
+      "-ar",
+      "8000",
+      "-ac",
+      "1",
+      "-f",
+      "s16le",
+      "-",
+    ],
+    { maxBuffer: 1e9 }
+  );
+  return b ? new Int16Array(b.buffer, b.byteOffset, b.length >> 1) : new Int16Array();
+};
+
 /** The full suite's test speaker: a different accent each night, for Meet's captions of other voices (20 Dec). */
 const TESTER_VOICES = [
   ["JBFqnCBsd6RMkjVDRZzb", "George, British"],
@@ -296,6 +326,8 @@ async function main() {
       !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton|RunningChromeVersion)/.test(src),
   });
   if (CHAOS) rmSync(join(LOG_DIR, "chaos"), { force: true });
+  const taped = FULL || !!PROBE;
+  if (taped) for (const f of Object.values(TAPES)) rmSync(f, { force: true });
   const bot = start(
     [
       "new",
@@ -308,6 +340,7 @@ async function main() {
       ...(FULL ? ["--topic", "LoveIQ Sync"] : []),
       // a meeting that "ends" 9 minutes in, so the 5-minute check against the agenda runs (20 Dec)
       ...(FULL ? ["--ends-at", new Date(Date.now() + 9 * 60_000).toISOString()] : []),
+      ...(taped ? ["--tape", TAPES.said] : []),
       ...BOT_OPTIONS,
     ],
     "bot",
@@ -335,6 +368,7 @@ async function main() {
           PROBE ?? (FULL ? fullScript(slide) : CHAOS ? SABOTAGE : QUICK),
           "--listen",
           "45",
+          ...(taped ? ["--tape", TAPES.heard] : []),
           // the full suite's speaker has another accent each night (the quick one alerts the team)
           ...(FULL ? ["--voice", TESTER_VOICE[0]] : []),
         ],
@@ -361,6 +395,12 @@ async function main() {
             re.test(String(e.request ?? "")) &&
             e.lang === lang &&
             words.test(String(e.text ?? ""))
+        );
+      const sound = compareSound(samples(TAPES.said), samples(TAPES.heard));
+      if (taped)
+        log(
+          `people heard ${(sound.arrived * 100).toFixed(1)}% of his ${sound.seconds.toFixed(0)} s of speech, ` +
+            `at ${sound.loudness.toFixed(0)} dB`
         );
       const both: [string, boolean][] = [
         // its own and the test speaker's: a day of tests passed on the backup voice (22 Dec)
@@ -433,6 +473,7 @@ async function main() {
           ["it parked a topic", events.some((e) => e.type === "parked")],
           ["it answered what did I miss", events.some((e) => e.type === "catch_up")],
           ["it went off the record", events.some((e) => e.type === "off_record")],
+          ["people heard all he said", sound.arrived > 0.95 && sound.loudness > -32],
         ];
         log("full suite bot said: " + botLines.join(" ").slice(0, 1500));
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);

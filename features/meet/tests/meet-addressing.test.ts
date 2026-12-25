@@ -46,7 +46,7 @@ describe("meet addressing: is the bot being spoken to, and what do they want", (
     expect(parseAddress("Jarvis, stop.", NAMES)).toEqual({
       addressed: true,
       request: "stop.",
-      command: { kind: "pause" },
+      command: { kind: "pause", soft: true },
     });
     expect(parseAddress("Jarvis please leave the call", NAMES)).toMatchObject({
       command: { kind: "leave" },
@@ -147,6 +147,17 @@ describe("meet addressing: the name as Meet's captions cut or spell it (20 Dec f
         request: "Koliko smo prodali",
       });
     for (const other of ["Džabe smo čekali", "Javi mi koliko smo prodali", "Đavo će ga znati"])
+      expect(parseAddress(other, BOT_NAMES), other).toEqual({ addressed: false });
+  });
+
+  it("hears its name in pieces: đar bi se (25 Dec)", () => {
+    for (const name of ["đar bi se", "Đar bi se,", "Džar vi", "Zdravo, đar bi s"])
+      expect(parseAddress(name + " Koliko smo prodali", BOT_NAMES), name).toMatchObject({
+        addressed: true,
+        request: "Koliko smo prodali",
+      });
+    expect(nameOnly("Đar bi se.", BOT_NAMES)).toBe(true);
+    for (const other of ["Dar bi se obradovao svima", "Žar bi se ugasio"])
       expect(parseAddress(other, BOT_NAMES), other).toEqual({ addressed: false });
   });
 

@@ -988,6 +988,8 @@ export function createAgent(given: AgentOptions) {
   /** Others' open captions as it began to speak: only words after those are talking over it. */
   let onScreen: Map<string, string> | null = null;
   let begunAt = 0;
+  /** When somebody last talked over him. */
+  let yieldedAt = -Infinity;
   const toReview: { u: Utterance; kind: "claim" | "proposal" }[] = [];
   let paused = false;
   let gone = false;
@@ -3805,6 +3807,10 @@ export function createAgent(given: AgentOptions) {
       if (addr.command) {
         const c = addr.command;
         if (c.kind === "strike") return strike(u.startedAt);
+        // over his answer a plain "stop" ends the answer, not his listening: what was typed after it got
+        // no answer (25 Dec). In a tour, a practice or a standup it pauses him, as every other word does.
+        if (c.kind === "pause" && c.soft && t - yieldedAt < 5_000 && !tour && !standup)
+          return dropAsking();
         if (c.kind === "pause") startPause(u.startedAt);
         later(() => command(c, u.speaker), c.kind !== "park");
         return;
@@ -4374,6 +4380,7 @@ export function createAgent(given: AgentOptions) {
               speechToken++;
               await o.io.stopSpeaking();
               show("listening");
+              yieldedAt = t;
               log({ type: "yield", to: l.speaker });
               break;
             }

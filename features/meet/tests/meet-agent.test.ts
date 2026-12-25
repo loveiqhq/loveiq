@@ -421,6 +421,25 @@ describe("meet agent: answers when its name is said", () => {
     expect(h.answerer.ask).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["ends only the answer when told to stop over it", "Jarvis, stop.", 2],
+    ["ends only the answer when asked nicely", "Jarvis, please stop.", 2],
+    ["pauses when told to pause over an answer", "Jarvis, pause.", 1],
+    ["pauses when told to be quiet over an answer", "Jarvis, be quiet.", 1],
+    ["pauses when told to stop listening over an answer", "Jarvis, stop listening.", 1],
+  ])("%s (25 Dec)", async (_what, words, answers) => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.caption("b2", "Mark", words);
+    await h.advance(1500);
+    expect(h.events).toContain("stop");
+    h.chatIn("Mark", "Jarvis, how many surveys were finished last week?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(answers);
+    expect(h.chats.some((c) => /^Paused/.test(c))).toBe(answers === 1);
+  });
+
   it("does not answer again when Meet redraws its captions under new ids (15 Dec)", async () => {
     const h = harness();
     h.caption("b1", "Mark", "Jarvis, how many reports did we sell?");
@@ -3148,6 +3167,18 @@ describe("meet agent: a standup when asked (20 Dec, for January)", () => {
     expect(h.chats.at(-1)).toMatch(/^Standup:\nMark: done the banner/);
   });
 
+  it('pauses at "stop" said over his question (25 Dec)', async () => {
+    const h = harness();
+    h.join("Mark");
+    h.join("Eman");
+    h.caption("s", "Mark", "Jarvis, run the standup.");
+    await h.advance(3000);
+    h.caption("x", "Eman", "Jarvis, stop.");
+    await h.advance(3000);
+    expect(h.events).toContain("stop");
+    expect(h.chats.at(-1)).toMatch(/^Paused/);
+  });
+
   it("asks a quiet person once, then moves on", async () => {
     const h = harness();
     h.join("Mark");
@@ -5499,8 +5530,18 @@ describe("meet agent: the code review of 25 Dec", () => {
     await h.advance(3000);
     expect(h.answerer.ask.mock.calls.length + h.thinker!.ask.mock.calls.length).toBe(asked);
     expect(h.logs).toContainEqual(
-      expect.objectContaining({ type: "command", command: { kind: "pause" } })
+      expect.objectContaining({ type: "command", command: { kind: "pause", soft: true } })
     );
+  });
+
+  it('pauses at "stop" said over the tour too (25 Dec)', async () => {
+    const h = await tour();
+    h.caption("n", "Ana Test", "Next.");
+    await h.advance(3000);
+    h.caption("s", "Ana Test", "Jarvis, stop.");
+    await h.advance(3000);
+    expect(h.events).toContain("stop");
+    expect(h.chats.at(-1)).toMatch(/^Paused/);
   });
 
   it("begins a tour only once its person is there", async () => {

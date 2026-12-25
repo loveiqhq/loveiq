@@ -268,6 +268,8 @@ async function main() {
       "deep-model": { type: "string", default: "sonnet" },
       say: { type: "string" },
       listen: { type: "string", default: "40" },
+      // a test call's recording: what he says, or what the test speaker hears of him
+      tape: { type: "string" },
       check: { type: "boolean", default: false },
       outsiders: { type: "boolean", default: false },
       // "<email> <their words>", once per person who can't come and sent Jarvis (24 Dec)
@@ -295,6 +297,7 @@ async function main() {
   const mode = values.mode as Mode;
   if (!MODES.includes(mode)) throw new Error("--mode is one of " + MODES.join(", "));
   const tester = values.say !== undefined;
+  if (values.tape && !tester && url !== "new") throw new Error("--tape records test calls only");
   const endsAt = values["ends-at"] ? Date.parse(values["ends-at"]) : undefined;
   let leftOnPurpose = false;
   if (values.admit && url !== "new")
@@ -386,6 +389,12 @@ async function main() {
     ),
     headless: values.headless,
     roomNoise: tester,
+    tape: values.tape
+      ? {
+          of: tester ? "ears" : "voice",
+          write: (piece, reel) => appendFileSync(values.tape + (reel ? "." + reel : ""), piece),
+        }
+      : undefined,
     face: face && "code" in face ? face.code : undefined,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),

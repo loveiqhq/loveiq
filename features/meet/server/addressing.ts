@@ -24,7 +24,8 @@ const PLAYS: Record<string, PracticeAs> = {
   customer: "reader",
 };
 export type Command =
-  | { kind: "pause" }
+  /** soft: said over his own answer it ends that answer and he keeps listening (25 Dec). */
+  | { kind: "pause"; soft?: true }
   | { kind: "resume" }
   | { kind: "leave" }
   | { kind: "mode"; mode: Mode }
@@ -114,6 +115,9 @@ function editDistance(a: string, b: string): number {
 /** "Džarvis" as Meet's Serbian captions spell it, a new way almost every call: džervis, đarvić, džerbi, đavić. */
 const SERBIAN_JARVIS = /^(?:dz|dj|đ)[ae]r?[vb]i[scz]?$/;
 
+/** The same name in pieces: "đar bi se Koliko smo …" (full test, 25 Dec). "đar" is no word of its own. */
+const IN_PIECES = /(?<!\p{L})(?:dž|dj|đ)[ae]r\s+[vb]i(?:\s+(?:se|s|z))?(?!\p{L})/giu;
+
 export function isName(word: string, names: readonly string[]): boolean {
   const w = norm(word);
   if (SERBIAN_JARVIS.test(w)) return true;
@@ -132,7 +136,9 @@ function cutName(word: string, names: readonly string[]): boolean {
 
 /** A line that only calls the bot: greetings and its name, or the start of it ("Hey Jar."). */
 export function nameOnly(text: string, names: readonly string[]): boolean {
-  const words = [...text.matchAll(/[\p{L}\p{N}'’]+/gu)].map((m) => m[0]);
+  const words = [...text.replace(IN_PIECES, "Džarvis").matchAll(/[\p{L}\p{N}'’]+/gu)].map(
+    (m) => m[0]
+  );
   const named = (w: string) => isName(w, names) || cutName(w, names);
   return words.some(named) && words.every((w) => named(w) || GREETINGS.has(norm(w)));
 }
@@ -146,7 +152,11 @@ const MODE_WORDS: [RegExp, Mode][] = [
 
 const COMMANDS: [RegExp, Command][] = [
   [
-    /^(stop|stop talking|be quiet|quiet|pause|shut up|mute|stop listening|hold on|wait|stopp|halt|ruhe|warte|stani|stoj|cekaj|tisina|pauza|suti)$/,
+    /^(stop|stop talking|hold on|wait|stopp|halt|warte|stani|stoj|cekaj)$/,
+    { kind: "pause", soft: true },
+  ],
+  [
+    /^(be quiet|quiet|pause|shut up|mute|stop listening|ruhe|tisina|pauza|suti)$/,
     { kind: "pause" },
   ],
   [
@@ -258,7 +268,7 @@ function commandOf(request: string): Command | undefined {
 const JOHN_THIS = /^john this\b(?! is\b)/i;
 
 export function parseAddress(said: string, names: readonly string[]): Address {
-  const text = said.replace(JOHN_THIS, names[0]!);
+  const text = said.replace(JOHN_THIS, names[0]!).replace(IN_PIECES, "Džarvis");
   // "We pay the agency five thousand a month. Jarvis, strike that.": it counts wherever in the turn it comes
   for (const s of text.split(/(?<=[.!?…])\s+/)) {
     const name = [...s.matchAll(/[\p{L}\p{N}'’]+/gu)].findLast((m) => isName(m[0], names));
