@@ -1709,6 +1709,12 @@ const CHAPTER_SORTS: Array<{ value: Exclude<ChapterKey, "name">; label: string }
   { value: "exercise", label: "Exercise" },
 ];
 
+/** "12 times by 9 readers". */
+const usedBy = ({ times, readers }: { times: number; readers: number }) =>
+  `${fmt("count", times)} ${times === 1 ? "time" : "times"} by ${fmt("count", readers)} ${
+    readers === 1 ? "reader" : "readers"
+  }`;
+
 function ChaptersSection({ data }: { data: ReportPayload }) {
   const reading = data.chapterReading;
   // The live report's own chapters (its nav), as the depth section counts them.
@@ -1914,6 +1920,12 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
           ))}
         </div>
       </div>
+      <p className="m-0 text-[13px] leading-relaxed text-ap-muted">
+        How do you know? <Info k="report.evidence" label="How do you know?" />{" "}
+        {data.evidence
+          ? `In this range, studies opened ${usedBy(data.evidence.opened)}, their papers followed ${usedBy(data.evidence.papers)}.`
+          : "The studies opened could not be read just now. Try again in a minute."}
+      </p>
     </Card>
   );
 }

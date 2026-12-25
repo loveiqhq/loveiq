@@ -145,6 +145,9 @@ const PERSISTED_EVENTS = new Set([
   // A minute on the report with input in the last 30 s (a real read): #report-reactivations
   // waits for it
   "report_active_1min",
+  // "How do you know?": the study behind a claim opened, and its paper followed
+  "report_evidence_opened",
+  "report_evidence_paper_opened",
 ]);
 
 /**
@@ -1608,6 +1611,16 @@ export const trackReportShareOpened = (params: {
   const payload = { source: params.source };
   track("report_share_opened", payload);
   persistAnalyticsEvent("report_share_opened", payload);
+};
+
+/** "How do you know?" (ui/v3/V4Evidence): the study behind a claim opened, or its paper followed. */
+export const trackReportEvidence = (
+  event: "report_evidence_opened" | "report_evidence_paper_opened",
+  params: { evidence_id: string; section_id: string }
+) => {
+  const payload = { evidence_id: params.evidence_id, section_id: params.section_id };
+  track(event, payload);
+  persistAnalyticsEvent(event, payload);
 };
 
 export const trackReferFriendOpened = (params: { source: "sidebar" | "drawer" | "modal" }) => {
