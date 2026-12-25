@@ -314,6 +314,27 @@ describe("POST /api/stripe/guide", () => {
     expect(setCookie(response)).toContain(`__liq_gd=${TOKEN}`);
   });
 
+  it("opens no second checkout while the first can't be closed: paid a moment ago, or still payable", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ stripe_session_id: "cs_test_open" }));
+    const open = {
+      state: "open",
+      purchase: row({ stripe_session_id: "cs_test_open" }),
+      session: { url: "https://checkout.stripe.com/c/open", amount_subtotal: 299 },
+      firstFlip: false,
+    } as Awaited<ReturnType<typeof confirmGuideSession>>;
+    // Stripe closes only an open one: this was paid between our look at it and the close.
+    sessionsExpire.mockRejectedValue(new Error("not open any more"));
+    vi.mocked(confirmGuideSession)
+      .mockResolvedValueOnce(open)
+      .mockResolvedValueOnce({ ...open, state: "paid" });
+    expect(await (await post(VALID, `__liq_gd=${TOKEN}`)).json()).toEqual({ state: "paid" });
+
+    // Stripe didn't answer, and it can still be paid: no other one, the buyer tries again.
+    vi.mocked(confirmGuideSession).mockResolvedValue(open);
+    expect((await post(VALID, `__liq_gd=${TOKEN}`)).status).toBe(500);
+    expect(sessionsCreate).not.toHaveBeenCalled();
+  });
+
   it("sends a payment still settling to the status page", async () => {
     vi.mocked(findPurchaseByToken).mockResolvedValue(row({ stripe_session_id: "cs_test_slow" }));
     vi.mocked(confirmGuideSession).mockResolvedValue({
