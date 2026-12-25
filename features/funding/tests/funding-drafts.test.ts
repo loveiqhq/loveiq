@@ -252,6 +252,11 @@ describe("what the writing model is told", () => {
     expect(JSON.parse(data)).toMatchObject({ evidence: hostile, pages: [hostile] });
     expect(prompt.replace(data, "")).not.toContain("Ignore all that");
   });
+
+  it("the start of a very long page only", () => {
+    const length = (text: string) => draftPrompt(row(), [], [page(text)], NOW).length;
+    expect(length("a".repeat(90_000)) - length("")).toBe(50_000);
+  });
 });
 
 /** The page our code makes from the model's answer to one question, as plain text. */
@@ -317,6 +322,18 @@ describe("the page", () => {
     );
   });
 
+  it("links no record whose address isn't a web page: Notion would refuse the whole draft", () => {
+    const blocks = draftPage(
+      row(),
+      '{"questions": [{"question": "Who are you?", "answer": "A company [F1]."}]}',
+      [{ ...FINISHED, url: "docs/plan.md" }],
+      [],
+      NOW
+    );
+    expect(JSON.stringify(blocks)).not.toContain("docs/plan.md");
+    expect(draftText(blocks)).toContain("(Numbers of the year, 31 Dec 2026)");
+  });
+
   it("leaves open, and asks for, every number the named source does not hold", () => {
     const other: Fact = { ...FINISHED, fact: "The team has 4 people.", title: "Team" };
     const facts = [FINISHED, other];
@@ -329,6 +346,7 @@ describe("the page", () => {
     expect(text("We have 1,250 users [F9].")).toContain("We have [?] users (no such source)");
     expect(text("We have 1,250 users [C1].")).toContain("We have [?] users (no such source)");
     expect(text("We have 12 users [F1].")).toContain("We have [?] users (Numbers");
+    expect(text("It is worth 5 billion euros [F1].")).toContain("It is worth [?] euros (Numbers");
     expect(text("Firms younger than 5 years [C].")).toContain("than 5 years (the call)");
     expect(text("We have 1,300 users [F1].")).toContain("[ ] Fill in each [?]");
     expect(text("We have 1,250 users [F1].")).not.toContain("Fill in");

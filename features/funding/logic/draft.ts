@@ -19,9 +19,9 @@ const dueAt = (r: OpportunityRow) =>
   Math.min(...[r.deadline_at, r.our_deadline].map((d) => (d ? Date.parse(d) : Infinity)));
 
 /**
- * The grants to draft, nearest deadline first: status "Drafting" (Ajna's word for "we're
- * applying"), still open, and no draft yet, waiting or on its page. Tech credits never have a
- * Notion page (Eman's desk).
+ * The grants to draft, nearest deadline first: status "Drafting" (how a person says "we're
+ * applying"), still open, and no draft yet, waiting or on its page. Tech credits are left out:
+ * they never have a Notion page.
  */
 export const grantsToDraft = (rows: readonly OpportunityRow[], now: Date): OpportunityRow[] =>
   rows
@@ -255,7 +255,7 @@ ${JSON.stringify(callOf(r, pages))}
 ## What to write
 - questions: the funder's own questions, form fields or criteria, word for word and in their order, when the call has them. Otherwise what such an application usually asks: the project, what is new, the need and the market, the team, the work plan, the money, the effect. At most ${MAX_ITEMS}; if the call has more, name the ones you left out under decide. Plain form data (address, tax number, bank details) goes under papers.
 - max and unit: the funder's length limit for that question as the call states it, else null. Stay a little under it. A limit for the whole application: keep all answers together under it and name it under decide.
-- answer: in the language the application must be in. Plain words, short sentences, short paragraphs. No lists, headings, links, addresses or long dashes.
+- answer: in the language the application must be in. Plain words, short sentences, short paragraphs. No lists, headings, numbered steps, links, addresses or long dashes.
 - Whatever you say about us comes from the facts, and its sentence ends with the fact's number, like [F3] or [F3, F7]. Whatever you take from the call ends with [C]. Nobody by name.
 - Numbers in digits, exactly as in that fact or in the call; dates with the month as a word. Never work a number out, round it or guess it: write [?] in its place and ask for it under open.
 - open: what a person must find out or confirm for this answer, as short questions in English.
@@ -370,7 +370,8 @@ const vouched = (text: string, sources: string): string => {
   const there = numbersIn(sources);
   return text
     .replace(ADDRESS, "[link left out]")
-    .replace(NUMBER, (n) => (comparable(n).every((x) => there.has(x)) ? n : "[?]"));
+    .replace(NUMBER, (n) => (comparable(n).every((x) => there.has(x)) ? n : "[?]"))
+    .replace(/\[\?\](?:\s\[\?\])+/g, "[?]"); // "5 billion" is one number
 };
 
 /**
