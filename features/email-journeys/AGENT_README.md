@@ -20,8 +20,9 @@ approved; all thirteen are on since 18 Nov 2026. Off, today's email goes out (or
 | S3-5 | Pay to start: survey not started (1/2/4) | `app/api/cron/email-journeys`                 | `email_s3_s5`         |
 | R1/2 | Pay to start: survey paused, paid email  | `app/api/cron/email-journeys`                 | `email_pts_reminders` |
 
-Mark's Choose to Pay journey (canvas `FyCZBkAZcRG3QrPonPkDy3`, 7 Dec 2026), built 16 Dec 2026, all
-switches off until their trials are approved. All five are sent by `app/api/cron/email-journeys`.
+Mark's Choose to Pay journey (canvas `FyCZBkAZcRG3QrPonPkDy3`, 7 Dec 2026), built 16 Dec 2026. All
+five switches are on since 25 Dec 2026, 16:08 (Eman's go, after the trials). All five are sent by
+`app/api/cron/email-journeys`.
 
 | Code | Email                                                  | Switch           |
 | ---- | ------------------------------------------------------ | ---------------- |
