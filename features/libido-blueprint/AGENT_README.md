@@ -79,7 +79,9 @@ before building on any core file.
   on 25 Dec 2026, and the drawn board wins over the engine's own page builder. Different on purpose:
   small greys one shade darker where the board's miss 4.5:1, "Compared with women aged 18 to 39" (S5),
   a way back on the paywall, the stress guide's tick starts empty (it's a consent), and the cover's X
-  leaves for the site, because we have no list of reports. Kept as drawn, though it misses 4.5:1:
+  leaves for the site, because we have no list of reports. The boards draw stories 5 and 6 only for a
+  reader who hasn't paid: a buyer's pages turn past the paywall, and story 5 loses its invitation to
+  unlock (`past` in `ReportStories.tsx`). Kept as drawn, though it misses 4.5:1:
   white words on the gradient buttons (2.8 to 3.5:1, as the main survey's orange Continue). The two
   pages of tiles are tied to the scroll (`ui/report/screens/tileStack.ts`): 300 px open the next tile,
   a tap or the Tab key glides to it, and with reduced motion they only open by tap. A tap turns the

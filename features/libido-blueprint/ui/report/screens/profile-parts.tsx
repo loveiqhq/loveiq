@@ -20,7 +20,11 @@ export const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v,
 export const SCALE_WORDS = ["Less", "Average", "More"];
 
 /** The boards' padlock, white on violet: what the free pages hold back. */
-export const Lock: FC<{ size: number; stroke: number }> = ({ size, stroke }) => (
+export const Lock: FC<{ size: number; stroke: number; open?: boolean }> = ({
+  size,
+  stroke,
+  open,
+}) => (
   <svg
     width={size}
     height={size}
@@ -33,7 +37,7 @@ export const Lock: FC<{ size: number; stroke: number }> = ({ size, stroke }) => 
     aria-hidden
   >
     <rect x="3" y="11" width="18" height="11" rx="2" />
-    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+    <path d={open ? "M7 11V7a5 5 0 0 1 9.9-1" : "M7 11V7a5 5 0 0 1 10 0v4"} />
   </svg>
 );
 
