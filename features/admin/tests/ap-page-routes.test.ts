@@ -141,7 +141,9 @@ describe("GET /api/admin/ap/report", () => {
     );
     expect(await listened()).toEqual({ readers: 1, finished: 0 });
     const asked = mockFetchAllRows.mock.calls.map(([path]) => decodeURIComponent(String(path)));
-    expect(asked.at(-1)).toContain("event_time=gte.2026-10-05T22:00:00.000Z");
+    expect(asked.find((path) => path.includes("report_listen_started"))).toContain(
+      "event_time=gte.2026-10-05T22:00:00.000Z"
+    );
   });
 
   it("compares Skipped intro with the earlier period's own presses", async () => {

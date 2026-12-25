@@ -471,15 +471,13 @@ export async function fetchListens(from: string, to: string): Promise<Map<string
   });
   query.append("event_time", `gte.${reportingDayStart(from).toISOString()}`);
   query.append("event_time", `lt.${reportingDayStart(addDays(to, 1)).toISOString()}`);
-  const [staff, rows] = await Promise.all([
-    teamUserIds(),
-    fetchAllRows<{
-      event_type: string;
-      section: string;
-      survey_submission_id: number;
-      survey_submission: { user_id: number | null } | null;
-    }>(`/rest/v1/analytics_event?${query}`),
-  ]);
+  const staff = await teamUserIds();
+  const rows = await fetchAllRows<{
+    event_type: string;
+    section: string;
+    survey_submission_id: number;
+    survey_submission: { user_id: number | null } | null;
+  }>(`/rest/v1/analytics_event?${query}`);
   if (!rows) throw new Error("analytics_event failed");
   const by = new Map<string, { readers: Set<number>; finished: Set<number> }>();
   for (const r of rows) {
