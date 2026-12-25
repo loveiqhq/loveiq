@@ -6,7 +6,7 @@
  * screen. Next on it sends the survey; what is missing is named under its field. No country: dropped
  * on 19 Dec 2026, as Survey 2.0 dropped it.
  */
-import { useId, type FC } from "react";
+import { useId, useRef, type FC } from "react";
 
 export interface DetailsValue {
   name: string;
@@ -38,10 +38,13 @@ const ERROR = "mt-2 font-sans text-[13px] font-medium text-[#d93a3a]";
 const LibidoDetails: FC<{
   value: DetailsValue;
   onChange: (next: DetailsValue) => void;
+  /** Go on the phone's keyboard, or Enter: what Next does. */
+  onEnter: () => void;
   /** Next was pressed with something missing: name it under its field. */
   showIssues: boolean;
-}> = ({ value, onChange, showIssues }) => {
+}> = ({ value, onChange, onEnter, showIssues }) => {
   const id = useId();
+  const email = useRef<HTMLInputElement>(null);
   const issues = showIssues ? detailsIssues(value) : [];
   const set = (patch: Partial<DetailsValue>) => onChange({ ...value, ...patch });
   const emailBad = issues.includes("email");
@@ -56,10 +59,14 @@ const LibidoDetails: FC<{
           id={`${id}-name`}
           type="text"
           autoComplete="given-name"
+          enterKeyHint="next"
           maxLength={80}
           placeholder="Enter your name."
           value={value.name}
           onChange={(e) => set({ name: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") email.current?.focus();
+          }}
           className={`${INPUT} border-[rgba(107,91,149,0.2)] focus:border-[rgba(107,91,149,0.5)]`}
         />
       </div>
@@ -70,16 +77,21 @@ const LibidoDetails: FC<{
         </label>
         <p className={GUIDE}>Use an inbox you check. A private one works best.</p>
         <input
+          ref={email}
           id={`${id}-email`}
           type="email"
           inputMode="email"
           autoComplete="email"
+          enterKeyHint="go"
           maxLength={254}
           placeholder="Enter a valid email address."
           value={value.email}
           aria-invalid={emailBad || undefined}
           aria-describedby={emailBad ? `${id}-email-error` : undefined}
           onChange={(e) => set({ email: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onEnter();
+          }}
           className={`${INPUT} ${emailBad ? "border-[#d93a3a]" : "border-[rgba(107,91,149,0.2)] focus:border-[rgba(107,91,149,0.5)]"}`}
         />
         {emailBad && (

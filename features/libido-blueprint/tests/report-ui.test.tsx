@@ -4,11 +4,12 @@
  * leaves the server, the stories step on taps, keys and the bar, and a locked story shows its name and
  * the way to the paywall.
  */
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import LibidoReportStories from "@features/libido-blueprint/ui/report/ReportStories";
+import { __resetOverlayHistoryForTests } from "@shared/ui/overlay-history";
 
 import { testPayload } from "./reportFixture";
 
@@ -16,6 +17,7 @@ vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
 
 afterEach(() => {
   cleanup();
+  __resetOverlayHistoryForTests();
   vi.restoreAllMocks();
   window.location.hash = "";
 });
@@ -199,5 +201,38 @@ describe("the stories", () => {
     expect(
       screen.queryByRole("contentinfo", { name: "Chapter navigation" })
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("Back (a phone's, the browser's, an iPhone's edge swipe)", () => {
+  const back = () =>
+    act(async () => {
+      window.history.back();
+      await new Promise((done) => setTimeout(done, 30));
+    });
+
+  it("turns to the story read before, wherever the reader jumped from", async () => {
+    const user = userEvent.setup();
+    render(<LibidoReportStories payload={testPayload("Mia")} />);
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    await user.click(screen.getByRole("button", { name: /Go to story 9:/ }));
+    expect(screen.getByText("9 of 16")).toBeInTheDocument();
+    await back();
+    expect(screen.getByText("3 of 16")).toBeInTheDocument();
+    await back();
+    expect(screen.getByText("2 of 16")).toBeInTheDocument();
+  });
+
+  it("closes the price sheet and stays on the paywall; the next one turns the page", async () => {
+    const user = userEvent.setup();
+    render(<LibidoReportStories payload={testPayload("Mia", false)} />);
+    await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    await user.click(screen.getByRole("button", { name: "C06-BUTTON" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await back();
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "C06-BUTTON" })).toBeInTheDocument();
+    await back();
+    expect(screen.getByText("5 of 16")).toBeInTheDocument();
   });
 });

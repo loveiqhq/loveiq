@@ -16,6 +16,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 
 import type { SurveyQuestion } from "@/data/survey-data";
 import { track } from "@features/analytics/client";
+import { useCloseOnBack } from "@features/report/ui/hooks/useCloseOnBack";
 import ConsentScreen, { ConsentLink } from "@features/survey/ui/ConsentScreen";
 import { GuideScreen } from "@features/survey/ui/guide/SurveyGuide";
 import { GUIDE_CARD_COUNT } from "@features/survey/ui/guide/guideContent";
@@ -63,6 +64,7 @@ import {
   trustpilotSheetReady,
   type LibidoSheetId,
 } from "./LibidoSheets";
+import { useStepHistory } from "./useStepHistory";
 
 const PART_LABEL: Record<Part, string> = {
   intake: "About you",
@@ -338,6 +340,11 @@ export default function LibidoBlueprintSurvey({
   const screen = screens[pos];
   const { done, total } = progressOf(screens, pos);
   const minutes = Math.max(1, Math.round(((total - done) * SECONDS_PER_SCREEN) / 60));
+  const steps = useStepHistory(goBack);
+  // Back closes a sheet as Esc does: it slides away, and the State of Desire tick is kept.
+  useCloseOnBack(sheet !== null, () =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+  );
 
   // Placed as the main survey places its card: from 640px the card sits a little above the middle
   // of the window, on a phone the question a little above the middle of the room over the buttons.
@@ -384,6 +391,13 @@ export default function LibidoBlueprintSurvey({
     return () => window.removeEventListener("resize", onResize);
   }, [stage, pos, total]);
 
+  // Every screen opens at its top, as the main survey's do: on a phone on its side the next question
+  // opened as far down as the last one had been read. At once, not in the site's smooth scroll: a
+  // sheet opening over it holds the page where it is.
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [stage, pos, guideCard]);
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- this device's storage, after mount
     setDraft(loadDraft());
@@ -424,6 +438,7 @@ export default function LibidoBlueprintSurvey({
       if (res.status === 400) {
         setRefused(true);
         setStage("survey");
+        void steps.unwind(1);
         track("libido_blueprint_details_refused");
         return;
       }
@@ -431,7 +446,10 @@ export default function LibidoBlueprintSurvey({
       const body = (await res.json()) as { reportUrl: string };
       dropDraft();
       track("libido_blueprint_finish");
-      window.location.assign(body.reportUrl);
+      // The report takes the survey's place, so Back from it leaves: an iPhone brought back "Working
+      // out your results…", which then never ended.
+      await steps.unwind();
+      window.location.replace(body.reportUrl);
     } catch {
       setStage("error");
     }
@@ -505,15 +523,33 @@ export default function LibidoBlueprintSurvey({
     cur = undefined;
     setBlocked(false);
     const after = screensFor(items, a, nextNotes);
+    steps.forward();
     if (pos + 1 < after.length) setPos(pos + 1);
     else void submit(a);
   }
 
-  function goPrev() {
+  /**
+   * One screen back, by Previous or Back (useStepHistory). Not while Mira reads an answer or the
+   * answers are being sent: what comes next is already on its way.
+   */
+  function goBack() {
+    if (asking || stage === "sending") return;
     stopTimer();
     setBlocked(false);
-    if (pos === 0) setStage("intro");
-    else setPos(pos - 1);
+    if (stage === "paused") track("libido_blueprint_resume", { via: "pause" });
+    if (stage === "paused" || stage === "error") setStage("survey");
+    else if (stage === "survey" && pos > 0) setPos(pos - 1);
+    else if (stage === "survey") setStage("consent");
+    else if (stage === "consent" && !resumeFrom) setStage("guide");
+    else if (stage === "guide" && guideCard > 0) setGuideCard(guideCard - 1);
+    else toStart();
+  }
+
+  /** The start page, with none of the run's entries left over it. */
+  function toStart() {
+    setResumeFrom(null);
+    setStage("intro");
+    void steps.unwind();
   }
 
   /**
@@ -573,13 +609,9 @@ export default function LibidoBlueprintSurvey({
     stopTimer();
     setBlocked(false);
     setKeepDraft(true);
+    steps.forward();
     setStage("paused");
     track("libido_blueprint_pause", { item: screen ? keyOf(screen) : null, done, total });
-  }
-
-  function resume() {
-    setStage("survey");
-    track("libido_blueprint_resume", { via: "pause" });
   }
 
   /** "Continue" on a draft kept on this device, once its reader agreed again: its answers and screen. */
@@ -604,14 +636,14 @@ export default function LibidoBlueprintSurvey({
 
   /** A new run begins at the short guide, whichever button began it. */
   function toGuide() {
+    steps.forward();
     setGuideCard(0);
     setStage("guide");
-    window.scrollTo(0, 0);
   }
 
   function toConsent() {
+    steps.forward();
     setStage("consent");
-    window.scrollTo(0, 0);
   }
 
   /** "Start over" on a kept draft: it goes, and a new run begins at the short guide. */
@@ -627,10 +659,12 @@ export default function LibidoBlueprintSurvey({
       <GuideScreen
         cardIndex={guideCard}
         minutes={SURVEY_MINUTES}
-        onContinue={() =>
-          guideCard < GUIDE_CARD_COUNT - 1 ? setGuideCard(guideCard + 1) : toConsent()
-        }
-        onBack={() => setGuideCard(Math.max(0, guideCard - 1))}
+        onContinue={() => {
+          if (guideCard === GUIDE_CARD_COUNT - 1) return toConsent();
+          steps.forward();
+          setGuideCard(guideCard + 1);
+        }}
+        onBack={steps.back}
         onSkip={() => {
           track("libido_blueprint_guide_skip", { card: guideCard + 1 });
           toConsent();
@@ -658,6 +692,7 @@ export default function LibidoBlueprintSurvey({
           // Before the first question: Clarity would see which answer is tapped, masked or not.
           stopClarity();
           setConsentAt(new Date().toISOString());
+          steps.forward();
           if (resumeFrom) {
             pickUp(resumeFrom);
             setResumeFrom(null);
@@ -667,10 +702,7 @@ export default function LibidoBlueprintSurvey({
           setPos(0);
           track("libido_blueprint_start");
         }}
-        onReturn={() => {
-          setResumeFrom(null);
-          setStage("intro");
-        }}
+        onReturn={toStart}
       />
     );
 
@@ -770,6 +802,7 @@ export default function LibidoBlueprintSurvey({
                       setDetails(d);
                       setBlocked(false);
                     }}
+                    onEnter={() => void goNext(answers)}
                     showIssues={blocked}
                   />
                   {refused && (
@@ -813,7 +846,7 @@ export default function LibidoBlueprintSurvey({
                 // Drawn ready on an optional question left empty: Next skips it. The details
                 // screen is drawn ready once its email is there.
                 hasAnswer={onDetails ? hasAnswer : hasAnswer || !item?.required}
-                onPrevious={goPrev}
+                onPrevious={steps.back}
                 onNext={() => void goNext(answers)}
                 nextHintId={NEXT_HINT_ID}
                 progress={<SurveyProgress index={done} total={total} minutes={minutes} />}
@@ -876,8 +909,7 @@ export default function LibidoBlueprintSurvey({
                   className={cta}
                   onClick={() => {
                     setResumeFrom(draft);
-                    setStage("consent");
-                    window.scrollTo(0, 0);
+                    toConsent();
                   }}
                 >
                   Continue
@@ -911,7 +943,7 @@ export default function LibidoBlueprintSurvey({
             <button
               type="button"
               className={cta}
-              onClick={resume}
+              onClick={steps.back}
               aria-describedby="lb-paused-kept"
               autoFocus
             >
@@ -925,7 +957,7 @@ export default function LibidoBlueprintSurvey({
           <section className="flex flex-col gap-5">
             <h1 className="font-serif text-[30px] text-ap-ink">This one is for adults</h1>
             <p className="text-[17px]">This survey is only for people aged 18 and over.</p>
-            <button type="button" className={cta} onClick={() => setStage("intro")}>
+            <button type="button" className={cta} onClick={toStart}>
               Back to start
             </button>
           </section>
@@ -937,9 +969,14 @@ export default function LibidoBlueprintSurvey({
               {stage === "sending" ? "Working out your results…" : "Your answers didn’t save"}
             </h1>
             {stage === "error" && (
-              <button type="button" className={cta} onClick={() => void submit(answers)}>
-                Try again
-              </button>
+              <>
+                <p className="text-[17px]">
+                  They’re still here. Check your connection, then try again.
+                </p>
+                <button type="button" className={cta} onClick={() => void submit(answers)}>
+                  Try again
+                </button>
+              </>
             )}
           </section>
         )}

@@ -27,6 +27,7 @@ import {
 } from "@features/report/logic/choosePrice";
 import { GATE_CHOOSE_COPY, tileNote } from "@features/report/ui/gate/gateChoosePriceContent";
 import { euros } from "@features/report/ui/gate/gateContent";
+import { useCloseOnBack } from "@features/report/ui/hooks/useCloseOnBack";
 import { GradientText } from "@features/survey/ui/sheets/parts";
 import SurveySheetShell, {
   OPEN_GUARD_MS,
@@ -34,6 +35,7 @@ import SurveySheetShell, {
   type SheetDismissVia,
 } from "@features/survey/ui/sheets/SurveySheetShell";
 import { getCsrfToken } from "@shared/http/csrf-client";
+import { isOnOverlayEntry } from "@shared/ui/overlay-history";
 import { getStoredUtm } from "@shared/url/utm";
 
 import {
@@ -213,11 +215,12 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
     });
   };
 
-  const close = (via: SheetDismissVia | "close") => {
+  const close = (via: SheetDismissVia | "close" | "back") => {
     track("libido_price_sheet_closed", { via, price_option: choice.option });
     settle();
     onClose();
   };
+  useCloseOnBack(open, () => close("back"));
 
   const press = async () => {
     if (inFlight.current || Date.now() - openedAt.current < OPEN_GUARD_MS) return;
@@ -302,7 +305,10 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
       if (new URL(answer.url, window.location.href).origin !== window.location.origin) {
         track("libido_checkout_started", picked);
       }
-      window.location.assign(answer.url);
+      // In place of the entry Back closes the sheet with, so none is left under Stripe's page
+      // (as the main report's hand-off, startReportCheckout.ts).
+      if (isOnOverlayEntry()) window.location.replace(answer.url);
+      else window.location.assign(answer.url);
     } catch {
       if (inFlight.current !== controller) return;
       fail(

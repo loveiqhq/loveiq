@@ -26,6 +26,7 @@ import {
 } from "@features/libido-blueprint/ui/LibidoCheckoutStatus";
 import { PRICE_SHEET_COPY } from "@features/libido-blueprint/ui/report/PriceSheet";
 import LibidoReportStories, { PAID_NOTE } from "@features/libido-blueprint/ui/report/ReportStories";
+import { __resetOverlayHistoryForTests } from "@shared/ui/overlay-history";
 
 import { testPayload } from "./reportFixture";
 
@@ -90,6 +91,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  __resetOverlayHistoryForTests();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -170,7 +172,8 @@ describe("the price sheet", () => {
       posthogDistinctId: "anon-1",
     });
     expect(window.sessionStorage.getItem(LIBIDO_RETURN_KEY)).toBe(`${PATH}#6`);
-    expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/x");
+    // In place of the sheet's own entry: Back from Stripe meets the paywall once, not twice.
+    expect(replace).toHaveBeenCalledWith("https://checkout.stripe.com/c/x");
     expect(tracked("begin_checkout")[0]).toMatchObject({
       plan: "libido_blueprint",
       price_option: "fair",
@@ -261,7 +264,7 @@ describe("the price sheet", () => {
     await user.click(cta());
     await user.keyboard("{Escape}");
     await stripe();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
     // Called off by the reader, so nothing failed.
     expect(tracked("libido_checkout_failed")).toEqual([]);
 
@@ -269,7 +272,7 @@ describe("the price sheet", () => {
     clock.now += 1_000;
     await user.click(screen.getByRole("button", { name: "Unlock for €3.99" }));
     await stripe();
-    expect(assign).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledTimes(1);
   });
 
   it("never sends or redirects from a page that isn't a report's own path", async () => {

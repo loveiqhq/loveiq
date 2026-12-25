@@ -52,6 +52,8 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
     []
   );
   const scroller = useRef<HTMLDivElement>(null);
+  /** The reader turned a page: from then on each story gets its own history entry. */
+  const turned = useRef(false);
 
   // A link may open a given story: #k. Back from paying, the report opens past the paywall (or on
   // the locked story the reader paid from), and ?paid=1 leaves the address.
@@ -73,10 +75,23 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
 
   useEffect(() => {
     const sc = screens[i]!;
-    window.history.replaceState(null, "", `#${i + 1}`);
+    const hash = `#${i + 1}`;
+    // Back has already put the address on the story it turns to.
+    if (window.location.hash !== hash)
+      window.history[turned.current ? "pushState" : "replaceState"](null, "", hash);
     if (scroller.current) scroller.current.scrollTop = 0;
     track("libido_report_screen", { screen: sc.key, index: i + 1, of: n, locked: sc.locked });
   }, [i, n, screens]);
+
+  // Back (a phone's, the browser's) turns to the story read before instead of leaving the report.
+  useEffect(() => {
+    const onPop = () => {
+      const k = Number(window.location.hash.slice(1));
+      if (Number.isInteger(k) && k >= 1 && k <= n) setI(k - 1);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [n]);
 
   // The boards' scroll cue: up while the story runs on below and nobody has scrolled it yet. A story
   // changes height by itself too (a tile opened, the phone turned), so its box and content are watched.
@@ -93,7 +108,13 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
     };
   }, [i, payload]);
 
-  const goTo = useCallback((k: number) => setI(Math.max(0, Math.min(n - 1, k))), [n]);
+  const goTo = useCallback(
+    (k: number) => {
+      turned.current = true;
+      setI(Math.max(0, Math.min(n - 1, k)));
+    },
+    [n]
+  );
   const go = useCallback(
     (key: ScreenKey) => {
       const k = screens.findIndex((sc) => sc.key === key);
