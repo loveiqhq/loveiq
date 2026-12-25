@@ -132,6 +132,20 @@ describe("buildSubmissionJourney", () => {
     expect(await buildSubmissionJourney(1296)).not.toHaveProperty("survey2");
   });
 
+  // The test of Survey 2.0's last questions: the version a run was asked is on its submission
+  // (details_arm), so a rebuilt message counts its version's screens.
+  it("reads the version the run was asked off the row, for every rebuild", async () => {
+    const run = { ...SUBMISSION, terms_version: CONSENT_TERMS_VERSION_SURVEY_2 };
+    route({ sub: [{ ...run, details_arm: "b" }] });
+    const journey = await buildSubmissionJourney(1296);
+    expect(queryFor("/survey_submission?")).toContain("details_arm");
+    expect(journey?.details).toBe("b");
+    for (const none of [null, "c"]) {
+      route({ sub: [{ ...run, details_arm: none }] });
+      expect(await buildSubmissionJourney(1296)).not.toHaveProperty("details");
+    }
+  });
+
   it("fetches its eight sources concurrently, not sequentially", async () => {
     route({ quotes: [QUOTE_PURCHASED] });
     await buildSubmissionJourney(1296);

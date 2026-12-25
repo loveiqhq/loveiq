@@ -10,7 +10,7 @@ import SurveyPauseModal from "./SurveyPauseModal";
 import OptInSheet from "./OptInSheet";
 import SurveySheetHost from "./sheets/SurveySheetHost";
 import { trustpilotSheetReady } from "./sheets/InfoSheets";
-import type { SheetDismissVia } from "./sheets/SurveySheetShell";
+import { OPEN_GUARD_MS, type SheetDismissVia } from "./sheets/SurveySheetShell";
 import SurveyProgress, { minutesLeft } from "./SurveyProgress";
 import GuidancePanel from "./GuidancePanel";
 import OpenResponseQuestion from "./questions/OpenResponseQuestion";
@@ -38,10 +38,24 @@ import {
 import { funnelVisitorId } from "@features/analytics/funnelVisitor";
 import { assignSurveyVariant, type SurveyVariant } from "@shared/experiments/surveyVariant";
 import { freshQuestionOrderArm, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
+import type { DetailsQuestionsVisit } from "@shared/experiments/detailsQuestionsArm";
+import type { MicroRewardsVisit } from "@shared/experiments/microRewardsArm";
 import { pruneTopics, withPickedAreas } from "@features/survey/survey2/areas";
 import { SURVEY_2_AREAS_QID, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
-import { type DetailsField } from "@features/survey/survey2/details";
+import { detailsLayout, NAME_QID, type DetailsField } from "@features/survey/survey2/details";
 import { EXPERT_QID, expertPhoneValid, isExpertYes } from "@features/survey/survey2/expert";
+import {
+  echoBand,
+  echoesShownFor,
+  forgetEchoesShown,
+  MICRO_REWARD_AUTO_ADVANCE_MS,
+  MICRO_REWARD_HOLD_MS,
+  MICRO_REWARDS_REPLACE,
+  microRewardFor,
+  rememberEchoShown,
+  type EchoCloseVia,
+} from "@features/survey/survey2/microRewards";
+import { BARS_HEADING_TEXT, EchoCard, echoLineText } from "./MicroRewardEcho";
 import DetailsStep, { DETAILS_NEXT_HINT_ID, type DetailsStepHandle } from "./questions/DetailsStep";
 
 /** 16016, whose topics Survey 2.0 asks inside the areas picked on `16016a`. */
@@ -148,6 +162,18 @@ interface SurveyEngineProps {
    * (resolveDraftQuestionOrderArm). Off by default.
    */
   survey2?: boolean;
+  /**
+   * The test of Survey 2.0's last questions for a FRESH run (app/survey/page.tsx): "test" while its
+   * switch is on, which draws the run's version from its session id, a preview's version, or null
+   * for today's details page. A draft keeps the version it began with (useSurveyState).
+   */
+  details?: DetailsQuestionsVisit;
+  /**
+   * The micro-rewards test for a FRESH run (app/survey/page.tsx): "test" while its switch is on,
+   * which draws the run's half from its session id, a preview's half, or null for none. A draft
+   * keeps the half it began with (useSurveyState).
+   */
+  rewards?: MicroRewardsVisit;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -203,6 +229,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   sheets: sheetsOffered = NO_SHEETS,
   gatePrice = false,
   survey2 = false,
+  details = null,
+  rewards = null,
 }) => {
   // Mark's 50/50 (shared/experiments/gateRevealArm.ts, his write-up of 16 Nov): the halfway
   // sheet tells the EUR 1.99 offer in the words of the page that follows, the archetype free
@@ -219,31 +247,40 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const sheetOffer: LightMapOffer = revealArm === "reveal" ? "light" : "price";
   // Both halves of the picker test choose their price (gatePriceArm.ts).
   const choosesPrice = gatePrice;
-  // A sheet that would draw nothing is never opened, or it would hold the move with nothing
-  // on screen: the Trustpilot sheet needs the site's Trustpilot switch and its numbers. And a
-  // sheet that speaks of one price page only opens before that page, whatever a preview asks.
-  const sheets = useMemo(
-    () =>
-      sheetsOffered.filter(
-        (id) =>
-          (id !== "trustpilot" || trustpilotSheetReady()) &&
-          (choosesPrice ? !GATE_TEST_SHEETS.has(id) : !CHOOSE_PRICE_SHEETS.has(id))
-      ),
-    [sheetsOffered, choosesPrice]
-  );
   const {
     answers,
     currentIndex,
     startedAt,
     prefilled,
     orderArm,
+    detailsArm,
+    rewardsArm,
     setAnswer,
     getAnswer,
     getLatestAnswers,
     setCurrentIndex,
     // A fresh run is Survey 2.0 while its switch is on. A buyer who paid before the survey stays on
     // the classic one.
-  } = useSurveyState({ freshArm: freshQuestionOrderArm(!payToStart && survey2) });
+  } = useSurveyState({
+    freshArm: freshQuestionOrderArm(!payToStart && survey2),
+    detailsVisit: details,
+    rewardsVisit: rewards,
+  });
+  // A sheet that would draw nothing is never opened, or it would hold the move with nothing
+  // on screen: the Trustpilot sheet needs the site's Trustpilot switch and its numbers. And a
+  // sheet that speaks of one price page only opens before that page, whatever a preview asks.
+  // The half with Mark's micro-rewards has no Science sheet: 02004's own echo shows the same
+  // question's shares (his plan board). The other half keeps it, as Survey 2.0 has it today.
+  const sheets = useMemo(
+    () =>
+      sheetsOffered.filter(
+        (id) =>
+          (id !== "trustpilot" || trustpilotSheetReady()) &&
+          (id !== MICRO_REWARDS_REPLACE || rewardsArm !== "on") &&
+          (choosesPrice ? !GATE_TEST_SHEETS.has(id) : !CHOOSE_PRICE_SHEETS.has(id))
+      ),
+    [sheetsOffered, choosesPrice, rewardsArm]
+  );
   const {
     submit: submitSurvey,
     retryPending,
@@ -313,6 +350,31 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const sheetsShown = useRef<{ run: string; shown: Set<SurveySheetId> } | null>(null);
   const sheetQid = useRef("");
   const sheetOpenedAt = useRef(0);
+  /**
+   * Mark's micro-rewards (features/survey/survey2/microRewards.ts): the echo question whose
+   * statistics are on screen, if any, and whether their seconds run (Pause stops them). The
+   * state draws them; the refs answer at once for the handlers that run in the same tick, as
+   * openSheetRef does. Shown: once per run each, also across a reload (echoesShownFor), keyed
+   * by the run.
+   */
+  const [echo, setEcho] = useState<{ qId: string; timed: boolean } | null>(null);
+  const echoRef = useRef<string | null>(null);
+  const echoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** When they showed (their close's ms_open), and whether their seconds ran out. */
+  const echoOpenedAt = useRef(0);
+  const echoTimedOut = useRef(false);
+  const echoesShown = useRef<{ run: string; shown: Set<string> } | null>(null);
+  /**
+   * The question the last move went to, set the moment it moves. Until React draws that move,
+   * the screen's handlers are the last question's: a tap on Next as the statistics' seconds
+   * (or Auto-advance) move on would run the last question's Next and move a second time.
+   */
+  const movingTo = useRef(currentIndex);
+  useLayoutEffect(() => {
+    movingTo.current = currentIndex;
+  }, [currentIndex]);
+  /** The latest Next, for the moves a timer makes (kept current below, once goNext exists). */
+  const goNextRef = useRef<() => void>(() => {});
   const [emailConfirmValue, setEmailConfirmValue] = useState("");
   const hasTrackedStart = useRef(false);
   const hasCompleted = useRef(false);
@@ -371,19 +433,23 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // that had answered it keeps its screen: one screen fewer would put a reader on the details
   // page past the end, on the pre-report with nothing submitted.
   const expertAnswered = EXPERT_QID in answers;
-  const orderedQuestions = useMemo(
-    () =>
-      withPickedAreas(
-        askedScreens(
-          surveyQuestions,
-          orderArm,
-          prefilledKey.split(","),
-          expertAnswered ? [EXPERT_QID] : []
-        ).map((q) => applyEmailQuestionArm(q, emailArm)),
-        { [SURVEY_2_AREAS_QID]: JSON.parse(areasKey) as unknown }
-      ),
-    [prefilledKey, orderArm, emailArm, areasKey, expertAnswered]
-  );
+  // A Survey 2.0 run's last screens are its version's of the A/B test (detailsArm, kept in the
+  // draft like the order), its order its half's of the micro-rewards test (rewardsArm), and its
+  // email question is in its own words: version A's (copy.ts), never the email test's.
+  const orderedQuestions = useMemo(() => {
+    const screens = askedScreens(
+      surveyQuestions,
+      orderArm,
+      prefilledKey.split(","),
+      expertAnswered ? [EXPERT_QID] : [],
+      detailsArm,
+      rewardsArm
+    );
+    return withPickedAreas(
+      orderArm === SURVEY_2_ARM ? screens : screens.map((q) => applyEmailQuestionArm(q, emailArm)),
+      { [SURVEY_2_AREAS_QID]: JSON.parse(areasKey) as unknown }
+    );
+  }, [prefilledKey, orderArm, emailArm, areasKey, expertAnswered, detailsArm, rewardsArm]);
   const totalQuestions = orderedQuestions.length;
   const question = orderedQuestions[currentIndex];
   /** Survey 2.0 tells its own time (its guide's), the classic survey the progress's default. */
@@ -591,6 +657,38 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     autoAdvanceTimer.current = null;
   }, []);
 
+  /** The statistics' seconds stop (Pause, Previous, the page going); the statistics stay. */
+  const stopEchoTimer = useCallback(() => {
+    if (echoTimer.current === null) return;
+    clearTimeout(echoTimer.current);
+    echoTimer.current = null;
+    setEcho((e) => (e?.timed ? { ...e, timed: false } : e));
+  }, []);
+
+  /**
+   * The statistics go with the question they were shown over: every move drops them. AP hears it
+   * as the sheets' close, with how they went (`via`) and for how long; a move that names no way
+   * (staging's jump menu) tells nothing, as leaving the page does.
+   */
+  const clearEcho = useCallback(
+    (via?: EchoCloseVia) => {
+      stopEchoTimer();
+      echoTimedOut.current = false;
+      const qId = echoRef.current;
+      if (qId === null) return;
+      echoRef.current = null;
+      setEcho(null);
+      const reward = microRewardFor(qId);
+      if (via && reward) {
+        trackSurveySheetClosed(
+          { sheet: reward.apId, question_id: qId },
+          { via, ms_open: Date.now() - echoOpenedAt.current }
+        );
+      }
+    },
+    [stopEchoTimer]
+  );
+
   /** This run's shown sheets, read from storage once per run. */
   const shownSheets = useCallback((): Set<SurveySheetId> => {
     if (sheetsShown.current?.run !== startedAt) {
@@ -598,6 +696,20 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     }
     return sheetsShown.current.shown;
   }, [startedAt]);
+
+  /** This run's shown echoes, read from storage once per run, as the sheets are. */
+  const shownEchoes = useCallback((): Set<string> => {
+    if (echoesShown.current?.run !== startedAt) {
+      echoesShown.current = { run: startedAt, shown: echoesShownFor(startedAt) };
+    }
+    return echoesShown.current.shown;
+  }, [startedAt]);
+
+  /** The question has a micro-reward still to show in this run. */
+  const echoAhead = useCallback(
+    (qId: string) => rewardsArm === "on" && !!microRewardFor(qId) && !shownEchoes().has(qId),
+    [rewardsArm, shownEchoes]
+  );
 
   const sheetContext = useCallback(
     (): SheetContext => ({ enabled: sheets, shown: shownSheets(), payToStart, arm: orderArm }),
@@ -648,8 +760,10 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const goTo = useCallback(
     (index: number) => {
       if (index < 0 || index > totalQuestions) return;
+      movingTo.current = index;
       cancelBackFallback();
       cancelAutoAdvance();
+      clearEcho();
       setAnimKey((k) => k + 1);
       setBlocked(null);
       // Clear transient email-confirm state when leaving the email question
@@ -660,14 +774,21 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       setCurrentIndex(index);
       window.scrollTo({ top: 0, behavior: "instant" });
     },
-    [totalQuestions, setCurrentIndex, cancelBackFallback, cancelAutoAdvance, orderedQuestions]
+    [
+      totalQuestions,
+      setCurrentIndex,
+      cancelBackFallback,
+      cancelAutoAdvance,
+      clearEcho,
+      orderedQuestions,
+    ]
   );
 
   /**
    * The staging jump menu (SurveyJumpMenu, never on the live site) moves as goTo does, and
-   * replays the sheets: this run forgets which it has seen, the miss-out sheet too, so each
-   * opens again when its question is passed. A reviewer who has seen one no longer needs a new
-   * run to see it again (Fatih, 15 Nov).
+   * replays the sheets: this run forgets which it has seen, the miss-out sheet and the
+   * micro-rewards too, so each opens again when its question is passed. A reviewer who has seen
+   * one no longer needs a new run to see it again (Fatih, 15 Nov).
    */
   const jumpTo = useCallback(
     (index: number) => {
@@ -675,6 +796,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       forgetSheetsShown();
       optInSheetShown.current = false;
       forgetOptInSheetShown();
+      echoesShown.current = { run: startedAt, shown: new Set() };
+      forgetEchoesShown();
       goTo(index);
     },
     [goTo, startedAt]
@@ -697,11 +820,59 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     );
   }, []);
 
+  /**
+   * "Sure you want to miss out?" (Mark's sheet of 10 Nov), once per run: on leaving the newsletter
+   * question with a No, wherever it stands (goNext), and on Survey 2.0's details page on leaving
+   * the email with its newsletter switch off (DetailsStep's onOptInOff). Says whether it opened
+   * (or was open), so the move holds for it.
+   */
+  const offerOptInSheet = useCallback((): boolean => {
+    if (optInSheetOpenRef.current) return true;
+    if (optInSheetShown.current || optInSheetShownFor(startedAt)) return false;
+    const optInYes = optInYesOption(optInQuestion()?.options);
+    if (!optInYes) return false;
+    optInSheetShown.current = true;
+    rememberOptInSheetShown(startedAt);
+    optInSheetYes.current = optInYes;
+    optInSheetOpenRef.current = true;
+    cancelAutoAdvance();
+    setOptInSheetOpen(true);
+    trackOptInSheetShown();
+    return true;
+  }, [startedAt, cancelAutoAdvance]);
+
+  /**
+   * Mark's micro-rewards (card "Six micro-rewards in survey"): in the half that sees them, the
+   * first way on from one of six questions shows how others answered instead of moving on, once
+   * per run, and moves on by itself once its seconds run out (MICRO_REWARD_HOLD_MS: 6 for a card,
+   * 8 for bars). Says whether it opened, so the move holds.
+   */
+  const offerEcho = useCallback((): boolean => {
+    if (!question || !echoAhead(question.qId)) return false;
+    shownEchoes().add(question.qId);
+    rememberEchoShown(startedAt, question.qId);
+    cancelAutoAdvance();
+    echoRef.current = question.qId;
+    echoOpenedAt.current = Date.now();
+    setEcho({ qId: question.qId, timed: true });
+    // AP reads them as the sheets' events, under their own ids (Micro-Reward 1-6).
+    const opening = microRewardFor(question.qId)!;
+    trackSurveySheetShown({ sheet: opening.apId, question_id: question.qId });
+    echoTimer.current = setTimeout(() => {
+      echoTimer.current = null;
+      echoTimedOut.current = true;
+      goNextRef.current();
+    }, MICRO_REWARD_HOLD_MS[opening.kind]);
+    return true;
+  }, [question, echoAhead, shownEchoes, startedAt, cancelAutoAdvance]);
+
   const goNext = useCallback(() => {
     // Finished: the same guard as goPrev. A remount onto the retry screen resets
     // hasCompleted, and ArrowRight, Enter or a left swipe there re-ran the whole
     // completion: a second survey_completed, and a new payload under this tab's session.
     if (currentIndex >= totalQuestions) return;
+    // A move React has not drawn yet: this Next is the last question's (movingTo).
+    if (movingTo.current !== currentIndex) return;
     // A sheet between questions is open: it has the move (its Keep going carries on). A held
     // Enter, a pending Auto-advance or a second tap on Next must not move the survey under it.
     if (openSheetRef.current) return;
@@ -750,6 +921,15 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       }
       if (step?.kind !== "done") return;
     }
+    // Mark's micro-rewards hold the move once on each of their questions (offerEcho). The next
+    // way on, a tap or their timer, goes on from here, sheets included. Every way on lands
+    // here (Next, Auto-advance, Enter, ArrowRight, a swipe), so this one check holds them all.
+    // A second way on this soon after they open is the first one's double (a double tap, or a
+    // tap as Auto-advance moves), not a choice to move on: as with a sheet, it changes nothing.
+    if (echoRef.current) {
+      if (!echoTimedOut.current && Date.now() - echoOpenedAt.current < OPEN_GUARD_MS) return;
+      clearEcho(echoTimedOut.current ? "timer" : "keep_going");
+    } else if (offerEcho()) return;
     // A sheet after this question (Mark's placements, features/survey/surveySheets.ts) holds
     // the move, once per run. Every way on lands here (Next, Auto-advance, Enter, ArrowRight,
     // a swipe), so this one check holds them all.
@@ -763,30 +943,20 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       showSheet(sheetAfter, question.qId);
       return;
     }
+    // A No on the newsletter question opens "Sure you want to miss out?" (Mark, 10 Nov) instead
+    // of moving on, once per run (offerOptInSheet), wherever the question stands: last in the
+    // classic survey and in version B of Survey 2.0's last questions, before the name in version
+    // A. Every way off the question lands here (Next, Auto-advance, Enter, ArrowRight, a swipe),
+    // so this one check holds them all, while the sheet is up too (offerOptInSheet answers that it
+    // is open). The answer is read from getLatestAnswers() for the same reason the submit is.
+    if (
+      shouldOfferOptInSheet(question?.qId, getLatestAnswers()[OPT_IN_QID], false) &&
+      offerOptInSheet()
+    ) {
+      return;
+    }
     if (currentIndex >= totalQuestions - 1) {
-      if (hasCompleted.current || optInSheetOpenRef.current) return;
-      // A No on the marketing opt-in opens "Sure you want to miss out?" (Mark, 10 Nov)
-      // instead of submitting, once per run. Every way off the last question lands here
-      // (Next, Auto-advance, Enter, ArrowRight, a swipe), so this one check holds them
-      // all. The answer is read from getLatestAnswers() for the same reason the submit is.
-      const optInYes = optInYesOption(question?.options);
-      if (
-        optInYes &&
-        shouldOfferOptInSheet(
-          question?.qId,
-          getLatestAnswers()[OPT_IN_QID],
-          optInSheetShown.current || optInSheetShownFor(startedAt)
-        )
-      ) {
-        optInSheetShown.current = true;
-        rememberOptInSheetShown(startedAt);
-        optInSheetYes.current = optInYes;
-        optInSheetOpenRef.current = true;
-        cancelAutoAdvance();
-        setOptInSheetOpen(true);
-        trackOptInSheetShown();
-        return;
-      }
+      if (hasCompleted.current) return;
       hasCompleted.current = true;
       trackNavigation("complete");
       const duration = Date.now() - new Date(startedAt).getTime();
@@ -812,10 +982,12 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
         latest,
         startedAt,
         utmTracker,
-        viaSheet || desireTicked
+        viaSheet || desireTicked || detailsArm
           ? {
               ...(viaSheet ? { marketingOptInVia: "sheet" as const } : {}),
               ...(desireTicked ? { stateOfDesireTicked: true } : {}),
+              // The run's version of the last questions: its answers can't show it (server.ts).
+              ...(detailsArm ? { detailsArm } : {}),
             }
           : undefined
       );
@@ -872,7 +1044,10 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     utmTracker,
     savePartial,
     markBase,
-    cancelAutoAdvance,
+    offerOptInSheet,
+    detailsArm,
+    offerEcho,
+    clearEcho,
   ]);
 
   /**
@@ -881,7 +1056,6 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
    * last question without its answer (e2e/survey-last-answer.spec.ts). The submit reads
    * getLatestAnswers() anyway; this keeps everything else the move reads current too.
    */
-  const goNextRef = useRef(goNext);
   useEffect(() => {
     goNextRef.current = goNext;
   }, [goNext]);
@@ -895,6 +1069,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     // A sheet covers Previous; ArrowLeft and a right swipe are its, not the question's.
     if (openSheetRef.current) return;
     cancelAutoAdvance();
+    // The statistics go at once, before the browser's Back arrives: their seconds would move
+    // the screen on under it, and AP hears that Previous left them, not the phone's Back.
+    clearEcho("previous");
     const moveWithoutHistory = () => {
       trackNavigation("back");
       if (currentIndex > 0) markBase(currentIndex - 1, true);
@@ -922,6 +1099,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     markBase,
     cancelBackFallback,
     cancelAutoAdvance,
+    clearEcho,
   ]);
 
   /**
@@ -974,6 +1152,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       }
       // A sheet between questions goes with the question it was shown over.
       closeSheet("back");
+      // So do the statistics. A Forward can't meet them: it needs an entry this question pushed,
+      // so it was left once, and its statistics with it.
+      clearEcho("back");
       trackNavigation(index < currentIndex ? "back" : "forward");
       goTo(index);
     };
@@ -986,6 +1167,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     answerMissing,
     closeOptInSheet,
     closeSheet,
+    clearEcho,
   ]);
 
   useEffect(() => {
@@ -1011,6 +1193,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const pauseRun = useCallback(() => {
     cancelBackFallback(); // it would move the question under the dialog
     cancelAutoAdvance();
+    // The statistics stay under the dialog, and wait: after Continue, Next moves on from them.
+    stopEchoTimer();
     savePartial();
     trackNavigation("abandon");
     if (question) {
@@ -1025,6 +1209,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     savePartial,
     cancelBackFallback,
     cancelAutoAdvance,
+    stopEchoTimer,
   ]);
   const handlePause = useCallback(() => {
     if (openSheetRef.current) return; // the sheet covers the question's Pause
@@ -1048,28 +1233,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // (submit_survey matches the option text), through setAnswer so the submit reads it at
   // once, and the run is submitted as Next would. Then filed with the sheet's version.
   /**
-   * Survey 2.0's details screen: Next leaving the email with the newsletter switch off offers
-   * "Sure you want to miss out?" (Mark's sheet of 10 Nov), once per run like the classic last
-   * step. Says whether it opened (or was open), so the page holds for it.
-   */
-  const offerOptInSheet = useCallback((): boolean => {
-    if (optInSheetOpenRef.current) return true;
-    if (optInSheetShown.current || optInSheetShownFor(startedAt)) return false;
-    const optInYes = optInYesOption(optInQuestion()?.options);
-    if (!optInYes) return false;
-    optInSheetShown.current = true;
-    rememberOptInSheetShown(startedAt);
-    optInSheetYes.current = optInYes;
-    optInSheetOpenRef.current = true;
-    cancelAutoAdvance();
-    setOptInSheetOpen(true);
-    trackOptInSheetShown();
-    return true;
-  }, [startedAt, cancelAutoAdvance]);
-
-  /**
-   * On from the miss-out sheet, as Next would: the submit on the classic last question; on
-   * Survey 2.0's details screen, where the sheet opens on leaving the email, the country.
+   * On from the miss-out sheet, as Next would: the submit where the newsletter question is last
+   * (the classic survey, version B of Survey 2.0's last questions), the name in version A, and on
+   * today's details page, where the sheet opens on leaving the email, the country.
    */
   const carryOnFromOptInSheet = useCallback(() => {
     goNextRef.current();
@@ -1083,7 +1249,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     carryOnFromOptInSheet();
   }, [closeOptInSheet, setAnswer, carryOnFromOptInSheet]);
 
-  // "Not now": the No stands and the run is submitted, one tap, as Next would.
+  // "Not now": the No stands and the survey goes on, one tap, as Next would.
   const handleOptInSheetNotNow = useCallback(() => {
     closeOptInSheet();
     trackOptInSheetClosed({ outcome: "not_now" });
@@ -1091,7 +1257,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   }, [closeOptInSheet, carryOnFromOptInSheet]);
 
   // Closed without a choice (outside, Esc, a swipe down): back on the question, the No
-  // still picked. It has been shown, so the next Next submits.
+  // still picked. It has been shown, so the next Next goes on without it.
   const handleOptInSheetDismiss = useCallback(
     (via: OptInSheetDismissVia) => {
       closeOptInSheet();
@@ -1137,6 +1303,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const handleChange = useCallback(
     (value: AnswerValue) => {
       if (!question) return;
+      // The answers are locked while the statistics show: a tap would change the answer they
+      // were picked by, and with Auto-advance on start a second move.
+      if (echoRef.current) return;
       setAnswer(question.qId, value);
       // New areas on Survey 2.0's first 16016 screen: topics outside them are dropped, so the
       // topics answer only ever holds what its screen can show.
@@ -1168,12 +1337,17 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       ) {
         return;
       }
-      autoAdvanceTimer.current = setTimeout(() => {
-        autoAdvanceTimer.current = null;
-        goNextRef.current();
-      }, 350);
+      // Before a micro-reward it waits about a second (Mark's plan board), so the tap shows
+      // before the statistics do.
+      autoAdvanceTimer.current = setTimeout(
+        () => {
+          autoAdvanceTimer.current = null;
+          goNextRef.current();
+        },
+        echoAhead(question.qId) ? MICRO_REWARD_AUTO_ADVANCE_MS : 350
+      );
     },
-    [question, setAnswer, getLatestAnswers, autoAdvance, cancelAutoAdvance]
+    [question, setAnswer, getLatestAnswers, autoAdvance, cancelAutoAdvance, echoAhead]
   );
 
   // Once the last question is answered there is nothing to navigate: the processing
@@ -1188,6 +1362,13 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     if (surveyOver) return;
     const handleKey = (e: KeyboardEvent) => {
       if (showPauseModal || optInSheetOpen || openSheet) return; // the dialog has the keyboard
+      // A key held down repeats, and past the micro-rewards' statistics it would skip them
+      // unread. Before the focused-control check below: on a focused Next the browser makes each
+      // repeat a press of its own, unless the repeat is cancelled.
+      if (e.repeat && echoRef.current && (e.key === "Enter" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        return;
+      }
       // Enter on a focused control is that control's own press: a scale point, an
       // option, Previous/Next, a guidance row. Taking it here moved the survey on AND
       // cancelled the press, so a changed answer was never saved, and Enter on Next
@@ -1273,6 +1454,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
 
   // An answer's pending move goes with the screen.
   useEffect(() => cancelAutoAdvance, [cancelAutoAdvance]);
+  // So do the statistics' seconds.
+  useEffect(() => stopEchoTimer, [stopEchoTimer]);
 
   // The country search opens a list under its box, which a phone keyboard would cover
   // if the question sat lower: that one stays at the top on a phone.
@@ -1418,6 +1601,28 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // explained at the field.
   const blockedHint =
     blocked === "missing" && !hasAnswer ? "Answer this question to continue." : null;
+  // Mark's micro-rewards on this question: Echo A's sentence for the answer given, or Echo B's
+  // shares for the answers, while the statistics show.
+  const reward = echo?.qId === question.qId ? microRewardFor(echo.qId) : undefined;
+  const echoLine =
+    reward?.kind === "card" && typeof currentAnswer === "number"
+      ? reward.lines[echoBand(currentAnswer)]
+      : null;
+  const echoShares = reward?.kind === "bars" ? reward.shares : undefined;
+  // What a screen reader hears: Echo A's sentence, or Echo B's line and each answer's share, on
+  // the words shown, in their order.
+  const echoSpoken = echoLine
+    ? echoLineText(echoLine)
+    : echoShares
+      ? [
+          `${BARS_HEADING_TEXT}.`,
+          ...question.options
+            .filter((option) => echoShares[option] !== undefined)
+            .map(
+              (option) => `${question.optionLabels?.[option] ?? option}: ${echoShares[option]}%.`
+            ),
+        ].join(" ")
+      : "";
 
   return (
     // The question screen, Figma 11303:174 (ready for dev 2026-10-06): one card holding
@@ -1465,6 +1670,11 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
             <p className="sr-only" aria-live="polite">
               {`Question ${currentIndex + 1} of ${totalQuestions}: ${question.question}`}
             </p>
+            {/* And the statistics as they show: a region already in the page is read out when
+                its words change; one added with them often is not. */}
+            <p className="sr-only" aria-live="polite">
+              {echoSpoken}
+            </p>
             {/* Auto-advance and Pause, top right as the old header had them (Marcus,
                 20.10). Inside the card, so placing the card counts them. */}
             <div className="px-[18.4px] pt-3 sm:px-[35px] sm:pt-[22px]">
@@ -1501,6 +1711,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   confirmValue={emailConfirmValue}
                   onConfirmChange={setEmailConfirmValue}
                   emailArm={emailArm}
+                  underline={orderArm === SURVEY_2_ARM && question.qId === NAME_QID}
                 />
               )}
               {question.answerType === "scale" && (
@@ -1508,6 +1719,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   question={question}
                   value={currentAnswer as number | null}
                   onChange={handleChange}
+                  locked={!!echo}
                 />
               )}
               {question.answerType === "single" && (
@@ -1518,6 +1730,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   otherText={otherText}
                   onOtherTextChange={handleOtherTextChange}
                   forceValidation={blocked === "invalid"}
+                  shares={echoShares}
+                  locked={!!echo}
                 />
               )}
               {question.answerType === "multiple" && (
@@ -1546,8 +1760,11 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   optInOptions={optInQuestion()?.options ?? []}
                   focusField={detailsFocus}
                   onReadyChange={setDetailsReady}
+                  layout={detailsLayout(question.qId)}
                 />
               )}
+
+              {echoLine ? <EchoCard line={echoLine} /> : null}
 
               <GuidancePanel question={question} />
             </div>
@@ -1561,10 +1778,19 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
             <div
               ref={footerRef}
               data-survey-footer
-              className={`sticky bottom-[var(--liq-consent-h,0px)] z-20 bg-white transition-shadow duration-200 sm:rounded-b-[21px] [@media(max-height:500px)]:static ${
+              className={`sticky bottom-[var(--liq-consent-h,0px)] ${echo ? "z-40" : "z-20"} bg-white transition-shadow duration-200 sm:rounded-b-[21px] [@media(max-height:500px)]:static ${
                 footerFloating ? "shadow-[0_-12px_24px_-16px_rgba(22,16,33,0.2)]" : ""
               }`}
             >
+              {/* While a statistic shows, this footer rises over EchoSpotlight's grey and greys
+                  itself in the same colour, under Next (z-[2] in SurveyNav): Next stays lit. */}
+              {echo ? (
+                <span
+                  aria-hidden="true"
+                  data-echo-footer-scrim=""
+                  className="pointer-events-none absolute inset-0 z-[1] bg-[rgba(22,16,33,0.38)] motion-safe:animate-[survey-fade-in_0.2s_ease-out_backwards] sm:rounded-b-[21px]"
+                />
+              ) : null}
               {/* What a blocked Next is missing, next to the button the reader just tapped:
                   under a long list (58's 53 topics) the end of the answers is off screen.
                   Answering, or moving on, clears it. 20px on top: 58's "more categories"
@@ -1594,6 +1820,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                 onPrevious={goPrev}
                 onNext={goNext}
                 nextHintId={question.answerType === "details" ? DETAILS_NEXT_HINT_ID : NEXT_HINT_ID}
+                fillMs={echo?.timed && reward ? MICRO_REWARD_HOLD_MS[reward.kind] : undefined}
                 progress={
                   <SurveyProgress
                     index={currentIndex}

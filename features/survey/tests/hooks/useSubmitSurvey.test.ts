@@ -362,6 +362,44 @@ describe("useSubmitSurvey", () => {
     }
   });
 
+  // The test of Survey 2.0's last questions: the server files the newsletter's Yes and counts the
+  // run by the version its draft recorded, which the answers can't show. Kept on Retry too.
+  it("sends the run's version of the last questions, also when the run is sent again", async () => {
+    let submits = 0;
+    const mockFetch = vi.fn((url: string) =>
+      url === "/api/survey" && submits++ === 0
+        ? Promise.reject(new Error("Network failure"))
+        : Promise.resolve({ ok: true, json: async () => ({}) })
+    );
+    globalThis.fetch = mockFetch as unknown as typeof globalThis.fetch;
+    const { result } = renderHook(() => useSubmitSurvey());
+    await act(async () => {
+      await result.current.submit(makeAnswers(), "2026-12-20T09:00:00.000Z", null, {
+        detailsArm: "b",
+      });
+    });
+    expect(JSON.parse(localStorage.getItem(PENDING_COMPLETION_KEY) ?? "{}").detailsArm).toBe("b");
+    await act(async () => {
+      await result.current.retryPending();
+    });
+    const sent = mockFetch.mock.calls.filter((call) => call[0] === "/api/survey");
+    expect(sent).toHaveLength(2);
+    for (const call of sent) {
+      expect(JSON.parse((call[1] as RequestInit).body as string).detailsArm).toBe("b");
+    }
+  });
+
+  it("names no version for a run of today's details page", async () => {
+    const mockFetch = mockFetchOk();
+    globalThis.fetch = mockFetch;
+    const { result } = renderHook(() => useSubmitSurvey());
+    await act(async () => {
+      await result.current.submit(makeAnswers(), "2026-12-20T09:00:00.000Z");
+    });
+    const body = JSON.parse((findSurveyCall(mockFetch)?.[1] as RequestInit).body as string);
+    expect(body).not.toHaveProperty("detailsArm");
+  });
+
   it("sends no source for an opt-in answered on the question", async () => {
     const mockFetch = mockFetchOk();
     globalThis.fetch = mockFetch;

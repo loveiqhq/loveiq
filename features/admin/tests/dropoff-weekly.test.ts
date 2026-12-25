@@ -116,9 +116,37 @@ describe("buildDropoffWeeklyPayload", () => {
       "12 Oct",
       SURVEY_2_ARM
     );
+    // Nobody reached a version's own last screens in these weeks: none of their rows.
     expect(p.rows.map((r) => r.q)).toEqual(s2.map((q) => q.name));
     // 10003 opens Survey 2.0 (it is the classic survey's 8th).
     expect(p.rows[0]).toMatchObject({ n: 1, r: [7, null, null] });
+  });
+
+  it("adds a version's own last screen once someone in the weeks shown reached it", () => {
+    const s2 = askedQuestions(46, SURVEY_2_ARM);
+    const p = buildDropoffWeeklyPayload(
+      weeks,
+      [new Map(), new Map([["00000", { sessions: 30, quits: 6 }]]), new Map()],
+      "12 Oct",
+      SURVEY_2_ARM
+    );
+    expect(p.rows.slice(0, s2.length).map((r) => r.q)).toEqual(s2.map((q) => q.name));
+    // Version A's email screen, after today's last page, numbered as A asks it; the other
+    // versions' screens nobody reached stay out.
+    expect(p.rows.slice(s2.length)).toEqual([
+      {
+        n: 61,
+        q: expect.stringMatching(/^A · What’s your email\? Feel free/),
+        r: [null, 20, null],
+      },
+    ]);
+  });
+});
+
+describe("Survey 2.0's question names", () => {
+  it("are one line, though version A's email heading breaks in two on screen", () => {
+    const name = askedQuestions(400, SURVEY_2_ARM, "a").find((q) => q.qId === "00000")!.name;
+    expect(name).toBe("What’s your email? Feel free to use an anonymous one.");
   });
 });
 

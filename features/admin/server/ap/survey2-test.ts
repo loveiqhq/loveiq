@@ -40,7 +40,7 @@ import { proportionTest } from "./traffic";
 const TEST_FROM = Date.parse(SURVEY_2_TEST_START);
 const TEST_UNTIL = Date.parse(SURVEY_2_TEST_END);
 /** "22:24": a moment's Berlin time. */
-const berlinTime = (ms: number) =>
+export const berlinTime = (ms: number) =>
   new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Berlin",
     hour: "2-digit",
