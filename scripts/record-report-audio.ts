@@ -50,8 +50,7 @@ async function readAloud(words: string, apiKey: string): Promise<Buffer> {
     signal: AbortSignal.timeout(300_000),
   });
   if (!response.ok) {
-    const why = (await response.text()).replaceAll(apiKey, "[key]").slice(0, 300);
-    throw new Error(`ElevenLabs answered ${response.status}: ${why}`);
+    throw new Error(`ElevenLabs answered ${response.status}: ${await response.text()}`);
   }
   const mp3 = Buffer.from(await response.arrayBuffer());
   const type = response.headers.get("content-type");
@@ -92,7 +91,7 @@ export async function recordReportAudio(
     (archetype) => only === undefined || archetype === fromArchetypeSlug(only)
   );
   if (archetypes.length === 0) return refuse(`No archetype has the slug "${only}".`);
-  const apiKey = process.env.ELEVENLABS_API_KEY ?? "";
+  const apiKey = (process.env.ELEVENLABS_API_KEY ?? "").trim();
   if (!dryRun && !apiKey) return refuse("ELEVENLABS_API_KEY isn't set in the environment.");
 
   const manifestPath = path.join(dir, "manifest.json");
@@ -144,7 +143,9 @@ export async function recordReportAudio(
       say(`recorded, ${seconds} seconds`);
     } catch (err) {
       failed += 1;
-      console.error(`${file}  FAILED: ${(err as Error).message}`);
+      // ElevenLabs' answer may quote the key, and so may Node when it can't send it.
+      const why = (err as Error).message.replaceAll(apiKey, "[key]").slice(0, 300);
+      console.error(`${file}  FAILED: ${why}`);
     }
   }
 

@@ -96,6 +96,15 @@ describe("recording the report's chapters", () => {
     expect(printed.join("\n")).not.toContain(KEY);
   });
 
+  it("doesn't show a key Node refuses to send either", async () => {
+    // Node's own error quotes the header it finds invalid.
+    vi.stubEnv("ELEVENLABS_API_KEY", "made-up\nkey\n");
+    mockFetch.mockImplementation(async (_, init) => new Response(null, init));
+    expect(await recordReportAudio(EVERYTHING, dir)).toBe(1);
+    expect(printed.join("\n")).toContain("is an invalid header value");
+    expect(printed.join("\n")).not.toContain("made-up");
+  });
+
   it("leaves the others and the manifest right when one file fails", async () => {
     await recordReportAudio(EVERYTHING, dir);
     const before = manifest();
