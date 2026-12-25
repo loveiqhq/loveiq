@@ -31,7 +31,7 @@ export const SourceList: FC<{ groups: SourceGroup[] }> = ({ groups }) =>
  * `sources`, logic/sources.ts), then the reminder that these are other researchers' findings.
  */
 const Sources: FC<ScreenProps> = ({ payload }) => (
-  <div className="flex flex-col gap-[22px] pb-2">
+  <div className="flex flex-col gap-[22px]">
     <h1 className="font-serif text-[24px] font-semibold leading-[1.18] tracking-[-0.3px] text-[#161021] [text-wrap:balance]">
       {s(payload, "C16-HEAD")}
     </h1>

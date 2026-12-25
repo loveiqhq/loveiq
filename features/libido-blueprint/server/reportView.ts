@@ -3,8 +3,9 @@
  * filled in, the screen order, and the fixed design texts of the chapters this reader may open.
  *
  * Before payment only the free part goes out: the cover, the profile, chapters 3 to 5 and the paywall
- * (chapter 6). Chapters 7 to 16 stay on the server, texts included, so nothing locked can be read
- * from the page source (as the main report's tourFirstReport does).
+ * (chapter 6). Chapters 7 to 16 stay on the server, texts included, and so do the names of the
+ * reader's top two turn-ons and turn-offs (board Report-Mia-02-Profile-Locked), so nothing locked can
+ * be read from the page source (as the main report's tourFirstReport does).
  *
  * Each reason page carries its paragraph "How it shows up for you" as `ai`: the stored one
  * (server/aiParagraphs.ts) or, until it is written, our stand-in sentences, with D10's and D11's
@@ -49,6 +50,25 @@ export interface ReportScreen {
 }
 
 type Locked = "ch7" | "ch8" | "ch12";
+/** The dials and the desire lines: all the pages draw of the results. The rest stays on the server. */
+const DRAWN = ["ACC", "BRK", "P", "O", "S"] as const;
+const drawn = <T>(of: Record<string, T>): Record<string, T> =>
+  Object.fromEntries(DRAWN.filter((k) => k in of).map((k) => [k, of[k]!]));
+const tenth = (n: number) => Math.round(n * 10) / 10;
+/**
+ * Where a dial sits along page 2's map, in % (the generator's mappos): the middle band (z within
+ * ±0.5) is 30 to 70 %, the outer bands run on to z = ±2.5, and the dot stays 6 % off the edges.
+ */
+const mapPos = (z: number) => {
+  const v = Math.abs(z) <= 0.5 ? 50 + z * 40 : 50 + Math.sign(z) * (20 + (Math.abs(z) - 0.5) * 15);
+  return tenth(Math.min(94, Math.max(6, v)));
+};
+/** A turn-on or turn-off, in the reader's order; its name is null while it is locked. */
+export interface RankedSource {
+  name: string | null;
+  pct: number;
+  band: "low" | "middle" | "high";
+}
 /** A reason page, with its paragraph "How it shows up for you" once the report is unlocked. */
 export type ReasonPage = LibidoReport["reason_pages"][number] & { ai?: string };
 export interface LibidoReportPayload {
@@ -56,10 +76,16 @@ export interface LibidoReportPayload {
   gender: EngineProfile["gender"];
   hasPartner: boolean;
   screens: ReportScreen[];
-  /** The engine's report; before payment, chapters 7 to 16 are left out (empty or null). */
-  report: Omit<LibidoReport, Locked | "reason_pages"> & {
+  /** The engine's report; before payment, all that chapters 7 to 16 use is left out (empty or null). */
+  report: Omit<LibidoReport, Locked | "reason_pages" | "results" | "ch2"> & {
     [K in Locked]: LibidoReport[K] | null;
-  } & { reason_pages: ReasonPage[] };
+  } & {
+    reason_pages: ReasonPage[];
+    results: Pick<LibidoReport["results"], "pct" | "band3" | "band5" | "band5i" | "level3"> & {
+      map: { x: number; y: number };
+    };
+    ch2: { norm_label: string; on_rank: RankedSource[]; off_rank: RankedSource[] };
+  };
   /** Fixed design texts by Text Library id, for the chapters this reader may open. */
   statics: Record<string, string>;
   /** Story 16's studies and books, story by story; empty before payment. */
@@ -160,16 +186,51 @@ export function payloadFor(
       .map((id) => [id, T(id)])
   );
 
+  const { pct, band3, band5, band5i, level3 } = report.results;
+  // Before payment the top two keep their place on the slider, not their name.
+  const ranked = (rows: LibidoReport["ch2"]["on_rank"]) =>
+    rows.map(([src, name, , at], i): RankedSource => ({
+      name: unlocked || i > 1 ? name : null,
+      pct: at,
+      band: level3[src]!,
+    }));
+  const open = {
+    ...report,
+    results: {
+      pct: drawn(pct),
+      band3,
+      band5,
+      band5i,
+      level3: drawn(level3),
+      map: { x: mapPos(profile.z.BRK), y: tenth(100 - mapPos(profile.z.ACC)) },
+    },
+    ch2: {
+      norm_label: report.ch2.norm_label,
+      on_rank: ranked(report.ch2.on_rank),
+      off_rank: ranked(report.ch2.off_rank),
+    },
+  };
+
   return {
     unlocked,
     gender: profile.gender,
     hasPartner: profile.partner,
     screens,
-    // The teaser names the reasons in its own lines and the paywall counts the pages behind it, so
-    // `shown` stays; the pages' own texts do not go out.
+    // The teaser says the reasons in its own lines and the paywall counts the pages behind it. Which
+    // reasons fired, and how strongly, stays here: two of them give away the top turn-off's name.
     report: unlocked
-      ? { ...report, reason_pages: withParagraphs(profile, report, texts, ai) }
-      : { ...report, ch7: null, ch8: null, reason_pages: [], ch12: null, ch13: null, guides: [] },
+      ? { ...open, reason_pages: withParagraphs(profile, report, texts, ai) }
+      : {
+          ...open,
+          ch7: null,
+          ch8: null,
+          reason_pages: [],
+          ch12: null,
+          ch13: null,
+          guides: [],
+          fired: {},
+          shown: [],
+        },
     statics,
     sources: sources.groups,
     sourceCount: sources.count,

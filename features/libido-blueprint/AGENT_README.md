@@ -58,10 +58,21 @@ before building on any core file.
 - The report (owned by Eman since 18 Dec): `logic/report.ts` ports Sanjin's Engine · Final, word for
   word on his seven people; its texts are `report:` rows in `libido_blueprint_text`, never in the repo.
   `/libido-blueprint/report/<token>` shows it as stories; before payment `server/reportView.ts` sends
-  only the free part. Payment (`server/confirm.ts`, `app/api/stripe/libido-blueprint`) sets
-  `unlocked_at`; a full refund or an opened dispute clears it. Each reason page's paragraph is written
-  by the model once, after payment (`server/aiParagraphs.ts`: AI Prompt · Final, the `checks.py`
-  rules, 1,000 calls a day at most), else our stand-in sentences show.
+  only the free part: on the profile no name of the two strongest turn-ons and turn-offs (the page
+  blurs stand-in words), and the page blurred behind the paywall's card repeats the teaser's words.
+  Payment (`server/confirm.ts`, `app/api/stripe/libido-blueprint`) sets `unlocked_at`; a full refund or
+  an opened dispute clears it. Each reason page's paragraph is written by the model once, after payment
+  (`server/aiParagraphs.ts`: AI Prompt · Final, the `checks.py` rules, 1,000 calls a day at most), else
+  our stand-in sentences show.
+- The report's pages are the Master File's boards (Mia, Clara, Daniel; 393 × 844), compared by overlay
+  on 25 Dec 2026, and the drawn board wins over the engine's own page builder. Different on purpose:
+  small greys one shade darker where the board's miss 4.5:1, "Compared with women aged 18 to 39" (S5),
+  a way back on the paywall, the stress guide's tick starts empty (it's a consent), and the cover's X
+  leaves for the site, because we have no list of reports. Kept as drawn, though it misses 4.5:1:
+  white words on the gradient buttons (2.8 to 3.5:1, as the main survey's orange Continue). The two
+  pages of tiles are tied to the scroll (`ui/report/screens/tileStack.ts`): 300 px open the next tile,
+  a tap or the Tab key glides to it, and with reduced motion they only open by tap. A tap turns the
+  page only in the outer 36 px.
 - The closing questions are END.6, END.7, END.1 and END.3 (v1.5, 17 Dec 2026): END.7 names the END.6
   choice and is skipped after "Nothing, I’m just curious" (L17); END.6's partner option needs a
   partner, and men read "Have more sex drive" (L18). END.2, END.4 (with its phone number) and END.5

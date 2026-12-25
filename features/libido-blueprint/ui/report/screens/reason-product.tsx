@@ -1,16 +1,17 @@
 "use client";
 
 /**
- * The product block at the end of a reason page's What helps (Mia's boards 09 to 11, board
- * What-Helps-All-Reasons-Review; Report-Daniel-12 for a safety reason):
+ * The product block at the end of a reason page's What helps (Mia's boards 09 to 11, Daniel's 09 to
+ * 12, Clara's 09 and 10):
  * - a guide (its name in the line, from the payload's guides): the book and the line;
  * - Mira (D17, D2): her mark with the WhatsApp badge and the line;
  * - a safety reason (D10, D11): the doctor icon and the line, with no pointer;
  * - nothing to offer yet (a "None…" note in the library, or D0 without a partner): the pointer only;
- * - anything else (the therapist cards): the line.
+ * - a therapist (D4, D6, D18 and D8 at its strongest): the three faces and the line.
  * Then the pointer to the next step page (C09-PTR-GUIDE or C09-PTR-NEXT, "Page N" a button), and
  * the card's title (C09-<code>-PTITLE), both once the payload sends them.
  */
+import Image from "next/image";
 import type { FC, ReactNode } from "react";
 
 import { track } from "@features/analytics/client";
@@ -23,6 +24,8 @@ type Page = ScreenProps["payload"]["report"]["reason_pages"][number];
 
 /** Reasons whose next step is Mira (the engine's GUIDE). */
 const MIRA = new Set(["D17", "D2"]);
+/** Reasons whose next step is a therapist (D8 only at its strongest: else its line names a guide). */
+const THERAPIST = new Set(["D4", "D6", "D8", "D18"]);
 
 const BODY = "text-[14px] leading-5 text-[#3f3a4d]";
 
@@ -50,15 +53,13 @@ export const Product: FC<Pick<ScreenProps, "payload" | "screen" | "go"> & { page
             track("libido_report_next_step_link", { screen: screen.key, reason: page.code });
             go("next_step");
           }}
-          className="font-bold text-[#3f3a4d] underline decoration-[#d6cdf0] underline-offset-2 focus-visible-ring"
+          className={`relative after:absolute after:-inset-3 after:content-[''] focus-visible-ring ${
+            gradient
+              ? "bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)] bg-clip-text font-extrabold text-transparent"
+              : "font-bold text-[#3f3a4d]"
+          }`}
         >
-          {gradient ? (
-            <GradientText>
-              <span className="font-extrabold">{label}</span>
-            </GradientText>
-          ) : (
-            label
-          )}
+          {label}
         </button>
         {after}
       </p>
@@ -112,6 +113,8 @@ export const Product: FC<Pick<ScreenProps, "payload" | "screen" | "go"> & { page
         <div className="flex min-w-0 flex-col gap-[22px]">
           <p className="text-[14px] leading-[19px] text-[#3f3a4d] [overflow-wrap:anywhere]">
             <Md text={before} />
+            {/* The boards set the name on its own line when the words before it are few. */}
+            {before.trim().length <= 20 && <br />}
             <span className="font-serif text-[15px] font-semibold italic leading-[19px] text-[#161021]">
               {guide}
             </span>
@@ -138,10 +141,13 @@ export const Product: FC<Pick<ScreenProps, "payload" | "screen" | "go"> & { page
   }
   return (
     <div className="flex flex-col gap-2.5">
-      {head}
+      <div className="flex items-center gap-2.5">
+        {THERAPIST.has(page.code) && <Faces shadow="shadow-[0_0_0_1px_#e9e6ee]" />}
+        {head}
+      </div>
       <div className="flex flex-col gap-1.5">
         <Md as="p" text={prod} className="text-[14px] leading-[1.55] text-[#3f3a4d]" />
-        {pointer("C09-PTR-NEXT", false)}
+        {pointer("C09-PTR-NEXT", true)}
       </div>
     </div>
   );
@@ -168,7 +174,7 @@ const Title: FC<{ text: string }> = ({ text }) => {
 const Book: FC = () => (
   <span
     aria-hidden
-    className="relative h-16 w-[38px] flex-none overflow-hidden rounded-[7px] border border-[#e9e6ee] bg-white shadow-[0_4px_10px_rgba(22,16,33,0.08)]"
+    className="relative box-content h-16 w-[38px] flex-none overflow-hidden rounded-[7px] border border-[#e9e6ee] bg-white shadow-[0_4px_10px_rgba(22,16,33,0.08)]"
   >
     <span className="absolute inset-x-[5px] top-[5px] h-0.5 rounded-sm bg-[#ebe8f0]" />
     <span className="absolute left-[5px] right-3 top-[11px] h-[3px] rounded-sm bg-[#c9c3d3]" />
@@ -176,6 +182,28 @@ const Book: FC = () => (
     <span className="absolute left-2 right-3.5 top-[25px] h-[3px] rounded-sm bg-[#c9c3d3]" />
     <span className="absolute left-2 right-[9px] top-[31px] h-0.5 rounded-sm bg-[#e2dde9]" />
     <span className="absolute left-2 right-3 top-9 h-0.5 rounded-sm bg-[#e2dde9]" />
+  </span>
+);
+
+/**
+ * The three therapist faces as the boards draw them (44 px, each over the next; `shadow` is the
+ * board's ring, not the same on both pages). Mark, 21 Dec 2026 (M8): AI-made pictures we hold the
+ * rights to, so they are decoration and nothing names them as our therapists. Cropped from the
+ * Master File's photos to 176 px squares.
+ */
+export const Faces: FC<{ shadow: string }> = ({ shadow }) => (
+  <span aria-hidden className="flex flex-none items-center">
+    {["z-[3]", "-ml-3 z-[2]", "-ml-3 z-[1]"].map((place, k) => (
+      <Image
+        key={place}
+        src={`/libido-blueprint/therapist-${k + 1}.webp`}
+        alt=""
+        width={44}
+        height={44}
+        unoptimized
+        className={`relative h-11 w-11 rounded-full border-2 border-white object-cover ${shadow} ${place}`}
+      />
+    ))}
   </span>
 );
 
@@ -203,15 +231,23 @@ const MIRA_DOTS = Array.from({ length: 15 }, (_, row) => {
     .filter((dot) => dot.d >= 29 && dot.r >= 0.9);
 }).flat();
 
-/** Mira as on the boards: her mark in a white circle, with the WhatsApp badge. */
-const MiraAvatar: FC = () => (
+/** Mira as on the boards: her mark in a white circle, with the WhatsApp badge; `small` on page 14. */
+export const MiraAvatar: FC<{ small?: boolean }> = ({ small = false }) => (
   <div className="relative flex-none">
     <span
       role="img"
       aria-label="Mira"
-      className="flex h-16 w-16 items-center justify-center rounded-full border border-[#e9e6ee] bg-white shadow-[0_6px_14px_-6px_rgba(60,30,110,0.35)]"
+      className={`flex items-center justify-center rounded-full border bg-white shadow-[0_6px_14px_-6px_rgba(60,30,110,0.35)] ${
+        small ? "h-14 w-14 border-[#e6e3eb]" : "h-16 w-16 border-[#e9e6ee]"
+      }`}
     >
-      <svg viewBox="28 28 144 144" width="50" height="50" aria-hidden className="block">
+      <svg
+        viewBox="28 28 144 144"
+        width={small ? 44 : 50}
+        height={small ? 44 : 50}
+        aria-hidden
+        className="block"
+      >
         {MIRA_DOTS.map((dot) => (
           <circle
             key={`${dot.x},${dot.y}`}
@@ -226,7 +262,9 @@ const MiraAvatar: FC = () => (
     <span
       role="img"
       aria-label="On WhatsApp"
-      className="absolute -bottom-0.5 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#25d366]"
+      className={`absolute -bottom-0.5 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#25d366] ${
+        small ? "shadow-[0_2px_6px_-2px_rgba(0,0,0,0.3)]" : ""
+      }`}
     >
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
         <path

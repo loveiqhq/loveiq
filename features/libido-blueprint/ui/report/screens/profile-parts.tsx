@@ -16,17 +16,40 @@ export const parts = (text: string): string[] => text.split(/\s*·\s*/);
 
 export const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
+/** The boards' slider labels (design.py); the library's fuller ones go to screen readers. */
+export const SCALE_WORDS = ["Less", "Average", "More"];
+
+/** The boards' padlock, white on violet: what the free pages hold back. */
+export const Lock: FC<{ size: number; stroke: number }> = ({ size, stroke }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="#ffffff"
+    strokeWidth={stroke}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+  >
+    <rect x="3" y="11" width="18" height="11" rx="2" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </svg>
+);
+
 /**
  * One score on a slider: the knob at the percentile (kept 3 points off the ends, as the generator's
- * xpos), and the label of the person's band in bold. Screen readers get the name and that label; the
- * drawing is hidden from them. `labels` is the low, middle and high label.
+ * xpos), and the label of the person's band in bold. Screen readers get the name and the band in the
+ * library's words (`labels`: low, middle, high); the drawing is hidden from them. `locked` puts the
+ * padlock on the knob (the free view of a turn-on or turn-off).
  */
-export const Scale: FC<{ name: ReactNode; pct: number; band: L3; labels: string[] }> = ({
-  name,
-  pct,
-  band,
-  labels,
-}) => {
+export const Scale: FC<{
+  name: ReactNode;
+  pct: number;
+  band: L3;
+  labels: string[];
+  locked?: boolean;
+}> = ({ name, pct, band, labels, locked }) => {
   const me = { low: 0, middle: 1, high: 2 }[band];
   return (
     <li className="flex flex-col gap-2.5">
@@ -37,12 +60,18 @@ export const Scale: FC<{ name: ReactNode; pct: number; band: L3; labels: string[
       <span aria-hidden className="relative block h-4">
         <span className="absolute inset-x-0 top-1.5 h-1 rounded-sm bg-[linear-gradient(90deg,#f3ecff_0%,#ddd0f7_50%,#bfaaf0_100%)]" />
         <span
-          className="absolute top-0 -ml-2 h-4 w-4 rounded-full border-[2.5px] border-white bg-[#795fc8] shadow-[0_0_0_4px_rgba(121,95,200,0.18)]"
+          className={`absolute rounded-full border-white bg-[#795fc8] shadow-[0_0_0_4px_rgba(121,95,200,0.18)] ${
+            locked
+              ? "-top-[3px] -ml-[11px] flex h-[22px] w-[22px] items-center justify-center border-2"
+              : "top-0 -ml-2 h-4 w-4 border-[2.5px]"
+          }`}
           style={{ left: `${clamp(pct, 3, 97)}%` }}
-        />
+        >
+          {locked && <Lock size={10} stroke={2.8} />}
+        </span>
       </span>
       <span aria-hidden className="flex text-[12px]">
-        {labels.map((l, i) => (
+        {SCALE_WORDS.map((l, i) => (
           <span
             key={i}
             className={`flex-1 ${["text-left", "text-center", "text-right"][i]} ${
@@ -71,7 +100,10 @@ const CARD_OFF =
  * gradient border and aria-current; "Both" lights both, "Neither" none. Names from C02-STYLE-SPONT
  * and -RESP, texts from chapter 3's C03-CARD-SPON and -RESP.
  */
-export const StyleCards: FC<{ payload: LibidoReportPayload }> = ({ payload }) => {
+export const StyleCards: FC<{ payload: LibidoReportPayload; pad?: string }> = ({
+  payload,
+  pad = "p-3.5",
+}) => {
   const { highlight, card_spon, card_resp } = payload.report.ch3;
   const g = useId();
   const cards = [
@@ -113,7 +145,7 @@ export const StyleCards: FC<{ payload: LibidoReportPayload }> = ({ payload }) =>
         <li
           key={c.grad}
           aria-current={c.on ? "true" : undefined}
-          className={`flex flex-1 flex-col gap-1.5 rounded-[20px] p-3.5 ${c.on ? CARD_ON : CARD_OFF}`}
+          className={`flex flex-1 flex-col gap-1.5 rounded-[20px] ${pad} ${c.on ? CARD_ON : CARD_OFF}`}
         >
           <svg width="28" height="28" viewBox="0 0 36 36" aria-hidden>
             <defs>

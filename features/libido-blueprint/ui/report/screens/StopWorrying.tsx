@@ -52,12 +52,18 @@ const StopWorrying: FC<ScreenProps> = ({ payload }) => {
 
   // Nothing ruled out: the report has no such page.
   if (!ch || ch.skip) return null;
+  // The boards draw the intro's second sentence a touch larger, the three kept together.
+  const cut = ch.intro.indexOf(". ") + 1;
   return (
     <div className="flex flex-col gap-[22px]">
       <h1 className="font-serif text-[24px] font-semibold leading-[1.18] tracking-[-0.3px] text-[#161021] [text-wrap:balance]">
         <Md text={ch.head} />
       </h1>
-      <Md as="p" text={`${ch.intro} ${ch.count}`} className={PARA} />
+      <p className={PARA}>
+        {ch.intro.slice(0, cut)}&nbsp;
+        <span className="text-[16px]">{ch.intro.slice(cut).trim()}&nbsp;</span>
+        <Md text={ch.count} />
+      </p>
       <ul ref={list} role="list" className="flex flex-col">
         {ch.items.map((text, k) => {
           const on = k < seen;

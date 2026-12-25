@@ -56,7 +56,6 @@ function payloadOf(name: TestPerson, rows: Record<string, string> = {}): LibidoR
 /** The check-in card's rows, in the library's shape. */
 const REMIND_ROWS = {
   "C15-CHECKIN-OPTIONS": "soon · later · much later",
-  "C15-CHECKIN-WHEN": "retake on {date}",
   "C15-REMIND": "remind me · set for {date}",
 };
 
@@ -100,7 +99,16 @@ describe("Your next step (14)", () => {
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
       "C14-GUIDE-BTN",
       "Notify me when it’s ready",
+      "Maybe later",
     ]);
+  });
+
+  it("Maybe later turns to the page after it", async () => {
+    const user = userEvent.setup();
+    const go = vi.fn();
+    render(<NextStep {...props(payloadOf("Mia"), "next_step", go)} />);
+    await user.click(screen.getByRole("button", { name: "Maybe later" }));
+    expect(go).toHaveBeenCalledWith("track");
   });
 
   it("the Body Confidence guide buys at its one price, and Novelty and Play takes a notify me (M1, M2)", async () => {
@@ -129,14 +137,19 @@ describe("Your next step (14)", () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
     const p = payloadOf("Lena", {
-      "C14-SOON-B-COVER": "series · soon · cover title · subtitle · one · two",
+      "C14-SOON-A-HEAD": "Someone who fits you",
+      "C14-SOON-B-COVER": "series · soon · cover title, second part · subtitle · one · two",
+      "C14-SOON-B-PITCH": "**The lead in bold.** The rest of it.",
     });
     render(<NextStep {...props(p, "next_step")} onAction={onAction} />);
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "C14-GUIDE-NP-HEAD",
-      "C14-SOON-A-HEAD",
+      "Someone who fits you",
       "C14-SOON-B-HEAD",
     ]);
+    // The boards' last words in the gradient's italics.
+    for (const words of ["fits you", "in bold", "second part"])
+      expect(screen.getByText(words)).toHaveClass("italic");
 
     // Mark, 21 Dec (M8): the board's three photos, which we have the rights to. They are
     // AI-made, so they stay decoration: nothing names them as our therapists.
@@ -163,9 +176,9 @@ describe("Your next step (14)", () => {
     expect(notify).toBeChecked();
     expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "B", on: true });
     // The cover draws its lines; the pitch and the ribbon are the library's.
-    expect(screen.getByText("cover title")).toBeInTheDocument();
+    expect(screen.getByText(/^cover title,/)).toBeInTheDocument();
     expect(screen.getByText("one · two")).toBeInTheDocument();
-    expect(screen.getByText("C14-SOON-B-PITCH")).toBeInTheDocument();
+    expect(screen.getByText("The rest of it.")).toBeInTheDocument();
     expect(screen.getByText("C14-SOON-B-BADGE")).toBeInTheDocument();
   });
 
@@ -339,14 +352,14 @@ describe("what the reader asked for stays on", () => {
 
       const onRemind = vi.fn();
       render(<Track {...props(lena, "track")} onRemind={onRemind} />);
-      const remind = screen.getByRole("button", { name: "set for 19 March 2027" });
-      expect(screen.getByText("retake on 19 March 2027")).toBeInTheDocument();
+      const remind = screen.getByRole("button", { name: "set for Fri 19 March" });
       expect(screen.getByRole("radio", { name: "later" })).toBeChecked();
-      // Off again, the date follows the choice from today.
+      // Off and on again, the day follows the choice from today.
       await user.click(remind);
       expect(onRemind).toHaveBeenLastCalledWith(null);
       expect(remind).toHaveTextContent("remind me");
-      expect(screen.getByText("retake on 11 April 2027")).toBeInTheDocument();
+      await user.click(remind);
+      expect(onRemind).toHaveBeenLastCalledWith(new Date("2027-04-11T12:00:00Z"));
     } finally {
       vi.useRealTimers();
     }
@@ -372,21 +385,22 @@ describe("Track your change (15)", () => {
     ]);
     const group = screen.getByRole("radiogroup", { name: "C15-CHECKIN-HEAD" });
     expect(within(group).getByRole("radio", { name: "soon" })).toBeChecked();
-    expect(screen.getByText("retake on 15 January 2027")).toBeInTheDocument();
 
     const remind = screen.getByRole("button", { name: "remind me" });
     await user.click(remind);
-    expect(remind).toHaveTextContent("set for 15 January 2027");
+    expect(remind).toHaveTextContent("set for Fri 15 January");
     expect(remind).toHaveAttribute("aria-pressed", "true");
     expect(onRemind).toHaveBeenLastCalledWith(new Date("2027-01-15T12:00:00Z"));
 
     // Another option moves the date (13 weeks) and takes the reminder off.
     await user.click(within(group).getByRole("radio", { name: "later" }));
-    expect(screen.getByText("retake on 19 March 2027")).toBeInTheDocument();
     expect(onRemind).toHaveBeenLastCalledWith(null);
     expect(remind).toHaveTextContent("remind me");
+    await user.click(remind);
+    expect(remind).toHaveTextContent("set for Fri 19 March");
     await user.click(within(group).getByRole("radio", { name: "much later" }));
-    expect(screen.getByText("retake on 18 June 2027")).toBeInTheDocument();
+    await user.click(remind);
+    expect(remind).toHaveTextContent("set for Fri 18 June");
   });
 
   it("a reminder that couldn't be saved, or taken off, stays as it was and says so", async () => {
@@ -401,14 +415,14 @@ describe("Track your change (15)", () => {
 
     onRemind.mockResolvedValueOnce(true);
     await user.click(remind);
-    expect(remind).toHaveTextContent("set for 15 January 2027");
+    expect(remind).toHaveTextContent("set for Fri 15 January");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // Another time, but the first reminder couldn't be taken off: it still stands, on its own day.
     onRemind.mockResolvedValueOnce(false);
     await user.click(screen.getByRole("radio", { name: "later" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(remind).toHaveTextContent("set for 15 January 2027");
+    expect(remind).toHaveTextContent("set for Fri 15 January");
     expect(screen.getByRole("radio", { name: "soon" })).toBeChecked();
   });
 
@@ -423,14 +437,16 @@ describe("Track your change (15)", () => {
     expect(screen.queryByText(/studies/)).not.toBeInTheDocument();
   });
 
-  it("names when to get help and leads to the sources", async () => {
+  it("names when to get help and leads to the sources, or back to the report's start", async () => {
     const user = userEvent.setup();
     const go = vi.fn();
     render(<Track {...props(payloadOf("Sara", rows), "track", go)} />);
     expect(screen.getByRole("heading", { level: 2, name: "C15-HELP-HEAD" })).toBeInTheDocument();
     expect(screen.getByText("C15-HELP-TEXT")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /C15-SOURCES-HEAD/ }));
-    expect(go).toHaveBeenCalledWith("sources");
+    expect(go).toHaveBeenLastCalledWith("sources");
+    await user.click(screen.getByRole("button", { name: "Back to your report" }));
+    expect(go).toHaveBeenLastCalledWith("cover");
   });
 });
 

@@ -5,13 +5,14 @@
  * pointer, for Mia, Sara (no partner) and Jonas (a man). Texts are their Text Library ids
  * (reportFixture), so nothing private is in here.
  */
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { track } from "@features/analytics/client";
 import { plain } from "@features/libido-blueprint/ui/report/Md";
 import LibidoReportStories from "@features/libido-blueprint/ui/report/ReportStories";
+import { tileStack } from "@features/libido-blueprint/ui/report/screens/tileStack";
 import TurnOffs from "@features/libido-blueprint/ui/report/screens/TurnOffs";
 import TurnOns from "@features/libido-blueprint/ui/report/screens/TurnOns";
 
@@ -27,6 +28,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   window.location.hash = "";
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -125,6 +127,136 @@ describe.each(["Mia", "Sara", "Jonas"] as const)("%s's tiles", (name) => {
   );
 });
 
+/** The boards' own script (Report-Mia-07 and -08), for tiles that all fit its window. */
+function board(scroll: number, first: number, heads: number[], bodies: number[]) {
+  const ss = (x: number) => {
+    const v = Math.max(0, Math.min(1, x));
+    return v * v * (3 - 2 * v);
+  };
+  const p = Math.max(0, Math.min(2, scroll / 300));
+  const i = Math.min(1, Math.floor(p));
+  const t = ss((p - i - 0.12) / 0.76);
+  const f = [0, 0, 0];
+  f[i] = 1 - t;
+  f[i + 1] = t;
+  const closed = heads.map((h, k) => h + 14 * Math.min(1, f[k]! * 4));
+  const T = [0, first + closed[0]! + 14 - 12, first + closed[0]! + 14 + closed[1]! + 14 - 12];
+  return { f, y: T[i]! + (T[i + 1]! - T[i]!) * t, height: 670 + 640, bodies };
+}
+
+describe("the stack of tiles as the page scrolls", () => {
+  const sizes = { view: 670, first: 93, heads: [98, 98, 98], bodies: [420, 380, 400] };
+
+  it("is the boards', step by step, where every tile fits the window", () => {
+    for (let scroll = 0; scroll <= 640; scroll += 5) {
+      const ours = tileStack(scroll, sizes);
+      const theirs = board(scroll, sizes.first, sizes.heads, sizes.bodies);
+      ours.open.forEach((f, k) => expect(f).toBeCloseTo(theirs.f[k]!, 9));
+      expect(ours.shift).toBeCloseTo(theirs.y, 9);
+      expect(ours.height).toBe(theirs.height);
+    }
+    expect(tileStack(0, sizes).starts).toEqual([0, 300, 600]);
+  });
+
+  it("reads a tile taller than the window to its end before the next one opens", () => {
+    const small = { ...sizes, view: 400 };
+    const at = (scroll: number) => tileStack(scroll, small);
+    // Open, tile 1 ends at 93 + 98 + 14 + 420 = 625, and 14 px are left under it.
+    expect(at(0).starts).toEqual([0, 239 + 300, 239 + 300 + (12 + 98 + 14 + 380 + 14 - 400) + 300]);
+    expect(at(239)).toMatchObject({ open: [1, 0, 0], shift: 239 });
+    // The last one too, and the page ends there.
+    const end = at(0).height - small.view;
+    const last = at(end);
+    expect(last.open).toEqual([0, 0, 1]);
+    const bottom = small.first + 2 * (98 + 14) + 98 + 14 + 400 - last.shift;
+    expect(bottom).toBeCloseTo(400 - 14, 9);
+    // It never jumps on the way.
+    for (let scroll = 1; scroll <= end; scroll++)
+      expect(Math.abs(at(scroll).shift - at(scroll - 1).shift)).toBeLessThan(4);
+  });
+
+  /** Mia's turn-ons in the stories, in a window of the boards' height. */
+  function stories() {
+    const user = userEvent.setup();
+    const of = (test: (el: Element) => number) =>
+      function (this: Element) {
+        return test(this);
+      };
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(
+      of((el) => (el.getAttribute("role") === "region" ? 670 : 0))
+    );
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(of(() => 400));
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(of(() => 96));
+    const glide = vi.fn();
+    Element.prototype.scrollTo = glide as typeof Element.prototype.scrollTo;
+
+    window.location.hash = "#7";
+    const payload = testPayload("Mia", true);
+    render(<LibidoReportStories payload={payload} />);
+    const region = screen.getByRole("region");
+    const boxes = payload.report.ch7!.boxes;
+    const button = (k: number) =>
+      screen.getByRole("button", { name: new RegExp(`^${boxes[k]!.name}: `) });
+    const expanded = () =>
+      within(region)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-expanded"));
+    const scrollTo = (top: number) => {
+      region.scrollTop = top;
+      fireEvent.scroll(region);
+    };
+    const event = (k: number, via: string) => [
+      "libido_report_tile",
+      { screen: "turn_ons", open: true, source: boxes[k]!.src, index: k + 1, via },
+    ];
+    return { user, glide, button, expanded, scrollTo, event, lines: boxes.map((b) => b.src_line) };
+  }
+
+  it("follows the scroll in the stories; a tap glides to its tile, and both are tracked", async () => {
+    const { user, glide, button, expanded, scrollTo, event, lines } = stories();
+    expect(expanded()).toEqual(["true", "false", "false"]);
+    expect(screen.getByText(lines[0]!)).toBeVisible();
+    expect(screen.getByText(lines[1]!)).not.toBeVisible();
+
+    scrollTo(300);
+    expect(expanded()).toEqual(["false", "true", "false"]);
+    expect(screen.getByText(lines[0]!)).not.toBeVisible();
+    expect(screen.getByText(lines[1]!)).toBeVisible();
+    expect(track).toHaveBeenLastCalledWith(...event(1, "scroll"));
+
+    fireEvent.click(button(2));
+    expect(glide).toHaveBeenLastCalledWith({ top: 600, behavior: "smooth" });
+    expect(track).toHaveBeenLastCalledWith(...event(2, "tap"));
+    scrollTo(600);
+    expect(expanded()).toEqual(["false", "false", "true"]);
+    expect(track).toHaveBeenLastCalledWith(...event(2, "tap"));
+    // The open one stays open: there is always one.
+    vi.mocked(track).mockClear();
+    await user.click(button(2));
+    expect(track).not.toHaveBeenCalled();
+    expect(expanded()).toEqual(["false", "false", "true"]);
+  });
+
+  it("brings in the tile a key puts the focus on, which may stand below the window or above it", async () => {
+    const { user, glide, button, scrollTo, event } = stories();
+    button(0).focus();
+    await user.tab();
+    expect(button(1)).toHaveFocus();
+    await waitFor(() => expect(glide).toHaveBeenLastCalledWith({ top: 300, behavior: "smooth" }));
+    expect(track).toHaveBeenLastCalledWith(...event(1, "key"));
+    // Enter before the glide has ended is no second opening.
+    vi.mocked(track).mockClear();
+    await user.keyboard("{Enter}");
+    scrollTo(300);
+    expect(track).not.toHaveBeenCalled();
+
+    await user.tab({ shift: true });
+    expect(button(0)).toHaveFocus();
+    await waitFor(() => expect(glide).toHaveBeenLastCalledWith({ top: 0, behavior: "smooth" }));
+    expect(track).toHaveBeenLastCalledWith(...event(0, "key"));
+  });
+});
+
 describe("a tile", () => {
   it("opens one at a time, says where the reader sits, and is tracked", async () => {
     const user = userEvent.setup();
@@ -151,6 +283,7 @@ describe("a tile", () => {
       source: "A3",
       index: 3,
       open: true,
+      via: "tap",
     });
 
     await user.click(buttons[2]!);
@@ -160,6 +293,7 @@ describe("a tile", () => {
       source: "A3",
       index: 3,
       open: false,
+      via: "tap",
     });
   });
 

@@ -5,9 +5,9 @@
  * a safety reason), one per shown reason in the engine's order: the counter (two to four reasons,
  * never for D0), the reason's name, what happens, the AI paragraph once the payload carries one,
  * the meter, Mark's diagram on "Familiar, not faded", then What it is, Why it happens (Why it
- * matters for D0) and What helps with its product block. A safety reason's What helps sits on a
- * lilac card, with the doctor and no pointer to a product. Every word comes from the payload; the
- * three headings are the library's slot names, which have no rows of their own.
+ * matters for D0) and What helps with its product block: a safety reason's has the doctor and no
+ * pointer to a product. Every word comes from the payload; the three headings are the library's
+ * slot names, which have no rows of their own.
  */
 import type { FC, ReactNode } from "react";
 
@@ -72,9 +72,7 @@ const Reason: FC<ScreenProps> = ({ payload, screen, reasonIndex = 0, go }) => {
           title={t.DIAG}
           curve={t.MTR ?? ""}
           axis={s(payload, "C09-D7-DIAG-AXIS")}
-          captions={[1, 2, 3, 4].map((k) => s(payload, `C09-D7-DIAG-CAP${k}`))}
-          button={s(payload, "C09-D7-DIAG-BTN")}
-          screenKey={screen.key}
+          caption={s(payload, "C09-D7-DIAG-CAP1")}
         />
       )}
       <div className="flex flex-col">
@@ -101,11 +99,7 @@ const Reason: FC<ScreenProps> = ({ payload, screen, reasonIndex = 0, go }) => {
           </div>
         </Step>
         <Step last>
-          <div
-            className={`flex min-w-0 flex-1 flex-col gap-2.5 rounded-[20px] border px-[18px] pb-5 pt-[18px] shadow-[0_6px_18px_rgba(22,16,33,0.05)] ${
-              page.safety ? "border-[#e2d9f3] bg-[#faf7ff]" : "border-[#ece8f1] bg-white"
-            }`}
-          >
+          <div className="flex min-w-0 flex-1 flex-col gap-2.5 rounded-[20px] border border-[#ece8f1] bg-white px-[18px] pb-5 pt-[18px] shadow-[0_6px_18px_rgba(22,16,33,0.05)]">
             <h2 className={H2}>What helps</h2>
             <Md
               as="p"

@@ -4,7 +4,7 @@
  * drawn from the payload alone. The fixture's texts are their Text Library ids; where a check needs
  * a row's real shape (three names split by " · ", a two-line title) it sets a neutral stand-in.
  */
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -79,16 +79,55 @@ describe("story 4, where your desire goes", () => {
     }
   );
 
-  it("names the three lines and sets each one's band in bold", () => {
+  it("names the three lines and sets each one's band in bold, in the board's short words", () => {
     const p = testPayload("Sara", false);
     p.statics["C02-LINES-NAMES"] = "n1 · n2 · n3";
-    p.statics["C02-LINES-SCALE"] = "b0 · b1 · b2";
     render(<WhereYourDesireGoes {...props(p, "where")} />);
     const chart = screen.getByRole("img", {
       name: "n1: Less than most, n2: Average, n3: Slightly less",
     });
     const bold = [...chart.querySelectorAll(".font-bold")].map((el) => el.textContent);
-    expect(bold).toEqual(["b0", "b1", "b0"]);
+    expect(bold).toEqual(["Less", "Average", "Less"]);
+  });
+
+  it("brings the myth in as the reader scrolls to it, and all of it by the story's end", () => {
+    // The story's window: 600 px of a page `long` px high, the myth 700 px down it.
+    const draw = (long: number) => {
+      render(
+        <div role="region" aria-label="story">
+          <WhereYourDesireGoes {...props(testPayload("Mia", false), "where")} />
+        </div>
+      );
+      const region = screen.getByRole("region", { name: "story" });
+      const truth = screen.getByText("C04-MYTH-M7-TRUE").closest<HTMLElement>("[data-myth] > *")!;
+      Object.defineProperties(region, {
+        clientHeight: { value: 600 },
+        scrollHeight: { value: long },
+      });
+      region.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+      truth.parentElement!.getBoundingClientRect = () =>
+        ({ top: 700 - region.scrollTop }) as DOMRect;
+      const at = (top: number) => {
+        region.scrollTop = top;
+        fireEvent.scroll(region);
+        return Number(truth.style.opacity);
+      };
+      return at;
+    };
+    let at = draw(1600);
+    expect(at(0)).toBe(0);
+    // Halfway from three quarters of the window (450) to under a third of it (180).
+    expect(at(700 - 315)).toBeCloseTo((0.5 - 0.45) / 0.3, 5);
+    expect(at(1000)).toBe(1);
+    expect(at(0)).toBe(0);
+    cleanup();
+    // A page that ends with the myth still low in the window: whole by its end all the same.
+    at = draw(1000);
+    expect(at(0)).toBe(0);
+    expect(at(400)).toBe(1);
+    cleanup();
+    // One that doesn't scroll shows it from the start.
+    expect(draw(600)(0)).toBe(1);
   });
 
   it("Sara, no partner: no reassurance, gap or relationship line", () => {
@@ -156,7 +195,12 @@ describe("story 6, the paywall", () => {
     const onUnlock = vi.fn();
     const p = testPayload("Mia", false);
     const sp = props(p, "unlock", { onUnlock });
-    render(<Unlock {...sp} />);
+    const { container } = render(<Unlock {...sp} />);
+    // The blurred page under the card is a picture: unreachable, and none of its own words.
+    const behind = container.querySelector("[inert]")!;
+    expect(behind).toHaveAttribute("aria-hidden", "true");
+    expect(behind.textContent).not.toMatch(/C13-|C09-|C12-/);
+    expect(behind.querySelector("button, a")).toBeNull();
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([
       "C06-COUNT",
     ]);
