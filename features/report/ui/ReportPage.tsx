@@ -3492,7 +3492,12 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
       // Once per submission per tab session. Every phone reader gets it: the 50/50 test
       // against no pop-up (report_popup_2026_10) ended on 7 Dec 2026 with the pop-up kept.
       if (!claimPlansOffer(submissionId)) return;
-      scrollTeaserTimerRef.current = setTimeout(() => {
+      const openPopUp = () => {
+        // A study being read ("How do you know?") isn't talked over: the offer waits.
+        if (document.querySelector(".rv4-evidence-window")) {
+          scrollTeaserTimerRef.current = setTimeout(openPopUp, 1600);
+          return;
+        }
         if (!isPricingModalOpenRef.current) {
           // Pricing 2.0: the scroll pop-up shows the NEW 3-tier plans modal
           // (ReportPricingModal), not the old single-price teaser — the same
@@ -3502,7 +3507,8 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
           setPricingVariant(shouldShowOfferVariant ? "offer" : "default");
           setIsPricingModalOpen(true);
         }
-      }, 1600);
+      };
+      scrollTeaserTimerRef.current = setTimeout(openPopUp, 1600);
     }
 
     // Primary target is Attachment Style — the chapter after the two teased ones.

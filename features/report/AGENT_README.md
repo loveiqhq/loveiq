@@ -289,7 +289,7 @@ page `1604:2374`, its sticky bar `1650:2667`; Notion "RFD > Pre-Unlock"). Runboo
 **"How do you know?" (2026-12-25).** A text button right behind a sentence of the V4 report opens
 the study behind it: what they did, what they found, what it can't tell us, and the paper. The
 switch is `report_evidence` in `system_flags`, off until the owner turns it on; off, the payload
-has no `evidence` and the page draws nothing.
+has no `evidence` and the page draws nothing. On phones, the plans pop-up waits while a study is open.
 
 - **The list.** `data/report3-evidence.ts`, one entry a sentence. A `claim` is the shipped copy
   letter for letter, inside one paragraph or list item. Words the copy doesn't have draw no button

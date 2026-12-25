@@ -160,7 +160,7 @@ describe("How do you know?", () => {
   it("takes the focus into the window, and gives it back to the button however it is closed", async () => {
     plant(madeUp("one", "typical_beliefs", await firstBelief()));
     const user = userEvent.setup();
-    await open("evidence=1");
+    await open("plan=full_report&evidence=1");
     const [button] = buttons();
 
     const ways: Record<string, (sheet: HTMLElement) => unknown> = {
@@ -231,6 +231,23 @@ describe("How do you know?", () => {
     expect(container.querySelectorAll("[inert] .rv4-evidence")).toHaveLength(0);
   });
 
+  it("keeps the plans pop-up waiting while a reader has a study open", async () => {
+    plant(madeUp("one", "typical_beliefs", await firstBelief()));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open("evidence=1");
+      fireEvent.click(buttons()[0]!);
+      act(() => void vi.advanceTimersByTime(5_000));
+      expect(screen.getByRole("dialog")).toHaveTextContent("A made-up study.");
+
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      act(() => void vi.advanceTimersByTime(1_600));
+      expect(screen.getByRole("dialog")).toHaveClass("report-pricing-modal__dialog");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("is not there while the switch is off", async () => {
     plant(madeUp("one", "typical_beliefs", await firstBelief()));
     await open("plan=full_report");
@@ -241,7 +258,7 @@ describe("How do you know?", () => {
     plant(madeUp("one", "typical_beliefs", await firstBelief()));
     const capture = vi.spyOn(posthog, "capture");
     const user = userEvent.setup();
-    await open("evidence=1");
+    await open("plan=full_report&evidence=1");
     // The page says whose report it shows as it counts the view: a preview's is nobody's.
     await vi.waitFor(() =>
       expect(capture).toHaveBeenCalledWith("report_viewed", expect.anything())
