@@ -176,13 +176,11 @@ const COMPANY_ANALYTICS =
 /** Removes what analytics keeps, while it is declined. */
 export function clearDeclinedCookies(categories: ConsentCategories): void {
   if (categories.analytics) return;
-  const company = onCompanySite(location.hostname);
-  const declined = company ? COMPANY_ANALYTICS : GA_COOKIES;
+  const declined = onCompanySite(location.hostname) ? COMPANY_ANALYTICS : GA_COOKIES;
   for (const part of document.cookie.split(";")) {
     const name = part.split("=")[0]!.trim();
     if (declined.test(name)) expireCookie(name);
   }
-  if (!company) return;
   try {
     for (const store of [localStorage, sessionStorage])
       Array.from({ length: store.length }, (_, i) => store.key(i)!)
