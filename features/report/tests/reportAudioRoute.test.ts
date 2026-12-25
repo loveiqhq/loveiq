@@ -1,6 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { http, passthrough } from "msw";
+import { NodeNextRequest, NodeNextResponse } from "next/dist/server/base-http/node";
+import { sendResponse } from "next/dist/server/send-response";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -41,6 +46,7 @@ vi.mock("@features/report/server/chapterAudio", () => ({
 process.env.SUPABASE_URL = "https://db.test";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
 
+import { server as network } from "@/__tests__/__fixtures__/msw-server";
 import { GET } from "@/app/api/report/audio/route";
 import { buildVerifyCookieHeader } from "@features/report/server/shareVerify";
 import logger from "@shared/observability/logger";
@@ -172,6 +178,26 @@ describe("the recording, whole or in pieces", () => {
     expect(response.headers.get("content-range")).toBe(`bytes ${first}-${last}/1000`);
     expect(response.headers.get("content-length")).toBe(String(last - first + 1));
     expect(await bodyOf(response)).toEqual(BYTES.slice(first, last + 1));
+  });
+
+  // CloudFront sends the whole file for a range when our answer names no length, and Next.js drops
+  // the length a route sets. So this reads what really leaves the server, through Next's own sender.
+  it.each([
+    ["a piece", { range: "bytes=300-549" }, 206, "250"],
+    ["the whole", {}, 200, "1000"],
+  ])("still names the length of %s once it is sent", async (_, headers, status, length) => {
+    network.use(http.get(/^http:\/\/127\.0\.0\.1:/, () => passthrough()));
+    const response = await listen({}, headers);
+    const server = createServer((req, res) => {
+      void sendResponse(new NodeNextRequest(req), new NodeNextResponse(res), response);
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const sent = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    expect(sent.status).toBe(status);
+    expect(sent.headers.get("content-length")).toBe(length);
+    expect(sent.headers.get("transfer-encoding")).toBeNull();
+    expect(await bodyOf(sent)).toHaveLength(Number(length));
+    server.close();
   });
 
   it.each([

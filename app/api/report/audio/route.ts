@@ -151,7 +151,7 @@ export async function GET(request: Request) {
       });
     }
     const [first, last] = piece ?? [0, bytes.length - 1];
-    return new Response(bytes.subarray(first, last + 1), {
+    const response = new Response(bytes.subarray(first, last + 1), {
       status: piece ? 206 : 200,
       headers: {
         "Accept-Ranges": "bytes",
@@ -162,6 +162,17 @@ export async function GET(request: Request) {
         "Cache-Control": "private, max-age=3600",
       },
     });
+    // Next.js drops the length a route sets (since 16.4.5, vercel/next.js#101854), and without one
+    // CloudFront sends the whole file for a range, which an iPhone won't play. Next only knows the
+    // name in small letters, so it gets it in capitals.
+    // ponytail: delete this once Next keeps the length; the test that reads the wire tells.
+    const { headers } = response;
+    const each = headers.forEach.bind(headers);
+    headers.forEach = (tell) =>
+      each((value, name) =>
+        tell(value, name === "content-length" ? "Content-Length" : name, headers)
+      );
+    return response;
   } catch (err) {
     if (err instanceof CircuitOpenError) return refuse(503, "Service temporarily unavailable.");
     logger.error({ err }, "Error sending a chapter's recording");
