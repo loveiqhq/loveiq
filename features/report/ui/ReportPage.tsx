@@ -4062,9 +4062,21 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
   const v2Copies = v4Chapters?.copies ?? reportV2Copies;
   // Each chapter's "Reading time: ~N min." (the slimmed report, 16.10), on the same terms
   // as the cards: V4, and only while the payload is the archetype on screen.
-  const readingTimes =
-    isV4 && effectiveViewArchetype === (data.contentArchetype ?? primaryArchetype)
-      ? (data.chapterReadingTimes ?? null)
+  const contentOnScreen =
+    isV4 && effectiveViewArchetype === (data.contentArchetype ?? primaryArchetype);
+  const readingTimes = contentOnScreen ? (data.chapterReadingTimes ?? null) : null;
+  // "Listen · 2 min" beside it, on the same terms. An audio element sends no headers, so the
+  // reader's link goes in the address, as it does for the report itself.
+  const listening =
+    contentOnScreen && data.chapterAudio && (isPreview || resolvedReportToken)
+      ? {
+          archetype: effectiveViewArchetype,
+          chapters: data.chapterAudio,
+          address: `/api/report/audio?${new URLSearchParams({
+            archetype: toArchetypeSlug(effectiveViewArchetype) ?? "",
+            ...(isPreview ? { preview: "1" } : { token: resolvedReportToken ?? "" }),
+          })}`,
+        }
       : null;
 
   return (
@@ -4072,7 +4084,7 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
       {v4ThemeColor}
       {showReportV2 ? (
         <V4ChapterCardsProvider value={v4Chapters?.cards ?? null}>
-          <V4ReadingTimesProvider value={readingTimes}>
+          <V4ReadingTimesProvider value={readingTimes} listening={listening}>
             <ReportExperience
               key={`${token ?? "browser"}:${sessionId ?? "anon"}`}
               isV3={isV3}

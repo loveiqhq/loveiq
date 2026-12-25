@@ -2439,6 +2439,76 @@ describe("ReportPage", () => {
     });
   });
 
+  describe("V4 — listening to a chapter", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
+    });
+
+    /** The address the Summary's recording is asked for at, or null where none is offered. */
+    async function askedFor(
+      query: string,
+      { token, ...data }: Record<string, unknown> & { token?: string } = {}
+    ) {
+      const { buildSummary } = await import("@/data/report3-summary");
+      let asked: string | null = null;
+      class FakeAudio extends EventTarget {
+        constructor(src: string) {
+          super();
+          asked = src;
+        }
+        play = async () => undefined;
+        pause = () => undefined;
+        load = () => undefined;
+        removeAttribute = () => undefined;
+      }
+      vi.stubGlobal("Audio", FakeAudio);
+      mockSearchParams.mockImplementation(() => new URLSearchParams(query));
+      const response = buildSuccessResponse();
+      Object.assign(response.data, {
+        accessPlan: "full_report",
+        summaryChapter: buildSummary("Emotional Voyeur"),
+        chapterAudio: { summary: 131 },
+        ...data,
+      });
+      mockUseReportData.mockReturnValue(response);
+      render(<ReportPage token={token} />);
+      const listen = screen.queryByRole("button", { name: /^Listen 2 min/, hidden: true });
+      if (listen) fireEvent.click(listen);
+      return asked;
+    }
+    const address = (query: string) =>
+      `/api/report/audio?archetype=emotional-voyeur&${query}&sectionId=summary`;
+
+    it("asks for it with the reader's link, the one the server names, or as a preview", async () => {
+      expect(await askedFor("v4=1", { token: TREATMENT_TOKEN })).toBe(
+        address(`token=${TREATMENT_TOKEN}`)
+      );
+      cleanup();
+      expect(await askedFor("v4=1", { ownerToken: "rpt_the_owners_own_link" })).toBe(
+        address("token=rpt_the_owners_own_link")
+      );
+      cleanup();
+      expect(await askedFor("v4=1&preview=1")).toBe(address("preview=1"));
+    });
+
+    it("offers none without a link, a recording, or the archetype it belongs to", async () => {
+      expect(await askedFor("v4=1")).toBeNull();
+      cleanup();
+      expect(
+        await askedFor("v4=1", { token: TREATMENT_TOKEN, chapterAudio: undefined })
+      ).toBeNull();
+      cleanup();
+      // A chapter whose head stays on the page whoever its words belong to.
+      const chapter = { token: TREATMENT_TOKEN, chapterAudio: { power_orientation: 131 } };
+      expect(await askedFor("v4=1", chapter)).toContain("sectionId=power_orientation");
+      cleanup();
+      expect(
+        await askedFor("v4=1", { ...chapter, contentArchetype: "Explorer of Edges" })
+      ).toBeNull();
+    });
+  });
+
   // Marcus, 27.10: at the bottom of his report he opened another archetype's report, and
   // its Core Archetype heading still read "The following archetype is your core archetype".
   describe("V4 — another of the reader's archetypes is never called their core one", () => {

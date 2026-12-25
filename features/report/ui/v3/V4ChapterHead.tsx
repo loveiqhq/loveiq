@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { createContext, useContext, useRef, type FC, type ReactNode } from "react";
 import { useCtaSeen } from "@features/analytics/useCtaSeen";
+import { V4ListenContext, type V4Listening } from "./V4Listen";
 
 /**
  * The head of a Report V4 chapter row — Figma 1:863 / 1:874 — shared by V4Chapter
@@ -31,9 +32,13 @@ const V4ReadingTimesContext = createContext<Readonly<Record<string, number>> | n
 
 export const V4ReadingTimesProvider: FC<{
   value: Readonly<Record<string, number>> | null;
+  /** The chapters that can be listened to instead (V4Listen). */
+  listening?: V4Listening | null;
   children: ReactNode;
-}> = ({ value, children }) => (
-  <V4ReadingTimesContext.Provider value={value}>{children}</V4ReadingTimesContext.Provider>
+}> = ({ value, listening = null, children }) => (
+  <V4ReadingTimesContext.Provider value={value}>
+    <V4ListenContext.Provider value={listening}>{children}</V4ListenContext.Provider>
+  </V4ReadingTimesContext.Provider>
 );
 
 /** A chapter's reading time in minutes, or null where none is provided. */
