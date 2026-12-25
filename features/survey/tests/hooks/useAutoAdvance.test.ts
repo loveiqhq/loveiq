@@ -14,6 +14,12 @@ describe("useAutoAdvance", () => {
     expect(result.current.autoAdvance).toBe(false);
   });
 
+  it("stores nothing until the reader uses the switch", () => {
+    renderHook(() => useAutoAdvance());
+
+    expect(localStorage.length).toBe(0);
+  });
+
   it("restores the persisted preference from local storage", () => {
     localStorage.setItem("loveiq-survey-autoadvance", "true");
 

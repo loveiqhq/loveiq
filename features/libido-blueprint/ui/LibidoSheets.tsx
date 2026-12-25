@@ -18,6 +18,7 @@ import { useId, useRef, type FC, type ReactNode, type RefObject } from "react";
 
 import { GradientText, IconTile, KeepGoingButton } from "@features/survey/ui/sheets/parts";
 import SurveySheetShell, {
+  SheetBody,
   SheetGrabber,
   type SheetDismissVia,
 } from "@features/survey/ui/sheets/SurveySheetShell";
@@ -78,7 +79,7 @@ function Frame({
       panelClassName="max-h-[calc(100%-var(--liq-consent-h,0px))] gap-[14px]"
     >
       <SheetGrabber />
-      {children}
+      <SheetBody className="gap-[14px]">{children}</SheetBody>
       <KeepGoingButton onPress={() => onClose("keep_going")} />
     </SurveySheetShell>
   );
@@ -219,76 +220,72 @@ export const ReportMapSheet: FC<SheetProps> = (props) => {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   return (
     <Frame {...props} sheet="reportmap" titleId={titleId} headingRef={headingRef}>
-      {/* Taller than a small phone's window, or any phone held sideways: there its words scroll, and
-          the grabber and "Keep going" stay in reach. */}
-      <div className="-mx-5 flex min-h-0 flex-col gap-[14px] px-5 [@media(max-height:640px)]:overflow-y-auto [@media(max-height:640px)]:[touch-action:pan-y] [@media(max-width:389px)_and_(max-height:690px)]:overflow-y-auto [@media(max-width:389px)_and_(max-height:690px)]:[touch-action:pan-y]">
-        <h2
-          id={titleId}
-          ref={headingRef}
-          tabIndex={-1}
-          className={`${HEADING} !text-[24px] !tracking-[-0.01em]`}
-        >
-          Only <GradientText>3 questions left</GradientText> to unlock your results.{" "}
-          <GradientText>This is waiting:</GradientText>
-        </h2>
-        {/* The board draws the card at 0.96 of its size; a phone under 360px gets it smaller, so the
+      <h2
+        id={titleId}
+        ref={headingRef}
+        tabIndex={-1}
+        className={`${HEADING} !text-[24px] !tracking-[-0.01em]`}
+      >
+        Only <GradientText>3 questions left</GradientText> to unlock your results.{" "}
+        <GradientText>This is waiting:</GradientText>
+      </h2>
+      {/* The board draws the card at 0.96 of its size; a phone under 360px gets it smaller, so the
           words beside it still have room. The box is a little taller than the card, as drawn. */}
-        <div className="-mb-7 flex items-center gap-4 max-[359px]:-mb-6">
-          <div className="h-[480px] w-[190px] flex-none max-[359px]:h-[400px] max-[359px]:w-[158px]">
-            <div className="w-[198px] origin-top-left scale-[0.96] rounded-[20px] border border-[#e9e6ee] bg-white pb-3.5 pl-[10.5px] pr-2.5 pt-[13px] shadow-[0_10px_32px_rgba(22,16,33,0.14)] max-[359px]:scale-[0.8]">
-              <p className={MAP_LABEL}>Your desire profile</p>
-              <div className="relative -mr-px mb-px mt-1 rounded-[10px] border border-[#e9e6ee] bg-[#f3ecff] py-1">
-                <span className="absolute -top-[7px] right-2 rounded-full bg-[#e3f3ea] px-1.5 py-0.5 text-[8px] font-bold leading-[11px] text-[#2d7a59]">
-                  Free
-                </span>
-                <ul>
-                  {MAP_FREE.map((c) => (
-                    <li
-                      key={c}
-                      className="flex h-[29px] items-center whitespace-nowrap pl-[15.7px] text-[10px] font-semibold text-[#161021]"
-                    >
-                      {c}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <p className={`mt-4 ${MAP_LABEL}`}>Full report</p>
+      <div className="-mb-7 flex items-center gap-4 max-[359px]:-mb-6">
+        <div className="h-[480px] w-[190px] flex-none max-[359px]:h-[400px] max-[359px]:w-[158px]">
+          <div className="w-[198px] origin-top-left scale-[0.96] rounded-[20px] border border-[#e9e6ee] bg-white pb-3.5 pl-[10.5px] pr-2.5 pt-[13px] shadow-[0_10px_32px_rgba(22,16,33,0.14)] max-[359px]:scale-[0.8]">
+            <p className={MAP_LABEL}>Your desire profile</p>
+            <div className="relative -mr-px mb-px mt-1 rounded-[10px] border border-[#e9e6ee] bg-[#f3ecff] py-1">
+              <span className="absolute -top-[7px] right-2 rounded-full bg-[#e3f3ea] px-1.5 py-0.5 text-[8px] font-bold leading-[11px] text-[#2d7a59]">
+                Free
+              </span>
               <ul>
-                {MAP_LOCKED.map((c, i) => (
+                {MAP_FREE.map((c) => (
                   <li
                     key={c}
-                    className={`-mr-px flex h-[33px] items-center justify-between gap-1.5 whitespace-nowrap pl-[16.5px] pr-[7.8px] text-[10px] text-[#3f3a4d] ${i ? "border-t border-[#e9e6ee]" : ""}`}
+                    className="flex h-[29px] items-center whitespace-nowrap pl-[15.7px] text-[10px] font-semibold text-[#161021]"
                   >
-                    <span>{c}</span>
-                    <LockIcon />
-                    <span className="sr-only">(in the full report)</span>
+                    {c}
                   </li>
                 ))}
               </ul>
             </div>
+            <p className={`mt-4 ${MAP_LABEL}`}>Full report</p>
+            <ul>
+              {MAP_LOCKED.map((c, i) => (
+                <li
+                  key={c}
+                  className={`-mr-px flex h-[33px] items-center justify-between gap-1.5 whitespace-nowrap pl-[16.5px] pr-[7.8px] text-[10px] text-[#3f3a4d] ${i ? "border-t border-[#e9e6ee]" : ""}`}
+                >
+                  <span>{c}</span>
+                  <LockIcon />
+                  <span className="sr-only">(in the full report)</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-5">
-            <p className="font-serif text-[#161021]">
-              <span className="block text-[26px] font-medium leading-[30px]">2 parts,</span>
-              <span className="block text-[19px] leading-6">12 sections</span>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-5">
+          <p className="font-serif text-[#161021]">
+            <span className="block text-[26px] font-medium leading-[30px]">2 parts,</span>
+            <span className="block text-[19px] leading-6">12 sections</span>
+          </p>
+          <div className="flex flex-col gap-1.5">
+            <span className="self-start rounded-full bg-[#e3f3ea] px-[9px] py-[3px] text-[11px] font-bold text-[#2d7a59]">
+              Free
+            </span>
+            <p className="text-[13px] leading-[19px] text-[#4a4558]">
+              Your profile, how your desire compares with others, where it’s heading now and what
+              may be holding it back.
             </p>
-            <div className="flex flex-col gap-1.5">
-              <span className="self-start rounded-full bg-[#e3f3ea] px-[9px] py-[3px] text-[11px] font-bold text-[#2d7a59]">
-                Free
-              </span>
-              <p className="text-[13px] leading-[19px] text-[#4a4558]">
-                Your profile, how your desire compares with others, where it’s heading now and what
-                may be holding it back.
-              </p>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <LockIcon size={18} color="#6b6678" stroke={2} />
-              <p className="text-[13px] leading-[19px] text-[#4a4558]">
-                The <strong className="font-bold text-[#161021]">full report</strong> shows exactly
-                what turns you on and off, reveals the reasons behind what’s holding your desire
-                back, and shows you the next steps that fit you.
-              </p>
-            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <LockIcon size={18} color="#6b6678" stroke={2} />
+            <p className="text-[13px] leading-[19px] text-[#4a4558]">
+              The <strong className="font-bold text-[#161021]">full report</strong> shows exactly
+              what turns you on and off, reveals the reasons behind what’s holding your desire back,
+              and shows you the next steps that fit you.
+            </p>
           </div>
         </div>
       </div>

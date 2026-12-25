@@ -128,6 +128,14 @@ describe("the stories", () => {
     expect(footer.getByText("What turns you off")).toBeInTheDocument();
   });
 
+  it("ends where the cookie banner begins: unanswered, it lay over Next and Unlock (25 Dec 2026)", () => {
+    render(<LibidoReportStories payload={testPayload("Mia", false)} />);
+    const page = screen.getByRole("main");
+    expect(page).toHaveClass("h-[calc(100dvh-var(--liq-consent-h,0px))]");
+    // Everything inside takes its height from the page, so nothing goes under the banner.
+    expect(page.innerHTML).not.toMatch(/(^|[\s"\]:])h-(dvh|\[calc\(100dvh)/);
+  });
+
   it("Clarity records none of its words: the whole report is masked (DPIA §8.9)", () => {
     render(<LibidoReportStories payload={testPayload("Mia", true)} />);
     expect(screen.getByRole("main")).toHaveAttribute("data-clarity-mask", "true");

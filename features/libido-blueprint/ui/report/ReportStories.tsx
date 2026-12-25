@@ -208,12 +208,14 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
     <main
       id="main-content"
       data-clarity-mask="true"
-      className="flex h-dvh justify-center overflow-hidden bg-[#f6f3fb] font-sans text-[#3f3a4d] [line-height:normal]"
+      // As tall as the window, less the cookie banner while it is up: under it nobody could press
+      // Next or Unlock.
+      className="flex h-[calc(100dvh-var(--liq-consent-h,0px))] justify-center overflow-hidden bg-[#f6f3fb] font-sans text-[#3f3a4d] [line-height:normal]"
     >
       <PageColour colour="#ffffff" />
       {/* The card look (margins, rounded corners) only where there is height to spare: a phone on
           its side is wide but short, and keeps the whole height for the story. */}
-      <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-white [@media(min-width:640px)_and_(min-height:700px)]:my-6 [@media(min-width:640px)_and_(min-height:700px)]:h-[calc(100dvh-48px)] [@media(min-width:640px)_and_(min-height:700px)]:rounded-[28px] [@media(min-width:640px)_and_(min-height:700px)]:shadow-[0_24px_60px_rgba(22,16,33,0.12)]">
+      <div className="relative flex h-full w-full max-w-[430px] flex-col overflow-hidden bg-white [@media(min-width:640px)_and_(min-height:700px)]:my-6 [@media(min-width:640px)_and_(min-height:700px)]:h-[calc(100%-48px)] [@media(min-width:640px)_and_(min-height:700px)]:rounded-[28px] [@media(min-width:640px)_and_(min-height:700px)]:shadow-[0_24px_60px_rgba(22,16,33,0.12)]">
         {i === 0 && (
           <div
             aria-hidden
