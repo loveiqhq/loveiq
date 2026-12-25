@@ -1,3 +1,4 @@
+import Stripe from "stripe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockProcessStripeWebhookEvent = vi.fn();
@@ -194,13 +195,13 @@ describe("POST /api/stripe/webhook", () => {
     expect(response.status).toBe(400);
   });
 
-  it("returns 503 when the stripe-signature header is missing", async () => {
+  it("returns 400 when the stripe-signature header is missing: the sender's mistake, no 5xx", async () => {
     const req = new Request("http://localhost/api/stripe/webhook", {
       method: "POST",
       body: "{}", // no stripe-signature header
     });
     const response = await POST(req);
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(400);
     expect(mockConstructEvent).not.toHaveBeenCalled();
   });
 
@@ -236,6 +237,19 @@ describe("POST /api/stripe/webhook", () => {
     });
     const response = await POST(makeRequest());
     expect(response.status).toBe(400);
+  });
+
+  it("returns 400 on a malformed header too, though Stripe's library gives those errors no type", async () => {
+    const { webhooks } = new Stripe("sk_test_x");
+    mockConstructEvent.mockImplementation((payload: string, header: string, secret: string) =>
+      webhooks.constructEvent(payload, header, secret)
+    );
+    for (const v1 of ["", "é".repeat(64)]) {
+      const request = makeRequest();
+      request.headers.set("stripe-signature", `t=1,v1=${v1}`);
+      expect((await POST(request)).status).toBe(400);
+    }
+    expect(mockProcessStripeWebhookEvent).not.toHaveBeenCalled();
   });
 
   it("returns 500 when fulfillment fails after signature verification", async () => {

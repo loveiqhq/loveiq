@@ -25,6 +25,18 @@ import {
 /** PostHog Cloud EU's egress addresses, from posthog.com/docs/cdp/sources/postgres (checked 4 Dec 2026). */
 export const POSTHOG_EU_EGRESS = ["3.75.65.221", "18.197.246.42", "3.120.223.253"];
 
+/** Whose 5xx answers CheckoutBroken counts: all of app/api/stripe (__tests__/api/checkout-alarm-routes.test.ts). */
+const CHECKOUT_ROUTES = [
+  "/api/stripe/checkout-session",
+  "/api/stripe/checkout-session-status",
+  "/api/stripe/guide",
+  "/api/stripe/guide/status",
+  "/api/stripe/initial-unlock",
+  "/api/stripe/pay-to-start",
+  "/api/stripe/pay-to-start/status",
+  "/api/stripe/webhook",
+];
+
 /**
  * The app host: one EC2 instance running Docker Compose (caddy, web, jobs, cron, vector, and
  * from Phase 8 postgrest + gotrue). Reached only through SSM (no SSH, no key pair). Takes HTTPS
@@ -200,10 +212,12 @@ export class HostStack extends Stack {
       })
     );
     if (wake) {
-      // A broken checkout, read from the logs: /api/health stays 200 while Stripe fails. A 5xx answer on
-      // /api/stripe/* counts 50, a health check without a good answer from Stripe 1 (about 12 a minute).
-      // So 100 in 30 minutes is two failed answers, or about 9 minutes without Stripe. Caddy logs an error
-      // of its own twice: the line with an err_id is the second one, and doesn't count.
+      // A broken checkout, read from the logs: /api/health stays 200 while Stripe fails. A 5xx answer from
+      // a checkout route counts 50, a health check without a good answer from Stripe 1 (about 12 a minute).
+      // So 100 in 30 minutes is two failed answers, or about 9 minutes without Stripe. Only our own failures
+      // count, not what a caller can cause: a 5xx for an address we don't have, or Caddy's own 502 to 504,
+      // which have no body (a dead app rings through SiteDown). A crashed route is a 500 without a body.
+      // Caddy logs an error of its own twice: the line with an err_id is the second one.
       const failures = {
         metricNamespace: `LoveIQ/${cfg.stage}/app`,
         metricName: "CheckoutFailures",
@@ -214,7 +228,7 @@ export class HostStack extends Stack {
         ...failures,
         metricValue: "50",
         filterPattern: logs.FilterPattern.literal(
-          '{ ($.service = "caddy") && ($.log.request.uri = "/api/stripe/*") && ($.log.status >= 500) && ($.log.err_id NOT EXISTS) }'
+          `{ ($.service = "caddy") && ($.log.status >= 500) && ($.log.err_id NOT EXISTS) && (($.log.status = 500) || ($.log.size > 0)) && (${CHECKOUT_ROUTES.map((route) => `($.log.request.uri = "${route}")`).join(" || ")}) }`
         ),
       });
       const checkoutBroken = appLogs

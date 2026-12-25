@@ -47,6 +47,7 @@ import {
   isStripeCheckoutEnabled,
 } from "@features/checkout/server/stripeCheckout";
 import { settlePayToStartSession } from "@features/checkout/server/fulfillment";
+import { PAY_TO_START_PAUSED_MESSAGE } from "@features/pay-to-start/logic/api";
 import {
   createPendingEntitlement,
   findEntitlementByToken,
@@ -162,10 +163,14 @@ describe("refusals", () => {
     expect(sessionsCreate).not.toHaveBeenCalled();
   });
 
-  it("sells nothing while the kill switch is off", async () => {
+  it("sells nothing while the kill switch is off, which is no failure: a 5xx rings the phone", async () => {
     vi.mocked(isFeatureEnabled).mockImplementation(async (key) => key !== "pay_to_start_checkout");
     const response = await post(VALID);
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      state: "unavailable",
+      message: PAY_TO_START_PAUSED_MESSAGE,
+    });
     expect(createPendingEntitlement).not.toHaveBeenCalled();
   });
 
@@ -290,6 +295,18 @@ describe("a first checkout", () => {
   it("drops an oversized attribution snapshot", async () => {
     await post({ ...VALID, utmTracker: "x".repeat(1001) });
     expect(vi.mocked(createPendingEntitlement).mock.calls[0]?.[0].utmTracker).toBeNull();
+  });
+
+  it("sells whatever odd tracking text a browser sends, without what would throw", async () => {
+    const odd = "a\0😀\ud83d"; // Postgres refuses a NUL, Stripe's library half an emoji.
+    const tracking = { gaClientId: odd, gaSessionId: odd, posthogDistinctId: odd };
+    await post({ ...VALID, ...tracking, utmTracker: odd });
+    expect(vi.mocked(createPendingEntitlement).mock.calls[0]?.[0].utmTracker).toBe("a😀");
+    expect(sessionsCreate.mock.calls[0]?.[0].metadata).toMatchObject({
+      gaClientId: "a😀",
+      gaSessionId: "a😀",
+      posthogDistinctId: "a😀",
+    });
   });
 
   it("uses the journey's payment method configuration when one is set", async () => {

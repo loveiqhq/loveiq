@@ -27,6 +27,10 @@ const REQUIRED_ENV_VARS = [
 // on-call with a bogus "service is down" alert (see the 2026-07-01 Resend blip
 // that fired a false UptimeRobot outage while every real dependency was up).
 
+// Route 53 waits 2 seconds for this whole answer (the `SiteDown` alarm). KV and Stripe are asked at
+// the same time, so a hanging one costs a second of it, and so do both.
+const OPTIONAL_PING_TIMEOUT_MS = 1000;
+
 async function pingSupabase(): Promise<boolean> {
   if (!supabaseRestUrl() || !process.env.SUPABASE_SERVICE_ROLE_KEY) return false;
   // Retry once: a single dropped/slow response shouldn't read as "DB down" when
@@ -71,7 +75,7 @@ async function pingKv(): Promise<boolean | null> {
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify(["PING"]),
       cache: "no-store",
-      timeoutMs: 2000,
+      timeoutMs: OPTIONAL_PING_TIMEOUT_MS,
     });
     if (!res.ok) return false;
     const body = (await res.json().catch(() => null)) as { result?: unknown } | null;
@@ -93,7 +97,7 @@ async function pingStripe(): Promise<boolean | null> {
     const res = await fetchWithTimeout("https://api.stripe.com/v1/balance", {
       headers: { Authorization: `Bearer ${key}` },
       cache: "no-store",
-      timeoutMs: 2000,
+      timeoutMs: OPTIONAL_PING_TIMEOUT_MS,
     });
     return res.ok;
   } catch {

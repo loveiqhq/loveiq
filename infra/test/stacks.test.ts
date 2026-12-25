@@ -838,48 +838,62 @@ describe("waking someone", () => {
       [{ ...metric, MetricValue: "1", DefaultValue: 0 }],
     ]);
 
-    // What one log line adds, read from the patterns themselves: { ($.path operator value) && ... }
+    // What one log line adds, read from the patterns themselves: { term && (term || term) && ... },
+    // each term being ($.path operator value).
     const matches: Record<string, (found: unknown, value: string) => boolean> = {
       "=": (found, value) =>
-        new RegExp(`^${value.slice(1, -1).replace("*", ".*")}$`).test(String(found)),
+        new RegExp(`^${value.replace(/"/g, "").replace("*", ".*")}$`).test(String(found)),
       ">=": (found, value) => Number(found) >= Number(value),
+      ">": (found, value) => Number(found) > Number(value),
       "IS FALSE": (found) => found === false,
       "NOT EXISTS": (found) => found === undefined,
     };
     const adds = (line: object) =>
       filters
-        .filter(({ FilterPattern }) => {
-          const terms = [
-            ...FilterPattern.matchAll(
-              /\(\$\.([\w.]+) (=|>=|IS FALSE|NOT EXISTS) ?("[^"]+"|\d+)?\)/g
-            ),
-          ] as RegExpMatchArray[];
-          expect(`{ ${terms.map(([term]) => term).join(" && ")} }`).toBe(FilterPattern);
-          return terms.every(([, path, operator, value]) =>
-            matches[operator](
-              path.split(".").reduce((at: any, key) => at?.[key], line),
-              value
-            )
-          );
-        })
+        .filter(({ FilterPattern }) =>
+          FilterPattern.slice(2, -2)
+            .split(" && ")
+            .map((group: string) => {
+              const terms = [
+                ...group.matchAll(/\(\$\.([\w.]+) (=|>=|>|IS FALSE|NOT EXISTS) ?("[^"]+"|\d+)?\)/g),
+              ];
+              const read = terms.map(([term]) => term).join(" || ");
+              expect(terms.length > 1 ? `(${read})` : read).toBe(group);
+              return terms.some(([, path, operator, value]) =>
+                matches[operator](
+                  path.split(".").reduce((at: any, key) => at?.[key], line),
+                  value
+                )
+              );
+            })
+            .every(Boolean)
+        )
         .reduce((sum, f) => sum + Number(f.MetricTransformations[0].MetricValue), 0);
     const broken = (...lines: object[]) =>
       inAlarm(checkout, [lines.reduce((sum: number, line) => sum + adds(line), 0)]);
 
     const answer = (status: number, more = {}) => ({
       service: "caddy",
-      log: { request: { uri: "/api/stripe/checkout-session" }, status, ...more },
+      log: { request: { uri: "/api/stripe/checkout-session" }, status, size: 38, ...more },
     });
     expect(broken()).toBe(false);
     expect(inAlarm(checkout, [undefined])).toBe(false);
     expect(broken(answer(200), answer(402), answer(429), answer(500))).toBe(false);
     expect(broken(answer(503), answer(500))).toBe(true);
-    const elsewhere = { request: { uri: "/api/survey" } };
-    expect(broken(answer(500, elsewhere), answer(500, elsewhere))).toBe(false);
-    // Caddy logs an error of its own twice, as an answer and as an error with an id. It's still one.
-    const caddys = [answer(502), answer(502, { err_id: "a1b2c3d4" })];
-    expect(broken(...caddys)).toBe(false);
-    expect(broken(...caddys, ...caddys)).toBe(true);
+    // A route that crashes answers without a body.
+    expect(broken(answer(500, { size: 0 }), answer(500, { size: 0 }))).toBe(true);
+    // An address we don't have is no checkout, however it fails.
+    for (const uri of ["/api/survey", "/api/stripe/", "/api/stripe/made-up"])
+      expect(broken(...Array(9).fill(answer(500, { request: { uri } })))).toBe(false);
+    // Caddy logs an error of its own twice, as an answer and as an error with an id. Its 502 to 504
+    // have no body and don't count: a caller can cause them, and a dead app rings through SiteDown.
+    const caddys = (status: number) => [
+      answer(status, { size: 0 }),
+      answer(status, { size: undefined, err_id: "a1b2c3d4" }),
+    ];
+    for (const status of [502, 503, 504])
+      expect(broken(...Array(9).fill(caddys(status)).flat())).toBe(false);
+    expect(broken(...caddys(500))).toBe(false);
 
     // Health checks run about 12 times a minute. Production had two single failures in 19 days.
     const health = (minutes: number, stripeOk: boolean) =>

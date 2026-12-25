@@ -95,7 +95,7 @@ describe("GET /api/stripe/checkout-session-status — the initial unlock", () =>
       checkout: {
         sessions: {
           retrieve: vi.fn().mockResolvedValue({
-            id: "cs_initial_1",
+            id: "cs_test_initialUnlock",
             metadata: {
               plan: "initial",
               reportSessionId: "",
@@ -115,7 +115,9 @@ describe("GET /api/stripe/checkout-session-status — the initial unlock", () =>
   const get = async () =>
     (
       await GET(
-        new Request("http://localhost/api/stripe/checkout-session-status?session_id=cs_initial_1")
+        new Request(
+          "http://localhost/api/stripe/checkout-session-status?session_id=cs_test_initialUnlock"
+        )
       )
     ).json();
 
@@ -151,7 +153,9 @@ describe("GET /api/stripe/checkout-session-status", () => {
 
   it("returns the disabled payload while checkout is not enabled", async () => {
     const response = await GET(
-      new Request("http://localhost/api/stripe/checkout-session-status?session_id=cs_test_123")
+      new Request(
+        "http://localhost/api/stripe/checkout-session-status?session_id=cs_test_1234567890"
+      )
     );
 
     expect(response.status).toBe(200);
@@ -177,7 +181,7 @@ describe("GET /api/stripe/checkout-session-status", () => {
       checkout: {
         sessions: {
           retrieve: vi.fn().mockResolvedValue({
-            id: "cs_test_123",
+            id: "cs_test_1234567890",
             discounts: [
               {
                 coupon: {
@@ -226,7 +230,9 @@ describe("GET /api/stripe/checkout-session-status", () => {
     } as never);
 
     const response = await GET(
-      new Request("http://localhost/api/stripe/checkout-session-status?session_id=cs_test_123")
+      new Request(
+        "http://localhost/api/stripe/checkout-session-status?session_id=cs_test_1234567890"
+      )
     );
 
     expect(response.status).toBe(200);
@@ -237,7 +243,7 @@ describe("GET /api/stripe/checkout-session-status", () => {
       purchaseAnalytics: {
         value: 27.49,
         currency: "EUR",
-        transaction_id: "cs_test_123",
+        transaction_id: "cs_test_1234567890",
         pricing_cluster_id: "cluster",
         base_price_bucket: "full_center",
         experiment_group: "B",
@@ -269,7 +275,7 @@ describe("GET /api/stripe/checkout-session-status", () => {
     vi.mocked(isStripeCheckoutEnabled).mockReturnValue(true);
     vi.mocked(resolveSubmissionAccessContext).mockResolvedValue(null);
     const session = (customerDetailsEmail: string | null, customerEmail: string | null) => ({
-      id: "cs_test_staff",
+      id: "cs_test_staffPayer",
       amount_total: 2999,
       currency: "eur",
       customer_details: customerDetailsEmail ? { email: customerDetailsEmail } : null,
@@ -283,7 +289,9 @@ describe("GET /api/stripe/checkout-session-status", () => {
         checkout: { sessions: { retrieve: vi.fn().mockResolvedValue(session(details, email)) } },
       } as never);
       const res = await GET(
-        new Request("http://localhost/api/stripe/checkout-session-status?session_id=cs_test_staff")
+        new Request(
+          "http://localhost/api/stripe/checkout-session-status?session_id=cs_test_staffPayer"
+        )
       );
       return (await res.json()).purchaseAnalytics.isTest;
     };
@@ -305,7 +313,7 @@ describe("GET /api/stripe/checkout-session-status", () => {
         checkout: {
           sessions: {
             retrieve: vi.fn().mockResolvedValue({
-              id: "cs_test_second",
+              id: "cs_test_secondCheckout",
               metadata: { reportToken: "rpt_ABCDEFGHIJKLMNOPQRST" },
               amount_total: 0,
               currency: "eur",
@@ -333,7 +341,9 @@ describe("GET /api/stripe/checkout-session-status", () => {
 
     const status = async () =>
       (await GET(
-        new Request("http://localhost/api/stripe/checkout-session-status?session_id=cs_test_second")
+        new Request(
+          "http://localhost/api/stripe/checkout-session-status?session_id=cs_test_secondCheckout"
+        )
       ).then((r) => r.json())) as { accessPlan: string | null };
 
     it("answers null until this purchase is recorded, and runs the fallback", async () => {
@@ -356,6 +366,41 @@ describe("GET /api/stripe/checkout-session-status", () => {
       vi.mocked(isCheckoutSessionRecorded).mockResolvedValue(false);
       await status();
       expect(processStripeWebhookEvent).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /** A 5xx rings the on-call phone, so a caller's mistake answers 4xx. The page shows the same words. */
+  describe("tells a made-up session id from a broken checkout", () => {
+    const words = { error: "Unable to process request." };
+    const retrieve = vi.fn();
+    const get = (id: string) =>
+      GET(new Request(`http://localhost/api/stripe/checkout-session-status?session_id=${id}`));
+
+    beforeEach(() => {
+      vi.mocked(isStripeCheckoutEnabled).mockReturnValue(true);
+      vi.mocked(getStripeServerClient).mockReturnValue({
+        checkout: { sessions: { retrieve } },
+      } as never);
+    });
+
+    it.each(["cs_test_short", "..%2Fcustomers"])(
+      "answers 400 to %s without asking Stripe",
+      async (id) => {
+        const response = await get(id);
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual(words);
+        expect(retrieve).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each([
+      [404, "resource_missing"],
+      [500, "api_key_expired"],
+    ])("answers %i when Stripe says %s", async (status, code) => {
+      retrieve.mockRejectedValue(Object.assign(new Error("Stripe says no"), { code }));
+      const response = await get("cs_test_abcdefghij");
+      expect(response.status).toBe(status);
+      expect(await response.json()).toEqual(words);
     });
   });
 });

@@ -398,7 +398,10 @@ export async function getStripeCheckoutCustomerEmail({
 
     const tokenRows = (await tokenResponse.json()) as Array<{ survey_submission_id: number }>;
     submissionId = tokenRows[0]?.survey_submission_id ?? null;
-  } else if (reportSessionId) {
+  }
+
+  // A token we don't know falls back to the session, as in `resolveSubmissionAccessContext`.
+  if (!submissionId && reportSessionId) {
     const submissionResponse = await fetchWithTimeout(
       `${supabaseUrl}/rest/v1/survey_submission?session_id=eq.${encodeURIComponent(reportSessionId)}&select=id&limit=1`,
       {

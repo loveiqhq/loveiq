@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type Stripe from "stripe";
 import { processStripeWebhookEvent } from "@features/checkout/server/fulfillment";
 import {
   getStripeServerClient,
@@ -48,16 +49,27 @@ export async function POST(request: Request) {
   const signature = request.headers.get("stripe-signature");
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
-  if (!stripe || !signature || !webhookSecret) {
+  if (!stripe || !webhookSecret) {
     return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
+  }
+  if (!signature) {
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
   logSignatureDrift(signature);
 
+  // Whatever is wrong with the signature is the sender's mistake, so a 400: a 5xx here rings the
+  // on-call phone (docs/runbooks/WAKE_ALARMS.md). The error's type can't decide it: on some
+  // malformed headers Stripe's library throws a plain Error.
+  let event: Stripe.Event;
   try {
-    const payload = await request.text();
-    const event = stripe.webhooks.constructEvent(payload, signature, webhookSecret);
+    event = stripe.webhooks.constructEvent(await request.text(), signature, webhookSecret);
+  } catch (error) {
+    logger.error({ error }, "Stripe webhook signature verification failed");
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
 
+  try {
     // T-01: livemode guard. Stripe sends `event.livemode=true` for live-mode
     // events and `false` for test-mode. We refuse events whose mode doesn't
     // match OURS so a misrouted test event can never fulfill against prod data
@@ -95,27 +107,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ received: true });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-
-    // Any signature-verification failure — malformed header, MISMATCHED
-    // signature, or stale timestamp — is a client error (400), not a server
-    // fault. Returning 500 here would (a) page ops with a false 5xx for a
-    // forged/garbled request and (b) make Stripe retry a request that can
-    // never succeed (Stripe retries 5xx, not 4xx). Match the SDK error type
-    // (real Stripe throws StripeSignatureVerificationError) plus the canonical
-    // messages so test doubles and older SDK versions are covered too.
-    const errorType =
-      error instanceof Error ? (error as Error & { type?: string }).type : undefined;
-    const isSignatureError =
-      errorType === "StripeSignatureVerificationError" ||
-      message.includes("Unable to extract timestamp and signatures from header") ||
-      message.includes("No signatures found matching") ||
-      message.includes("Timestamp outside the tolerance zone");
-    if (isSignatureError) {
-      logger.error({ error }, "Stripe webhook signature verification failed");
-      return NextResponse.json({ error: "Invalid request." }, { status: 400 });
-    }
-
     logger.error({ error }, "Stripe webhook processing failed");
     return NextResponse.json({ error: "Webhook processing failed." }, { status: 500 });
   }
