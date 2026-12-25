@@ -1363,6 +1363,10 @@ model; it runs here so the report follows the tests:
 The stall watcher expects all three every eight days. Run it by hand with
 `job: brain-health`; a re-run the same day replaces the notice.
 
+When the usage log can't be read, no report is written and the run says why in brackets.
+"100,000 rows or more" means two weeks of calls have outgrown the read: raise its limit in
+`selfReport`. Anything else is a read that failed: run the job again.
+
 ### Calls into the Notion CRM
 
 Every two hours `brain-crm` (the AWS host's cron) files each recorded call with someone on the Notion
