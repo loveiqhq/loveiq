@@ -560,6 +560,31 @@ describe("POST /api/analytics-event — email returns", () => {
   });
 });
 
+describe("POST /api/analytics-event — listening to a chapter", () => {
+  it.each([
+    "report_listen_started",
+    "report_listen_paused",
+    "report_listen_rewound",
+    "report_listen_finished",
+    "report_listen_failed",
+    "report_listen_left",
+  ])("keeps %s against the report, with the seconds heard", async (event_type) => {
+    vi.clearAllMocks();
+    mockSubmissionLookup(4242);
+    const metadata = { section_id: "a_chapter", archetype: "Spark Seeker", seconds_heard: 42 };
+    const event = { event_type, submission_id: 4242, metadata, duration_ms: 42_000 };
+    expect((await POST(makeRequest(event))).status).toBe(204);
+    const insert = mockSupabaseFetch.mock.calls.find(([url]) => url === "/rest/v1/analytics_event");
+    expect(JSON.parse(String(insert?.[1]?.body))).toMatchObject({
+      event_type,
+      entity_type: "report",
+      survey_submission_id: 4242,
+      metadata,
+      duration_ms: 42_000,
+    });
+  });
+});
+
 describe("POST /api/analytics-event — the active minute (report_active_1min)", () => {
   beforeEach(() => {
     vi.clearAllMocks();

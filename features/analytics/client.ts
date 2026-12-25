@@ -88,6 +88,13 @@ const PERSISTED_EVENTS = new Set([
   "report_share_opened",
   "refer_friend_opened",
   "chapter_feedback_submitted",
+  // "Listen to your report": a chapter read aloud
+  "report_listen_started",
+  "report_listen_paused",
+  "report_listen_rewound",
+  "report_listen_finished",
+  "report_listen_failed",
+  "report_listen_left",
   // Survey + wizard funnel slot (Phase B.2)
   "wizard_slide_advanced",
   // The wizard's report map stepping through its deep dives (30.09)
@@ -1614,6 +1621,32 @@ export const trackReferFriendOpened = (params: { source: "sidebar" | "drawer" | 
   const payload = { source: params.source };
   track("refer_friend_opened", payload);
   persistAnalyticsEvent("refer_friend_opened", payload);
+};
+
+/**
+ * "Listen to your report" (V4Listen). `left`: the page went for good while a chapter was being
+ * read aloud, so it goes by beacon, as the tour's does. Seconds throughout; `seconds_heard`
+ * counts each second of the recording once, however often the reader jumped back to it.
+ */
+export const trackReportListen = (
+  name:
+    | "report_listen_started"
+    | "report_listen_paused"
+    | "report_listen_rewound"
+    | "report_listen_finished"
+    | "report_listen_failed"
+    | "report_listen_left",
+  params: {
+    section_id: string;
+    archetype: string;
+    position: number;
+    length: number;
+    seconds_heard: number;
+  }
+) => {
+  const leaving = name === "report_listen_left";
+  track(name, params, undefined, leaving ? { transport: "sendBeacon" } : undefined);
+  persistAnalyticsEvent(name, params, params.seconds_heard * 1000);
 };
 
 export const trackSectionNavigated = (params: {
