@@ -43,10 +43,21 @@ describe("the privacy policy on the Libido Blueprint", () => {
   });
 
   it("says what the recordings leave out (stopClarity, and the report's mask)", () => {
-    expect(text).toContain("their recordings leave out the questions, your answers, your name");
+    expect(text).toContain("The recordings leave out the questions, your answers, your name");
     expect(text).toMatch(
       /Microsoft Clarity records the layout of your report .*?, but not its words/
     );
+  });
+
+  it("says the tools wait for a yes on the company's site (whenAnalyticsAllowed, confirm.ts)", () => {
+    expect(text).toContain(
+      "our survey about sexual desire, on our website appliedpsychometrics.org"
+    );
+    expect(text).toContain(
+      "Google Analytics, PostHog and Microsoft Clarity load only after you say yes to analytics in the cookie banner"
+    );
+    expect(text).toMatch(/after that yes, our server tells Google Analytics and PostHog/);
+    expect(text).toMatch(/The tag isn(&apos;|')t used on the Libido Blueprint/);
   });
 
   it("says how long a paused draft and the answers stay, and that Slack gets one address in full", () => {

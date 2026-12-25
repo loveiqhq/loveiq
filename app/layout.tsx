@@ -18,6 +18,7 @@ import { after } from "next/server";
 import { flaggedVisit, recordUniqueVisit } from "@shared/observability/recordVisit";
 import { jsonLdString } from "@shared/seo/json-ld";
 import { organizationJsonLd, websiteJsonLd } from "@shared/seo/structured-data";
+import { onCompanySite } from "@shared/env/company-site";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import { siteUrl } from "@shared/seo/site-url";
 import { SITE_DESCRIPTION, SITE_TITLE, pageMetadata } from "@shared/seo/page-metadata";
@@ -102,6 +103,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   }
   const headersList = await headers();
   const nonce = headersList.get("x-nonce") || "";
+  // The Libido Blueprint's pages on appliedpsychometrics.org: nothing that measures loads there
+  // before the visitor's yes (instrumentation-client.ts), and no advertising tag at all.
+  const companySite = onCompanySite(headersList.get("host"));
 
   // Consent-independent daily unique-visit count. Middleware flags the first
   // countable page view per browser per day via x-liq-new-visit; record it
@@ -124,16 +128,20 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             pre-warm, and preconnecting to a host we no longer talk to would just hold a
             socket open for nothing. It also put a known-blocked hostname in the HTML of
             every page, which is a signal some blockers read on its own. */}
-        {productionAnalyticsEnabled && (
+        {productionAnalyticsEnabled && !companySite && (
           <>
             <link rel="preconnect" href="https://www.clarity.ms" />
             <link rel="preconnect" href="https://www.googletagmanager.com" />
           </>
         )}
-        <link rel="dns-prefetch" href="https://www.google.com" />
-        <link rel="dns-prefetch" href="https://www.gstatic.com" />
-        <link rel="dns-prefetch" href="https://images.unsplash.com" />
-        {productionAnalyticsEnabled && <GtmScript nonce={nonce} />}
+        {!companySite && (
+          <>
+            <link rel="dns-prefetch" href="https://www.google.com" />
+            <link rel="dns-prefetch" href="https://www.gstatic.com" />
+            <link rel="dns-prefetch" href="https://images.unsplash.com" />
+          </>
+        )}
+        {productionAnalyticsEnabled && !companySite && <GtmScript nonce={nonce} />}
         {/* GA4 + Google Ads. Production only — see productionAnalyticsEnabled above.
             `features/analytics/client.ts` gates on the same build-time
             `isProductionSite()` rather than on a window flag these scripts set. It
@@ -169,7 +177,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             replaced it). The banner's answer reaches them as a consent update once
             they run (shared/consent/browser.ts keeps CookieYes's timing exactly), and
             `track()` checks consent before it pushes events of its own. */}
-        {productionAnalyticsEnabled && (
+        {productionAnalyticsEnabled && !companySite && (
           <Script id="gtag-shim" strategy="afterInteractive" nonce={nonce}>
             {`
             window.dataLayer = window.dataLayer || [];
@@ -184,7 +192,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           `}
           </Script>
         )}
-        {productionAnalyticsEnabled && (
+        {productionAnalyticsEnabled && !companySite && (
           <>
             <Script
               id="ga-loader"
@@ -210,7 +218,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </Script>
           </>
         )}
-        {trustpilotBusinessUnitId && (
+        {trustpilotBusinessUnitId && !companySite && (
           <ConsentedScript
             category="functional"
             id="trustpilot-bootstrap"
@@ -253,10 +261,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             same project as customers, and dev-build React/HMR errors were landing in
             its JavaScript-errors list as if they were production faults. That is the
             noise marketing asked to separate out. */}
-        {productionAnalyticsEnabled && <script src="/clarity-init.js" defer />}
+        {productionAnalyticsEnabled && !companySite && <script src="/clarity-init.js" defer />}
       </head>
       <body className="bg-white dark:bg-[#050208]">
-        {productionAnalyticsEnabled && <GtmNoScript />}
+        {productionAnalyticsEnabled && !companySite && <GtmNoScript />}
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-black focus:shadow-lg"
@@ -264,7 +272,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to main content
         </a>
         <HydrationMarker />
-        <ConsentBanner offerReviews={!!trustpilotBusinessUnitId} />
+        <ConsentBanner offerReviews={!!trustpilotBusinessUnitId} companySite={companySite} />
         <UtmCapture />
         <WebVitals />
         <UxSignals />

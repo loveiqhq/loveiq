@@ -3,6 +3,9 @@
  * read from their own tables, never ap_facts. Counts only: a details email is read here to leave the
  * team out and goes no further, and no name or answer is read at all.
  *
+ * Its visits and starts are the visit log's own rows (funnel_event: the browser sends one for every
+ * visitor, cookies or not). They name nobody, so the team's own can't be left out of them.
+ *
  * Two clocks, as on AP's other pages: what a reader does after their survey (a report unlocked, the
  * newsletter, a retake, the requests on the report's last pages) counts over the surveys finished in
  * the range, whenever it happened; money counts when it moved, a checkout on the day it started and a
@@ -51,7 +54,16 @@ export interface LibidoCheckout {
   paidCents: number;
 }
 
+/** The start page shown, or a survey started ("I agree"): one row per visitor and UTC day. */
+export interface LibidoStep {
+  day: string;
+  started: boolean;
+  /** The address's utm_source, as the ads and posts set it; null without one. */
+  source: string | null;
+}
+
 export interface LibidoReads {
+  steps: LibidoStep[];
   surveys: LibidoSurvey[];
   checkouts: LibidoCheckout[];
 }
@@ -90,6 +102,9 @@ const CHECKOUTS =
   "/rest/v1/libido_blueprint_payment?select=response_id,created_at,paid_at,status,price_option," +
   "amount_paid_cents,libido_blueprint_response(libido_blueprint_contact(email),libido_blueprint_payment(is_test))";
 
+const STEPS =
+  "/rest/v1/funnel_event?select=day,event_type,utm_source&event_type=in.(libido_view,libido_start)";
+
 /** The team's own run: its details' email is ours, or a payment for it was made with ours. */
 const isTeam = (r: TeamMarks | null) =>
   !!r &&
@@ -98,14 +113,14 @@ const isTeam = (r: TeamMarks | null) =>
 
 /**
  * The surveys finished from `from` to `to` (Berlin days) and the checkouts started or paid in those
- * days, the team's runs left out. Null when this database has no Libido Blueprint tables yet; a read
- * that fails otherwise throws, so it never reads as nothing.
+ * days, the team's runs left out, and the days' visits and starts. Null when this database has no
+ * Libido Blueprint tables yet; a read that fails otherwise throws, so it never reads as nothing.
  */
 export async function fetchLibidoBlueprint(from: string, to: string): Promise<LibidoReads | null> {
   const { since, until } = windowOf({ from, to });
   const s = encodeURIComponent(since.toISOString());
   const u = encodeURIComponent(until.toISOString());
-  const [surveys, checkouts] = await Promise.all([
+  const [surveys, checkouts, steps] = await Promise.all([
     fetchAllRows<ResponseRow>(
       `${SURVEYS}&created_at=gte.${s}&created_at=lt.${u}&order=created_at.asc,id.asc`
     ),
@@ -113,8 +128,11 @@ export async function fetchLibidoBlueprint(from: string, to: string): Promise<Li
       `${CHECKOUTS}&or=(and(created_at.gte.${s},created_at.lt.${u}),and(paid_at.gte.${s},paid_at.lt.${u}))` +
         "&order=created_at.asc,id.asc"
     ),
+    fetchAllRows<{ day: string; event_type: string; utm_source: string | null }>(
+      `${STEPS}&day=gte.${from}&day=lte.${to}&order=day.asc,visitor_id.asc,event_type.asc`
+    ),
   ]);
-  if (!surveys || !checkouts) {
+  if (!surveys || !checkouts || !steps) {
     // A database without the tables answers 404: they come with the launch.
     const probe = await supabaseFetch("/rest/v1/libido_blueprint_response?select=id&limit=1");
     if (probe.status === 404) return null;
@@ -122,6 +140,11 @@ export async function fetchLibidoBlueprint(from: string, to: string): Promise<Li
   }
   const day = (at: string) => reportingDay(new Date(at));
   return {
+    steps: steps.map((s) => ({
+      day: s.day,
+      started: s.event_type === "libido_start",
+      source: s.utm_source,
+    })),
     surveys: surveys
       .filter((r) => !isTeam(r))
       .map((r) => ({
@@ -150,7 +173,10 @@ export async function fetchLibidoBlueprint(from: string, to: string): Promise<Li
 /** The rows of some days: surveys by the day finished, money by the day it moved. */
 function slice(r: LibidoReads, from: string, to: string) {
   const within = (d: string | null) => d !== null && d >= from && d <= to;
+  const steps = r.steps.filter((s) => within(s.day));
   return {
+    visits: steps.filter((s) => !s.started),
+    starts: steps.filter((s) => s.started),
     surveys: r.surveys.filter((s) => within(s.day)),
     started: r.checkouts.filter((c) => within(c.startDay)),
     paid: r.checkouts.filter((c) => c.status === "paid" && within(c.paidDay)),
@@ -160,6 +186,8 @@ function slice(r: LibidoReads, from: string, to: string) {
 }
 
 interface Figures {
+  visits: number;
+  starts: number;
   finished: number;
   unlocked: number;
   newsletter: number;
@@ -176,6 +204,8 @@ interface Figures {
 function figures(r: LibidoReads, from: string, to: string, cut = Infinity): Figures {
   const x = slice(r, from, to);
   return {
+    visits: x.visits.length,
+    starts: x.starts.length,
     finished: x.surveys.length,
     unlocked: x.surveys.filter((s) => s.unlockedAt !== null && Date.parse(s.unlockedAt) <= cut)
       .length,
@@ -204,7 +234,21 @@ const TILES: Array<{
   value: (x: Figures) => number | null;
   share?: (x: Figures) => string;
 }> = [
-  { key: "finished", label: "Surveys finished", unit: "count", value: (x) => x.finished },
+  { key: "visits", label: "Visits", unit: "count", value: (x) => x.visits },
+  {
+    key: "starts",
+    label: "Surveys started",
+    unit: "count",
+    value: (x) => x.starts,
+    share: (x) => `${fmt("pct", ratio(x.starts, x.visits))} of visits`,
+  },
+  {
+    key: "finished",
+    label: "Surveys finished",
+    unit: "count",
+    value: (x) => x.finished,
+    share: (x) => `${fmt("pct", ratio(x.finished, x.starts))} of surveys started`,
+  },
   {
     key: "checkouts",
     label: "Checkouts started",
@@ -265,6 +309,12 @@ const PICK_LABEL = new Map<string, string>([
   ]),
   ["custom", "Own amount (custom)"],
 ]);
+const SOURCE_COLUMNS: Column[] = [
+  { label: "Tag", unit: "text" },
+  { label: "Visits", unit: "count", info: "libido.visits" },
+  { label: "Surveys started", unit: "count", info: "libido.starts" },
+  { label: "Of visits", unit: "pct", info: "libido.sources" },
+];
 const PRICE_COLUMNS: Column[] = [
   { label: "Price pick", unit: "text" },
   { label: "Checkouts started", unit: "count", info: "libido.checkouts" },
@@ -291,6 +341,8 @@ export interface LibidoBlueprintPayload extends PageHead {
   /** Why nothing is counted (the tables aren't on this database), or null. */
   missing: string | null;
   tiles: Tile[];
+  /** Per utm_source: the visits and the surveys started. */
+  sources: Table;
   /** Per price pick: the checkouts started, the payments and their revenue. */
   prices: Table;
   /** The requests still on, by kind. */
@@ -327,6 +379,7 @@ export function buildLibidoBlueprintPage(input: {
       notes,
       missing: MISSING,
       tiles: [],
+      sources: { columns: SOURCE_COLUMNS, rows: [] },
       prices: { columns: PRICE_COLUMNS, rows: [] },
       requests: { columns: REQUEST_COLUMNS, rows: [] },
     };
@@ -353,7 +406,18 @@ export function buildLibidoBlueprintPage(input: {
     ...(t.share ? { share: t.share(x) } : {}),
   }));
 
-  const { surveys, started, paid } = slice(reads, f.from, f.to);
+  const { visits, starts, surveys, started, paid } = slice(reads, f.from, f.to);
+  const of = (steps: LibidoStep[], source: string | null) =>
+    steps.filter((s) => s.source === source).length;
+  const sourceRows = [...new Set([...visits, ...starts].map((s) => s.source))]
+    .map((source) => {
+      const seen = of(visits, source);
+      const begun = of(starts, source);
+      return { label: source ?? "No tag", values: [seen, begun, ratio(begun, seen)] };
+    })
+    .sort(
+      (a, b) => +(a.label === "No tag") - +(b.label === "No tag") || b.values[0]! - a.values[0]!
+    );
   const known: readonly string[] = LIBIDO_PRICE_OPTIONS;
   const pickOf = (c: LibidoCheckout) => (c.option && known.includes(c.option) ? c.option : "other");
   const priceRows = [...known, "other"]
@@ -379,6 +443,7 @@ export function buildLibidoBlueprintPage(input: {
     notes,
     missing: null,
     tiles,
+    sources: { columns: SOURCE_COLUMNS, rows: sourceRows },
     prices: { columns: PRICE_COLUMNS, rows: priceRows },
     requests: {
       columns: REQUEST_COLUMNS,

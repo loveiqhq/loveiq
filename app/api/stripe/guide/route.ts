@@ -29,11 +29,13 @@ import {
   setPurchaseSession,
   type GuidePurchase,
 } from "@features/guide-purchase/server/purchase";
+import { onCompanySite } from "@shared/env/company-site";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { publicUrl } from "@shared/http/public-url";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
 import { escapeSlack, notifySlack } from "@shared/observability/slack";
+import { siteUrl } from "@shared/seo/site-url";
 
 export const runtime = "nodejs";
 
@@ -118,7 +120,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
   }
 
-  const origin = publicUrl(request).origin;
+  // Where Stripe brings the buyer back, and the email's link. The Libido Blueprint's report sells the
+  // guide from the company's site too, but the guide and its pages are only on LoveIQ.
+  const { host, origin: visited } = publicUrl(request);
+  const origin = onCompanySite(host) ? siteUrl : visited;
 
   try {
     let reuse: GuidePurchase | null = null;

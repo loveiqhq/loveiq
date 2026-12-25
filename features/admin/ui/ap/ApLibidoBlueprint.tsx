@@ -36,7 +36,7 @@ export default function ApLibidoBlueprint() {
       <PageHeader
         crumbs={["Reports", "Libido Blueprint"]}
         title="Libido Blueprint"
-        description="The survey and its paid report: how many finish it, open a checkout and pay, at what price, and what they ask for on the report's last pages. Counts only, never an email, a name or an answer."
+        description="The survey and its paid report: how many open it, start it and finish it, open a checkout and pay, at what price, and what they ask for on the report's last pages. Counts only, never an email, a name or an answer."
       />
       <ApFilterBar
         fixed={["assessment", "funnel", "source", "device", "tier", "visitor"]}
@@ -49,7 +49,7 @@ export default function ApLibidoBlueprint() {
           <RangeLine
             data={data}
             // Staging reads its own database: never call that production's (DATA-8).
-            sources={`${isProductionSite() ? "Production database" : "This deployment’s database"} (the Libido Blueprint’s tables)`}
+            sources={`${isProductionSite() ? "Production database" : "This deployment’s database"} (the Libido Blueprint’s tables and the visit log)`}
             trend={data.tiles[0]?.trend}
           />
           {data.missing ? (
@@ -66,6 +66,15 @@ export default function ApLibidoBlueprint() {
                   />
                 ))}
               </TileGrid>
+              <Card id="sources" labelledBy="h-sources">
+                <SectionHead
+                  id="h-sources"
+                  title="Where visits come from"
+                  info="libido.sources"
+                  description="The tag each visit arrived with (utm_source), and how many of those visits started the survey."
+                />
+                <DataTable table={data.sources} />
+              </Card>
               <Card id="prices" labelledBy="h-prices">
                 <SectionHead
                   id="h-prices"
@@ -88,9 +97,10 @@ export default function ApLibidoBlueprint() {
           )}
           <p className={NOTE}>
             The team&rsquo;s own runs are left out: a details email of ours (ADMIN_TEST_EMAIL_REGEX,
-            @loveiq.org by default) or a payment made with one. What a reader does after their
-            survey counts over the surveys finished in the range; a checkout counts on the day it
-            started and a payment on the day it was paid.
+            @loveiq.org by default) or a payment made with one. Visits and starts name nobody, so
+            the team&rsquo;s are in them. What a reader does after their survey counts over the
+            surveys finished in the range; a checkout counts on the day it started and a payment on
+            the day it was paid.
           </p>
         </Busy>
       )}

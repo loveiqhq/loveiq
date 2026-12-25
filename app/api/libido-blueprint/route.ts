@@ -31,7 +31,6 @@ import {
   SPEC_VERSION,
 } from "@features/libido-blueprint/server/store";
 import { mailboxKey, sendReportReadyEmail } from "@features/libido-blueprint/server/emails";
-import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
@@ -151,7 +150,6 @@ export async function POST(request: Request) {
       await sendReportReadyEmail({
         to: contact.email,
         name: contact.name ?? null,
-        origin: getEmailSiteUrl(),
         reportPath,
         responseId: id,
       });

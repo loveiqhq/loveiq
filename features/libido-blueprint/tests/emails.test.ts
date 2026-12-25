@@ -25,7 +25,6 @@ import {
 const READY = {
   to: "mia@example.com",
   name: "Mia",
-  origin: "https://staging.loveiq.org",
   reportPath: "/libido-blueprint/report/abc123abc123abc123abc123",
   responseId: "r1",
 };
@@ -61,7 +60,7 @@ describe("Libido Blueprint emails", () => {
     expect(payload.from).toBe("Applied Psychometrics <hello@appliedpsychometrics.org>");
     // Nobody reads that address: an answer goes to our own inbox.
     expect(payload.replyTo).toBe("hello@loveiq.org");
-    const link = "https://staging.loveiq.org/libido-blueprint/report/abc123abc123abc123abc123";
+    const link = "https://www.loveiq.org/libido-blueprint/report/abc123abc123abc123abc123";
     expect(payload.html).toContain(link);
     expect(payload.text).toContain(link);
     expect(payload.tags).toEqual([
@@ -100,6 +99,20 @@ describe("Libido Blueprint emails", () => {
       { name: "journey", value: "libido_blueprint" },
       { name: "sub", value: "r1" },
     ]);
+  });
+
+  it("on production both links open the test on the company's own site", async () => {
+    vi.stubEnv("LIBIDO_BLUEPRINT_EMAILS", "true");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DEPLOY_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://www.loveiq.org");
+    await sendReportReadyEmail(READY);
+    await sendRetakeReminderEmail({ to: "mia@example.com", name: "Mia", responseId: "r1" });
+    const [ready, reminder] = send.mock.calls.map(([payload]) => payload);
+    for (const part of [ready.html, ready.text])
+      expect(part).toContain(`https://appliedpsychometrics.org${READY.reportPath}`);
+    for (const part of [reminder.html, reminder.text])
+      expect(part).toContain("https://appliedpsychometrics.org/libido-blueprint?utm_source=email");
   });
 
   it("escapes a name, and greets without one", () => {

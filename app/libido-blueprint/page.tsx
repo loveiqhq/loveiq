@@ -12,10 +12,7 @@ import LibidoBlueprintSurvey from "@features/libido-blueprint/ui/LibidoBlueprint
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Libido Blueprint | Applied Psychometrics",
-  robots: { index: false, follow: false },
-};
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function LibidoBlueprintPage() {
   if (!libidoBlueprintEnabled()) notFound();

@@ -1,4 +1,5 @@
 import { NextResponse, after } from "next/server";
+import { onCompanySite } from "@shared/env/company-site";
 import { publicUrl } from "@shared/http/public-url";
 import type { NextRequest } from "next/server";
 import { createSupabaseMiddleware } from "@shared/auth/supabase-middleware";
@@ -287,7 +288,7 @@ function refererHost(request: NextRequest): string {
  * True when this request is a real, countable page view for the daily
  * unique-visit metric: a browser's own load of a public page (13 Dec 2026: not a scanner's
  * fetch, a file's, or one from our redirect domains), not a bot, not
- * `/api|/admin|/jarvis|/login|/_next`. (Next's prefetches stop before this in the proxy,
+ * `/api|/admin|/jarvis|/libido-blueprint|/login|/_next`. (Next's prefetches stop before this in the proxy,
  * isNextPrefetch; `sec-purpose` is belt-and-suspenders.) Exported for unit testing.
  */
 export function shouldCountVisit(request: NextRequest): boolean {
@@ -298,6 +299,9 @@ export function shouldCountVisit(request: NextRequest): boolean {
     path.startsWith("/admin") ||
     // The team's Jarvis sign-in page, not a visitor.
     path.startsWith("/jarvis") ||
+    // The Libido Blueprint is on the company's site and counts its own visits and starts
+    // (funnel_event `libido_view`, `libido_start`): not a LoveIQ visit, and no visit cookie there.
+    path.startsWith("/libido-blueprint") ||
     path.startsWith("/_next") ||
     path === "/login" ||
     // Pay to start's email link: a route that answers with a redirect and renders no page,
@@ -1021,7 +1025,12 @@ export async function proxy(request: NextRequest) {
   // plaintext connections to the apex AND every subdomain on first visit.
   // Operator step: submit https://hstspreload.org/?domain=loveiq.org once
   // this header has been live in prod for a few days.
-  response.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+  // On the company's site only what its own pages ask for: the rest would bind every address under
+  // appliedpsychometrics.org.
+  response.headers.set(
+    "Strict-Transport-Security",
+    `max-age=63072000${onCompanySite(request.headers.get("host")) ? "" : "; includeSubDomains; preload"}`
+  );
   // Cross-Origin-Opener-Policy for origin isolation
   response.headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   // T-16: Cross-Origin-Resource-Policy. `same-origin` stops external sites

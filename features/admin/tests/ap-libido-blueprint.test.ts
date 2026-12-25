@@ -16,6 +16,7 @@ import {
   MISSING,
   type LibidoCheckout,
   type LibidoReads,
+  type LibidoStep,
   type LibidoSurvey,
 } from "@features/admin/server/ap/libido-blueprint";
 import { FIELDS } from "@features/admin/ui/ap/fields";
@@ -55,16 +56,24 @@ const payment = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 /** fetchAllRows answering each table's read. */
-const reads = (responses: unknown[] | null, payments: unknown[] | null) =>
+const reads = (
+  responses: unknown[] | null,
+  payments: unknown[] | null,
+  steps: unknown[] | null = []
+) =>
   mockFetchAllRows.mockImplementation(async (path: string) =>
-    path.startsWith("/rest/v1/libido_blueprint_response?") ? responses : payments
+    path.startsWith("/rest/v1/libido_blueprint_response?")
+      ? responses
+      : path.startsWith("/rest/v1/funnel_event?")
+        ? steps
+        : payments
   );
 
 describe("fetchLibidoBlueprint", () => {
   it("reads the range's surveys and its checkouts by Berlin days, and nothing that names a person", async () => {
     reads([], []);
     await fetchLibidoBlueprint("2026-12-01", "2026-12-07");
-    const [surveys, checkouts] = mockFetchAllRows.mock.calls.map(([p]) => p as string);
+    const [surveys, checkouts, steps] = mockFetchAllRows.mock.calls.map(([p]) => p as string);
     // 1 to 7 Dec, Berlin days: from 23:00 UTC the evening before.
     const since = "2026-11-30T23%3A00%3A00.000Z";
     const until = "2026-12-07T23%3A00%3A00.000Z";
@@ -81,8 +90,13 @@ describe("fetchLibidoBlueprint", () => {
         `&or=(and(created_at.gte.${since},created_at.lt.${until}),and(paid_at.gte.${since},paid_at.lt.${until}))` +
         "&order=created_at.asc,id.asc"
     );
+    // The visit log's rows, which carry a day of their own.
+    expect(steps).toBe(
+      "/rest/v1/funnel_event?select=day,event_type,utm_source&event_type=in.(libido_view,libido_start)" +
+        "&day=gte.2026-12-01&day=lte.2026-12-07&order=day.asc,visitor_id.asc,event_type.asc"
+    );
     // Counts only: no name, answer, result or report link is ever read.
-    for (const p of [surveys, checkouts]) {
+    for (const p of [surveys, checkouts, steps]) {
       expect(p).not.toMatch(/name|answers|result|token|country/);
     }
     // The probe for missing tables runs only after a failed read.
@@ -190,6 +204,11 @@ describe("fetchLibidoBlueprint", () => {
     await expect(fetchLibidoBlueprint("2026-12-01", "2026-12-07")).rejects.toThrow(
       /could not be read/
     );
+    // Visits that can't be read are an error too, never "nobody came".
+    reads([], [], null);
+    await expect(fetchLibidoBlueprint("2026-12-01", "2026-12-07")).rejects.toThrow(
+      /could not be read/
+    );
   });
 });
 
@@ -220,7 +239,22 @@ const checkout = (over: Partial<LibidoCheckout>): LibidoCheckout => ({
   ...over,
 });
 
+const step = (day: string, started = false, source: string | null = null): LibidoStep => ({
+  day,
+  started,
+  source,
+});
+
 const READS: LibidoReads = {
+  steps: [
+    ...["2026-12-08", "2026-12-08", "2026-12-09"].map((d) => step(d, false, "google")),
+    ...Array.from({ length: 7 }, () => step("2026-12-10")),
+    ...["2026-12-08", "2026-12-09"].map((d) => step(d, true, "google")),
+    ...Array.from({ length: 3 }, () => step("2026-12-14", true)),
+    // The period before: four visits, one start.
+    ...Array.from({ length: 4 }, () => step("2026-12-03", false, "instagram")),
+    step("2026-12-03", true, "instagram"),
+  ],
   surveys: [
     survey("2026-12-08", {
       unlockedAt: "2026-12-08T10:00:00Z",
@@ -295,6 +329,8 @@ describe("buildLibidoBlueprintPage", () => {
     const page = build();
     const tiles = Object.fromEntries(page.tiles.map((t) => [t.key, t]));
     expect(page.tiles.map((t) => [t.key, t.label])).toEqual([
+      ["visits", "Visits"],
+      ["starts", "Surveys started"],
       ["finished", "Surveys finished"],
       ["checkouts", "Checkouts started"],
       ["unlocked", "Reports unlocked"],
@@ -306,7 +342,13 @@ describe("buildLibidoBlueprintPage", () => {
       ["state-of-desire", "State of Desire ticks"],
       ["retakes", "Retakes"],
     ]);
-    expect(tiles.finished).toMatchObject({ value: 4, prev: 4 });
+    expect(tiles.visits).toMatchObject({ value: 10, prev: 4 });
+    expect(tiles.starts).toMatchObject({ value: 5, prev: 1, share: "50.0% of visits" });
+    expect(tiles.finished).toMatchObject({
+      value: 4,
+      prev: 4,
+      share: "80.0% of surveys started",
+    });
     // Checkouts by the day they started: the paid one from 7 Dec counts in the period before.
     expect(tiles.checkouts).toMatchObject({ value: 5, prev: 2, share: "by 4 readers" });
     // The period before's 3 Dec report was unlocked on 15 Dec, past its same age (12 Dec).
@@ -352,6 +394,13 @@ describe("buildLibidoBlueprintPage", () => {
     expect(quiet.prices.rows.map((r) => r.label)).not.toContain("Other");
   });
 
+  it("tables the visits by the ad's tag, the most visited first and the untagged last", () => {
+    expect(build().sources.rows.map((r) => [r.label, ...r.values])).toEqual([
+      ["google", 3, 2, 2 / 3],
+      ["No tag", 7, 3, 3 / 7],
+    ]);
+  });
+
   it("tables the requests still on by kind, the range's own only", () => {
     expect(build().requests.rows.map((r) => [r.label, ...r.values])).toEqual([
       ["Retake reminder", 1],
@@ -373,14 +422,14 @@ describe("buildLibidoBlueprintPage", () => {
   it("says why there is nothing, on a database without the tables", () => {
     const page = build(null);
     expect(page).toMatchObject({ missing: MISSING, compare: null, tiles: [] });
-    expect([page.prices.rows, page.requests.rows]).toEqual([[], []]);
+    expect([page.sources.rows, page.prices.rows, page.requests.rows]).toEqual([[], [], []]);
   });
 
   it("gives every figure its info card", () => {
     const page = build();
     const keys = [
       ...page.tiles.map((t) => `libido.${t.key}`),
-      ...[page.prices, page.requests].flatMap((t) =>
+      ...[page.sources, page.prices, page.requests].flatMap((t) =>
         t.columns.flatMap((c) => (c.info ? [c.info] : []))
       ),
     ];

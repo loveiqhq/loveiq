@@ -44,4 +44,18 @@ describe("pingFunnelEvent", () => {
     expect(JSON.parse(body)).toMatchObject({ event: "intro_view", _csrf: "test-token" });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("names the link's tags only where a page passes them", () => {
+    pingFunnelEvent("libido_view", { utm_source: "google", utm_campaign: "42" });
+    pingFunnelEvent("intro_view");
+    const bodies = fetchSpy.mock.calls.map(([, init]) =>
+      JSON.parse(String((init as RequestInit).body))
+    );
+    expect(bodies[0]).toMatchObject({
+      event: "libido_view",
+      utm_source: "google",
+      utm_campaign: "42",
+    });
+    expect(bodies[1]).not.toHaveProperty("utm_source");
+  });
 });

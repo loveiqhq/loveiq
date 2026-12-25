@@ -1,5 +1,7 @@
 import posthog from "posthog-js";
 import { config as zodConfig } from "zod";
+import { startCompanyTrackers, whenAnalyticsAllowed } from "@shared/consent/browser";
+import { onCompanySite } from "@shared/env/company-site";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import { POSTHOG_PROXY_PATH, POSTHOG_UI_HOST } from "@shared/analytics/posthog-proxy";
 import { scrollState } from "@shared/ui/body-scroll-lock";
@@ -61,7 +63,16 @@ if (!projectToken || !host) {
   // One of our own probes (scripts/probes/staging-cookie.mjs), not a visitor: it stays out
   // of every PostHog count and replay. track() still runs, and posthog.capture is a no-op.
 } else {
-  posthog.init(projectToken, {
+  whenAnalyticsAllowed(() => startPostHog(projectToken));
+}
+
+// On the company's site Google Analytics and Clarity wait for the visitor's yes too. On loveiq.org
+// app/layout.tsx loads them with the page.
+if (onCompanySite(location.hostname) && isProductionSite())
+  whenAnalyticsAllowed(startCompanyTrackers);
+
+function startPostHog(token: string): void {
+  posthog.init(token, {
     /**
      * Our own origin, not PostHog's. `next.config.js` rewrites it straight through.
      *
@@ -95,6 +106,8 @@ if (!projectToken || !host) {
      * Safe to flip back by deleting this line if PostHog Surveys is ever adopted.
      */
     disable_surveys: true,
+    // Off already when a Libido Blueprint reader says yes to cookies between two questions.
+    capture_heatmaps: posthog.config?.capture_heatmaps,
     /**
      * `deploy_env` as a super property, so it rides on every subsequent event.
      *

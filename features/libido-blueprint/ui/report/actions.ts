@@ -7,13 +7,13 @@
 import { track } from "@features/analytics/client";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
+import { siteUrl } from "@shared/seo/site-url";
 
 import { safeReportPath } from "../../logic/payment";
 import type { NextStepAction } from "./screens/NextStep";
 
 /** "Explore our assessments": LoveIQ's own test (how you love and connect), tagged as from here. */
-export const EXPLORE_ASSESSMENTS =
-  "/?utm_source=libido_blueprint&utm_medium=report&utm_campaign=next_step_explore";
+export const EXPLORE_ASSESSMENTS = `${siteUrl}/?utm_source=libido_blueprint&utm_medium=report&utm_campaign=next_step_explore`;
 
 type RequestBody =
   | { kind: "retake_reminder"; on: boolean; remindOn?: string }

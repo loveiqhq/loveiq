@@ -1078,12 +1078,13 @@ the account (ON DELETE CASCADE).
 
 ## 8. The Libido Blueprint survey (staging, before launch)
 
-Drafted 2026-12-19 from the code, updated 2026-12-23, before launch. The DPO's opinion is in 8.9.
+Drafted 2026-12-19 from the code, updated 2026-12-25, before launch. The DPO's opinion is in 8.9.
 How it works:
 [`features/libido-blueprint/AGENT_README.md`](../../features/libido-blueprint/AGENT_README.md).
 Nothing runs on production yet: its pages and routes answer 404 unless `LIBIDO_BLUEPRINT_ENABLED` is
-`true`, and its tables are on staging only. ROPA activity 31, [LAWFUL_BASIS.md](LAWFUL_BASIS.md)
-A28. The licensed questionnaires' wording and the report's texts stay out of this repo, so this
+`true`, and its tables are on staging only. It will live on the company's own site,
+`https://appliedpsychometrics.org/libido-blueprint` (Eman, 2026-12-24); the same path on
+`www.loveiq.org` forwards there. ROPA activity 31, [LAWFUL_BASIS.md](LAWFUL_BASIS.md) A28. The licensed questionnaires' wording and the report's texts stay out of this repo, so this
 section names what is asked by topic only.
 
 ### 8.1 Why a DPIA is required
@@ -1123,7 +1124,10 @@ and its emails carry the Applied Psychometrics name.
 8. Research and published statistics, once what identifies the person is removed. Only the privacy
    policy says so (§5a): the consent screen no longer mentions it (Mark, 2026-12-23). No code does
    this yet (8.7).
-9. Counting use: AP-Analytics' Libido Blueprint page, and the site's analytics as on every page.
+9. Counting use: AP-Analytics' Libido Blueprint page, from our own tables: with the surveys and
+   payments, how often the start page was opened and a survey started (`funnel_event`, with the
+   link's `utm_source`, `utm_medium` and `utm_campaign`; as ROPA activity 8). And the analytics
+   tools in 8.3, which on the company's site wait for the visitor's yes.
 
 **Data subjects**: adults (18+) who take the survey and give an email, and those who pay for the
 full report. An age under 18 ends the survey and nothing is kept, on the device either.
@@ -1157,7 +1161,10 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
   with the buyer's details in it.
 - Requests (`libido_blueprint_request`): the kind, the reminder's day, when each was made or
   cancelled, and when the reminder's email went.
-- On the device: Pause's draft, and during checkout the report's address in the tab (Flow below).
+- On the device: Pause's draft, and during checkout the report's address in the tab (Flow below);
+  the answer to the cookie banner (`cookieyes-consent`, which the company's site shares) and
+  `__Host-csrf`, a day's protection against forged requests. Anything an analytics tool stores
+  waits for the yes.
 - Rate-limit keys in our own Redis: the IP address, and a hash of the email's mailbox for the email
   cap. They expire within a minute to a day.
 
@@ -1202,9 +1209,9 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 | Anthropic                                                    | Processor (as §7.3)                                 | during the survey, each answer to AI.1 and AI.2 with whether the person has a partner; after payment, per reason page, a card of our own sentences picked by the answers, with "a woman", "a man" or "a person" (on a new try also the model's last version and the rules it broke); never a name or an email | as §7.3: stored in the USA, routed globally; SCCs    |
 | Stripe                                                       | Processor                                           | what the buyer types on Stripe's page, the amount, the product name "Libido Blueprint: your full report", and the metadata below                                                                                                                                                                              | USA: SCCs (its DPA)                                  |
 | Slack                                                        | Processor                                           | the #payments and #ops lines below, the email address of a person who ticked State of Desire, and the name and email of one who asks for a therapist                                                                                                                                                          | USA: SCCs (its DPA)                                  |
-| PostHog Inc.                                                 | Processor                                           | events, autocapture and recordings (below)                                                                                                                                                                                                                                                                    | EU (Frankfurt); PostHog Inc. is in the DPF           |
-| Google Ireland Ltd. (Analytics and Ads, on production only)  | Processor (Analytics); independent controller (Ads) | the named events, the page's path (a report's holds its token), and the purchase with the product's name                                                                                                                                                                                                      | USA: DPF                                             |
-| Microsoft Ireland Operations Ltd. (Clarity, production only) | Independent controller                              | recordings and heatmaps, without consent: the pages before the first question and the report with its words masked, never a question or an answer (below)                                                                                                                                                     | USA: DPF                                             |
+| PostHog Inc.                                                 | Processor                                           | after a yes: events, autocapture, recordings (below)                                                                                                                                                                                                                                                          | EU (Frankfurt); PostHog Inc. is in the DPF           |
+| Google Ireland Ltd. (Analytics and Ads, on production only)  | Processor (Analytics); independent controller (Ads) | after a yes: the named events, the page's path (a report's holds its token), and the purchase with the product's name. Ads gets nothing from the company's site                                                                                                                                               | USA: DPF                                             |
+| Microsoft Ireland Operations Ltd. (Clarity, production only) | Independent controller                              | after a yes: recordings and heatmaps of the pages before the first question and the report with its words masked, never a question or an answer (below)                                                                                                                                                       | USA: DPF                                             |
 
 **What Stripe gets** (`server/checkout.ts`): the Checkout Session's metadata is `journey`
 (`libido_blueprint`), `paymentId`, `priceOption`, `listPriceCents`, `origin`, the GA4 client and
@@ -1228,6 +1235,12 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 
 **Analytics**
 
+- On the company's site none of these tools loads before the visitor says yes to analytics in the
+  cookie banner, and taking the yes back reloads the page without them (`whenAnalyticsAllowed`,
+  `shared/consent/browser.ts`, since 2026-12-25). That site's own privacy policy promises it, and
+  one answer holds for both. The Google Ads tag and the tag manager never load there. A purchase
+  reaches Google Analytics and PostHog from our server only with the buyer's yes
+  (`server/confirm.ts`). Our own counts (8.2, 9) don't depend on it.
 - PostHog (on every environment) and, on production, Google Analytics get the named events: the
   short guide's cards, the consent screen seen and agreed, each answer's question id and part (never
   the answer), skips, pauses and resumes, the short screens with the State of Desire tick
@@ -1240,6 +1253,10 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   (1.458.8), its uploads caught on our side: no text of 15 questions, no typed name and no email. It
   does record the consent screen, the short screens and the report (the free part, and all of it once
   paid).
+- Hidden words still leave the spot of a tap, which tells the answer. So PostHog's heatmap stops at
+  "I agree", until the next full page load, and the pointer's moves over the question card never
+  reach its recorder (`ui/LibidoBlueprintSurvey.tsx`, since 2026-12-25). Before that, staging sent
+  the exact spot of every tapped answer; production never did.
 - Clarity (production only) stops at "I agree", before the first question, until the next full page
   load (`stopClarity`, `shared/consent/browser.ts`, since 2026-12-23), so it gets no question, no
   answer and no details. A mask alone wouldn't do: it hides words, not which answer is tapped. The
@@ -1251,7 +1268,7 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 - The report's address carries its token, so every PostHog event on a report page holds a working
   link, and on production so do Google Analytics' page path (`app/layout.tsx`) and Clarity's
   recordings (8.7).
-- On a first payment the server sends PostHog a `purchase` under the buyer's Stripe email as the
+- On a first payment, with the buyer's yes, the server sends PostHog a `purchase` under their Stripe email as the
   person, with `last_plan_purchased` set to `libido_blueprint`, and merges the browser's anonymous
   id into it (`features/analytics/server/posthog.ts`). The browser's survey and report events then
   sit under that email, as they already do in a browser that took LoveIQ's survey.
@@ -1310,10 +1327,11 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   subject ("Your report is ready", "You asked us to remind you"). Residual: medium, and LB3.
 - **LB3, analytics see the report and a working link (HIGH before, MEDIUM after; Eman, 19 Dec 2026:
   the link stays as the main report's)**: PostHog records the report pages, and every event there
-  carries the token; on production Google Analytics' page path and Clarity carry it too. Clarity runs
-  without consent (owner decision 2026-08-10, §6), and Microsoft is an independent controller in the
-  USA. In place: `ph-no-capture` on the question area; since 2026-12-23 Clarity stops before the
-  first question and gets none of the report's words (8.3; the DPO's condition 1, 8.9). Residual:
+  carries the token; on production Google Analytics' page path and Clarity carry it too, and
+  Microsoft is an independent controller in the USA. In place: `ph-no-capture` on the question area;
+  since 2026-12-23 Clarity stops before the first question and gets none of the report's words (8.3;
+  the DPO's condition 1, 8.9); since 2026-12-25 all three wait for the visitor's yes on the
+  company's site, and PostHog gets no spot of a tapped answer either. Residual:
   whoever can open a recording can open the report by its link, and a masked chart's shape can still
   tell something to a person who knows the report. What would lower it further: keeping the token out
   of the page's address (8.7).
@@ -1391,7 +1409,9 @@ payment that failed. #payments and #ops never get a name, an email or a report l
    report's (Eman, 19 Dec 2026). The follow-up's outcome no longer goes to Google (2026-12-22), and
    Clarity gets no question, no answer and none of the report's words (2026-12-23, 8.3). The policy
    names what PostHog and Clarity see (Mark's yes, 2026-12-23, given before Clarity's part shrank).
-   The main survey stays unmasked by the owner decision of 2026-08-10 (§6).
+   On the company's site all three wait for the visitor's yes (2026-12-25, 8.3), so only those who
+   agree are in their numbers. The main survey stays unmasked by the owner decision of 2026-08-10
+   (§6).
 7. **Anthropic**: its DPA lists no special categories, and the key is Mira's, on Eman's own
    organization (§7.7, items 4 and 5; §7.9, point 1). The DPO's view: 8.9, condition 5.
 8. **Staff access (done 19 Dec 2026)**: the answers, details, requests and licensed wording
@@ -1451,6 +1471,10 @@ Date: 2026-12-23
 Where the conditions stand: 1 is met since 2026-12-23 (8.3; LB3), 3 since 2026-12-24 (8.7, item 13).
 2 waits for the wording, which Sanjin has since 2026-12-23, and holds the launch. 4 holds the first
 research use.
+
+Changed since the opinion, on 2026-12-25, each lowering a risk above: the survey's address is the
+company's own site, the analytics tools wait there for the visitor's yes, and PostHog no longer gets
+the spot of a tapped answer (8.3; LB3).
 
 ## 9. Sign-off
 

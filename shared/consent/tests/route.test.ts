@@ -99,6 +99,43 @@ describe("POST /api/consent", () => {
     expect(insertedRow().site).toBe("novutalent.com");
   });
 
+  it("names the company's site when its banner was answered there", async () => {
+    // This app serves it, so the CSRF check holds as on any page of ours.
+    const request = makeRequest(
+      { ...ANSWER, path: "/libido-blueprint" },
+      { host: "appliedpsychometrics.org", origin: "https://appliedpsychometrics.org" }
+    );
+    expect((await POST(request)).status).toBe(204);
+    expect(insertedRow()).toMatchObject({
+      site: "appliedpsychometrics.org",
+      path: "/libido-blueprint",
+    });
+    vi.mocked(csrf.verifyCsrfHeaderOrBody).mockResolvedValue(false);
+    expect((await POST(makeRequest(ANSWER, { host: "appliedpsychometrics.org" }))).status).toBe(
+      403
+    );
+  });
+
+  it("on the company's site Accept all is a yes to analytics alone: its banner asks nothing else", async () => {
+    const yes = { ...ANSWER, choice: "accept_all" };
+    const there = { host: "appliedpsychometrics.org" };
+    expect((await POST(makeRequest(yes, there))).status).toBe(204);
+    expect(insertedRow()).toMatchObject({
+      choice: "accept_all",
+      functional: false,
+      analytics: true,
+      advertisement: false,
+    });
+    for (const wrong of [
+      { ...yes, analytics: false },
+      { ...yes, advertisement: true },
+      { ...yes, choice: "reject_all", analytics: false, advertisement: true },
+    ])
+      expect((await POST(makeRequest(wrong, there))).status).toBe(400);
+    // Everywhere else it covers every switch.
+    expect((await POST(makeRequest(yes))).status).toBe(400);
+  });
+
   it("gives any other Origin the CSRF check", async () => {
     vi.mocked(csrf.verifyCsrfHeaderOrBody).mockResolvedValue(false);
     const res = await POST(makeRequest(ANSWER, { origin: "https://evil.example" }));

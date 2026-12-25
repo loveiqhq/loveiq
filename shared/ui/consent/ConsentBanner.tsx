@@ -17,6 +17,7 @@ import {
   readConsent,
 } from "@shared/consent/consent";
 import {
+  CONSENT_CHANGE_EVENT,
   clearDeclinedCookies,
   logConsent,
   newConsentId,
@@ -27,8 +28,7 @@ import {
 } from "@shared/consent/browser";
 import { trackConsentAnswer, trackConsentBannerShown } from "@features/analytics/client";
 
-/** Fired on window after every answer, with the new categories as its detail. */
-export const CONSENT_CHANGE_EVENT = "liq:consent-change";
+export { CONSENT_CHANGE_EVENT };
 /** Fire on window to open the cookie settings (shared/ui/consent/CookieSettingsButton.tsx). */
 export const OPEN_SETTINGS_EVENT = "liq:consent-open";
 
@@ -48,6 +48,15 @@ const CATEGORY_TEXT: { key: keyof Toggles; title: string; text: string }[] = [
   { key: "functional", title: "Reviews", text: "Shows reviews from Trustpilot on the site." },
 ];
 
+/** What the Libido Blueprint's pages on the company's site use: no ads, no review widget. */
+const COMPANY_TEXT: typeof CATEGORY_TEXT = [
+  {
+    key: "analytics",
+    title: "Analytics",
+    text: "Google Analytics, PostHog and Microsoft Clarity show us how people use the test and its report. Your answers to the questions are left out.",
+  },
+];
+
 /**
  * Our cookie banner and its settings, in place of CookieYes (4 Dec 2026).
  *
@@ -60,6 +69,9 @@ const CATEGORY_TEXT: { key: keyof Toggles; title: string; text: string }[] = [
  *
  * Bottom-pinned UI steps aside from it: its height is published as `--liq-consent-h` while it is
  * up (globals.css, the report's sticky bars, the guided tour's overlay check).
+ *
+ * On the company's site (`companySite`, shared/env/company-site.ts) it asks in that site's words and
+ * links its pages, which this app doesn't serve: plain links, in a new tab, so a survey stays open.
  */
 /** Re-read on every answer; the server renders no banner (it cannot see the cookie). */
 function onConsentChange(onChange: () => void) {
@@ -68,7 +80,13 @@ function onConsentChange(onChange: () => void) {
 }
 const isUnanswered = () => !readConsent(document.cookie).decided;
 
-export default function ConsentBanner({ offerReviews }: { offerReviews: boolean }) {
+export default function ConsentBanner({
+  offerReviews,
+  companySite = false,
+}: {
+  offerReviews: boolean;
+  companySite?: boolean;
+}) {
   const unanswered = useSyncExternalStore(onConsentChange, isUnanswered, () => false);
   // AP-Analytics is the team's own tool: no banner there. It covered the admin's tiles, and its
   // reach and answers would count the team as visitors. The stored answer still reaches Google and
@@ -167,9 +185,13 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
     };
   }, [showBanner]);
 
-  const answer = useCallback((choice: ConsentChoice, picked?: Partial<Toggles>) => {
-    const categories = categoriesFor(choice, picked);
-    const consentId = readConsent(document.cookie).consentId ?? newConsentId();
+  const answer = (choice: ConsentChoice, picked?: Partial<Toggles>) => {
+    const categories =
+      companySite && choice === "accept_all"
+        ? categoriesFor("custom", { analytics: true })
+        : categoriesFor(choice, picked);
+    const before = readConsent(document.cookie);
+    const consentId = before.consentId ?? newConsentId();
     writeConsentCookie(consentId, categories);
     // Before Google's tags have started, the page load's own signal sends this answer.
     if (tagsStarted.current) pushConsentUpdate(categories);
@@ -180,13 +202,21 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
     // Also hides the banner: it re-reads the stored answer on this event.
     window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT, { detail: categories }));
     dialogRef.current?.close();
-  }, []);
+    // Trackers that waited for a yes can't be unloaded: the page starts again without them.
+    if (companySite && before.categories.analytics && !categories.analytics) location.reload();
+  };
 
-  const offered = CATEGORY_TEXT.filter((c) => c.key !== "functional" || offerReviews);
+  const offered = companySite
+    ? COMPANY_TEXT
+    : CATEGORY_TEXT.filter((c) => c.key !== "functional" || offerReviews);
   const button =
     "liq-consent-btn inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7c3aed]";
   const solid = `${button} bg-[#1b1523] text-white hover:bg-[#3a3147]`;
   const outline = `${button} border border-[#1b1523]/25 bg-white text-[#1b1523] hover:border-[#1b1523]/60`;
+  const policy =
+    "font-semibold text-[#1b1523] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]";
+  const policyOnDark =
+    "liq-consent-link font-semibold text-white underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#c4b5fd]";
   // The banner's own two answers: light on its dark panel, alike in every way.
   const onDark =
     "liq-consent-btn inline-flex min-h-12 w-full items-center justify-center rounded-full bg-white px-6 text-[15px] font-semibold text-[#1b1523] transition-colors hover:bg-[#ebe7f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c4b5fd] sm:w-auto sm:min-w-[168px]";
@@ -205,8 +235,9 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
             <div className="flex flex-col gap-2">
               <p className="m-0 font-serif text-[22px] leading-tight">Can we use cookies?</p>
               <p className="m-0 text-[15px] leading-relaxed text-white/80">
-                We use cookies to understand how people use LoveIQ and to measure our ads. Choose
-                which ones you allow in{" "}
+                {companySite
+                  ? "With your yes, Google Analytics, PostHog and Microsoft Clarity show us how people use this test. Without it, none of them loads. Choose in "
+                  : "We use cookies to understand how people use LoveIQ and to measure our ads. Choose which ones you allow in "}
                 <button
                   type="button"
                   data-consent-action="customize"
@@ -217,12 +248,20 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
                   Settings
                 </button>
                 , or read our{" "}
-                <Link
-                  href="/cookies"
-                  className="liq-consent-link font-semibold text-white underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#c4b5fd]"
-                >
-                  Cookie policy
-                </Link>
+                {companySite ? (
+                  <a
+                    href="/privacy#cookies"
+                    target="_blank"
+                    rel="noopener"
+                    className={policyOnDark}
+                  >
+                    Privacy policy
+                  </a>
+                ) : (
+                  <Link href="/cookies" className={policyOnDark}>
+                    Cookie policy
+                  </Link>
+                )}
                 .
               </p>
             </div>
@@ -282,14 +321,18 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
             </button>
           </div>
           <p className="m-0 text-sm leading-relaxed text-[#3f3a4d]">
-            Choose what we may use. You can change this at any time under Cookie settings, at the
-            bottom of the page or in our{" "}
-            <Link
-              href="/cookies"
-              className="font-semibold text-[#1b1523] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
-            >
-              Cookie policy
-            </Link>
+            {companySite
+              ? "Choose what we may use. You can change this at any time in our "
+              : "Choose what we may use. You can change this at any time under Cookie settings, at the bottom of the page or in our "}
+            {companySite ? (
+              <a href="/cookie-settings" target="_blank" rel="noopener" className={policy}>
+                Cookie settings
+              </a>
+            ) : (
+              <Link href="/cookies" className={policy}>
+                Cookie policy
+              </Link>
+            )}
             .
           </p>
           <ul className="m-0 flex list-none flex-col gap-4 p-0">

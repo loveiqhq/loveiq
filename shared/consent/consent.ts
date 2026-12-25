@@ -19,6 +19,8 @@ export const CONSENT_COOKIE = "cookieyes-consent";
  * visitor saw). Bump it when the banner's text or its categories change.
  */
 export const CONSENT_VERSION = "2026-12-04.2";
+/** The same for the company's site, whose banner has its own words (shared/env/company-site.ts). */
+export const COMPANY_CONSENT_VERSION = "2026-12-25.ap";
 
 export const CONSENT_CATEGORIES = [
   "functional",

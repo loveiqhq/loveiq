@@ -26,6 +26,11 @@ import { activeKey, navHref, NAV } from "@features/admin/ui/ap/nav";
 
 const TODAY = "2026-12-19";
 const READS: LibidoReads = {
+  steps: [
+    { day: "2026-12-08", started: false, source: "google" },
+    { day: "2026-12-08", started: true, source: "google" },
+    { day: "2026-12-09", started: false, source: null },
+  ],
   surveys: [
     {
       day: "2026-12-08",
@@ -75,7 +80,7 @@ const rowsOf = (name: string) =>
 afterEach(cleanup);
 
 describe("the Libido Blueprint page", () => {
-  it("draws its header, a filter bar where only the period applies, and ten tiles with their info", () => {
+  it("draws its header, a filter bar where only the period applies, and twelve tiles with their info", () => {
     view.payload = payload();
     render(<ApLibidoBlueprint />);
     expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toBe(
@@ -88,6 +93,8 @@ describe("the Libido Blueprint page", () => {
         "The Libido Blueprint is a product of its own, so only the period applies: its tables carry no funnel, source, device, tier or visitor.",
     });
     for (const label of [
+      "Visits",
+      "Surveys started",
       "Surveys finished",
       "Checkouts started",
       "Reports unlocked",
@@ -100,17 +107,22 @@ describe("the Libido Blueprint page", () => {
       "Retakes",
     ])
       expect(screen.getAllByRole("button", { name: `About ${label}` }).length).toBeGreaterThan(0);
-    expect(screen.getByText("50.0%")).toBeTruthy();
+    expect(screen.getAllByText("50.0%").length).toBeGreaterThan(0);
     expect(screen.getByText("1 of 2 finished surveys")).toBeTruthy();
     expect(screen.getByText("from 1 payment")).toBeTruthy();
     // Section headings carry their own info.
+    expect(screen.getByRole("button", { name: "About Where visits come from" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Price picks" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Requests from the report" })).toBeTruthy();
   });
 
-  it("tables the price picks and the requests", () => {
+  it("tables the visits' tags, the price picks and the requests", () => {
     view.payload = payload();
     render(<ApLibidoBlueprint />);
+    expect(rowsOf("Tag")).toEqual([
+      ["google", "1", "1", "100.0%"],
+      ["No tag", "1", "0", "0.0%"],
+    ]);
     expect(rowsOf("Price pick")).toEqual([
       ["€6.99 (fair)", "1", "1", "€6.99"],
       ["€3.99 (tight399)", "0", "0", "€0.00"],

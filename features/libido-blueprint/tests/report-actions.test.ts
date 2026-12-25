@@ -106,7 +106,8 @@ describe("the report's last-page buttons", () => {
     }
   });
 
-  it("explore opens LoveIQ's own test", () => {
+  it("explore opens LoveIQ's own test, from the company's site too", () => {
+    expect(EXPLORE_ASSESSMENTS).toMatch(/^https:\/\/www\.loveiq\.org\/\?utm_source=/);
     nextStepAction({ kind: "explore" });
     expect(assign).toHaveBeenCalledWith(EXPLORE_ASSESSMENTS);
   });

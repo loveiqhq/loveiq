@@ -11,9 +11,10 @@
  * Drawn as on the Master File's boards, from the survey's own parts: the short guide and the consent
  * (LibidoWizard.tsx), the question screens (LibidoParts.tsx) and the short screens (LibidoSheets.tsx).
  */
+import posthog from "posthog-js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { track } from "@features/analytics/client";
+import { pingFunnelEvent, track } from "@features/analytics/client";
 import { useCloseOnBack } from "@features/report/ui/hooks/useCloseOnBack";
 import { useAutoAdvance } from "@features/survey/ui/hooks/useAutoAdvance";
 import AlertCircleIcon from "@features/survey/ui/questions/AlertCircleIcon";
@@ -287,9 +288,23 @@ interface SurveyProps {
   intros: { sesii: string; sdi2: string };
 }
 
+/** A visit or a start, for AP-Analytics: our own count, cookies or not, with the link's tags. */
+const countStep = (step: "libido_view" | "libido_start") => {
+  const link = new URLSearchParams(location.search);
+  const tag = (name: string) => link.get(name) ?? undefined;
+  // An ad click only Google marked names no source: Google's, as proxy.ts counts LoveIQ's visits.
+  const google = ["gclid", "gbraid", "wbraid"].some((id) => link.has(id)) ? "google" : undefined;
+  pingFunnelEvent(step, {
+    utm_source: tag("utm_source") ?? google,
+    utm_medium: tag("utm_medium"),
+    utm_campaign: tag("utm_campaign"),
+  });
+};
+
 /** Back on the start page a new run begins, with nothing of the last one: it may be someone else's. */
 export default function LibidoBlueprintSurvey(props: SurveyProps) {
   const [run, setRun] = useState(0);
+  useEffect(() => countStep("libido_view"), []);
   return <Run key={run} {...props} toStart={() => setRun(run + 1)} />;
 }
 
@@ -429,6 +444,19 @@ function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) 
       window.removeEventListener("beforeunload", ask);
     };
   }, [unsent]);
+
+  // PostHog's recordings hide the question, but not the pointer's trail over it, which ends on the
+  // answer: the card's pointer moves stop at the window, before its recorder on the document.
+  useEffect(() => {
+    const hide = (e: Event) => {
+      if (cardRef.current?.contains(e.target as Node)) e.stopPropagation();
+    };
+    const moves = ["mousemove", "pointermove", "touchmove"];
+    for (const type of moves) window.addEventListener(type, hide, true);
+    return () => {
+      for (const type of moves) window.removeEventListener(type, hide, true);
+    };
+  }, []);
 
   /** Nothing moves on by itself any more: not Auto-advance, nor Mira's follow-up. */
   const stopWaiting = () => {
@@ -687,8 +715,10 @@ function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) 
     return (
       <LibidoConsent
         onAgree={() => {
-          // Before the first question: Clarity would see which answer is tapped, masked or not.
+          // Before the first question: Clarity and PostHog's heatmap would see which answer is
+          // tapped, masked or not. Until the next full page load, both.
           stopClarity();
+          posthog.set_config({ capture_heatmaps: false });
           setConsentAt(new Date().toISOString());
           steps.forward();
           if (resumeFrom) {
@@ -699,6 +729,7 @@ function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) 
           setStage("survey");
           setPos(0);
           track("libido_blueprint_start");
+          countStep("libido_start");
         }}
         onReturn={toStart}
       />

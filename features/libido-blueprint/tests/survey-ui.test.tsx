@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import posthog from "posthog-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { track } from "@features/analytics/client";
+import { pingFunnelEvent, track } from "@features/analytics/client";
 import { DRAFT_KEY } from "@features/libido-blueprint/logic/draft";
 import { ITEMS as SURVEY, type Item } from "@features/libido-blueprint/logic/items";
 import LibidoBlueprintSurvey from "@features/libido-blueprint/ui/LibidoBlueprintSurvey";
 import { SHEET_AFTER } from "@features/libido-blueprint/ui/LibidoSheets";
 import { __resetOverlayHistoryForTests } from "@shared/ui/overlay-history";
 
-vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
+vi.mock("@features/analytics/client", () => ({ track: vi.fn(), pingFunnelEvent: vi.fn() }));
 
 /** The question screens: Previous / Next, the blocked hint, skips, the dots. */
 const ITEMS: Item[] = [
@@ -303,12 +304,14 @@ describe("Libido Blueprint screens", () => {
       calls.push([call, screen.queryAllByRole("radio").length]);
       throw new Error("Clarity's script changed");
     });
+    posthog.config.capture_heatmaps = true;
     const user = userEvent.setup();
     render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
     expect(calls).toEqual([]);
+    expect(posthog.config.capture_heatmaps).toBe(true);
     await user.click(screen.getByRole("button", { name: "I agree" }));
     // The heading, the line a screen reader hears, an option and the counter.
     const shown = [
@@ -322,6 +325,17 @@ describe("Libido Blueprint screens", () => {
     // PostHog's recordings leave out every copy of the question, the screen reader's line included.
     for (const el of screen.getAllByText(/How do you describe your gender\?/))
       expect(el.closest(".ph-no-capture")).not.toBeNull();
+    // A hidden question still has its places: neither PostHog's heatmap nor the pointer's trail in
+    // its recordings, both heard on the document, may show which answer is tapped.
+    expect(posthog.config.capture_heatmaps).toBe(false);
+    const heard: string[] = [];
+    const hear = (e: Event) => heard.push(e.type);
+    const types = ["mousemove", "pointermove", "touchmove", "click"];
+    for (const type of types) document.addEventListener(type, hear, true);
+    const answer = screen.getByRole("radio", { name: "Woman" });
+    for (const type of types) fireEvent(answer, new Event(type, { bubbles: true }));
+    for (const type of types) document.removeEventListener(type, hear, true);
+    expect(heard).toEqual(["click"]);
   });
 
   it("an answer Mira meets with support words shows them, and only PostHog hears of it", async () => {
@@ -552,11 +566,48 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     expect(await screen.findByText("Answer from the perspective of today")).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: /continue/i })[0]!);
     expect(await screen.findByText("Your Privacy Matters")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "> Trust Zone" })).toHaveAttribute(
+      "href",
+      "https://www.loveiq.org/trust-zone"
+    );
     await user.click(screen.getAllByRole("button", { name: /continue/i })[0]!);
     expect(await screen.findByRole("button", { name: "I agree" })).toBeInTheDocument();
+    // The legal pages are LoveIQ's, by their full address: the test itself is on the company's site.
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(
+      [
+        "privacy-policy",
+        "terms-and-conditions",
+        "terms-of-use",
+        "digital-content-terms",
+        "medical-disclaimer",
+      ].map((page) => `https://www.loveiq.org/${page}`)
+    );
     // Its own events, never the main survey's funnel.
     for (const n of [1, 2, 3])
       expect(track).toHaveBeenCalledWith(`libido_blueprint_guide_card_${n}`);
+  });
+
+  it("counts the visit as the start page opens and the start at I agree, with the link's tags (AP-Analytics)", async () => {
+    window.history.pushState(
+      null,
+      "",
+      "/libido-blueprint?utm_source=google&utm_medium=cpc&utm_campaign=42&utm_term=desire"
+    );
+    const tags = { utm_source: "google", utm_medium: "cpc", utm_campaign: "42" };
+    const { unmount } = render(
+      <LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />
+    );
+    expect(vi.mocked(pingFunnelEvent).mock.calls).toEqual([["libido_view", tags]]);
+    unmount();
+    await start(userEvent.setup());
+    expect(vi.mocked(pingFunnelEvent).mock.calls.at(-1)).toEqual(["libido_start", tags]);
+    // An ad click that only Google marked names its source, as LoveIQ's own visits do (proxy.ts).
+    window.history.pushState(null, "", "/libido-blueprint?gclid=x");
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    expect(vi.mocked(pingFunnelEvent).mock.calls.at(-1)).toEqual([
+      "libido_view",
+      { utm_source: "google" },
+    ]);
   });
 
   it("I agree waits for both ticks, and says so when pressed without them", async () => {
