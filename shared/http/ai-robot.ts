@@ -47,6 +47,7 @@ export function aiRobotOf(userAgent: string | null): string | null {
  */
 export const PRIVATE_PREFIXES = [
   "/report",
+  "/libido-blueprint",
   "/why",
   "/survey",
   "/checkout",

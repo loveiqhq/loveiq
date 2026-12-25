@@ -1333,7 +1333,8 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 - **LB2, a report link in the wrong hands (MEDIUM)**: the link is the only key, with no expiry and
   no revocation. The email isn't verified, so a mistyped address gets the link and can read the
   report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
-  isn't indexed; never sent to Stripe or Slack; at most 3 emails a day to one mailbox; a plain
+  isn't indexed; never sent to Stripe or Slack; AP-Analytics, the count of AI robots' visits and the
+  company brain leave the token out (2026-12-25); at most 3 emails a day to one mailbox; a plain
   subject ("Your report is ready", "You asked us to remind you"). Residual: medium, and LB3.
 - **LB3, analytics see the report and a working link (HIGH before, MEDIUM after; Eman, 19 Dec 2026:
   the link stays as the main report's)**: PostHog records the report pages, and every event there

@@ -111,7 +111,8 @@ const SECRET_PARAM_RE = new RegExp(
   `([?&#][a-z0-9_.-]*(?:${SECRET_PARAMS})=)[^\\s&"'<>)\\]]+`,
   "gi"
 );
-const BARE_SECRET_RE = /rpts?_[A-Za-z0-9_-]{12,}|rpp_[A-Za-z0-9_-]{12,}/g;
+const BARE_SECRET_RE =
+  /rpts?_[A-Za-z0-9_-]{12,}|rpp_[A-Za-z0-9_-]{12,}|(?<=libido-blueprint(?:\/|%2[Ff])report(?:\/|%2[Ff]))[A-Za-z0-9_-]{20,}/g;
 
 export function redactUrlSecrets(text) {
   return String(text)
