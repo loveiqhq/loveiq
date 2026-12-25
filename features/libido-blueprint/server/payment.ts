@@ -35,10 +35,12 @@ export interface LibidoPayment {
   status: LibidoPaymentStatus;
   is_test: boolean;
   paid_at: string | null;
+  /** The ad, email or site its survey came from, for the #payments line. */
+  libido_blueprint_response?: { utm_source: string | null; utm_campaign: string | null } | null;
 }
 
 const SELECT =
-  "id,response_id,created_at,stripe_session_id,stripe_payment_intent_id,amount_cents,amount_paid_cents,currency,price_option,status,is_test,paid_at";
+  "id,response_id,created_at,stripe_session_id,stripe_payment_intent_id,amount_cents,amount_paid_cents,currency,price_option,status,is_test,paid_at,libido_blueprint_response(utm_source,utm_campaign)";
 const PAYMENTS = "/rest/v1/libido_blueprint_payment";
 const RESPONSES = "/rest/v1/libido_blueprint_response";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

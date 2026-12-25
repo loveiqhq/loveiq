@@ -27,10 +27,11 @@ import { activeKey, navHref, NAV } from "@features/admin/ui/ap/nav";
 const TODAY = "2026-12-19";
 const READS: LibidoReads = {
   steps: [
-    { day: "2026-12-08", started: false, source: "google" },
-    { day: "2026-12-08", started: true, source: "google" },
-    { day: "2026-12-09", started: false, source: null },
+    { day: "2026-12-08", started: false, source: "google", campaign: "c1" },
+    { day: "2026-12-08", started: true, source: "google", campaign: "c1" },
+    { day: "2026-12-09", started: false, source: null, campaign: null },
   ],
+  reached: { libido_part_1: 1, libido_report: 2, libido_paywall: 1 },
   surveys: [
     {
       day: "2026-12-08",
@@ -39,6 +40,10 @@ const READS: LibidoReads = {
       newsletter: true,
       stateOfDesire: true,
       requests: ["novelty_guide"],
+      source: "google",
+      campaign: "c1",
+      wentToCheckout: true,
+      paidCents: 699,
     },
     {
       day: "2026-12-09",
@@ -47,6 +52,10 @@ const READS: LibidoReads = {
       newsletter: false,
       stateOfDesire: false,
       requests: [],
+      source: null,
+      campaign: null,
+      wentToCheckout: false,
+      paidCents: 0,
     },
   ],
   checkouts: [
@@ -111,17 +120,33 @@ describe("the Libido Blueprint page", () => {
     expect(screen.getByText("1 of 2 finished surveys")).toBeTruthy();
     expect(screen.getByText("from 1 payment")).toBeTruthy();
     // Section headings carry their own info.
+    expect(screen.getByRole("button", { name: "About How far people get" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Where visits come from" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Price picks" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Requests from the report" })).toBeTruthy();
   });
 
-  it("tables where the visits come from, the price picks and the requests", () => {
+  it("tables how far people get, where they come from, the price picks and the requests", () => {
     view.payload = payload();
     render(<ApLibidoBlueprint />);
-    expect(rowsOf("Source")).toEqual([
-      ["google", "1", "1", "100.0%"],
-      ["Direct", "1", "0", "0.0%"],
+    const reach = rowsOf("Step");
+    expect(reach).toHaveLength(15);
+    expect(reach.slice(0, 3)).toEqual([
+      ["Visits", "2", "—", "100.0%"],
+      ["Surveys started", "1", "50.0%", "50.0%"],
+      ["Part 1 of 6", "1", "100.0%", "50.0%"],
+    ]);
+    expect(reach.slice(-6)).toEqual([
+      ["Surveys finished", "2", "—", "100.0%"],
+      ["Free report opened", "2", "100.0%", "100.0%"],
+      ["Paywall reached", "1", "50.0%", "50.0%"],
+      ["Prices opened", "0", "0.0%", "0.0%"],
+      ["Went to checkout", "1", "—", "50.0%"],
+      ["Reports unlocked", "1", "100.0%", "50.0%"],
+    ]);
+    expect(rowsOf("Source / campaign")).toEqual([
+      ["google / c1", "1", "1", "1", "100.0%", "1", "€6.99"],
+      ["Direct", "1", "0", "1", "100.0%", "0", "€0.00"],
     ]);
     expect(rowsOf("Price pick")).toEqual([
       ["€6.99 (fair)", "1", "1", "€6.99"],

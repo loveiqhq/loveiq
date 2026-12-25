@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   const cmp = comparisonRange(filters);
 
   try {
-    const reads = await fetchLibidoBlueprint(cmp?.from ?? filters.from, filters.to);
+    const reads = await fetchLibidoBlueprint(cmp?.from ?? filters.from, filters.to, filters.from);
     return NextResponse.json(buildLibidoBlueprintPage({ reads, filters, today, now }), {
       headers: NO_STORE,
     });

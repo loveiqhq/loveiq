@@ -8,6 +8,8 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { DESIRE_SHEET_COPY_VERSION } from "@features/survey/surveySheetsCopy";
+import { reportingDay } from "@shared/time/reporting-day";
+import { sanitizeUtmSource } from "@shared/url/utm";
 
 import type { Answers } from "../logic/items";
 import type { EvidenceRow, RarityRow, ReportTexts, TextRow } from "../logic/report";
@@ -16,13 +18,15 @@ import type { LibidoResult } from "../logic/score";
 /**
  * The tables whose rows may not leave the product: answers about people's sex lives and mood,
  * their contacts and requests, and the licensed questionnaire wording. The consent names only the
- * person's own report (DPIA §8), so the team's Drive copy and Jarvis leave them out. The sales,
- * `libido_blueprint_payment`, hold none of that.
+ * person's own report (DPIA §8), so the team's Drive copy and Jarvis leave them out. And how far
+ * people get, which the privacy policy keeps with us (§7.4). The sales, `libido_blueprint_payment`,
+ * hold none of that.
  */
 export const LIBIDO_PRIVATE_TABLES: ReadonlySet<string> = new Set([
   "libido_blueprint_response",
   "libido_blueprint_contact",
   "libido_blueprint_request",
+  "libido_blueprint_step",
   "libido_blueprint_text",
 ]);
 
@@ -143,6 +147,25 @@ export function newReportToken(): { token: string; hash: string } {
 export const hashToken = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
 
+/**
+ * Who a report not paid for yet is in our own count of how far readers get (libido_blueprint_step,
+ * logic/steps.ts): an id made from its link, which we don't keep, so that the row holds nothing that
+ * names the reader or their answers, and its survey's day. Someone who comes back counts once, beside
+ * the survey they finished. Null once paid.
+ */
+export function reportCounter(
+  token: string,
+  report: Pick<StoredResponse, "created_at" | "unlocked_at">
+): { visitor_id: string; day: string } | null {
+  if (report.unlocked_at) return null;
+  const h = hashToken(`steps|${token}`);
+  return {
+    // The table's id is a UUID, so the hash is written as one (version 4).
+    visitor_id: `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`,
+    day: reportingDay(new Date(report.created_at)),
+  };
+}
+
 /** One finished survey: the answers, the server's result, when consent was given, the private link. */
 export interface Survey {
   answers: Answers;
@@ -151,6 +174,8 @@ export interface Survey {
   tokenHash: string;
   reportVersion: string;
   previousResponseId: string | null;
+  /** The ad, email or site that brought the visit, as its link names it. */
+  cameFrom?: Partial<Record<"utm_source" | "utm_medium" | "utm_campaign", string>>;
 }
 
 export interface Contact {
@@ -181,6 +206,9 @@ export async function saveSurvey(s: Survey, c: Contact): Promise<string> {
         report_token_hash: s.tokenHash,
         report_version: s.reportVersion,
         previous_response_id: s.previousResponseId,
+        utm_source: sanitizeUtmSource(s.cameFrom?.utm_source) ?? null,
+        utm_medium: sanitizeUtmSource(s.cameFrom?.utm_medium) ?? null,
+        utm_campaign: sanitizeUtmSource(s.cameFrom?.utm_campaign) ?? null,
       },
       p_contact: {
         email: c.email.trim().toLowerCase(),

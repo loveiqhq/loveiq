@@ -1127,10 +1127,15 @@ and its emails carry the Applied Psychometrics name.
    policy says so (§5a): the consent screen no longer mentions it (Mark, 2026-12-23). No code does
    this yet (8.7).
 9. Counting use: AP-Analytics' Libido Blueprint page, from our own tables: with the surveys and
-   payments, how often the start page was opened and a survey started (`funnel_event`, with the
-   link's `utm_source`, `utm_medium` and `utm_campaign`, or without a source the hostname of the
-   site the link was on; as ROPA activity 8). And the analytics
-   tools in 8.3, which on the company's site wait for the visitor's yes.
+   payments, how often the start page was opened, a survey started and each part of it reached, and
+   on a report not paid for yet, that it was opened and its paywall and prices reached
+   (`libido_blueprint_step`, a table PostHog's copy of our database doesn't get, as the policy
+   promises). The survey's steps carry what brought the visit: the link's `utm_source`, `utm_medium`
+   and `utm_campaign`, or without a source the hostname of the site the link was on. The report's
+   carry its survey's day and an id made from the report's link
+   (`reportCounter`, `server/store.ts`): we don't keep the link, so our own tables can't lead from
+   such a row to the answers, but someone who has the link could, so it is pseudonymous, not
+   anonymous. And the analytics tools in 8.3, which on the company's site wait for the visitor's yes.
 
 **Data subjects**: adults (18+) who take the survey and give an email, and those who pay for the
 full report. An age under 18 ends the survey and nothing is kept, on the device either.
@@ -1152,8 +1157,10 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
   reason paragraphs (`ai`, with the model and the time).
 - With the answers: the consent wording's version (`consent_version`, `libido-consent-2026-12-23`)
   and when "I agree" was pressed (`consent_at`); a sha256 of the report link's token, never the
-  token; the report's rules version; `unlocked_at`; and for a retake, a link to the newest earlier
-  report under the same email (`previous_response_id`).
+  token; the report's rules version; `unlocked_at`; what brought the visit that finished the survey
+  (`utm_source`, `utm_medium`, `utm_campaign`, as in purpose 9), so the team sees which ad's surveys
+  are finished and paid; and for a retake, a link to the newest earlier report under the same email
+  (`previous_response_id`).
 - Apart from the answers (`libido_blueprint_contact`, one row per response): the email, trimmed and
   in lower case, never verified; an optional name; the newsletter switch with its wording's
   version; the State of Desire tick's time and wording version. Its `country` column is no longer
@@ -1218,10 +1225,10 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 
 **What Stripe gets** (`server/checkout.ts`): the Checkout Session's metadata is `journey`
 (`libido_blueprint`), `paymentId`, `priceOption`, `listPriceCents`, `origin`, the GA4 client and
-session ids with the analytics consent flag, the browser's PostHog id while it is still anonymous,
-`utmSource` and `utmCampaign`. The PaymentIntent's is `journey` and `paymentId`. Never the report's
-token, a name, an email or an IP address. Stripe's page takes the terms (18+, the Terms and the
-Digital Content Terms, and the loss of the right of withdrawal) and creates an invoice.
+session ids with the analytics consent flag, and the browser's PostHog id while it is still
+anonymous. The PaymentIntent's is `journey` and `paymentId`. Never the report's token, a name, an
+email, an IP address or, since 2026-12-26, the campaign. Stripe's page takes the terms (18+, the
+Terms and the Digital Content Terms, and the loss of the right of withdrawal) and creates an invoice.
 
 **What Slack gets**: nothing for a finished survey, unless the person ticked State of Desire. Then
 the survey channel gets one line with their email address, so Mark can send the code they asked for
@@ -1229,7 +1236,7 @@ the survey channel gets one line with their email address, so Mark can send the 
 nothing they answered. The private #expert-talks gets the name and email of a reader who asks for a
 therapist on the report's last pages, and a line when they take it back
 (`server/therapistRequest.ts`). From a payment (`server/confirm.ts`), #payments: the amount
-paid, the price picked, the campaign's source and name (or "no campaign"), the price chosen and the
+paid, the price picked, the survey's source and campaign (or "no campaign"), the price chosen and the
 promotion code when they differ, and the first 8 characters of the payment's id; a staff payment is
 marked internal. #ops: a failed checkout, Stripe Radar's elevated or highest risk with its score, a
 redeemed promotion code, a report paid twice, refunds, disputes with Stripe's reason, a paid session
@@ -1244,9 +1251,9 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   open page sends. That site's own privacy policy promises it, and one answer holds for both. The
   Google Ads tag and the tag manager never load there. A purchase begun there, LoveIQ's guide
   included, reaches Google Analytics and PostHog only with the buyer's yes (`server/confirm.ts` here
-  and in `features/guide-purchase`). Without it the guide's return page on LoveIQ sends no `purchase`
-  either (`measured`); the page itself is measured as LoveIQ's pages are. Our own counts (8.2, 9)
-  don't depend on that yes.
+  and in `features/guide-purchase`); PostHog's own copies of it are open (8.7, 14). Without that yes
+  the guide's return page on LoveIQ sends no `purchase` either (`measured`); the page itself is
+  measured as LoveIQ's pages are. Our own counts (8.2, 9) don't depend on it.
 - Before the yes these pages keep the banner's answer and the form protection's cookie on the
   device, nothing else; a paused survey, a purchase begun and the auto-advance switch keep what they
   need. A no after a yes removes the tools' cookies and storage, our visitor id and the visit's tags
@@ -1425,7 +1432,7 @@ payment that failed. #payments and #ops never get a name, an email or a report l
    (§6).
 7. **Anthropic**: its DPA lists no special categories, and the key is Mira's, on Eman's own
    organization (§7.7, items 4 and 5; §7.9, point 1). The DPO's view: 8.9, condition 5.
-8. **Staff access (done 19 Dec 2026)**: the answers, details, requests and licensed wording
+8. **Staff access (done 19 Dec 2026)**: the answers, details, requests, steps and licensed wording
    (`LIBIDO_PRIVATE_TABLES`) are left out of the team export and refused by Jarvis's live-data tool;
    the payments stay in both.
 9. **The privacy policy**: written on 2026-12-22 from Mark's draft of 2026-12-17, with what the draft
@@ -1449,6 +1456,10 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 13. **Medical device question**: the survey uses the PHQ-2 and GAD-2, so §7.16's question applies
     here too. Since 24 Dec 2026 its intro says only what it describes (8.9, condition 3): "This test
     describes how your desire works. It's not a diagnosis."
+14. **PostHog's own copies of a purchase**: apart from what our server sends (8.3), PostHog reads our
+    Stripe account directly and copies `payment_webhook_event` from production. Both hold the buyer's
+    details, whatever the buyer chose. **Before launch** both stop in PostHog's settings, or the
+    policy says so.
 
 ### 8.8 Review
 

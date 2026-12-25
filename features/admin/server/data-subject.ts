@@ -429,7 +429,16 @@ async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void>
   result.ok = true;
   result.rowsAffected.libido_blueprint_response_emptied = await patchWhere(
     `/rest/v1/libido_blueprint_response?id=${inIds}`,
-    { answers: {}, result: {}, ai: null, report_token_hash: null, previous_response_id: null },
+    {
+      answers: {},
+      result: {},
+      ai: null,
+      report_token_hash: null,
+      previous_response_id: null,
+      utm_source: null,
+      utm_medium: null,
+      utm_campaign: null,
+    },
     "libido-response",
     result
   );

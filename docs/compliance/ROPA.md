@@ -139,8 +139,8 @@ description, the recipients, the risks, the open points to settle before launch 
   survey, each free-text answer with whether the person has a partner, for Mira's one follow-up
   question (nothing is stored at that step). After payment, per reason page, a card of our own
   sentences picked by the answers. Never a name or an email.
-- **Stripe's metadata** names the payment row, the price picked and the campaign, never the report's
-  token, a name, an email or an IP address ([DPIA.md](DPIA.md) §8.3). Stripe's own webhook objects,
+- **Stripe's metadata** names the payment row and the price picked, never the report's token, the
+  campaign, a name, an email or an IP address ([DPIA.md](DPIA.md) §8.3). Stripe's own webhook objects,
   with the buyer's details, are kept in `payment_webhook_event`, as for activity 7.
 - **Slack** gets one line with the email address when a person ticks State of Desire, in the survey
   channel, so Mark can send the code they asked for (since 2026-12-21); nothing else for a finished
@@ -148,10 +148,12 @@ description, the recipients, the risks, the open points to settle before launch 
   problems. Those two never get a name, an email or a report link.
 - **Analytics** (activity 9): on the company's site Google Analytics, PostHog and Clarity wait for the
   visitor's yes in the cookie banner, and a purchase reaches Google Analytics and PostHog only with
-  the buyer's (since 2026-12-25); Google Ads gets nothing. Our own counts of visits and starts
-  (`funnel_event`, as activity 8) take every visitor, with the link's tags or the hostname of the
-  site it was on. The events carry question ids, not answers, though one, for PostHog
-  only, says when an answer drew Mira's support words. PostHog leaves the question area and the spot of each tapped answer out, and
+  the buyer's (since 2026-12-25; DPIA §8.7, 14 is open); Google Ads gets nothing. Our own counts of how
+  far people get, from the start page to the free report's prices (`libido_blueprint_step`, which none
+  of the tools gets), take every visitor, with the link's tags or the hostname of the site it was on; a
+  finished survey keeps those too. The report's steps carry an id made from its link instead of the
+  browser's ([DPIA.md](DPIA.md) §8.2, 9). The events carry question ids, not answers, though one, for
+  PostHog only, says when an answer drew Mira's support words. PostHog leaves the question area and the spot of each tapped answer out, and
   records the report pages. Clarity stops before the first question and gets none of the report's
   words (since 2026-12-23). Every event on a report page holds its address with the token; on
   production Google Analytics and Clarity get it too, as for the main report (Eman, 2026-12-19;
@@ -443,7 +445,7 @@ Detailed implementation lives in `docs/runbooks/SECURITY.md` and the residual-ri
 
 ## 7. Change log
 
-- 2026-12-25: activity 31, the Libido Blueprint, moves to the company's own site before launch, `appliedpsychometrics.org/libido-blueprint` (Eman, 2026-12-24). That site's privacy policy promises that no analytics tool loads before the visitor accepts, so there Google Analytics, PostHog and Clarity wait for a yes in our banner, and Google Ads never loads. The banner's answer is kept with the site's name (`cookie_consent_log.site`). PostHog no longer gets the spot of a tapped answer. New first-party counts: the start page opened and a survey started (`funnel_event`, `libido_view` and `libido_start`), with the link's tags or the hostname of the site it was on. A no after a yes also removes what the tools kept on the device. DPIA §8.3 and LAWFUL_BASIS A28 updated.
+- 2026-12-25: activity 31, the Libido Blueprint, moves to the company's own site before launch, `appliedpsychometrics.org/libido-blueprint` (Eman, 2026-12-24). That site's privacy policy promises that no analytics tool loads before the visitor accepts, so there Google Analytics, PostHog and Clarity wait for a yes in our banner, and Google Ads never loads. The banner's answer is kept with the site's name (`cookie_consent_log.site`). PostHog no longer gets the spot of a tapped answer. New first-party counts: how far people get, from the start page to the free report's prices (`libido_blueprint_step`, twelve steps from `libido_view` to `libido_prices`), with the link's tags or the hostname of the site it was on. A finished survey keeps those tags too (`libido_blueprint_response`), so the campaign no longer goes to Stripe. A no after a yes also removes what the tools kept on the device. DPIA §8.3 and LAWFUL_BASIS A28 updated.
 - 2026-12-24: activity 31, the Libido Blueprint: the DPO's third condition is met (DPIA §8.9). The survey's intro no longer says "screens", only what the test describes, with Mark's yes of the day. One condition still holds the launch: the note on the closing questions.
 - 2026-12-23: activity 31, the Libido Blueprint: the DPO's opinion (DPIA §8.9), an agreement on conditions. The first is met: Microsoft Clarity stops before the survey's first question and gets none of the report's words, and the privacy policy says so (§7.4). Two wait for their wording and hold the launch: a note on the closing questions, and an intro that no longer says "screens".
 - 2026-12-23: activity 31, the Libido Blueprint, after Mark's answers of the day. The privacy policy has Mark's yes. The consent screen no longer mentions research (`libido-consent-2026-12-23`): it is in the policy only (§5, §5a), on Art. 6(1)(f) and Art. 9(2)(j) GDPR with § 27 BDSG, and no answer is used for it before the DPO has signed the balancing. The team looks for a therapist by hand, so a therapist request posts the reader's name and email in the private #expert-talks, and the data-subject tool names that post. DPIA R3.9 and §8, and LAWFUL_BASIS A28 updated.

@@ -8,7 +8,7 @@
  */
 import type Stripe from "stripe";
 
-import { toMetadataValue, utmForMetadata } from "@features/pay-to-start/server/checkout";
+import { toMetadataValue } from "@features/pay-to-start/server/checkout";
 import { siteUrl } from "@shared/seo/site-url";
 
 import { LIBIDO_CHECKOUT_PATH, LIBIDO_JOURNEY, LIBIDO_PRODUCT_NAME } from "../logic/payment";
@@ -40,14 +40,12 @@ export interface LibidoSessionInput {
   gaConsent: boolean;
   /** The browser's anonymous PostHog id, never an identified one (that is an email). */
   posthogDistinctId: string | null;
-  utmTracker: string | null;
 }
 
 export function buildLibidoSessionParams(
   input: LibidoSessionInput
 ): Stripe.Checkout.SessionCreateParams {
   const { origin } = input;
-  const { utmSource, utmCampaign } = utmForMetadata(input.utmTracker);
   // Cards and wallets only, when that configuration is set (the guide's reason: a payment that
   // settles days later can't open a report the reader is waiting for).
   const paymentMethodConfiguration = process.env.STRIPE_PAY_TO_START_PMC?.trim();
@@ -85,8 +83,6 @@ export function buildLibidoSessionParams(
       gaSessionId: toMetadataValue(input.gaSessionId),
       gaAnalyticsConsent: input.gaConsent ? "1" : "0",
       posthogDistinctId: toMetadataValue(input.posthogDistinctId),
-      utmSource,
-      utmCampaign,
     },
     // The same labels on the PaymentIntent, so a refund or dispute in Stripe's dashboard shows
     // what was sold.

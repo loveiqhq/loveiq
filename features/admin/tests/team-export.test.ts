@@ -554,6 +554,7 @@ describe("the team data export", () => {
       "libido_blueprint_response",
       "libido_blueprint_contact",
       "libido_blueprint_request",
+      "libido_blueprint_step",
       "libido_blueprint_text",
     ]) {
       expect(isExported(table), table).toBe(false);

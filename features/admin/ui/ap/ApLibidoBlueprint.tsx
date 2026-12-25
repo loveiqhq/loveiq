@@ -49,7 +49,7 @@ export default function ApLibidoBlueprint() {
           <RangeLine
             data={data}
             // Staging reads its own database: never call that production's (DATA-8).
-            sources={`${isProductionSite() ? "Production database" : "This deployment’s database"} (the Libido Blueprint’s tables and the visit log)`}
+            sources={`${isProductionSite() ? "Production database" : "This deployment’s database"} (the Libido Blueprint’s own tables)`}
             trend={data.tiles[0]?.trend}
           />
           {data.missing ? (
@@ -66,12 +66,21 @@ export default function ApLibidoBlueprint() {
                   />
                 ))}
               </TileGrid>
+              <Card id="reach" labelledBy="h-reach">
+                <SectionHead
+                  id="h-reach"
+                  title="How far people get"
+                  info="libido.reach"
+                  description="Every step from the start page to the full report, and how many people got there."
+                />
+                <DataTable table={data.reach} />
+              </Card>
               <Card id="sources" labelledBy="h-sources">
                 <SectionHead
                   id="h-sources"
                   title="Where visits come from"
                   info="libido.sources"
-                  description="The ad, email or site that sent each visit, and how many of those visits started the survey."
+                  description="The ad, email or site behind each visit, how many of those visits finished the survey, and what their readers paid."
                 />
                 <DataTable table={data.sources} />
               </Card>
@@ -97,10 +106,10 @@ export default function ApLibidoBlueprint() {
           )}
           <p className={NOTE}>
             The team&rsquo;s own runs are left out: a details email of ours (ADMIN_TEST_EMAIL_REGEX,
-            @loveiq.org by default) or a payment made with one. Visits and starts name nobody, so
-            the team&rsquo;s are in them. What a reader does after their survey counts over the
-            surveys finished in the range; a checkout counts on the day it started and a payment on
-            the day it was paid.
+            @loveiq.org by default) or a payment made with one. Visits, starts and the steps after
+            them name nobody, so the team&rsquo;s are in them. What a reader does after their survey
+            counts over the surveys finished in the range; a checkout counts on the day it started
+            and a payment on the day it was paid.
           </p>
         </Busy>
       )}

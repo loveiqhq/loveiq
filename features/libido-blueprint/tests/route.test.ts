@@ -114,6 +114,27 @@ describe("POST /api/libido-blueprint", () => {
     expect(supabaseFetch).not.toHaveBeenCalled();
   });
 
+  it("keeps the ad, email or site that brought the visit, cleaned as the steps', and saves without it", async () => {
+    const base = { answers: MIA, consent: true, consentAgo };
+    const cameFrom = { utm_source: "Google", utm_medium: "CPC", utm_campaign: "C1 Women!" };
+    expect((await post({ ...base, cameFrom })).status).toBe(200);
+    expect(saved().p_response).toMatchObject({
+      utm_source: "google",
+      utm_medium: "cpc",
+      utm_campaign: "c1 women",
+    });
+    // A tag we can't read never costs a survey.
+    for (const strange of [undefined, null, "google", { utm_source: 7 }, { utm_source: "!" }]) {
+      vi.mocked(supabaseFetch).mockClear();
+      expect((await post({ ...base, cameFrom: strange })).status, String(strange)).toBe(200);
+      expect(saved().p_response).toMatchObject({
+        utm_source: null,
+        utm_medium: null,
+        utm_campaign: null,
+      });
+    }
+  });
+
   it("stores only real questions the person was shown, and the server's own result", async () => {
     const res = await post({
       answers: {

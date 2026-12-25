@@ -3,24 +3,27 @@
  * read from their own tables, never ap_facts. Counts only: a details email is read here to leave the
  * team out and goes no further, and no name or answer is read at all.
  *
- * Its visits and starts are the visit log's own rows (funnel_event: the browser sends one for every
- * visitor, cookies or not). They name nobody, so the team's own can't be left out of them.
+ * How far people get before and after the survey is sent is libido_blueprint_step's rows (the browser
+ * sends one for everyone, cookies or not). They name nobody, so the team's own can't be left out of
+ * them.
  *
  * Two clocks, as on AP's other pages: what a reader does after their survey (a report unlocked, the
  * newsletter, a retake, the requests on the report's last pages) counts over the surveys finished in
- * the range, whenever it happened; money counts when it moved, a checkout on the day it started and a
- * payment on the day it was paid. The team's own runs are left out whole: a details email of ours
+ * the range, whenever it happened, and so does what an ad brought in; money counts when it moved, a
+ * checkout on the day it started and a payment on the day it was paid. The team's own runs are left out
+ * whole: a details email of ours
  * (ADMIN_TEST_EMAIL_REGEX, @loveiq.org by default) or a payment made with one (is_test).
  *
  * The tables come with the launch (staging only until then): on a database without them the page
  * says so rather than failing.
  */
 import { LIBIDO_MENU, LIBIDO_PRICE_OPTIONS } from "@features/libido-blueprint/logic/payment";
+import { LIBIDO_STEPS, type LibidoStepName } from "@features/libido-blueprint/logic/steps";
 import type { RequestKind } from "@features/libido-blueprint/server/store";
 import { isStaffEmail } from "@shared/env/staff-email";
 import { reportingDay } from "@shared/time/reporting-day";
 
-import { fetchAllRows, supabaseFetch } from "../supabase";
+import { countRows, fetchAllRows, supabaseFetch } from "../supabase";
 import { head, type Column, type PageHead, type Table, type Tile } from "./common";
 import { bucketCaption, comparisonRange, trendBuckets, windowOf, type ApFilters } from "./filters";
 import { fmt, type GoodWhen, type Unit } from "./format";
@@ -38,6 +41,12 @@ export interface LibidoSurvey {
   stateOfDesire: boolean;
   /** The kinds of its requests still on. */
   requests: string[];
+  /** What brought the visit that finished it, as LibidoStep's. */
+  source: string | null;
+  campaign: string | null;
+  wentToCheckout: boolean;
+  /** What its payments settled so far, the refunded ones left out. */
+  paidCents: number;
 }
 
 /** A checkout started or paid in the window, the team's left out. */
@@ -58,12 +67,18 @@ export interface LibidoCheckout {
 export interface LibidoStep {
   day: string;
   started: boolean;
-  /** The link's utm_source, else the site it was on (LibidoBlueprintSurvey's countStep); null: neither. */
+  /** The link's utm_source, else the site it was on (LibidoBlueprintSurvey's cameFrom); null: neither. */
   source: string | null;
+  campaign: string | null;
 }
+
+/** The steps after a survey's start: counted, not read, as nothing asks for their sources. */
+const LATER_STEPS = LIBIDO_STEPS.slice(2);
 
 export interface LibidoReads {
   steps: LibidoStep[];
+  /** How many got to each later step in the range. */
+  reached: Partial<Record<LibidoStepName, number>>;
   surveys: LibidoSurvey[];
   checkouts: LibidoCheckout[];
 }
@@ -77,6 +92,13 @@ interface ResponseRow extends TeamMarks {
   created_at: string;
   unlocked_at: string | null;
   previous_response_id: string | null;
+  utm_source: string | null;
+  utm_campaign: string | null;
+  libido_blueprint_payment: Array<{
+    is_test: boolean;
+    status: string;
+    amount_paid_cents: number | null;
+  }>;
   libido_blueprint_contact: {
     email: string | null;
     newsletter_optin: boolean;
@@ -96,14 +118,17 @@ interface PaymentRow {
 
 const SURVEYS =
   "/rest/v1/libido_blueprint_response?select=created_at,unlocked_at,previous_response_id," +
+  "utm_source,utm_campaign," +
   "libido_blueprint_contact(email,newsletter_optin,state_of_desire_opt_in_at)," +
-  "libido_blueprint_payment(is_test),libido_blueprint_request(kind,cancelled_at)";
+  "libido_blueprint_payment(is_test,status,amount_paid_cents)," +
+  "libido_blueprint_request(kind,cancelled_at)";
 const CHECKOUTS =
   "/rest/v1/libido_blueprint_payment?select=response_id,created_at,paid_at,status,price_option," +
   "amount_paid_cents,libido_blueprint_response(libido_blueprint_contact(email),libido_blueprint_payment(is_test))";
 
 const STEPS =
-  "/rest/v1/funnel_event?select=day,event_type,utm_source&event_type=in.(libido_view,libido_start)";
+  "/rest/v1/libido_blueprint_step?select=day,event_type,utm_source,utm_campaign" +
+  "&event_type=in.(libido_view,libido_start)";
 
 /** The team's own run: its details' email is ours, or a payment for it was made with ours. */
 const isTeam = (r: TeamMarks | null) =>
@@ -113,14 +138,19 @@ const isTeam = (r: TeamMarks | null) =>
 
 /**
  * The surveys finished from `from` to `to` (Berlin days) and the checkouts started or paid in those
- * days, the team's runs left out, and the days' visits and starts. Null when this database has no
- * Libido Blueprint tables yet; a read that fails otherwise throws, so it never reads as nothing.
+ * days, the team's runs left out, and the days' visits and starts; the later steps from `rangeFrom`
+ * on, as only the range shows them. Null when this database has no Libido Blueprint tables yet; a
+ * read that fails otherwise throws, so it never reads as nothing.
  */
-export async function fetchLibidoBlueprint(from: string, to: string): Promise<LibidoReads | null> {
+export async function fetchLibidoBlueprint(
+  from: string,
+  to: string,
+  rangeFrom = from
+): Promise<LibidoReads | null> {
   const { since, until } = windowOf({ from, to });
   const s = encodeURIComponent(since.toISOString());
   const u = encodeURIComponent(until.toISOString());
-  const [surveys, checkouts, steps] = await Promise.all([
+  const [surveys, checkouts, steps, later] = await Promise.all([
     fetchAllRows<ResponseRow>(
       `${SURVEYS}&created_at=gte.${s}&created_at=lt.${u}&order=created_at.asc,id.asc`
     ),
@@ -128,11 +158,21 @@ export async function fetchLibidoBlueprint(from: string, to: string): Promise<Li
       `${CHECKOUTS}&or=(and(created_at.gte.${s},created_at.lt.${u}),and(paid_at.gte.${s},paid_at.lt.${u}))` +
         "&order=created_at.asc,id.asc"
     ),
-    fetchAllRows<{ day: string; event_type: string; utm_source: string | null }>(
-      `${STEPS}&day=gte.${from}&day=lte.${to}&order=day.asc,visitor_id.asc,event_type.asc`
+    fetchAllRows<{
+      day: string;
+      event_type: string;
+      utm_source: string | null;
+      utm_campaign: string | null;
+    }>(`${STEPS}&day=gte.${from}&day=lte.${to}&order=day.asc,visitor_id.asc,event_type.asc`),
+    Promise.all(
+      LATER_STEPS.map((step) =>
+        countRows(
+          `/rest/v1/libido_blueprint_step?select=day&event_type=eq.${step}&day=gte.${rangeFrom}&day=lte.${to}`
+        )
+      )
     ),
   ]);
-  if (!surveys || !checkouts || !steps) {
+  if (!surveys || !checkouts || !steps || later.includes(null)) {
     // A database without the tables answers 404: they come with the launch.
     const probe = await supabaseFetch("/rest/v1/libido_blueprint_response?select=id&limit=1");
     if (probe.status === 404) return null;
@@ -144,7 +184,9 @@ export async function fetchLibidoBlueprint(from: string, to: string): Promise<Li
       day: s.day,
       started: s.event_type === "libido_start",
       source: s.utm_source,
+      campaign: s.utm_campaign,
     })),
+    reached: Object.fromEntries(LATER_STEPS.map((step, i) => [step, later[i]!])),
     surveys: surveys
       .filter((r) => !isTeam(r))
       .map((r) => ({
@@ -156,6 +198,12 @@ export async function fetchLibidoBlueprint(from: string, to: string): Promise<Li
         requests: r.libido_blueprint_request
           .filter((q) => q.cancelled_at === null)
           .map((q) => q.kind),
+        source: r.utm_source,
+        campaign: r.utm_campaign,
+        wentToCheckout: r.libido_blueprint_payment.length > 0,
+        paidCents: r.libido_blueprint_payment
+          .filter((p) => p.status === "paid")
+          .reduce((a, p) => a + (p.amount_paid_cents ?? 0), 0),
       })),
     checkouts: checkouts
       .filter((p) => !isTeam(p.libido_blueprint_response))
@@ -309,13 +357,37 @@ const PICK_LABEL = new Map<string, string>([
   ]),
   ["custom", "Own amount (custom)"],
 ]);
+/** Each step by the name its reader sees. */
+const STEP_LABEL: Record<LibidoStepName, string> = {
+  libido_view: "Visits",
+  libido_start: "Surveys started",
+  libido_part_1: "Part 1 of 6",
+  libido_part_2: "Part 2 of 6",
+  libido_part_3: "Part 3 of 6",
+  libido_part_4: "Part 4 of 6",
+  libido_part_5: "Part 5 of 6",
+  libido_closing: "Closing questions",
+  libido_details: "Your details",
+  libido_report: "Free report opened",
+  libido_paywall: "Paywall reached",
+  libido_prices: "Prices opened",
+};
+const REACH_COLUMNS: Column[] = [
+  { label: "Step", unit: "text" },
+  { label: "Reached", unit: "count", info: "libido.reach" },
+  { label: "Of the step before", unit: "pct", info: "libido.reach" },
+  { label: "Of visits", unit: "pct", info: "libido.reach" },
+];
 /** A visit with no tag and no site that sent it, as AP's other pages call one. */
 const DIRECT = "Direct";
 const SOURCE_COLUMNS: Column[] = [
-  { label: "Source", unit: "text" },
+  { label: "Source / campaign", unit: "text" },
   { label: "Visits", unit: "count", info: "libido.visits" },
   { label: "Surveys started", unit: "count", info: "libido.starts" },
+  { label: "Surveys finished", unit: "count", info: "libido.finished" },
   { label: "Of visits", unit: "pct", info: "libido.sources" },
+  { label: "Reports unlocked", unit: "count", info: "libido.unlocked" },
+  { label: "Revenue", unit: "eur", info: "libido.sources", digits: 2 },
 ];
 const PRICE_COLUMNS: Column[] = [
   { label: "Price pick", unit: "text" },
@@ -343,7 +415,9 @@ export interface LibidoBlueprintPayload extends PageHead {
   /** Why nothing is counted (the tables aren't on this database), or null. */
   missing: string | null;
   tiles: Tile[];
-  /** Per source: the visits and the surveys started. */
+  /** Step by step from a visit to a payment: how many got there. */
+  reach: Table;
+  /** Per source and campaign: from its visits to what its finished surveys paid. */
   sources: Table;
   /** Per price pick: the checkouts started, the payments and their revenue. */
   prices: Table;
@@ -381,6 +455,7 @@ export function buildLibidoBlueprintPage(input: {
       notes,
       missing: MISSING,
       tiles: [],
+      reach: { columns: REACH_COLUMNS, rows: [] },
       sources: { columns: SOURCE_COLUMNS, rows: [] },
       prices: { columns: PRICE_COLUMNS, rows: [] },
       requests: { columns: REQUEST_COLUMNS, rows: [] },
@@ -409,13 +484,36 @@ export function buildLibidoBlueprintPage(input: {
   }));
 
   const { visits, starts, surveys, opened, paid } = slice(reads, f.from, f.to);
-  const of = (steps: LibidoStep[], source: string | null) =>
-    steps.filter((s) => s.source === source).length;
-  const sourceRows = [...new Set([...visits, ...starts].map((s) => s.source))]
-    .map((source) => {
-      const seen = of(visits, source);
-      const begun = of(starts, source);
-      return { label: source ?? DIRECT, values: [seen, begun, ratio(begun, seen)] };
+  const isOpen = (s: LibidoSurvey) => s.unlockedAt !== null;
+  const got = { ...reads.reached, libido_view: visits.length, libido_start: starts.length };
+  const reach = LIBIDO_STEPS.map((step): [string, number] => [STEP_LABEL[step], got[step] ?? 0]);
+  reach.splice(LIBIDO_STEPS.indexOf("libido_report"), 0, ["Surveys finished", surveys.length]);
+  reach.push(
+    ["Went to checkout", surveys.filter((s) => s.wentToCheckout).length],
+    ["Reports unlocked", surveys.filter(isOpen).length]
+  );
+  const reachRows = reach.map(([label, n], i) => ({
+    label,
+    values: [n, i ? ratio(n, reach[i - 1]![1]) : null, ratio(n, visits.length)],
+  }));
+
+  const from = (s: { source: string | null; campaign: string | null }) =>
+    [s.source ?? DIRECT, s.campaign].filter(Boolean).join(" / ");
+  const sourceRows = [...new Set([...visits, ...starts, ...surveys].map(from))]
+    .map((label) => {
+      const seen = visits.filter((s) => from(s) === label).length;
+      const done = surveys.filter((s) => from(s) === label);
+      return {
+        label,
+        values: [
+          seen,
+          starts.filter((s) => from(s) === label).length,
+          done.length,
+          ratio(done.length, seen),
+          done.filter(isOpen).length,
+          done.reduce((a, s) => a + s.paidCents, 0) / 100,
+        ],
+      };
     })
     .sort((a, b) => +(a.label === DIRECT) - +(b.label === DIRECT) || b.values[0]! - a.values[0]!);
   const known: readonly string[] = LIBIDO_PRICE_OPTIONS;
@@ -443,6 +541,7 @@ export function buildLibidoBlueprintPage(input: {
     notes,
     missing: null,
     tiles,
+    reach: { columns: REACH_COLUMNS, rows: reachRows },
     sources: { columns: SOURCE_COLUMNS, rows: sourceRows },
     prices: { columns: PRICE_COLUMNS, rows: priceRows },
     requests: {

@@ -29,6 +29,8 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (_n: string) => ({ value: mockCookieValue() }) }),
 }));
 
+import { LIBIDO_STEPS } from "@features/libido-blueprint/logic/steps";
+import { hashToken, reportCounter } from "@features/libido-blueprint/server/store";
 import * as csrf from "@shared/http/csrf";
 import * as ratelimit from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -69,22 +71,24 @@ describe("POST /api/funnel-event", () => {
     expect(await bucketOf("intro_slide_2")).toBe("funnel-event");
     for (const e of ["intro_view", "consent_view", "intro_back_2", "intro_skip_4", "consent_back"])
       expect(await bucketOf(e)).toBe("funnel-event-intro");
-    for (const e of ["libido_view", "libido_start"])
-      expect(await bucketOf(e)).toBe("funnel-event-libido");
+    for (const e of LIBIDO_STEPS) expect(await bucketOf(e)).toBe("funnel-event-libido");
   });
 
   it("stores the Libido Blueprint's visit with the link's tags, and no LoveIQ landing arm", async () => {
     mockSupabaseFetch.mockResolvedValue(new Response(null, { status: 201 }));
     mockCookieValue.mockReturnValueOnce("white");
-    await POST(
-      makeRequest({
-        event: "libido_view",
-        visitor_id: VALID_UUID,
-        utm_source: "Google",
-        utm_medium: "CPC",
-        utm_campaign: "22 Libido!",
-      })
-    );
+    const request = makeRequest({
+      event: "libido_view",
+      visitor_id: VALID_UUID,
+      utm_source: "Google",
+      utm_medium: "CPC",
+      utm_campaign: "22 Libido!",
+    });
+    // Nor pay to start's label, which its buyers' LoveIQ steps get.
+    request.headers.set("cookie", `__liq_pp=rpp_${"q".repeat(32)}`);
+    await POST(request);
+    // A table of its own: PostHog copies funnel_event, and our policy says these counts stay with us.
+    expect(mockSupabaseFetch.mock.calls[0]![0]).toBe("/rest/v1/libido_blueprint_step");
     const row = JSON.parse((mockSupabaseFetch.mock.calls[0]![1] as { body: string }).body);
     expect(row).toEqual({
       visitor_id: VALID_UUID,
@@ -104,10 +108,10 @@ describe("POST /api/funnel-event", () => {
         await POST(makeRequest({ event, visitor_id: VALID_UUID }));
         return JSON.parse((mockSupabaseFetch.mock.lastCall![1] as { body: string }).body).day;
       };
-      expect(await dayOf("libido_view")).toBe("2026-12-02");
-      expect(await dayOf("libido_start")).toBe("2026-12-02");
-      // LoveIQ's own steps keep the day they always had.
+      for (const step of LIBIDO_STEPS) expect(await dayOf(step)).toBe("2026-12-02");
+      // LoveIQ's own steps keep the day and the table they always had.
       expect(await dayOf("survey_engine_mount")).toBe("2026-12-01");
+      expect(mockSupabaseFetch.mock.lastCall![0]).toBe("/rest/v1/funnel_event");
     } finally {
       vi.useRealTimers();
     }
@@ -302,6 +306,62 @@ describe("POST /api/funnel-event", () => {
     // Card 1 has no Back (the browser's leaves the page); there are three cards.
     for (const event of ["guide_back_1", "guide_card_4", "guide_skip_4", "guide_card_0"]) {
       expect((await POST(makeRequest({ event, visitor_id: VALID_UUID }))).status).toBe(400);
+    }
+  });
+
+  it("accepts every Libido Blueprint step, which the table's CHECK allows too, and none beside them", async () => {
+    const allowed = readFileSync(
+      "supabase/migrations/20261225230000_libido_blueprint_own_counts.sql",
+      "utf8"
+    );
+    mockSupabaseFetch.mockResolvedValue({ ok: true });
+    for (const event of LIBIDO_STEPS) {
+      expect(allowed).toContain(`'${event}'`);
+      mockSupabaseFetch.mockClear();
+      expect((await POST(makeRequest({ event, visitor_id: VALID_UUID }))).status).toBe(204);
+      const body = JSON.parse((mockSupabaseFetch.mock.calls[0]![1] as { body: string }).body);
+      expect(body.event_type).toBe(event);
+    }
+    for (const event of ["libido_part_6", "libido_paid", "libido_"]) {
+      expect((await POST(makeRequest({ event, visitor_id: VALID_UUID }))).status).toBe(400);
+    }
+  });
+
+  it("counts a report once, on its survey's day, however often its reader comes back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-09T10:00:00Z"));
+    try {
+      mockSupabaseFetch.mockResolvedValue({ ok: true });
+      const stored = async (body: Record<string, unknown>) => {
+        expect((await POST(makeRequest(body))).status).toBe(204);
+        return JSON.parse((mockSupabaseFetch.mock.lastCall![1] as { body: string }).body);
+      };
+      const token = "t".repeat(32);
+      // 00:30 on 2 Dec in Berlin.
+      const report = { created_at: "2026-12-01T23:30:00+00:00", unlocked_at: null };
+      const as = reportCounter(token, report)!;
+      expect(await stored({ event: "libido_paywall", ...as })).toMatchObject({
+        visitor_id: as.visitor_id,
+        day: "2026-12-02",
+      });
+      expect(reportCounter(token, report)).toEqual(as);
+      expect(reportCounter("u".repeat(32), report)!.visitor_id).not.toBe(as.visitor_id);
+      // Nothing we keep leads from the row to the report: we store the link's own hash.
+      expect(hashToken(token)).not.toContain(as.visitor_id.slice(0, 8));
+      // Paid, its reader is no longer on the way to the paywall.
+      expect(reportCounter(token, { ...report, unlocked_at: "2026-12-03T10:00:00Z" })).toBeNull();
+      // A day to come is no survey's, and LoveIQ's own steps name none.
+      expect((await stored({ event: "libido_paywall", ...as, day: "2026-12-10" })).day).toBe(
+        "2026-12-09"
+      );
+      expect(
+        (await stored({ event: "survey_engine_mount", visitor_id: VALID_UUID, day: "2026-12-02" }))
+          .day
+      ).toBe("2026-12-09");
+      const odd = await POST(makeRequest({ event: "libido_paywall", ...as, day: "yesterday" }));
+      expect(odd.status).toBe(400);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

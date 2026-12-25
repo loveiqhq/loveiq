@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { pingFunnelEvent, track } from "@features/analytics/client";
 import { DRAFT_KEY } from "@features/libido-blueprint/logic/draft";
 import { ITEMS as SURVEY, type Item } from "@features/libido-blueprint/logic/items";
+import { PART_STEP } from "@features/libido-blueprint/logic/steps";
 import LibidoBlueprintSurvey from "@features/libido-blueprint/ui/LibidoBlueprintSurvey";
 import { SHEET_AFTER } from "@features/libido-blueprint/ui/LibidoSheets";
 import { __resetOverlayHistoryForTests } from "@shared/ui/overlay-history";
@@ -158,6 +159,8 @@ describe("Libido Blueprint screens", () => {
   it("walks Next and Previous, says what is missing, skips the optional and sends at the end", async () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));
     vi.stubGlobal("fetch", fetchMock);
+    window.history.pushState(null, "", "/libido-blueprint?utm_source=google&utm_campaign=c1");
+    vi.mocked(pingFunnelEvent).mockClear();
     const user = userEvent.setup();
     await start(user);
 
@@ -177,6 +180,8 @@ describe("Libido Blueprint screens", () => {
     await user.click(next());
 
     expect(screen.getByText("Think about the past month.")).toBeInTheDocument();
+    // A part's opening page is its first screen.
+    expect(vi.mocked(pingFunnelEvent).mock.lastCall![0]).toBe("libido_part_2");
     await user.click(next());
     expect(screen.getAllByRole("radio", { name: /of 9/ })).toHaveLength(9);
     await user.click(screen.getByRole("radio", { name: "1 of 9, Low" }));
@@ -205,7 +210,37 @@ describe("Libido Blueprint screens", () => {
     // How long ago it was agreed, so that a phone's wrong clock changes nothing.
     expect(sent.consentAgo).toBeGreaterThanOrEqual(0);
     expect(sent.consentAgo).toBeLessThan(60_000);
+    // What brought the visit goes along, so AP can say which ad's tests are finished and paid.
+    const tags = { utm_source: "google", utm_campaign: "c1" };
+    expect(sent.cameFrom).toEqual(tags);
+    // Our own count: each part reached, but never About you, which every start opens on.
+    expect([...new Set(vi.mocked(pingFunnelEvent).mock.calls.map(([step]) => step))]).toEqual([
+      "libido_view",
+      "libido_start",
+      "libido_part_2",
+      "libido_details",
+    ]);
+    expect(vi.mocked(pingFunnelEvent).mock.calls.every(([, t]) => t!.utm_campaign === "c1")).toBe(
+      true
+    );
     expect(await screen.findByText("Your answers didn’t save")).toBeInTheDocument();
+  });
+
+  it("counts each part of the real survey every reader gets, once its first screen shows", () => {
+    const parts = [...new Set(SURVEY.map((item) => item.part))];
+    expect(Object.fromEntries(parts.map((part) => [part, PART_STEP[part]]))).toEqual({
+      intake: undefined,
+      sesii: "libido_part_1",
+      sdi2: "libido_part_2",
+      ai1: undefined,
+      desire: "libido_part_3",
+      body: "libido_part_4",
+      lately: "libido_part_5",
+      // Only with a partner.
+      relationship: undefined,
+      ai2: undefined,
+      closing: "libido_closing",
+    });
   });
 
   it("opens the report's private link once the answers are saved", async () => {
@@ -724,6 +759,21 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     expect(track).toHaveBeenCalledWith("libido_blueprint_resume", { via: "draft", item: "T.P" });
     await user.click(screen.getByRole("button", { name: "Previous" }));
     expect(screen.getByRole("textbox", { name: "How old are you?" })).toHaveValue("30");
+  });
+
+  it("counts the part a draft comes back to only once its reader has agreed again", async () => {
+    keep({ answers: { "T.G": "woman", "INT.A": 30 }, at: "T.S" });
+    vi.mocked(pingFunnelEvent).mockClear();
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    const counted = () => vi.mocked(pingFunnelEvent).mock.calls.map(([step]) => step);
+    expect(counted()).toEqual(["libido_view"]);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    expect(await screen.findByText("A stand-in for a licensed item")).toBeInTheDocument();
+    // Not a start again: it was counted when the survey was begun.
+    expect(counted()).toEqual(["libido_view", "libido_part_2"]);
   });
 
   it("Start over drops the draft and begins a new run at the short guide", async () => {

@@ -75,6 +75,8 @@ describe("libido_blueprint_payment and unlocked_at", () => {
     const [patch] = calls();
     expect(patch.method).toBe("PATCH");
     expect(patch.url).toContain(`id=eq.${PAYMENT_ID}&status=eq.pending`);
+    // With what brought its survey, for the #payments line.
+    expect(patch.url).toContain("libido_blueprint_response(utm_source,utm_campaign)");
     expect(patch.body).toMatchObject({ status: "paid", amount_paid_cents: 699, currency: "eur" });
 
     mockFetch.mockResolvedValue(answer([]));

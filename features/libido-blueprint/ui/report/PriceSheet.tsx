@@ -37,7 +37,6 @@ import SurveySheetShell, {
 } from "@features/survey/ui/sheets/SurveySheetShell";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { isOnOverlayEntry } from "@shared/ui/overlay-history";
-import { getStoredUtm } from "@shared/url/utm";
 
 import {
   LIBIDO_CHECKOUT_API,
@@ -277,7 +276,6 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
           gaSessionId: ga.sessionId,
           gaConsent: ga.consent,
           posthogDistinctId: anonymousPosthogId(),
-          utmTracker: getStoredUtm(),
         }),
       });
       const body = (await response.json().catch(() => null)) as unknown;

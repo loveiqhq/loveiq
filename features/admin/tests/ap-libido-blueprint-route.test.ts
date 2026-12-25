@@ -11,10 +11,11 @@ vi.mock("@shared/http/ratelimit", () => ({
 }));
 const mockSupabaseFetch = vi.fn();
 const mockFetchAllRows = vi.fn();
+const mockCountRows = vi.fn();
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: (...args: unknown[]) => mockSupabaseFetch(...args),
   fetchAllRows: (...args: unknown[]) => mockFetchAllRows(...args),
-  countRows: vi.fn(),
+  countRows: (...args: unknown[]) => mockCountRows(...args),
   POSTGREST_MAX_ROWS: 1000,
 }));
 const mockLogger = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
@@ -34,6 +35,7 @@ beforeEach(() => {
   mockVerifyAdminSession.mockResolvedValue({ email: "mb@loveiq.org", role: "viewer" });
   mockCheckRateLimit.mockResolvedValue({ allowed: true });
   mockFetchAllRows.mockResolvedValue([]);
+  mockCountRows.mockResolvedValue(0);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -63,6 +65,10 @@ describe("GET /api/admin/ap/libido-blueprint", () => {
       expect(p).toContain("lt.2026-12-14T23%3A00%3A00.000Z");
     }
     expect(reads()[2]).toContain("&day=gte.2026-12-01&day=lte.2026-12-14&");
+    // The later steps have no period before on the page, so they are counted in the range alone.
+    for (const [p] of mockCountRows.mock.calls)
+      expect(p).toContain("&day=gte.2026-12-08&day=lte.2026-12-14");
+    expect(mockCountRows).toHaveBeenCalledTimes(10);
     const body = (await res.json()) as { tiles: unknown[]; compare: { from: string } | null };
     expect(body.tiles).toHaveLength(12);
     expect(body.compare).toMatchObject({ from: "2026-12-01" });

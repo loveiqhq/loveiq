@@ -6551,13 +6551,14 @@ describe("/api/mcp", () => {
       expect(r.content[0].text).toMatch(/payment/);
     });
 
-    it("never reads the Libido Blueprint's answers, contacts, requests or licensed wording", async () => {
+    it("never reads the Libido Blueprint's answers, contacts, requests, steps or licensed wording", async () => {
       // Answers about people's sex lives, whose consent names only their own report (DPIA §8).
       wire([]);
       for (const table of [
         "libido_blueprint_response",
         "libido_blueprint_contact",
         "libido_blueprint_request",
+        "libido_blueprint_step",
         "libido_blueprint_text",
       ]) {
         mockSupabaseFetch.mockClear();

@@ -58,4 +58,11 @@ describe("pingFunnelEvent", () => {
     });
     expect(bodies[1]).not.toHaveProperty("utm_source");
   });
+
+  it("counts as whom the page names, on the day it names (a Libido Blueprint report)", () => {
+    const as = { visitor_id: "22222222-2222-4222-8222-222222222222", day: "2026-12-02" };
+    pingFunnelEvent("libido_report", as);
+    const [, init] = fetchSpy.mock.calls[0]!;
+    expect(JSON.parse(String((init as RequestInit).body))).toMatchObject(as);
+  });
 });

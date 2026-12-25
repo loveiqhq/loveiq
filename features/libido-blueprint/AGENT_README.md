@@ -74,7 +74,11 @@ before building on any core file.
   (`whenAnalyticsAllowed`), Google Ads and the tag manager never load, taking the yes back reloads
   the page (taken back in another tab, it ends what this one sends: `analyticsAllowed`), and a
   purchase, the guide's too, reaches GA4 and PostHog only with the buyer's yes. Our own counts take
-  everyone: `libido_view` and `libido_start` in `funnel_event`, for AP-Analytics › Libido Blueprint.
+  everyone, for AP-Analytics › Libido Blueprint: how far people get (`logic/steps.ts`, in
+  `libido_blueprint_step`), and the ad, email or site that brought each finished survey, on its own
+  row, from where the #payments line takes it. A new step needs the table's CHECK changed first. The
+  policy keeps these counts from the tools, and PostHog copies production's tables, so a new Libido
+  table takes its rights back from `posthog_readonly` (`tests/privacy-policy.test.ts` checks).
   The banner has its own words there (`COMPANY_TEXT`), and the consent screen a "Cookie settings"
   button in place of that site's round one.
 - The SESII-W/M and SDI-2 are licensed and their wording is confidential. This repo is public, so their

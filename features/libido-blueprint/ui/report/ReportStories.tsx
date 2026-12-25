@@ -15,11 +15,12 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type FC, type MouseEvent } from "react";
 
-import { track } from "@features/analytics/client";
+import { pingFunnelEvent, track } from "@features/analytics/client";
 import { onCompanySite } from "@shared/env/company-site";
 import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
 import { LIBIDO_PAID_PARAM } from "../../logic/payment";
+import type { LibidoStepName } from "../../logic/steps";
 import { PageColour } from "../LibidoParts";
 import { LibidoPriceSheet } from "./PriceSheet";
 import { ReportScreenView } from "./screens";
@@ -64,7 +65,11 @@ const X = icon("M6 6l12 12M18 6L6 18");
 
 export const PAID_NOTE = "Payment complete. Your full report is open.";
 
-const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) => {
+const LibidoReportStories: FC<{
+  payload: LibidoReportPayload;
+  /** Whom our own count names until the report is paid (reportCounter, server/store.ts). */
+  countAs?: { visitor_id: string; day: string } | null;
+}> = ({ payload, countAs }) => {
   const screens = payload.screens;
   const n = screens.length;
   const paywall = screens.findIndex((sc) => sc.key === "unlock");
@@ -110,6 +115,18 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
     }
     if (start !== null) setI(past(start));
   }, [n, past, paywall, payload.unlocked]);
+
+  // How far readers get, for AP-Analytics: our own count, cookies or not.
+  const count = useCallback(
+    (step: LibidoStepName) => {
+      if (countAs) pingFunnelEvent(step, countAs);
+    },
+    [countAs]
+  );
+  useEffect(() => count("libido_report"), [count]);
+  useEffect(() => {
+    if (i === paywall) count("libido_paywall");
+  }, [count, i, paywall]);
 
   useEffect(() => {
     const sc = screens[i]!;
@@ -186,8 +203,9 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
   // The paywall's button: the price sheet.
   const onUnlock = useCallback(() => {
     track("libido_price_sheet_opened", { from: screens[i]!.key, index: i + 1 });
+    count("libido_prices");
     setSheetOpen(true);
-  }, [i, screens]);
+  }, [count, i, screens]);
 
   const onTap = (e: MouseEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
