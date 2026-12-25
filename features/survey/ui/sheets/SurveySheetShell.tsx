@@ -134,7 +134,7 @@ const SCREEN_PANEL =
 /** The brand gradient border on a white sheet, and room for a phone's home bar. */
 const SHEET_STYLE: CSSProperties = {
   background:
-    "linear-gradient(#ffffff, #ffffff) padding-box, linear-gradient(135deg, #fe6839 0%, #bf66d9 50%, #958ef6 100%) border-box",
+    "linear-gradient(#ffffff, #ffffff) padding-box, linear-gradient(135deg, #fe6839 0%, #bf66d9 var(--sheet-mid, 50%), #958ef6 100%) border-box",
   paddingBottom: "max(28px, calc(env(safe-area-inset-bottom, 0px) + 12px))",
 };
 

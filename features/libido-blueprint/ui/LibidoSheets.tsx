@@ -15,9 +15,20 @@
  * under Trustpilot's own logo, as this board has it.
  */
 import Image from "next/image";
-import { useId, useRef, type ComponentProps, type FC, type ReactNode, type RefObject } from "react";
+import {
+  useId,
+  useRef,
+  type ComponentProps,
+  type CSSProperties,
+  type FC,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
-import { TrustpilotSheet } from "@features/survey/ui/sheets/InfoSheets";
+import {
+  DesireSheet as MainDesireSheet,
+  TrustpilotSheet,
+} from "@features/survey/ui/sheets/InfoSheets";
 import { GradientText, IconTile, KeepGoingButton } from "@features/survey/ui/sheets/parts";
 import SurveySheetShell, {
   SheetBody,
@@ -25,7 +36,7 @@ import SurveySheetShell, {
   type SheetDismissVia,
 } from "@features/survey/ui/sheets/SurveySheetShell";
 
-export { DesireSheet, trustpilotSheetReady } from "@features/survey/ui/sheets/InfoSheets";
+export { trustpilotSheetReady } from "@features/survey/ui/sheets/InfoSheets";
 
 export type LibidoSheetId = "review" | "research" | "expert" | "desire" | "reportmap";
 
@@ -48,6 +59,9 @@ interface SheetProps {
   open: boolean;
   onClose: (via: SheetDismissVia | "keep_going") => void;
 }
+
+/** These boards have the gradients' middle colour at 43%, the main survey's at 50%. */
+const BOARD = { "--sheet-mid": "43%" } as CSSProperties;
 
 const HEADING =
   "font-serif text-[20px] font-medium leading-[1.2] tracking-[-0.2px] text-[#161021] outline-none [text-wrap:balance]";
@@ -75,6 +89,7 @@ function Frame({
       onDismiss={(via) => onClose(via)}
       exitOnClose
       panelClassName="max-h-[calc(100%-var(--liq-consent-h,0px))] gap-[14px]"
+      panelStyle={BOARD}
     >
       <SheetGrabber />
       <SheetBody className="gap-[14px]">{children}</SheetBody>
@@ -83,9 +98,18 @@ function Frame({
   );
 }
 
+export const DesireSheet: FC<ComponentProps<typeof MainDesireSheet>> = (props) => (
+  <MainDesireSheet
+    {...props}
+    panelStyle={BOARD}
+    cardClassName="rounded-[20px] shadow-[0_2px_5px_rgba(20,15,33,0.05)]"
+  />
+);
+
 export const ReviewSheet: FC<ComponentProps<typeof TrustpilotSheet>> = (props) => (
   <TrustpilotSheet
     {...props}
+    panelStyle={BOARD}
     logo={
       <Image
         src="/libido-blueprint/trustpilot.webp"
@@ -136,7 +160,7 @@ export const ResearchSheet: FC<SheetProps> = (props) => {
         <GradientText>34%</GradientText> of women and <GradientText>15%</GradientText> of men went 3
         months or more without interest in sex in the past year.
         <span className="mt-2 block font-sans text-[12px] leading-[17px] text-[#6b6678]">
-          Mitchell, Natsal-3, The Lancet · 15,000 people
+          Mitchell, Natsal-3, The Lancet - 15,000 people
         </span>
       </p>
     </Frame>
@@ -150,8 +174,8 @@ export const ExpertSheet: FC<SheetProps> = (props) => {
   return (
     <Frame {...props} sheet="expert" titleId={titleId} headingRef={headingRef}>
       <div className="flex items-center gap-[14px]">
-        <div className="h-16 w-16 flex-none rounded-full bg-gradient-to-br from-[#fe6839] via-[#bf66d9] to-[#958ef6] p-[2.5px]">
-          <div className="h-full w-full overflow-hidden rounded-full border-[3px] border-white bg-[#f4effd]">
+        <div className="h-16 w-16 flex-none rounded-full border-[2.5px] border-transparent p-[3px] [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_100%)_border-box]">
+          <div className="h-full w-full overflow-hidden rounded-full bg-[linear-gradient(160deg,#f4effd_0%,#e6dcfa_100%)]">
             <Image
               src="/academic/dijana-avatar.jpg"
               alt="Dr. Dijana Galijašević"

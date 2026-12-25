@@ -1,6 +1,15 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FC, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FC,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import Image from "next/image";
 import type { LightMapOffer } from "@features/report/logic/lightReportMap";
 import type { SurveySheetId } from "@features/survey/surveySheets";
@@ -28,6 +37,7 @@ import {
   COUNT_MS,
   CountUpPercent,
   delay,
+  GRADIENT_TEXT,
   GradientText,
   IconTile,
   KeepGoingButton,
@@ -43,6 +53,8 @@ export interface InfoSheetHandlers {
    * of Desire sheet's tick included.
    */
   onDismiss: (via: SheetDismissVia, extra?: { ticked?: boolean }) => void;
+  /** Another survey's own look for the panel. */
+  panelStyle?: CSSProperties;
 }
 
 interface InfoSheetFrameProps extends InfoSheetHandlers {
@@ -71,6 +83,7 @@ const InfoSheetFrame: FC<InfoSheetFrameProps> = ({
   onDismiss,
   keepGoing,
   keepGoingClassName,
+  panelStyle,
   children,
 }) => (
   <SurveySheetShell
@@ -82,6 +95,7 @@ const InfoSheetFrame: FC<InfoSheetFrameProps> = ({
     onDismiss={onDismiss}
     exitOnClose
     panelClassName="max-h-[calc(100%-var(--liq-consent-h,0px))] gap-[14px]"
+    panelStyle={panelStyle}
   >
     <SheetGrabber />
     <SheetBody className="gap-[14px]">{children}</SheetBody>
@@ -556,7 +570,7 @@ const DesireCover: FC = () => {
     >
       <div
         aria-hidden
-        className="absolute left-0 top-0 box-border h-[504px] w-[360px] origin-top-left overflow-hidden font-sans text-white"
+        className="absolute left-0 top-0 box-border h-[504px] w-[360px] origin-top-left overflow-hidden font-sans leading-[normal] text-white"
         style={{
           transform: "scale(0.17778)",
           background: "linear-gradient(135deg, #fe6839 0%, #bf66d9 50%, #958ef6 100%)",
@@ -587,8 +601,8 @@ const DesireCover: FC = () => {
             <br />
             <span className="italic">{c.titleItalic}</span>
           </div>
-          <div className="mt-3 text-[14px] leading-[21px] text-white/90">{c.blurb}</div>
-          <div className="mt-4 whitespace-nowrap border-t border-white/40 pt-3 text-[11px] font-semibold tracking-[0.01em] text-white/90">
+          <div className="mt-3 text-[14px] leading-[21px] text-white/[0.92]">{c.blurb}</div>
+          <div className="mt-4 whitespace-nowrap border-t border-white/40 pt-3 text-[11px] font-semibold tracking-[0.01em] text-white/[0.92]">
             {c.meta}
           </div>
           <div className="mt-[18px] font-serif text-[18px] font-bold">{c.brand}</div>
@@ -597,6 +611,13 @@ const DesireCover: FC = () => {
     </div>
   );
 };
+
+/**
+ * "For only 15%" is one gradient on the board, but the counting number is a box of its own (Safari
+ * would not paint it through the words' text), so each shows its end of a gradient this wide: the
+ * phrase in Lora.
+ */
+const STAT_WIDTH = "5.96em 100%";
 
 /**
  * Sheet 5, after 16005: a finding from the State of Desire study and the report. Its box
@@ -609,7 +630,11 @@ const DesireCover: FC = () => {
  * carry it as Keep going does) and the box ignores taps for the sheet's first OPEN_GUARD_MS,
  * as its buttons do: the tap that pressed Next must never tick it unseen.
  */
-export const DesireSheet: FC<InfoSheetHandlers & { open: boolean }> = ({ open, ...handlers }) => {
+export const DesireSheet: FC<InfoSheetHandlers & { open: boolean; cardClassName?: string }> = ({
+  open,
+  cardClassName = "rounded-[16px]",
+  ...handlers
+}) => {
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const tickId = useId();
@@ -639,13 +664,22 @@ export const DesireSheet: FC<InfoSheetHandlers & { open: boolean }> = ({ open, .
           tabIndex={-1}
           className={`font-serif text-[19px] font-normal leading-[26px] text-[#161021] ${HEADING_FOCUS}`}
         >
-          <GradientText>{copy.statLead}</GradientText>
-          <CountUpPercent value={copy.statShare} at={500} />
+          <span
+            className="font-semibold text-transparent"
+            style={{ ...GRADIENT_TEXT, backgroundSize: STAT_WIDTH }}
+          >
+            {copy.statLead}
+          </span>
+          <CountUpPercent
+            value={copy.statShare}
+            at={500}
+            style={{ backgroundSize: STAT_WIDTH, backgroundPosition: "right" }}
+          />
           {copy.statEnd}
         </h2>
       </div>
       <div
-        className="sheet-in flex flex-col gap-[14px] rounded-[16px] border border-solid border-[#e9e6ee] bg-white p-[14px]"
+        className={`sheet-in flex flex-col gap-[14px] border border-solid border-[#e9e6ee] bg-white p-[14px] ${cardClassName}`}
         style={order(1)}
       >
         <div className="flex items-center gap-[14px]">

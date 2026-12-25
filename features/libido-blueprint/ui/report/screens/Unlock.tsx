@@ -58,7 +58,7 @@ const LockedPage: FC<ScreenProps> = (props) => {
         {screens.map((sc, k) => (
           <span
             key={sc.key}
-            className={`h-[3px] flex-1 rounded-full ${k < screens.length - 3 ? "bg-[#795fc8]" : "bg-[#161021]/10"}`}
+            className={`h-[3px] flex-1 rounded-full ${k < screens.length - 3 ? "bg-[#795fc8]" : "bg-[#161021]/[0.12]"}`}
           />
         ))}
       </div>
@@ -70,9 +70,9 @@ const LockedPage: FC<ScreenProps> = (props) => {
         <InTheWay {...props} payload={{ ...props.payload, report: { ...report, ch13 } }} />
       </div>
       <div className="flex h-[86px] flex-none justify-between border-t border-[#e9e6ee] bg-white px-4 pt-3 font-serif text-[16px] font-bold leading-[56px] text-[#161021]">
-        <span className="h-11 w-11 rounded-full border border-[#e9e6ee]" />
+        <span className={`h-11 w-11 rounded-full border-[1.5px] border-transparent ${RING}`} />
         {next!.title}
-        <span className="h-11 w-11 rounded-full bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)]" />
+        <span className="h-11 w-11 rounded-full bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)] shadow-[0_6px_16px_rgba(191,102,217,0.35)]" />
       </div>
     </div>
   );

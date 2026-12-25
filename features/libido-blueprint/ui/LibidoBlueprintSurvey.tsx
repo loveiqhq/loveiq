@@ -1253,7 +1253,6 @@ function NumberField({
   return (
     <form
       noValidate
-      className="mt-[38px]"
       onSubmit={(e) => {
         e.preventDefault();
         onEnter();
@@ -1273,7 +1272,7 @@ function NumberField({
           const n = Number(digits);
           onAnswer(digits && n >= 1 && n <= 120 ? n : undefined);
         }}
-        className={LINE_FIELD}
+        className={`mt-[38px] ${LINE_FIELD}`}
       />
     </form>
   );
