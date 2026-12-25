@@ -306,13 +306,24 @@ describe("the price sheet", () => {
 });
 
 describe("the paid state", () => {
-  it("the paywall's button goes on to the next chapter, with no sheet", async () => {
-    setLocation(`https://staging.loveiq.org${PATH}#6`);
+  it("reads on past the paywall, both ways, and opens past it by its address", async () => {
+    setLocation(`https://staging.loveiq.org${PATH}#5`);
     const user = userEvent.setup();
-    render(<LibidoReportStories payload={testPayload("Mia", true)} />);
-    await user.click(screen.getByRole("button", { name: "C06-BUTTON" }));
+    const { unmount } = render(<LibidoReportStories payload={testPayload("Mia", true)} />);
+    // Nothing invites a buyer to unlock what is open.
+    expect(screen.getByText("C05-HEAD-REASONS")).toBeInTheDocument();
+    expect(screen.queryByText("C05-CLOSE")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next story: What turns you on" }));
     expect(screen.getByText("7 of 16")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByText("5 of 16")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Go to story 6:/ }));
+    expect(screen.getByText("7 of 16")).toBeInTheDocument();
+    unmount();
+    setLocation(`https://staging.loveiq.org${PATH}#6`);
+    render(<LibidoReportStories payload={testPayload("Mia", true)} />);
+    expect(screen.getByText("7 of 16")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "C06-BUTTON" })).not.toBeInTheDocument();
   });
 
   it("back from paying, the report opens past the paywall and says the payment went through", () => {

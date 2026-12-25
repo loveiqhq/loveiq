@@ -8,9 +8,9 @@
  * paywall (story 6) has no top or bottom bar since 18 Dec 2026. Locked stories show their name and
  * the way to the paywall; their texts never reach the browser.
  *
- * The paywall's button opens the price sheet (PriceSheet.tsx), which this owns. Paid, the same button
- * goes on to the next chapter, and a reader back from paying (?paid=1, from the page Stripe returns
- * to) lands past the paywall with a line saying the payment went through.
+ * The paywall's button opens the price sheet (PriceSheet.tsx), which this owns. Once paid, the pages
+ * turn past the paywall, and a reader back from paying (?paid=1, from the page Stripe returns to)
+ * lands behind it with a line saying the payment went through.
  */
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type FC, type MouseEvent } from "react";
@@ -66,6 +66,11 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
   const screens = payload.screens;
   const n = screens.length;
   const paywall = screens.findIndex((sc) => sc.key === "unlock");
+  /** Paid, the paywall is no page to read: whoever comes to it goes on past it (d: which way). */
+  const past = useCallback(
+    (k: number, d = 1) => (payload.unlocked && k === paywall ? k + d : k),
+    [paywall, payload.unlocked]
+  );
   const [i, setI] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
   /** The story a reader back from paying landed on: it says the payment went through. */
@@ -101,8 +106,8 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
         track("libido_report_paid_return", { index: (start ?? 0) + 1, of: n });
       }
     }
-    if (start !== null) setI(start);
-  }, [n, paywall, payload.unlocked]);
+    if (start !== null) setI(past(start));
+  }, [n, past, paywall, payload.unlocked]);
 
   useEffect(() => {
     const sc = screens[i]!;
@@ -118,13 +123,13 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
   useEffect(() => {
     const onPop = () => {
       const k = Number(window.location.hash.slice(1));
-      if (Number.isInteger(k) && k >= 1 && k <= n) setI(k - 1);
+      if (Number.isInteger(k) && k >= 1 && k <= n) setI(past(k - 1));
       // The site's skip link isn't a story: its entry goes at once, as in the survey (useStepHistory).
       else if (window.location.hash === "#main-content") window.history.back();
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [n]);
+  }, [n, past]);
 
   // The boards' scroll cue: up until the story's end is near; on the two pages of tiles, until the
   // first scroll. A story changes height by itself too (a tile opened, the phone turned), so its box
@@ -149,9 +154,9 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
   const goTo = useCallback(
     (k: number) => {
       turned.current = true;
-      setI(Math.max(0, Math.min(n - 1, k)));
+      setI(past(Math.max(0, Math.min(n - 1, k))));
     },
-    [n]
+    [n, past]
   );
   const go = useCallback(
     (key: ScreenKey) => {
@@ -161,40 +166,39 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
     [goTo, screens]
   );
 
+  const before = past(i - 1, -1);
+  const after = past(i + 1);
+
   // The arrows step the stories, never while the price sheet is up over them.
   useEffect(() => {
     if (sheetOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
-      if (e.key === "ArrowRight") goTo(i + 1);
-      else if (e.key === "ArrowLeft") goTo(i - 1);
+      if (e.key === "ArrowRight") goTo(after);
+      else if (e.key === "ArrowLeft") goTo(before);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [goTo, i, sheetOpen]);
+  }, [after, before, goTo, sheetOpen]);
 
-  // The paywall's button: the price sheet, or once paid, the next chapter.
+  // The paywall's button: the price sheet.
   const onUnlock = useCallback(() => {
-    if (payload.unlocked) {
-      goTo(paywall + 1);
-      return;
-    }
     track("libido_price_sheet_opened", { from: screens[i]!.key, index: i + 1 });
     setSheetOpen(true);
-  }, [goTo, i, payload.unlocked, paywall, screens]);
+  }, [i, screens]);
 
   const onTap = (e: MouseEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
     if (window.getSelection()?.toString()) return;
     const box = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - box.left;
-    if (i === 0 || x > box.width - EDGE) goTo(i + 1);
-    else if (x < EDGE) goTo(i - 1);
+    if (i === 0 || x > box.width - EDGE) goTo(after);
+    else if (x < EDGE) goTo(before);
   };
 
   const screen = screens[i]!;
-  const prev = screens[i - 1];
-  const next = screens[i + 1];
+  const prev = screens[before];
+  const next = screens[after];
   const bars = screen.key !== "unlock";
   const reasonIndex = screen.key.startsWith("reason_")
     ? Number(screen.key.slice(7)) - 1
@@ -336,7 +340,7 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
             className="relative z-10 flex h-[86px] items-center gap-3 border-t border-[#e9e6ee] bg-white px-4 pb-[26px] pt-3"
           >
             {prev ? (
-              <PreviousStory title={prev.title} onClick={() => goTo(i - 1)} />
+              <PreviousStory title={prev.title} onClick={() => goTo(before)} />
             ) : (
               // The cover's X leaves the report for the site, on a full page load: a client-side
               // turn would hand the report's private address to the next page's analytics.
@@ -377,7 +381,7 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
             <button
               type="button"
               aria-label={next ? `Next story: ${next.title}` : "Back to the start of the report"}
-              onClick={() => goTo(next ? i + 1 : 0)}
+              onClick={() => goTo(next ? after : 0)}
               className={`flex h-11 w-11 flex-none items-center justify-center rounded-full focus-visible-ring ${
                 next
                   ? "bg-gradient-to-br from-[#fe6839] via-[#bf66d9] to-[#958ef6] text-white shadow-[0_6px_16px_rgba(191,102,217,0.35)]"
