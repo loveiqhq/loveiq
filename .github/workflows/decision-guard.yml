@@ -1,0 +1,38 @@
+# Warns when a pull request goes against a decision the company has recorded. It never blocks:
+# scripts/decision-guard.mjs always passes, and says so when it could not check.
+#
+# This repository and its logs are public and the decisions are not, so a warning gives only the
+# decision's id and date; a teammate asks Jarvis for the id. Pull requests from forks and from
+# Dependabot get no secrets, and the script says it checked nothing. Never pull_request_target:
+# it would hand those secrets to a stranger's pull request.
+name: Decision guard
+
+on: pull_request
+
+permissions:
+  contents: read
+
+# A newer push replaces the older run.
+concurrency:
+  group: decision-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  decision-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents: the script reads what merging would change.
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      # If the install fails or hangs, the job goes on: the script then says it couldn't check.
+      - run: timeout 120 npm install -g @anthropic-ai/claude-code || true
+      - run: node scripts/decision-guard.mjs
+        env:
+          LOVEIQ_MCP_TOKEN: ${{ secrets.LOVEIQ_MCP_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

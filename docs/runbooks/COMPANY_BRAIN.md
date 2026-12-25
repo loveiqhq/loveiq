@@ -539,7 +539,7 @@ member one sign-in code email.
   `localhost` for Claude Code. Anyone can register a client, so without that check a
   stranger could register one called "Claude" and ask a member to approve it.
 - **The shared `LOVEIQ_MCP_TOKEN` stays for the unattended jobs:** the Night Shift,
-  the weekly health report, the test batteries and the session hook. Its calls log as
+  the weekly health report, the test batteries, the decision guard and the session hook. Its calls log as
   `actor = 'shared'`. Once everyone has connected as themselves, rotate it so only
   those jobs hold it.
 - **Codes are eight digits** here (`mailer_otp_length = 8`). The sign-in accepts 6 to
@@ -1261,7 +1261,8 @@ watch behave exactly as they did on Vercel.
   request. Claude Code on Eman's laptop is signed in as teamwork@ too, so its sessions and
   these jobs share the seat's five-hour and weekly limits. The jobs take about fifteen short
   calls a day, plus the persona walkers' two long judge passes at night
-  (`persona-walkers.yml`, docs/runbooks/PERSONA_WALKERS.md), plus up to eighty short picture
+  (`persona-walkers.yml`, docs/runbooks/PERSONA_WALKERS.md), plus one call for each push to a pull
+  request (`decision-guard.yml`, about twenty a day), plus up to eighty short picture
   descriptions a day while the Slack backlog lasts (a week from its start), so a limit hit most likely
   means a heavy day of sessions. A hit is reported
   as `rate_limited`, the job stops for the day, and the #brain alert pings whoever looks
@@ -1390,6 +1391,27 @@ same `brain-mine` job, on the Team subscription:
 Run it alone with `job: brain-radar`. `cron_run` records what it checked, found and could
 not check; a topic that failed (a usage limit, an unreadable answer) is simply tried again
 the next night.
+
+### The decision guard: a pull request that goes against a recorded decision
+
+`decision-guard.yml` runs `scripts/decision-guard.mjs` on every pull request. Claude reads the
+diff beside every standing decision, in one call on the Team subscription and without a tool, and
+each decision the diff breaks becomes a warning on the check. It never blocks: when the brain or
+Claude doesn't answer, the check says it couldn't check, and passes.
+
+- **You got a warning.** Ask Jarvis for the id. If the decision still stands, change the pull
+  request. If it was replaced, record the new one with `record_decision` and what it
+  `supersedes`, then re-run the check.
+- **Only an id and a date get out.** This repository and its logs are public and the decisions
+  are not, so the script prints its own fixed sentences and ids it had offered to Claude, never
+  what Claude wrote.
+- **What it doesn't read:** lock files, images and tests; a diff past 60,000 characters (big
+  files are cut, small ones stay whole); pull requests from forks and Dependabot, which get no
+  secrets. When nothing is left to read, the check says so.
+- **Measured before its first run (25 Dec 2026):** no false alarm on the last 60 merged pull
+  requests, and 45 of 46 made-up breaks found (23 diffs, each run twice). After a change to the
+  prompt, measure again: check out a merged pull request's commit in a spare worktree and run the
+  script there, with `LOVEIQ_MCP_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` set.
 
 ### Brought to you in Claude: the proactive layer
 
