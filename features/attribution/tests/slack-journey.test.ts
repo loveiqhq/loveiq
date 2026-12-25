@@ -303,6 +303,42 @@ describe("the compact incoming-survey layout", () => {
     expect(message.text).toContain("59 of 61 questions");
   });
 
+  // Survey 2.0 asks no country since 19 Dec 2026 (#1057): the survey route stores the network's.
+  it("says the country came from the network for a Survey 2.0 run begun since", () => {
+    const run = (startedAt: string, survey2 = true) =>
+      journey({ country: "Germany", survey2, timings: { ...journey().timings, startedAt } });
+    const message = buildJourneyMessage(run("2026-12-20T09:00:00.000Z"), {
+      kind: "survey_completed",
+      questionCount: 61,
+    });
+    expect(soleSection(message.blocks)).toContain("Country (from network): *Germany*");
+    expect(JSON.stringify(message.blocks)).not.toContain("self-reported");
+    const purchase = buildJourneyMessage(run("2026-12-20T09:00:00.000Z"), {
+      kind: "purchase",
+      planLabel: "Full report",
+      archetype: null,
+      amountText: null,
+    });
+    expect(JSON.stringify(purchase.blocks)).toContain("Country (from network)");
+    expect(JSON.stringify(purchase.blocks)).not.toContain("self-reported");
+    // Begun before it, or the classic survey: the reader picked the country.
+    for (const picked of [
+      run("2026-12-19T20:00:00.000Z"),
+      run("2026-12-20T09:00:00.000Z", false),
+    ]) {
+      const built = buildJourneyMessage(picked, { kind: "survey_completed", questionCount: 61 });
+      expect(soleSection(built.blocks)).toContain("Country (self-reported): *Germany*");
+    }
+  });
+
+  it("counts a run of the A/B test out of its version's screens", () => {
+    const message = buildJourneyMessage(journey({ survey2: true, details: "a" }), {
+      kind: "survey_completed",
+      questionCount: 61,
+    });
+    expect(message.text).toContain("61 of 63 questions");
+  });
+
   it("renders one section, with Marcus's lines in his order", () => {
     const message = buildJourneyMessage(
       journey({

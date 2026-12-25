@@ -490,10 +490,14 @@ export async function retrieve(
      * for the single-source case — verified: the same filter at `per_source` 12
      * returns 12, so nothing downstream re-imposes the limit.
      */
-    per_source:
+    per_source: Math.max(
+      PER_BUCKET_CANDIDATES,
       opts.sources?.length || (opts.meta && Object.keys(opts.meta).length)
-        ? Math.max(PER_BUCKET_CANDIDATES, limit)
-        : PER_BUCKET_CANDIDATES,
+        ? limit
+        : // An open question reaches about seven buckets, so three from each is 19 rows and a page
+          // of 25 came back with 17. Up to 15, the usual sizes, nothing changes.
+          Math.ceil(limit / 5)
+    ),
     // SEMANTIC RECALL. Postgres cannot run the model, so the question is
     // embedded here and the vector passed in. Null when embedding fails, which
     // the SQL treats as "lexical only" — an embedding outage degrades the

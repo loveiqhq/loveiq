@@ -48,6 +48,17 @@ describe("meet brain: search results the bot can read in a second", () => {
     expect(text.split("\n").every((line) => line.length < 420)).toBe(true);
   });
 
+  it("gives the model the whole roster: the roles come after a long introduction (22 Dec)", () => {
+    const roster = {
+      n: 1,
+      kind: "people",
+      title: "Who works at LoveIQ",
+      id: "people/people:roster",
+      body: "Who works here and what each person does. ".repeat(12) + "- Jane Doe: Developer",
+    };
+    expect(snippetsForPrompt([roster])).toContain("Jane Doe: Developer");
+  });
+
   it("searches every source the team's Jarvis searches, with the shared token", async () => {
     const fetchImpl = vi.fn(
       async () =>
@@ -72,6 +83,38 @@ describe("meet brain: search results the bot can read in a second", () => {
       params: { name: "search_company_context" },
     });
     expect(body.params.arguments).toEqual({ query: "pricing gate", limit: 4 });
+  });
+
+  it("marks a test call's questions, so they never count as the team's (23 Dec)", async () => {
+    // unmarked, the nightly suite's made-up questions filled the brain's usage report, and its list
+    // of questions it had no answer to
+    const mark = async (test?: boolean) => {
+      const fetchImpl = vi.fn(
+        async () => new Response(JSON.stringify({ result: { content: [] } }), { status: 200 })
+      );
+      await createBrainClient({ url: "u", token: "t", fetchImpl, test }).call("whats_new", {});
+      const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+      return (init.headers as Record<string, string>)["x-loveiq-mcp-client"];
+    };
+    expect(await mark(true)).toBe("battery");
+    expect(await mark()).toBeUndefined();
+  });
+
+  it("leaves out a record on the ignore list, whichever part of it was found (22 Dec)", async () => {
+    // a wrong record stays in the brain until someone removes it: here, "decisions" read out of notes
+    // of the bot's own test calls, which it then quoted as the team's
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ result: { content: [{ type: "text", text: RAW }] } }), {
+          status: 200,
+        })
+    );
+    const found = async (...ignore: string[]) =>
+      (await createBrainClient({ url: "u", token: "t", fetchImpl, ignore }).search("gate")).map(
+        (s) => s.n
+      );
+    expect(await found("decision/decision:2026-10-27-318e520866")).toEqual([2]);
+    expect(await found("doc/features/newsletter/AGENT_README.md")).toEqual([1]);
   });
 
   it("says plainly when the brain refuses or fails", async () => {

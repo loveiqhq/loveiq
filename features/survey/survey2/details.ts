@@ -1,4 +1,6 @@
-import { isValidSurveyEmail } from "@features/survey/email";
+import { INVALID_EMAIL_MESSAGE, isValidSurveyEmail } from "@features/survey/email";
+
+import { SURVEY_2_DETAILS_B_QID } from "./order";
 
 /**
  * Survey 2.0's one-page details screen (`00010`; Mark's boards "Details · 1 · Name", "2a · Email"
@@ -21,6 +23,14 @@ export const NAME_QID = "00001";
 export const EMAIL_QID = "00000";
 /** The country answer: no longer asked here; the survey route fills it from the network. */
 export const COUNTRY_QID = "15001";
+
+/**
+ * When today's details page (TODAY_DETAILS) took its current form: #1057 went live on production
+ * on 19 Dec 2026, 21:10 Berlin, and the page stopped asking the country and postal code. A Survey
+ * 2.0 run begun since names the country its network gave (countryLabel), and AP reads the last
+ * questions test's Before from then, the page versions A and B replace (details-test.ts).
+ */
+export const TODAY_DETAILS_SINCE = "2026-12-19T20:10:23Z";
 export const OPT_IN_QID = "16015";
 
 /** A name or nickname: the classic question's limit (OpenResponseQuestion, the route). */
@@ -39,9 +49,12 @@ export function fieldDone(field: DetailsField, answers: Answers): boolean {
   }
 }
 
-/** The first field still to fill, or null when both are. */
-export function firstOpenField(answers: Answers): DetailsField | null {
-  return DETAILS_FIELDS.find((field) => !fieldDone(field, answers)) ?? null;
+/** The first of `fields` still to fill, or null when all are. */
+export function firstOpenField(
+  answers: Answers,
+  fields: readonly DetailsField[] = DETAILS_FIELDS
+): DetailsField | null {
+  return fields.find((field) => !fieldDone(field, answers)) ?? null;
 }
 
 /**
@@ -66,10 +79,12 @@ export function optInAnswered(answers: Answers): boolean {
  */
 export function firstOpenStep(
   answers: Answers,
-  passedOptIn: boolean = optInAnswered(answers)
+  passedOptIn: boolean = optInAnswered(answers),
+  layout: DetailsLayout = TODAY_DETAILS
 ): DetailsField | null {
-  const open = firstOpenField(answers);
-  if (open) return open;
+  const open = firstOpenField(answers, layout.fields);
+  // A page without the switch (version B's) is done once its fields are.
+  if (open || !layout.optIn) return open;
   return passedOptIn ? null : "email";
 }
 
@@ -82,10 +97,23 @@ export type DetailsStep =
  * emptied), and only then go on to the submit. Next on the email passes the newsletter switch:
  * the screen stores it as it stands first (today's No while it is off).
  */
-export function advanceDetails(active: DetailsField, answers: Answers): DetailsStep {
+export function advanceDetails(
+  active: DetailsField,
+  answers: Answers,
+  layout: DetailsLayout = TODAY_DETAILS
+): DetailsStep {
   if (!fieldDone(active, answers)) return { kind: "blocked", field: active };
-  const open = firstOpenStep(answers, active === "email" || optInAnswered(answers));
+  const open = firstOpenStep(answers, active === "email" || optInAnswered(answers), layout);
   return open ? { kind: "moved", to: open } : { kind: "done" };
+}
+
+/**
+ * What a refused Next says under its field: what is missing, or, for an email typed but not
+ * valid, the email question's own words, so a typo is not told to add an address.
+ */
+export function missingLine(field: DetailsField, answers: Answers): string {
+  if (field === "email" && text(answers[EMAIL_QID]).length > 0) return INVALID_EMAIL_MESSAGE;
+  return DETAILS_COPY.fields[field].missing;
 }
 
 /**
@@ -135,3 +163,34 @@ export const DETAILS_COPY = {
   ],
   optInFine: "Free emails. We track opens and clicks to improve them. Unsubscribe any time.",
 } as const;
+
+/**
+ * Which rows a details page asks, whether the newsletter switch opens under its email, and its
+ * line under the title. Today's page (00010) asks the name and the email with the switch; version
+ * B's page in the test of Survey 2.0's last questions (00011, Mark's boards "One page F1", "Details
+ * · step a · before the email", "Default-on D2") asks the same two rows with no switch, as B asks
+ * the newsletter on the next screen. B's line is the first board's: the other two still carry
+ * today's.
+ */
+export interface DetailsLayout {
+  fields: readonly DetailsField[];
+  optIn: boolean;
+  sub: string;
+}
+
+export const TODAY_DETAILS: DetailsLayout = {
+  fields: DETAILS_FIELDS,
+  optIn: true,
+  sub: DETAILS_COPY.sub,
+};
+
+export const B_DETAILS: DetailsLayout = {
+  fields: DETAILS_FIELDS,
+  optIn: false,
+  sub: "We use these to send your personalised report to you.",
+};
+
+/** The layout of the details page with this screen id: B's for 00011, today's otherwise. */
+export function detailsLayout(qId: string): DetailsLayout {
+  return qId === SURVEY_2_DETAILS_B_QID ? B_DETAILS : TODAY_DETAILS;
+}

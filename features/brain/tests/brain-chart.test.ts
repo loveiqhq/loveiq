@@ -347,6 +347,12 @@ describe("show_chart: what gets drawn", () => {
     expect(payload.headline).toBe("Over the 7 days: 400 on the 4 days with a record, 100 a day");
   });
 
+  it("says 0.4 a day for a slow count, not 0 (Jarvis read out '70, 0 a day' on 22 Dec)", async () => {
+    dayOf = (day) => ({ rollup: { unique_visitors: day >= "2026-09-23" ? 1 : 0 } });
+    const { payload } = await draw({ metrics: ["visitors"], days: 7 });
+    expect(payload.headline).toBe("Over the 7 days: 3, 0.4 a day");
+  });
+
   it("warns that today's numbers are partial when the chart runs to today", async () => {
     const { text } = await draw({ metrics: ["visitors"], until: "2026-09-26" });
     expect(text).toContain("Today is still going, so its numbers are partial.");

@@ -96,7 +96,7 @@ export const fields: FieldRegistry = {
       den: `Finished surveys from ${EMAIL_FROM}, the first whole day the survey asked`,
       mult: "× 100",
     },
-    caveat: `First asked at 23:14 Berlin on 21 May 2026, so it counts from 22 May 2026: earlier finished surveys are left out of the rate. Survey 2.0 asks it too, as a switch under the email. A yes given in the miss-out sheet counts. ${LEFT_OUT}`,
+    caveat: `First asked at 23:14 Berlin on 21 May 2026, so it counts from 22 May 2026: earlier finished surveys are left out of the rate. Survey 2.0 asks it too, as a switch under the email on its last page, and each version of the test of its last questions as a question of its own. A yes given in the miss-out sheet counts. ${LEFT_OUT}`,
     tables: [T_SUB],
     query: {
       lang: "SQL",

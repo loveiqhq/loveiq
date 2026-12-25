@@ -64,6 +64,10 @@ describe("credentialKind catches real secrets", () => {
     // scan that has to be loosened for a test fixture is worth less than the
     // fixture.
     ["pem private key", `${"-".repeat(5)}BEGIN RSA PRIVATE ${"KEY"}${"-".repeat(5)}\n${FILL}`],
+    [
+      "locked private key",
+      `${"-".repeat(5)}BEGIN ENCRYPTED PRIVATE ${"KEY"}${"-".repeat(5)}\n${FILL}`,
+    ],
     ["aws access key", "AKIA" + "IOSFODNN7EXAMPLE"],
     ["posthog personal", fake("phx_", 40)],
     ["posthog session", fake("phs_", 40)],
@@ -194,6 +198,15 @@ describe("a refused part leaves a marker, not a hole", () => {
     expect(n).toBe(0);
     expect(stored?.meta?.withheld).toBeTruthy();
     expect(JSON.stringify(stored)).not.toContain(secret);
+  });
+
+  it("judges a part without its zero bytes, because that is how it is stored", async () => {
+    // A UTF-16 file has one between every two letters: the key passed, and was stored whole.
+    supabaseFetch.mockClear();
+    const secret = fake("sk-ant-", 40);
+    const n = await upsertChunks([row("thread:wide", "Email: keys", [...secret].join("\0"))]);
+    expect(n).toBe(0);
+    expect(JSON.stringify(written())).not.toContain(secret);
   });
 
   it("does not count a marker as an indexed chunk", async () => {

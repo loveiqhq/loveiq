@@ -151,3 +151,58 @@ describe("a relabelled option on screen", () => {
     expect(onChange).toHaveBeenCalledWith(["Slow, intentional, almost ritual-like"]);
   });
 });
+
+/**
+ * The last questions of the A/B test, in the words of Mark's boards (17 Dec 2026): version A asks
+ * the email ("New details · 1 · Email · helper option 2") and the name ("Q1 · 00001") on screens
+ * of their own, A and B the newsletter ("New details 2 Opt-in"); B's page says what the details
+ * are for in one line ("One page F1").
+ */
+describe("the last questions' words in the A/B test", () => {
+  const a = () => orderAskedQuestions(surveyQuestions, "survey2", "a");
+  const b = () => orderAskedQuestions(surveyQuestions, "survey2", "b");
+  const HELPER =
+    "We send your report link here, so pick an inbox you check. For more privacy, choose an anonymous, private address that isn't a work or shared inbox.";
+
+  it("asks A's email on two lines, with the board's helper, hint and example", () => {
+    expect(on(a(), "00000")).toMatchObject({
+      question: "What’s your email?\nFeel free to use an anonymous one.",
+      guide: HELPER,
+      supportAndGuidance: HELPER,
+      formatGuidance: "Enter a valid email address.",
+      placeholder: "e.g. nickname@example.com",
+      inputType: "email",
+    });
+  });
+
+  it("asks the newsletter question in both, without the line on opens and clicks", () => {
+    for (const list of [a(), b()]) {
+      const q = on(list, "16015");
+      expect(q.question).toBe("Would you like to receive free LoveIQ hints and insights?");
+      expect(q.guide).toBe(
+        "This includes insights on sexuality, intimacy, research papers, news and future advanced tests."
+      );
+      expect(q.supportAndGuidance).toBe(q.guide);
+      expect(q.formatGuidance).toBe("Select one option.");
+      expect(q.options).toEqual(base("16015").options);
+    }
+  });
+
+  it("asks A's name in the classic question's words, with Mark's example name", () => {
+    expect(on(a(), "00001")).toMatchObject({
+      question: base("00001").question,
+      guide: base("00001").guide,
+      formatGuidance: base("00001").formatGuidance,
+      placeholder: "e.g. Banana Bandit",
+    });
+  });
+
+  it("gives B's page its own line under the title", () => {
+    expect(on(b(), "00011").guide).toBe("We use these to send your personalised report to you.");
+  });
+
+  it("leaves the classic newsletter question's line on opens and clicks", () => {
+    expect(on(classic(), "16015").guide).toContain("We see whether our emails are opened");
+    expect(on(classic(), "00000").placeholder).toBe(base("00000").placeholder);
+  });
+});

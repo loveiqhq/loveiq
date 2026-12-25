@@ -215,3 +215,5 @@ pretrained
 qwen
 fsmonitor
 nosystem
+visi
+joshkim

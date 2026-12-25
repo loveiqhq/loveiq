@@ -21,6 +21,10 @@ import { scheduleAfterResponse } from "@shared/http/after-response";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { mergeTrackerArm, stampLandingArm } from "@shared/experiments/stampArm";
+import {
+  detailsQuestionsArmOfSubmission,
+  type DetailsQuestionsArm,
+} from "@shared/experiments/detailsQuestionsArm";
 import { redactReportToken } from "@shared/format/redact-report-token";
 import { EMAIL_LINKS, tagEmailLink } from "@shared/emails/email-link";
 import { isProbeRequest } from "@shared/http/probe-cookie";
@@ -396,6 +400,12 @@ const surveySchema = z.object({
    * never refused.
    */
   stateOfDesireTicked: z.literal(true).optional().nullable().catch(null),
+  /**
+   * The run's version of the test of Survey 2.0's last questions, as its draft recorded it
+   * (resolveDetailsQuestionsArm). Kept for a Survey 2.0 run only (detailsQuestionsArmOfSubmission);
+   * anything but a or b is dropped, never refused.
+   */
+  detailsArm: z.enum(["a", "b"]).optional().nullable().catch(null),
   website: z.string().max(0).optional().nullable(),
 });
 
@@ -414,6 +424,7 @@ const notifySlackSurvey = async ({
   firstName,
   questionCount,
   survey2,
+  details,
   durationMs,
   stateOfDesireTicked = false,
 }: {
@@ -423,6 +434,8 @@ const notifySlackSurvey = async ({
   firstName: string;
   questionCount: number;
   survey2: boolean;
+  /** The run's version of the test of Survey 2.0's last questions: its screens are its count's. */
+  details: DetailsQuestionsArm | null;
   durationMs: number;
   stateOfDesireTicked?: boolean;
 }) => {
@@ -437,7 +450,7 @@ const notifySlackSurvey = async ({
     await notifySlack({
       channel: "survey",
       kind: "survey_completed",
-      text: `:memo: Survey completed #${submissionId} — ${escapeSlack(firstName)} (${codeSpan(maskEmail(email))}) — ${describeQuestionCount(questionCount, survey2)} in ~${Math.round(durationMs / 60_000)} min${stateOfDesireTicked ? " — State of Desire: *ticked* (send the study)" : ""}`,
+      text: `:memo: Survey completed #${submissionId} — ${escapeSlack(firstName)} (${codeSpan(maskEmail(email))}) — ${describeQuestionCount(questionCount, survey2, details)} in ~${Math.round(durationMs / 60_000)} min${stateOfDesireTicked ? " — State of Desire: *ticked* (send the study)" : ""}`,
       username: "survey_response",
       context: { submissionId, sessionId },
     });
@@ -583,6 +596,7 @@ export async function POST(request: Request) {
     timeZone,
     marketingOptInVia,
     stateOfDesireTicked,
+    detailsArm: claimedDetailsArm,
     website,
   } = parsed.data;
   // A blank optional answer (16019, 16020 typed into and cleared) is no answer. Dropped
@@ -647,6 +661,11 @@ export async function POST(request: Request) {
   const questionOrderArm = sessionId
     ? questionOrderArmOfSubmission(sessionId, Date.parse(startedAt), Object.keys(answers))
     : null;
+  /**
+   * The test of Survey 2.0's last questions: the version the run's draft recorded, for a Survey 2.0
+   * run (detailsQuestionsArmOfSubmission). Its answers can't say: today's page writes the same ids.
+   */
+  const detailsArm = detailsQuestionsArmOfSubmission(Object.keys(answers), claimedDetailsArm);
   /**
    * Mark's 50/50 of his new EUR 1.99 page (gateRevealArm.ts), while its switch is on: from the
    * same session id, so it is the half the browser's sheets followed and the report's gate will
@@ -772,10 +791,10 @@ export async function POST(request: Request) {
   const tGate = performance.now();
 
   // A Survey 2.0 run, known by its own questions: its consent and its count are its own (its
-  // screens, out of its 61).
+  // screens, out of its 61, or its version's of the A/B test: 63 in A, 62 in B).
   const survey2 = isSurvey2Run(Object.keys(answers));
   const questionCount = survey2
-    ? countAnsweredQuestions(answers)
+    ? countAnsweredQuestions(answers, detailsArm)
     : Object.keys(answers).filter((key) => !key.endsWith("_other")).length;
   const scoringResult = computeSurveyScoring(answers as SurveyAnswers);
 
@@ -803,6 +822,7 @@ export async function POST(request: Request) {
       marketingOptInVia,
       survey2,
       stateOfDesireTicked: stateOfDesireTicked === true,
+      ...(detailsArm ? { detailsArm } : {}),
     });
     const tSubmit = performance.now();
 
@@ -903,6 +923,7 @@ export async function POST(request: Request) {
         firstName: normalizedFirstName,
         questionCount,
         survey2,
+        details: detailsArm,
         durationMs,
         stateOfDesireTicked: stateOfDesireTicked === true,
       });

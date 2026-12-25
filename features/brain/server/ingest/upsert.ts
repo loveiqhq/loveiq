@@ -66,7 +66,8 @@ export function dayOfMoment(at: string | undefined): string | null {
 
 const BATCH = 200;
 
-/** Postgres text columns reject NUL bytes outright (SQLSTATE 22021). */
+/** Postgres text columns reject NUL bytes outright (SQLSTATE 22021). They go before a text is
+ *  judged: a UTF-16 file has one between every two letters, and a key passed every check so. */
 const NUL_BYTE = String.fromCharCode(0);
 
 /** Matches the ceiling the repo ingester enforces, so every source is chunked
@@ -98,7 +99,7 @@ const CREDENTIAL_PATTERNS: Array<[string, RegExp]> = [
   ["stripe-webhook", /whsec_[A-Za-z0-9]{24,}/],
   ["openai-anthropic", /\bsk-(?:ant-)?[A-Za-z0-9_-]{24,}/],
   ["jwt", /\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\./],
-  ["private-key", /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY/],
+  ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY/],
   ["aws", /\bAKIA[0-9A-Z]{16}\b/],
   // PostHog: phx_ is a Personal API Key (read/write on the account), phs_ a
   // session key. phc_ is the PUBLIC project token that ships in client-side
@@ -239,13 +240,29 @@ const BARE_SECRET_RE = new RegExp(
 );
 
 /**
+ * A payment card number with its security code nearby, in either order. The code's label is what
+ * tells a card from a bank account, an id or a row of years, so a number alone stays. Only the
+ * number is masked: without it the code opens nothing.
+ */
+const CARD_CODE =
+  "\\b(?:cv[vc]2?|csc|security code|card code|prüf(?:nummer|ziffer))\\b[^\\d.]{0,40}\\d{3,4}\\b";
+const CARD_RE = new RegExp(
+  `\\b(?!(?:19|20)\\d\\d\\b)\\d(?:[\\s-]?\\d){12,18}\\b(?:(?=[\\s\\S]{0,120}${CARD_CODE})|(?<=${CARD_CODE}[\\s\\S]{0,150}))`,
+  "gi"
+);
+
+/**
  * Mask the value of any authentication parameter, keeping the surrounding text.
  *
  * The parameter NAME survives on purpose: a reader who needs to know an email
  * carried a magic link can still see that it did, and can go to the mailbox.
  */
 export function redactUrlSecrets(text: string): string {
-  return text.replace(SECRET_PARAM_RE, "$1[redacted]").replace(BARE_SECRET_RE, "[redacted]");
+  return text
+    .replaceAll(NUL_BYTE, "")
+    .replace(SECRET_PARAM_RE, "$1[redacted]")
+    .replace(BARE_SECRET_RE, "[redacted]")
+    .replace(CARD_RE, "[redacted]");
 }
 
 /**
@@ -369,13 +386,11 @@ function clean(row: BrainRow): BrainRow {
   return {
     ...row,
     // Titles are cut by their builders too (a research question at 300 characters).
-    title: redactUrlSecrets(row.title.split(NUL_BYTE).join("")).toWellFormed(),
+    title: redactUrlSecrets(row.title).toWellFormed(),
     // Redacted BEFORE the length cap, so a masked value cannot push real text out.
     // Well-formed after the cut: slicing can split a character stored as two halves (an
     // emoji, a math letter), and Postgres rejects the lone half, failing the whole batch.
-    body: redactUrlSecrets(row.body.split(NUL_BYTE).join(""))
-      .slice(0, MAX_BODY_CHARS)
-      .toWellFormed(),
+    body: redactUrlSecrets(row.body).slice(0, MAX_BODY_CHARS).toWellFormed(),
     // `url` too. It was the one field of the three left unguarded, and `renderSources`
     // prints it on every search line — 588 chunks carry a query string there. Nothing
     // leaked through it today; a field that is exempt by omission is how the next one does.

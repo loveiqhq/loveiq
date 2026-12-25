@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseCommitments, buildBrief } from "@features/meet/server/brief";
+import {
+  parseCommitments,
+  buildBrief,
+  ledgerFromFollowUps,
+  openFromLedger,
+} from "@features/meet/server/brief";
 
 describe("meet brief: what Claude reads before the call", () => {
   it("brings the monthly numbers, the open next steps and the records on the topic", async () => {
@@ -86,6 +91,39 @@ describe("meet brief: open promises from the meeting notes", () => {
     ).toEqual([]);
     expect(parseCommitments(text).map((c) => c.status)).toEqual([
       'board: "Landing Page 3.0" (Hana-WIP) https://app.notion.com/p/abc',
+    ]);
+  });
+});
+
+describe("Jarvis's own ledger of team-call to-dos (20 Dec)", () => {
+  const FOLLOW =
+    "## Mark\n- Send the price email by Friday\nDraft: Hi Mark, …\n\n## Fatih\n- Finish the banner\nDraft: …";
+
+  it("reads the to-dos out of the follow-up drafts", () => {
+    expect(ledgerFromFollowUps(FOLLOW, "2026-12-18", "LoveIQ Sync")).toEqual([
+      {
+        day: "2026-12-18",
+        meeting: "LoveIQ Sync",
+        owner: "Mark",
+        task: "Send the price email by Friday",
+      },
+      { day: "2026-12-18", meeting: "LoveIQ Sync", owner: "Fatih", task: "Finish the banner" },
+    ]);
+  });
+
+  it("gives the last two weeks back as open promises", () => {
+    const lines = [
+      JSON.stringify({
+        day: "2026-12-18",
+        meeting: "LoveIQ Sync",
+        owner: "Mark",
+        task: "Send the price email",
+      }),
+      JSON.stringify({ day: "2026-11-30", meeting: "Old call", owner: "Mark", task: "Too old" }),
+      "not json",
+    ];
+    expect(openFromLedger(lines, "2026-12-20").map((c) => c.text)).toEqual([
+      "Send the price email",
     ]);
   });
 });

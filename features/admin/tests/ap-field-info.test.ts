@@ -88,6 +88,7 @@ describe("the field info cards", () => {
         .map((t) => `${k}: ${t.table}`)
     );
     expect(unlisted).toEqual([]);
+    // The switches are the one table the team's copy leaves out: a card may say only it isn't there.
     const said = Object.values(FIELDS).flatMap((d) => d.tables.filter((t) => t.unlisted));
     // The switches, and the Libido Blueprint's private tables (LIBIDO_PRIVATE_TABLES).
     expect([...new Set(said.map((t) => t.table))].sort()).toEqual([

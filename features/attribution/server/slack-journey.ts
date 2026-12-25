@@ -26,7 +26,11 @@ import {
   DEFAULT_REPORT_PURCHASE_PLAN_ID,
   isReportPurchasePlanId,
 } from "@features/checkout/server/reportPurchase";
-import type { FreeUnlock, SubmissionJourney } from "@features/attribution/server/journey";
+import {
+  countryLabel,
+  type FreeUnlock,
+  type SubmissionJourney,
+} from "@features/attribution/server/journey";
 import { getPayToStartOffer } from "@features/pay-to-start/server/offer";
 import { isGatePickerArm } from "@shared/experiments/gatePriceArm";
 import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlockGate";
@@ -732,7 +736,7 @@ function compactSurveyLines(journey: SubmissionJourney, reachedFloor?: JourneySt
   // Omitted when unknown rather than falling back to the pricing band — a band
   // is not an answer to "where are they from".
   if (journey.country) {
-    lines.push(`Country (self-reported): ${bold(escapeSlack(journey.country))}`);
+    lines.push(`${countryLabel(journey)}: ${bold(escapeSlack(journey.country))}`);
   }
 
   const returned = emailReturnsLine(journey);
@@ -873,7 +877,7 @@ export function buildJourneyMessage(
     // back to the band, because a band is not an answer to "where are they from".
     if (journey.country) {
       whereRows.push({
-        label: "Country (self-reported)",
+        label: countryLabel(journey),
         value: escapeSlack(journey.country),
       });
     }
@@ -910,7 +914,7 @@ export function buildJourneyMessage(
      * it is genuinely useful (57 vs 58 after the survey work order) and costs
      * nothing in a line nobody reads in-channel.
      */
-    text = `:memo: Survey submission #${journey.submissionId} — ${describeQuestionCount(options.questionCount, journey.survey2)}${surveyTime ? ` in ${surveyTime}` : ""}`;
+    text = `:memo: Survey submission #${journey.submissionId} — ${describeQuestionCount(options.questionCount, journey.survey2, journey.details)}${surveyTime ? ` in ${surveyTime}` : ""}`;
     const lines = compactSurveyLines(journey, options.reachedFloor);
     // Mark, 13 Nov: "just record the tick for now"; he sends the study by hand, so the
     // message that announces the submission says who asked for it. Off the row's consent

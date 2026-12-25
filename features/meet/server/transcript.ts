@@ -53,7 +53,8 @@ export function newWords(emitted: string, text: string): string {
   const said = wordsOf(emitted).map(norm).filter(Boolean);
   const raw = wordsOf(text);
   const now = raw.map(norm);
-  if (said.length === 0) return raw.join(" ");
+  // nothing said yet, or all of it still stands at the start: the rest is new, a word said again too
+  if (said.every((w, i) => now[i] === w)) return raw.slice(said.length).join(" ");
   for (let n = Math.min(4, said.length); n >= 1; n--) {
     const tail = said.slice(said.length - n);
     if (n === 1 && tail[0]!.length < 4) continue;
@@ -110,8 +111,8 @@ function lateEnd(emitted: string, next: string, text: string): string {
 }
 
 /** A new block that opens with this many words its speaker said in the last three minutes holds
- *  old text: live speech reaches the captions a word or two at a time. */
-const HEARD_MIN_WORDS = 5;
+ *  old text: live speech opens with one or two words (346 of 362 blocks in 37 logged calls). */
+const HEARD_MIN_WORDS = 4;
 const RECENT_MS = 3 * 60_000;
 const tokens = (s: string) => wordsOf(s).filter((w) => norm(w));
 
@@ -133,18 +134,42 @@ const VOICE_QUIET_MS = 400;
 const NOISY_ROOM_MS = 2_500;
 /**
  * A turn that stops on a word nobody ends on ("How's", "the", "to", "Jarvis,"), or on a question mark
- * after "many" or "last" (Meet's guess while the sentence goes on), waits longer for the rest: Meet
- * showed "How's" and "how many?" for a second mid-sentence (19 Dec self-tests).
+ * after "many", "last" or an article (Meet's guess while the sentence goes on), waits longer for the
+ * rest: Meet showed "How's" and "how many?" for a second mid-sentence (19 Dec self-tests), "what's
+ * the?" before "weather in Sarajevo tomorrow?" (20 Dec), and "what was?" for five (23 Dec).
  */
 const OPEN_END =
-  /(?:,|\b(?:the|a|an|to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if|every|each)|\w['’](?:s|re|ve|ll|d|m))\s*$|\b(?:my|your|our|their|many|last)\W*\s*$/i;
+  /(?:,|\b(?:to|of|for|with|from|in|on|at|by|about|into|than|and|or|but|because|if)|\w['’](?:s|re|ve|ll|d|m))\s*$|\b(?:the|a|an|every|each|my|your|our|their|many|last|(?:what|how|who|where|when|why|which)\W+(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have))\W*\s*$/i;
+/** The same in German and Bosnian: an article, a joining word or a preposition left at the end (20 Dec). */
+const OPEN_END_DE_BS =
+  /(?:^|[\s,])(?:der|die|das|den|dem|des|ein|eine|einen|einem|einer|und|oder|aber|weil|dass|wenn|ob|zu|von|mit|für|auf|bei|über|nach|vom|zum|zur|unser|unsere|i|ili|ali|jer|da|u|na|za|sa|od|o|po|kod|prema|koji|koja|koje|kao|što|šta|naš|naša)\s*$/iu;
 const OPEN_SETTLE_MS = 1_600;
+/** A voice that ran on this long past such a word: Meet is behind with the rest, which gets longer. */
+const RAN_ON_MS = 600;
+const RAN_ON_SETTLE_MS = 6_000;
 const ENDS_SENTENCE = /[.?!…]["')\]]*\s*$/;
 
 /**
  * @param settleMs how long a statement's text must be still before it counts as finished
  * @param questionSettleMs a shorter wait for text ending in "?" (Meet adds it to questions), so an answer can start sooner */
-export function createTranscript(opts: { settleMs: number; questionSettleMs?: number }) {
+/**
+ * The end-of-turn model's say (eot.ts), when it has scored a turn's words: sure it is finished, the
+ * turn ends after a short moment; sure it is not, it waits as for a dangling word (20 Dec). A word
+ * nobody ends on still wins: the model scored Meet's mid-sentence "how many?" 0.99.
+ */
+const EOT_DONE = 0.9;
+const EOT_OPEN = 0.15;
+const EOT_FAST_MS = 200;
+
+export function createTranscript(opts: {
+  settleMs: number;
+  questionSettleMs?: number;
+  /** The end-of-turn model's score for exactly these words, once it has one. */
+  endOfTurn?: (text: string) => number | undefined;
+  /** Words that only open a turn, however finished they look (the bot's name alone, "Jar."): they
+   *  wait as a dangling word does, for the question after them (20 Dec full suite). */
+  opensTurn?: (words: string) => boolean;
+}) {
   const blocks = new Map<string, Block>();
   const done: Utterance[] = [];
   /** `next` carries on the sentence `first` left unfinished. */
@@ -234,11 +259,22 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
           if (now - b.changedAt > FORGET_AFTER_MS) blocks.delete(id);
           continue;
         }
-        const settle = OPEN_END.test(b.text)
-          ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
-          : opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
-            ? opts.questionSettleMs
-            : opts.settleMs;
+        const words = newWords(b.emitted, b.text);
+        const openEnd =
+          OPEN_END.test(b.text) || OPEN_END_DE_BS.test(b.text) || !!opts.opensTurn?.(words);
+        const eot = openEnd ? undefined : opts.endOfTurn?.(words);
+        const ranOn = othersQuietMs != null && now - othersQuietMs - b.changedAt > RAN_ON_MS;
+        const settle = openEnd
+          ? ranOn
+            ? RAN_ON_SETTLE_MS
+            : Math.max(OPEN_SETTLE_MS, opts.settleMs)
+          : eot !== undefined && eot >= EOT_DONE
+            ? EOT_FAST_MS
+            : eot !== undefined && eot <= EOT_OPEN
+              ? Math.max(OPEN_SETTLE_MS, opts.settleMs)
+              : opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
+                ? opts.questionSettleMs
+                : opts.settleMs;
         if (now - b.changedAt < settle) continue;
         // still making a sound: not finished, however still the words on screen (Meet's captions
         // stalled on "How many?" mid-question, 19 Dec self-test); in a noisy room, words that have
@@ -283,10 +319,11 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
     },
 
     /** Words being spoken right now that have not settled yet, for talk-over detection. */
-    live(): { speaker: string; text: string; changedAt: number }[] {
-      return [...blocks.values()]
-        .filter((b) => b.text !== b.emitted)
-        .map((b) => ({
+    live(): { id: string; speaker: string; text: string; changedAt: number }[] {
+      return [...blocks]
+        .filter(([, b]) => b.text !== b.emitted)
+        .map(([id, b]) => ({
+          id,
           speaker: b.speaker,
           text: newWords(b.emitted, b.text),
           changedAt: b.changedAt,

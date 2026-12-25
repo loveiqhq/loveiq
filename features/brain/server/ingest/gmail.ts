@@ -109,7 +109,9 @@ const MAX_TOLERATED_THREAD_FAILURES = 25;
 // characters, 36.5% of all Gmail text against ~15% for ordinary prose, so a chunk held
 // half its content and a search result spent its budget on blank space. A bump because
 // an unchanged thread is never re-read, so nothing already stored would be re-rendered.
-export const GMAIL_BUILDER_VERSION = 9;
+// v10: mail from a "newsletter" address counts as bulk (see `machineSent`). A bump for the same
+// reason: the flag is stored, and the newsletters already here would keep the wrong one.
+export const GMAIL_BUILDER_VERSION = 10;
 
 /**
  * Mailboxes to read. `me` is whoever the credential belongs to.
@@ -621,13 +623,18 @@ export function stripQuoted(text: string): string {
  * RFC 3834 is the standard the robots do follow: `Auto-Submitted` on anything a
  * program generated, with `no` reserved for mail a human actually sent. The older
  * `Precedence: bulk` is the pre-RFC spelling of the same claim and still common.
+ *
+ * Government newsletters send none of the three (measured 2026-12-24), but their ADDRESS says
+ * it: "newsletter" before or after the @. The address only, never the display name, which
+ * anyone can set.
  */
 const machineSent = (m: GmailMessage): boolean =>
   header(m, "List-Unsubscribe") !== "" ||
   // "no" means a person sent it, so anything else -- auto-generated,
   // auto-replied, auto-notified -- is the robot saying so itself.
   (header(m, "Auto-Submitted") !== "" && !/^no$/i.test(header(m, "Auto-Submitted").trim())) ||
-  /^(bulk|auto_reply|list|junk)$/i.test(header(m, "Precedence").trim());
+  /^(bulk|auto_reply|list|junk)$/i.test(header(m, "Precedence").trim()) ||
+  /newsletter[^\s<>"]*@|@[^\s<>"]*newsletter/i.test(header(m, "From"));
 
 export function isBulkMail(msgs: GmailMessage[]): boolean {
   return msgs.length > 0 && msgs.every(machineSent);

@@ -144,3 +144,88 @@ describe("renderFeedback", () => {
     expect(text).toContain("Notion's 'Feedback Sessions'");
   });
 });
+
+describe("why readers didn't unlock (20 Dec)", () => {
+  beforeEach(() => {
+    mockSupabaseFetch.mockReset();
+    clearTeamCache();
+  });
+  const unlockRow = (over: Record<string, unknown> = {}) => ({
+    reason: "too_expensive",
+    chips: ["About half the price"],
+    note: "Too pricey, mail me at x@y.com",
+    answered_at: "2026-12-03T10:00:00Z",
+    survey_submission: {
+      user_id: 1,
+      app_user: { email: "reader@example.com", processing_restricted_at: null },
+    },
+    ...over,
+  });
+
+  it("reads them without the team's, the restricted or the admin's test sends", async () => {
+    mockSupabaseFetch.mockImplementation(async (path: string) =>
+      path.startsWith("/rest/v1/unlock_feedback")
+        ? answer([
+            unlockRow(),
+            unlockRow({
+              reason: "low_value",
+              survey_submission: {
+                user_id: 2,
+                app_user: { email: "ec@loveiq.org", processing_restricted_at: null },
+              },
+            }),
+            unlockRow({
+              reason: "privacy",
+              survey_submission: {
+                user_id: 3,
+                app_user: {
+                  email: "q@example.com",
+                  processing_restricted_at: "2026-12-05T00:00:00Z",
+                },
+              },
+            }),
+          ])
+        : answer([])
+    );
+    const f = await loadFeedback();
+    const path = String(
+      mockSupabaseFetch.mock.calls.find(([p]) =>
+        String(p).startsWith("/rest/v1/unlock_feedback")
+      )![0]
+    );
+    expect(path).toContain("send_batch=neq.test");
+    expect(f!.unlock!.map((a) => a.reason)).toEqual(["too_expensive"]);
+    expect(JSON.stringify(f!.unlock)).not.toContain("reader@example.com");
+  });
+
+  it("gives the answers, the picks and their words, with an address scrubbed", () => {
+    const text = renderFeedback(
+      {
+        votes: [],
+        reviews: [],
+        unlock: [
+          {
+            reason: "too_expensive",
+            chips: ["About half the price"],
+            note: "Too pricey, mail me at x@y.com",
+            answered_at: "2026-12-03T10:00:00Z",
+          },
+        ],
+      },
+      "all time"
+    );
+    expect(text).toContain("WHY READERS DIDN'T UNLOCK, all time: 1 answer");
+    expect(text).toContain("Their answers: More than I wanted to pay 1.");
+    expect(text).toContain("What they picked next: About half the price 1.");
+    expect(text).toContain(
+      '- 2026-12-03, More than I wanted to pay: "Too pricey, mail me at [address]"'
+    );
+    expect(text).not.toContain("x@y.com");
+  });
+
+  it("says when they can't be read, never that there are none", () => {
+    expect(renderFeedback({ votes: [], reviews: [], unlock: null }, "all time")).toContain(
+      "WHY READERS DIDN'T UNLOCK: could not be read just now."
+    );
+  });
+});

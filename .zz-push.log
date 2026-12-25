@@ -1,0 +1,1554 @@
+
+> loveiq-web@0.1.0 lint
+> eslint .
+
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/admin/ap/landing/route.ts
+  76:76  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/consent/route.ts
+  58:27  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/conversion-digest/route.ts
+  394:21  warning  Generic Object Injection Sink  security/detect-object-injection
+  395:19  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/file-invoices/route.ts
+   416:21  warning  Generic Object Injection Sink                     security/detect-object-injection
+   434:15  warning  Variable Assigned to Object Injection Sink        security/detect-object-injection
+   575:5   warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+   579:5   warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+   582:30  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  1095:20  warning  Generic Object Injection Sink                     security/detect-object-injection
+  1125:51  warning  Generic Object Injection Sink                     security/detect-object-injection
+  1145:29  warning  Generic Object Injection Sink                     security/detect-object-injection
+  1171:44  warning  Function Call Object Injection Sink               security/detect-object-injection
+  1172:18  warning  Function Call Object Injection Sink               security/detect-object-injection
+  1194:53  warning  Generic Object Injection Sink                     security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/funnel-digest/route.ts
+  176:19  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  261:52  warning  Function Call Object Injection Sink         security/detect-object-injection
+  264:30  warning  Function Call Object Injection Sink         security/detect-object-injection
+  265:30  warning  Function Call Object Injection Sink         security/detect-object-injection
+  377:23  warning  Generic Object Injection Sink               security/detect-object-injection
+  380:23  warning  Generic Object Injection Sink               security/detect-object-injection
+  463:12  warning  Generic Object Injection Sink               security/detect-object-injection
+  464:12  warning  Generic Object Injection Sink               security/detect-object-injection
+  529:21  warning  Generic Object Injection Sink               security/detect-object-injection
+  534:18  warning  Generic Object Injection Sink               security/detect-object-injection
+  626:40  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/journey-backfill/route.ts
+  90:10  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/nurture-sequence/route.ts
+  304:35  warning  Generic Object Injection Sink  security/detect-object-injection
+  459:5   warning  Generic Object Injection Sink  security/detect-object-injection
+  826:28  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/security-storm-detector/route.ts
+  58:21  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  61:29  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/health/route.ts
+  105:61  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/mcp/route.ts
+   351:16  warning  Variable Assigned to Object Injection Sink        security/detect-object-injection
+  3316:24  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  3580:17  warning  Generic Object Injection Sink                     security/detect-object-injection
+  3621:27  warning  Function Call Object Injection Sink               security/detect-object-injection
+  3840:25  warning  Generic Object Injection Sink                     security/detect-object-injection
+  3950:11  warning  Generic Object Injection Sink                     security/detect-object-injection
+  3950:33  warning  Generic Object Injection Sink                     security/detect-object-injection
+  3957:9   warning  Generic Object Injection Sink                     security/detect-object-injection
+  3957:32  warning  Function Call Object Injection Sink               security/detect-object-injection
+  3971:18  warning  Generic Object Injection Sink                     security/detect-object-injection
+  3973:9   warning  Generic Object Injection Sink                     security/detect-object-injection
+  3973:30  warning  Generic Object Injection Sink                     security/detect-object-injection
+  3976:7   warning  Generic Object Injection Sink                     security/detect-object-injection
+  3977:9   warning  Function Call Object Injection Sink               security/detect-object-injection
+  4013:54  warning  Generic Object Injection Sink                     security/detect-object-injection
+  4071:22  warning  Generic Object Injection Sink                     security/detect-object-injection
+  4072:11  warning  Generic Object Injection Sink                     security/detect-object-injection
+  4157:5   warning  Unsafe Regular Expression                         security/detect-unsafe-regex
+  4197:9   warning  Generic Object Injection Sink                     security/detect-object-injection
+  4197:46  warning  Function Call Object Injection Sink               security/detect-object-injection
+  4249:7   warning  Generic Object Injection Sink                     security/detect-object-injection
+  4251:7   warning  Generic Object Injection Sink                     security/detect-object-injection
+  4325:46  warning  Generic Object Injection Sink                     security/detect-object-injection
+  4329:25  warning  Generic Object Injection Sink                     security/detect-object-injection
+  4329:40  warning  Generic Object Injection Sink                     security/detect-object-injection
+  4330:5   warning  Generic Object Injection Sink                     security/detect-object-injection
+  4330:18  warning  Generic Object Injection Sink                     security/detect-object-injection
+  4331:12  warning  Generic Object Injection Sink                     security/detect-object-injection
+  4377:16  warning  Generic Object Injection Sink                     security/detect-object-injection
+  4377:42  warning  Generic Object Injection Sink                     security/detect-object-injection
+  6515:41  warning  Generic Object Injection Sink                     security/detect-object-injection
+  6597:34  warning  Generic Object Injection Sink                     security/detect-object-injection
+  6597:50  warning  Generic Object Injection Sink                     security/detect-object-injection
+  6597:68  warning  Generic Object Injection Sink                     security/detect-object-injection
+  6633:17  warning  Variable Assigned to Object Injection Sink        security/detect-object-injection
+  6641:42  warning  Generic Object Injection Sink                     security/detect-object-injection
+  6674:26  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  7341:11  warning  Generic Object Injection Sink                     security/detect-object-injection
+  7341:39  warning  Generic Object Injection Sink                     security/detect-object-injection
+  7424:11  warning  Generic Object Injection Sink                     security/detect-object-injection
+  7424:46  warning  Generic Object Injection Sink                     security/detect-object-injection
+  7424:84  warning  Function Call Object Injection Sink               security/detect-object-injection
+  7842:20  warning  Variable Assigned to Object Injection Sink        security/detect-object-injection
+  7961:43  warning  Generic Object Injection Sink                     security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/mira/voice/speak/route.ts
+  55:14  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/novutalent/brief/route.ts
+  81:57  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/novutalent/jd/route.ts
+  69:30  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/api/stripe/checkout-session/route.ts
+  225:33  warning  Generic Object Injection Sink  security/detect-object-injection
+  226:15  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/app/terms-of-use/page.tsx
+  270:17  warning  Do not use an `<a>` element to navigate to `/mira/privacy/`. Use `<Link />` from `next/link` instead. See: https://nextjs.org/docs/messages/no-html-link-for-pages  @next/next/no-html-link-for-pages
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/about/ui/ContactSection.tsx
+  164:9  warning  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/about/ui/ContactSection.tsx:164:9
+  162 |     if (!scriptLoaded) return;
+  163 |
+> 164 |     if (tryRenderCaptcha()) return;
+      |         ^^^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect
+  165 |
+  166 |     const interval = setInterval(() => {
+  167 |       if (tryRenderCaptcha()) {  react-hooks/set-state-in-effect
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/assessment.ts
+  273:76  warning  Generic Object Injection Sink  security/detect-object-injection
+  786:20  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/catalog.ts
+  130:14  warning  Unsafe Regular Expression      security/detect-unsafe-regex
+  155:17  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/email-registry.ts
+  579:67  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/emails.ts
+   120:22  warning  Function Call Object Injection Sink  security/detect-object-injection
+   121:10  warning  Generic Object Injection Sink        security/detect-object-injection
+   739:26  warning  Generic Object Injection Sink        security/detect-object-injection
+   862:52  warning  Function Call Object Injection Sink  security/detect-object-injection
+   864:33  warning  Function Call Object Injection Sink  security/detect-object-injection
+   868:17  warning  Function Call Object Injection Sink  security/detect-object-injection
+   870:46  warning  Generic Object Injection Sink        security/detect-object-injection
+   874:9   warning  Generic Object Injection Sink        security/detect-object-injection
+   887:54  warning  Function Call Object Injection Sink  security/detect-object-injection
+   890:47  warning  Function Call Object Injection Sink  security/detect-object-injection
+   891:41  warning  Function Call Object Injection Sink  security/detect-object-injection
+   892:34  warning  Function Call Object Injection Sink  security/detect-object-injection
+   892:59  warning  Generic Object Injection Sink        security/detect-object-injection
+  1088:53  warning  Generic Object Injection Sink        security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/explorer.ts
+  118:8   warning  Unsafe Regular Expression                   security/detect-unsafe-regex
+  410:34  warning  Generic Object Injection Sink               security/detect-object-injection
+  514:37  warning  Generic Object Injection Sink               security/detect-object-injection
+  514:56  warning  Generic Object Injection Sink               security/detect-object-injection
+  514:78  warning  Generic Object Injection Sink               security/detect-object-injection
+  518:70  warning  Generic Object Injection Sink               security/detect-object-injection
+  595:62  warning  Generic Object Injection Sink               security/detect-object-injection
+  613:80  warning  Generic Object Injection Sink               security/detect-object-injection
+  618:19  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  683:16  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  745:6   warning  Generic Object Injection Sink               security/detect-object-injection
+  745:34  warning  Generic Object Injection Sink               security/detect-object-injection
+  747:10  warning  Generic Object Injection Sink               security/detect-object-injection
+  747:38  warning  Generic Object Injection Sink               security/detect-object-injection
+  758:63  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/facts.ts
+  598:19  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  599:15  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  600:18  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  601:19  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/filters.ts
+  189:70  warning  Generic Object Injection Sink               security/detect-object-injection
+  315:75  warning  Generic Object Injection Sink               security/detect-object-injection
+  434:16  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/focus.ts
+  434:15  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  575:27  warning  Generic Object Injection Sink               security/detect-object-injection
+  587:39  warning  Generic Object Injection Sink               security/detect-object-injection
+  616:50  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/google-live.ts
+  131:37  warning  Generic Object Injection Sink               security/detect-object-injection
+  137:26  warning  Generic Object Injection Sink               security/detect-object-injection
+  137:54  warning  Function Call Object Injection Sink         security/detect-object-injection
+  137:71  warning  Function Call Object Injection Sink         security/detect-object-injection
+  956:16  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/guide-sales.ts
+  57:15  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/landing.ts
+  474:67  warning  Generic Object Injection Sink  security/detect-object-injection
+  490:20  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/metrics.ts
+  251:25  warning  Generic Object Injection Sink  security/detect-object-injection
+  251:50  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/pay-to-start.ts
+   469:36  warning  Generic Object Injection Sink               security/detect-object-injection
+   469:57  warning  Generic Object Injection Sink               security/detect-object-injection
+   469:72  warning  Generic Object Injection Sink               security/detect-object-injection
+   550:12  warning  Generic Object Injection Sink               security/detect-object-injection
+   652:75  warning  Generic Object Injection Sink               security/detect-object-injection
+   659:65  warning  Generic Object Injection Sink               security/detect-object-injection
+   746:18  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+   876:25  warning  Function Call Object Injection Sink         security/detect-object-injection
+   959:20  warning  Generic Object Injection Sink               security/detect-object-injection
+  1020:35  warning  Function Call Object Injection Sink         security/detect-object-injection
+  1259:5   warning  Generic Object Injection Sink               security/detect-object-injection
+  1259:31  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/posthog.ts
+   328:16  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  1108:16  warning  Generic Object Injection Sink                     security/detect-object-injection
+  1204:14  warning  Generic Object Injection Sink                     security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/report-page.ts
+   592:48  warning  Generic Object Injection Sink  security/detect-object-injection
+  1418:21  warning  Generic Object Injection Sink  security/detect-object-injection
+  1671:17  warning  Generic Object Injection Sink  security/detect-object-injection
+  1672:20  warning  Generic Object Injection Sink  security/detect-object-injection
+  1673:19  warning  Generic Object Injection Sink  security/detect-object-injection
+  1846:5   warning  Generic Object Injection Sink  security/detect-object-injection
+  1846:5   warning  Generic Object Injection Sink  security/detect-object-injection
+  2021:20  warning  Generic Object Injection Sink  security/detect-object-injection
+  2022:20  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/survey-page.ts
+  193:10  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/survey.ts
+  706:66  warning  Generic Object Injection Sink  security/detect-object-injection
+  723:21  warning  Generic Object Injection Sink  security/detect-object-injection
+  760:75  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/traffic.ts
+   880:29  warning  Generic Object Injection Sink  security/detect-object-injection
+   880:29  warning  Generic Object Injection Sink  security/detect-object-injection
+   896:63  warning  Generic Object Injection Sink  security/detect-object-injection
+   896:81  warning  Generic Object Injection Sink  security/detect-object-injection
+   898:9   warning  Generic Object Injection Sink  security/detect-object-injection
+   902:69  warning  Generic Object Injection Sink  security/detect-object-injection
+  1039:37  warning  Generic Object Injection Sink  security/detect-object-injection
+  1684:22  warning  Generic Object Injection Sink  security/detect-object-injection
+  1684:39  warning  Generic Object Injection Sink  security/detect-object-injection
+  2373:9   warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/unlock-feedback.ts
+  118:83  warning  Generic Object Injection Sink               security/detect-object-injection
+  262:3   warning  Unsafe Regular Expression                   security/detect-unsafe-regex
+  528:11  warning  Generic Object Injection Sink               security/detect-object-injection
+  774:18  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  787:17  warning  Generic Object Injection Sink               security/detect-object-injection
+  818:83  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/digest-leak-scoring.ts
+  92:15  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/digest-metrics.ts
+   551:15  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+   750:5   warning  Generic Object Injection Sink               security/detect-object-injection
+   750:29  warning  Generic Object Injection Sink               security/detect-object-injection
+   766:7   warning  Generic Object Injection Sink               security/detect-object-injection
+  1263:7   warning  Generic Object Injection Sink               security/detect-object-injection
+  1404:35  warning  Generic Object Injection Sink               security/detect-object-injection
+  1483:35  warning  Generic Object Injection Sink               security/detect-object-injection
+  1558:7   warning  Generic Object Injection Sink               security/detect-object-injection
+  1589:7   warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/digest-recommendation-compare.ts
+  134:15  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  186:23  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/digest-recommendation-history.ts
+  123:63  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/team-export.ts
+   290:6   warning  Generic Object Injection Sink        security/detect-object-injection
+   403:17  warning  Generic Object Injection Sink        security/detect-object-injection
+   409:7   warning  Generic Object Injection Sink        security/detect-object-injection
+   415:7   warning  Generic Object Injection Sink        security/detect-object-injection
+   418:7   warning  Generic Object Injection Sink        security/detect-object-injection
+   432:65  warning  Generic Object Injection Sink        security/detect-object-injection
+   436:7   warning  Generic Object Injection Sink        security/detect-object-injection
+   438:7   warning  Generic Object Injection Sink        security/detect-object-injection
+   468:37  warning  Unsafe Regular Expression            security/detect-unsafe-regex
+   476:61  warning  Function Call Object Injection Sink  security/detect-object-injection
+   606:25  warning  Generic Object Injection Sink        security/detect-object-injection
+   615:51  warning  Generic Object Injection Sink        security/detect-object-injection
+   674:7   warning  Generic Object Injection Sink        security/detect-object-injection
+   676:33  warning  Generic Object Injection Sink        security/detect-object-injection
+  1049:43  warning  Generic Object Injection Sink        security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/ui/ap/ApExplorer.tsx
+  485:5   warning  Compilation Skipped: Existing memoization could not be preserved
+
+React Compiler has skipped optimizing this component because the existing manual memoization could not be preserved. This dependency may be mutated later, which could cause the value to change unexpectedly.
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/ui/ap/ApExplorer.tsx:485:5
+  483 |   }, [
+  484 |     table,
+> 485 |     from,
+      |     ^^^^ This dependency may be modified later
+  486 |     to,
+  487 |     columns,
+  488 |     dir,                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            react-hooks/preserve-manual-memoization
+  601:36  warning  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/ui/ap/ApExplorer.tsx:601:36
+  599 |     router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  600 |     if (!result.data) return;
+> 601 |     if (adminDenied === null) void exportCsv();
+      |                                    ^^^^^^^^^ Avoid calling setState() directly within an effect
+  602 |     else setNotice(`Export CSV: ${adminDenied.toLowerCase()}.`);
+  603 |   }, [
+  604 |     exportOnOpen,  react-hooks/set-state-in-effect
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/ui/ap/ApSidebar.tsx
+  25:3  warning  Do not use `window.location.href` to navigate to internal Next.js pages. Use `redirect()` in the render phase, or `useRouter().push()` in Client Components' event handlers instead. See: https://nextjs.org/docs/messages/no-location-assign-relative-destination  @next/next/no-location-assign-relative-destination
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/assessments/logic/check.ts
+  32:3  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+  33:3  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+  34:3  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/assessments/logic/score.ts
+  117:39  warning  Function Call Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/slack-journey.ts
+  313:26  warning  Generic Object Injection Sink  security/detect-object-injection
+  314:5   warning  Generic Object Injection Sink  security/detect-object-injection
+  318:29  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/traffic.ts
+  97:19  warning  Generic Object Injection Sink  security/detect-object-injection
+  97:46  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/act/notion.ts
+  141:21  warning  Generic Object Injection Sink  security/detect-object-injection
+  294:9   warning  Generic Object Injection Sink  security/detect-object-injection
+  306:9   warning  Generic Object Injection Sink  security/detect-object-injection
+  313:9   warning  Generic Object Injection Sink  security/detect-object-injection
+  317:9   warning  Generic Object Injection Sink  security/detect-object-injection
+  324:9   warning  Generic Object Injection Sink  security/detect-object-injection
+  330:9   warning  Generic Object Injection Sink  security/detect-object-injection
+  333:9   warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ap-numbers.ts
+  294:84  warning  Generic Object Injection Sink        security/detect-object-injection
+  343:81  warning  Generic Object Injection Sink        security/detect-object-injection
+  526:31  warning  Function Call Object Injection Sink  security/detect-object-injection
+  527:33  warning  Function Call Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/check-answer.ts
+   69:12  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+   78:16  warning  Unsafe Regular Expression                         security/detect-unsafe-regex
+  134:3   warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/compare.ts
+  105:42  warning  Generic Object Injection Sink  security/detect-object-injection
+  107:11  warning  Generic Object Injection Sink  security/detect-object-injection
+  111:37  warning  Generic Object Injection Sink  security/detect-object-injection
+  111:58  warning  Generic Object Injection Sink  security/detect-object-injection
+  114:37  warning  Generic Object Injection Sink  security/detect-object-injection
+  114:57  warning  Generic Object Injection Sink  security/detect-object-injection
+  212:38  warning  Generic Object Injection Sink  security/detect-object-injection
+  214:7   warning  Generic Object Injection Sink  security/detect-object-injection
+  217:33  warning  Generic Object Injection Sink  security/detect-object-injection
+  218:7   warning  Generic Object Injection Sink  security/detect-object-injection
+  220:45  warning  Generic Object Injection Sink  security/detect-object-injection
+  220:66  warning  Generic Object Injection Sink  security/detect-object-injection
+  272:15  warning  Generic Object Injection Sink  security/detect-object-injection
+  273:15  warning  Generic Object Injection Sink  security/detect-object-injection
+  288:11  warning  Generic Object Injection Sink  security/detect-object-injection
+  288:29  warning  Generic Object Injection Sink  security/detect-object-injection
+  289:11  warning  Generic Object Injection Sink  security/detect-object-injection
+  289:29  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/context-pack.ts
+   73:20  warning  Generic Object Injection Sink               security/detect-object-injection
+  111:19  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  121:16  warning  Generic Object Injection Sink               security/detect-object-injection
+  123:71  warning  Generic Object Injection Sink               security/detect-object-injection
+  127:16  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/copy-gate.ts
+  237:19  warning  Generic Object Injection Sink  security/detect-object-injection
+  243:36  warning  Generic Object Injection Sink  security/detect-object-injection
+  280:44  warning  Generic Object Injection Sink  security/detect-object-injection
+  382:10  warning  Generic Object Injection Sink  security/detect-object-injection
+  382:10  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/cost-watch.ts
+  49:29  warning  Generic Object Injection Sink  security/detect-object-injection
+  59:17  warning  Generic Object Injection Sink  security/detect-object-injection
+  62:19  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/crm-calls.ts
+   67:39  warning  Unsafe Regular Expression      security/detect-unsafe-regex
+  350:5   warning  Generic Object Injection Sink  security/detect-object-injection
+  352:5   warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/embed.ts
+  287:24  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/analytics.ts
+  206:5   warning  Generic Object Injection Sink  security/detect-object-injection
+  206:19  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/clarity.ts
+  170:21  warning  Generic Object Injection Sink  security/detect-object-injection
+  213:44  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/drive.ts
+   750:5   warning  Generic Object Injection Sink        security/detect-object-injection
+   751:13  warning  Generic Object Injection Sink        security/detect-object-injection
+   755:25  warning  Generic Object Injection Sink        security/detect-object-injection
+   758:40  warning  Function Call Object Injection Sink  security/detect-object-injection
+   815:18  warning  Generic Object Injection Sink        security/detect-object-injection
+   856:22  warning  Generic Object Injection Sink        security/detect-object-injection
+  1317:21  warning  Generic Object Injection Sink        security/detect-object-injection
+  1946:9   warning  Generic Object Injection Sink        security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/gmail.ts
+  734:44  warning  Unsafe Regular Expression                         security/detect-unsafe-regex
+  748:10  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  759:3   warning  Unsafe Regular Expression                         security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/google.ts
+  199:5  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/link.ts
+  129:76  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/mine-decisions.ts
+  251:17  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  424:17  warning  Variable Assigned to Object Injection Sink        security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/notion.ts
+  193:19  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  377:48  warning  Function Call Object Injection Sink         security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/papers.ts
+  128:3   warning  Unsafe Regular Expression  security/detect-unsafe-regex
+  139:18  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+  145:18  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+  146:18  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+  147:18  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+  164:16  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+  166:20  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/people.ts
+  59:19  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/skills.ts
+  122:52  warning  Generic Object Injection Sink  security/detect-object-injection
+  140:37  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/slack-media.ts
+  293:4   warning  Unsafe Regular Expression                                                        security/detect-unsafe-regex
+  297:4   warning  Unsafe Regular Expression                                                        security/detect-unsafe-regex
+  299:4   warning  Unsafe Regular Expression                                                        security/detect-unsafe-regex
+  302:4   warning  Unsafe Regular Expression                                                        security/detect-unsafe-regex
+  303:4   warning  Unsafe Regular Expression                                                        security/detect-unsafe-regex
+  720:5   warning  Found writeFileSync from package "node:fs" with non literal argument at index 0  security/detect-non-literal-fs-filename
+  739:48  warning  Found existsSync from package "node:fs" with non literal argument at index 0     security/detect-non-literal-fs-filename
+  739:70  warning  Found statSync from package "node:fs" with non literal argument at index 0       security/detect-non-literal-fs-filename
+  744:7   warning  Found unlinkSync from package "node:fs" with non literal argument at index 0     security/detect-non-literal-fs-filename
+  862:17  warning  Found realpathSync from package "node:fs" with non literal argument at index 0   security/detect-non-literal-fs-filename
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/upsert.ts
+  176:25  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  210:24  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/ingest/whatsapp.ts
+  29:3   warning  Unsafe Regular Expression                                                                                                                                                                                  security/detect-unsafe-regex
+  29:5   warning  Detected potential trojan source attack with unicode bidi introduced in this code: '/^‎?\[(\d{1,2})[/.](\d{1,2})[/.](\d{2,4}),\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*([AP]M)?\]\s*([^:]{1,60}?):\s?([\s\S]*)$/i'  security/detect-bidi-characters
+  32:3   warning  Unsafe Regular Expression                                                                                                                                                                                  security/detect-unsafe-regex
+  32:5   warning  Detected potential trojan source attack with unicode bidi introduced in this code: '/^‎?(\d{1,2})[/.](\d{1,2})[/.](\d{2,4}),\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*([AP]M)?\s+-\s+([^:]{1,60}?):\s?(.*)$/i'       security/detect-bidi-characters
+  34:18  warning  Detected potential trojan source attack with unicode bidi introduced in this code: '/^‎?\[?\d{1,2}[/.]\d{1,2}[/.]\d{2,4},\s+\d{1,2}:\d{2}/'                                                                security/detect-bidi-characters
+  98:22  warning  Detected potential trojan source attack with unicode bidi introduced in this code: '/^‎?<[^>]+>$/'                                                                                                         security/detect-bidi-characters
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts
+  151:15  warning  Generic Object Injection Sink  security/detect-object-injection
+  151:45  warning  Generic Object Injection Sink  security/detect-object-injection
+  281:28  warning  Generic Object Injection Sink  security/detect-object-injection
+  300:28  warning  Generic Object Injection Sink  security/detect-object-injection
+  306:23  warning  Generic Object Injection Sink  security/detect-object-injection
+  510:31  warning  Generic Object Injection Sink  security/detect-object-injection
+  516:44  warning  Generic Object Injection Sink  security/detect-object-injection
+  517:21  warning  Generic Object Injection Sink  security/detect-object-injection
+  591:17  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/llm.ts
+  185:5   warning  Unsafe Regular Expression      security/detect-unsafe-regex
+  185:59  warning  Unsafe Regular Expression      security/detect-unsafe-regex
+  537:24  warning  Generic Object Injection Sink  security/detect-object-injection
+  537:47  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/night-shift.ts
+  335:3  warning  Found writeFileSync from package "node:fs" with non literal argument at index 0  security/detect-non-literal-fs-filename
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/people.ts
+  131:15  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  136:15  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/periods.ts
+  236:23  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  298:20  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  301:22  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  304:17  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  344:7   warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  345:7   warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/promises.ts
+  111:21  warning  Generic Object Injection Sink  security/detect-object-injection
+  142:36  warning  Unsafe Regular Expression      security/detect-unsafe-regex
+  187:20  warning  Unsafe Regular Expression      security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/radar.ts
+  413:5  warning  Potential timing attack, right side: true  security/detect-possible-timing-attacks
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/retrieve.ts
+  369:5  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/see/pages.ts
+  85:19  warning  Found readFile from package "node:fs/promises" with non literal argument at index 0  security/detect-non-literal-fs-filename
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/self-report.ts
+  152:19  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/shipped.ts
+  68:53  warning  Generic Object Injection Sink  security/detect-object-injection
+  68:78  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/user-totals.ts
+  207:56  warning  Generic Object Injection Sink  security/detect-object-injection
+  587:40  warning  Generic Object Injection Sink  security/detect-object-injection
+  687:12  warning  Generic Object Injection Sink  security/detect-object-injection
+  687:41  warning  Generic Object Injection Sink  security/detect-object-injection
+  721:33  warning  Generic Object Injection Sink  security/detect-object-injection
+  776:33  warning  Generic Object Injection Sink  security/detect-object-injection
+  776:58  warning  Generic Object Injection Sink  security/detect-object-injection
+  842:10  warning  Generic Object Injection Sink  security/detect-object-injection
+  912:30  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/vocabulary.ts
+  100:5   warning  Unsafe Regular Expression                         security/detect-unsafe-regex
+  170:11  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/voice.ts
+  121:23  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  132:25  warning  Generic Object Injection Sink               security/detect-object-injection
+  212:25  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  216:63  warning  Function Call Object Injection Sink         security/detect-object-injection
+  229:59  warning  Function Call Object Injection Sink         security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/checkout/server/promoCodes.ts
+  210:35  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/email-journeys/logic/catalog.ts
+  37:27  warning  Function Call Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/logic/calendar.ts
+  25:35  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/logic/human.ts
+  14:10  warning  Unsafe Regular Expression            security/detect-unsafe-regex
+  48:42  warning  Generic Object Injection Sink        security/detect-object-injection
+  48:59  warning  Generic Object Injection Sink        security/detect-object-injection
+  49:34  warning  Function Call Object Injection Sink  security/detect-object-injection
+  50:36  warning  Function Call Object Injection Sink  security/detect-object-injection
+  64:22  warning  Function Call Object Injection Sink  security/detect-object-injection
+  76:24  warning  Function Call Object Injection Sink  security/detect-object-injection
+  77:5   warning  Generic Object Injection Sink        security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/logic/manual.ts
+   71:12  warning  Generic Object Injection Sink        security/detect-object-injection
+   89:12  warning  Generic Object Injection Sink        security/detect-object-injection
+  141:22  warning  Function Call Object Injection Sink  security/detect-object-injection
+  144:39  warning  Function Call Object Injection Sink  security/detect-object-injection
+  145:30  warning  Function Call Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/logic/merge.ts
+  136:18  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  138:9   warning  Generic Object Injection Sink               security/detect-object-injection
+  138:42  warning  Generic Object Injection Sink               security/detect-object-injection
+  152:18  warning  Generic Object Injection Sink               security/detect-object-injection
+  157:5   warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/logic/notion-map.ts
+  140:56  warning  Function Call Object Injection Sink  security/detect-object-injection
+  194:26  warning  Function Call Object Injection Sink  security/detect-object-injection
+  410:64  warning  Function Call Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/logic/outcomes.ts
+  232:8   warning  Generic Object Injection Sink  security/detect-object-injection
+  246:19  warning  Generic Object Injection Sink  security/detect-object-injection
+  246:42  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/logic/sheet.ts
+   82:62  warning  Generic Object Injection Sink        security/detect-object-injection
+  232:29  warning  Generic Object Injection Sink        security/detect-object-injection
+  233:26  warning  Generic Object Injection Sink        security/detect-object-injection
+  253:39  warning  Generic Object Injection Sink        security/detect-object-injection
+  268:27  warning  Function Call Object Injection Sink  security/detect-object-injection
+  272:34  warning  Function Call Object Injection Sink  security/detect-object-injection
+  276:35  warning  Generic Object Injection Sink        security/detect-object-injection
+  308:82  warning  Function Call Object Injection Sink  security/detect-object-injection
+  328:25  warning  Function Call Object Injection Sink  security/detect-object-injection
+  337:41  warning  Generic Object Injection Sink        security/detect-object-injection
+  337:73  warning  Function Call Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/logic/sources.ts
+  47:16  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  52:19  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  71:16  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  78:19  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/server/collect.ts
+  108:41  warning  Generic Object Injection Sink                     security/detect-object-injection
+  408:16  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  478:9   warning  Generic Object Injection Sink                     security/detect-object-injection
+  478:29  warning  Generic Object Injection Sink                     security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/server/email.ts
+  20:11  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/server/scout.ts
+  209:5  warning  Found writeFileSync from package "node:fs" with non literal argument at index 0  security/detect-non-literal-fs-filename
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/server/sheet-api.ts
+  80:17  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/funding/server/sync.ts
+  122:48  warning  Generic Object Injection Sink  security/detect-object-injection
+  125:28  warning  Generic Object Injection Sink  security/detect-object-injection
+  125:47  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/landing/logic/landingPick.ts
+  28:25  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/addressing.ts
+   90:7   warning  Generic Object Injection Sink  security/detect-object-injection
+   90:7   warning  Generic Object Injection Sink  security/detect-object-injection
+   90:27  warning  Generic Object Injection Sink  security/detect-object-injection
+   90:46  warning  Generic Object Injection Sink  security/detect-object-injection
+   92:9   warning  Generic Object Injection Sink  security/detect-object-injection
+   92:9   warning  Generic Object Injection Sink  security/detect-object-injection
+   92:29  warning  Generic Object Injection Sink  security/detect-object-injection
+   92:29  warning  Generic Object Injection Sink  security/detect-object-injection
+  206:5   warning  Unsafe Regular Expression      security/detect-unsafe-regex
+  212:5   warning  Unsafe Regular Expression      security/detect-unsafe-regex
+  243:15  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/agent.ts
+   260:3   warning  Unsafe Regular Expression                 security/detect-unsafe-regex
+   354:3   warning  Unsafe Regular Expression                 security/detect-unsafe-regex
+   356:3   warning  Unsafe Regular Expression                 security/detect-unsafe-regex
+   376:3   warning  Unsafe Regular Expression                 security/detect-unsafe-regex
+   482:3   warning  Unsafe Regular Expression                 security/detect-unsafe-regex
+   502:3   warning  Unsafe Regular Expression                 security/detect-unsafe-regex
+   547:5   warning  Unsafe Regular Expression                 security/detect-unsafe-regex
+   801:52  warning  Generic Object Injection Sink             security/detect-object-injection
+   802:63  warning  Generic Object Injection Sink             security/detect-object-injection
+  1061:33  warning  Generic Object Injection Sink             security/detect-object-injection
+  1066:40  warning  Generic Object Injection Sink             security/detect-object-injection
+  1391:48  warning  Generic Object Injection Sink             security/detect-object-injection
+  1406:18  warning  Generic Object Injection Sink             security/detect-object-injection
+  1433:26  warning  Generic Object Injection Sink             security/detect-object-injection
+  1433:56  warning  Generic Object Injection Sink             security/detect-object-injection
+  1459:18  warning  Generic Object Injection Sink             security/detect-object-injection
+  1471:18  warning  Generic Object Injection Sink             security/detect-object-injection
+  1522:7   warning  Potential timing attack, left side: true  security/detect-possible-timing-attacks
+  1718:49  warning  Generic Object Injection Sink             security/detect-object-injection
+  1819:24  warning  Generic Object Injection Sink             security/detect-object-injection
+  2001:39  warning  Generic Object Injection Sink             security/detect-object-injection
+  2202:65  warning  Generic Object Injection Sink             security/detect-object-injection
+  2209:49  warning  Generic Object Injection Sink             security/detect-object-injection
+  2209:96  warning  Generic Object Injection Sink             security/detect-object-injection
+  2215:30  warning  Generic Object Injection Sink             security/detect-object-injection
+  2217:55  warning  Function Call Object Injection Sink       security/detect-object-injection
+  2996:25  warning  Generic Object Injection Sink             security/detect-object-injection
+  2996:59  warning  Generic Object Injection Sink             security/detect-object-injection
+  2998:49  warning  Generic Object Injection Sink             security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/brain.ts
+  25:31  warning  Generic Object Injection Sink  security/detect-object-injection
+  26:38  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/brief.ts
+  106:15  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/busy.ts
+  22:7   warning  Found existsSync from package "node:fs" with non literal argument at index 0     security/detect-non-literal-fs-filename
+  23:19  warning  Found readFileSync from package "node:fs" with non literal argument at index 0   security/detect-non-literal-fs-filename
+  26:3   warning  Found mkdirSync from package "node:fs" with non literal argument at index 0      security/detect-non-literal-fs-filename
+  27:3   warning  Found writeFileSync from package "node:fs" with non literal argument at index 0  security/detect-non-literal-fs-filename
+  32:7   warning  Found existsSync from package "node:fs" with non literal argument at index 0     security/detect-non-literal-fs-filename
+  32:27  warning  Found readFileSync from package "node:fs" with non literal argument at index 0   security/detect-non-literal-fs-filename
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/calendar.ts
+   35:9   warning  Generic Object Injection Sink  security/detect-object-injection
+   36:14  warning  Generic Object Injection Sink  security/detect-object-injection
+   84:13  warning  Unsafe Regular Expression      security/detect-unsafe-regex
+  108:17  warning  Unsafe Regular Expression      security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/calls.ts
+  36:9   warning  Generic Object Injection Sink        security/detect-object-injection
+  36:43  warning  Function Call Object Injection Sink  security/detect-object-injection
+  45:28  warning  Generic Object Injection Sink        security/detect-object-injection
+  65:55  warning  Generic Object Injection Sink        security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/claude.ts
+  142:28  warning  Generic Object Injection Sink  security/detect-object-injection
+  142:53  warning  Generic Object Injection Sink  security/detect-object-injection
+  154:35  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/dashboard.ts
+  19:13  warning  Generic Object Injection Sink                     security/detect-object-injection
+  32:17  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+  41:20  warning  Generic Object Injection Sink                     security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/eot.ts
+  57:28  warning  Found readFileSync from package "node:fs" with non literal argument at index 0  security/detect-non-literal-fs-filename
+  61:34  warning  Generic Object Injection Sink                                                   security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/face.ts
+  93:8  warning  Found existsSync from package "node:fs" with non literal argument at index 0  security/detect-non-literal-fs-filename
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/language.ts
+  118:19  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/local-voice.ts
+  22:11  warning  Found writeFile from package "node:fs/promises" with non literal argument at index 0  security/detect-non-literal-fs-filename
+  27:24  warning  Found readFile from package "node:fs/promises" with non literal argument at index 0   security/detect-non-literal-fs-filename
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/meet-page.ts
+  211:21  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/page-script.ts
+  11:23  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/period.ts
+  37:33  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/policy.ts
+   92:19  warning  Generic Object Injection Sink  security/detect-object-injection
+  100:21  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/prompts.ts
+  507:5  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/runner.ts
+  10:3  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+  51:5  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+  59:5  warning  Unsafe Regular Expression  security/detect-unsafe-regex
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/speakable.ts
+   68:22  warning  Generic Object Injection Sink                     security/detect-object-injection
+   72:35  warning  Generic Object Injection Sink                     security/detect-object-injection
+   76:31  warning  Generic Object Injection Sink                     security/detect-object-injection
+  166:13  warning  Variable Assigned to Object Injection Sink        security/detect-object-injection
+  174:7   warning  Unsafe Regular Expression                         security/detect-unsafe-regex
+  179:19  warning  Unsafe Regular Expression                         security/detect-unsafe-regex
+  198:19  warning  Found non-literal argument to RegExp Constructor  security/detect-non-literal-regexp
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/speech.ts
+  16:19  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/transcript.ts
+   57:28  warning  Generic Object Injection Sink  security/detect-object-injection
+   70:28  warning  Generic Object Injection Sink  security/detect-object-injection
+   70:63  warning  Generic Object Injection Sink  security/detect-object-injection
+   73:45  warning  Generic Object Injection Sink  security/detect-object-injection
+   86:7   warning  Generic Object Injection Sink  security/detect-object-injection
+   87:9   warning  Generic Object Injection Sink  security/detect-object-injection
+  124:69  warning  Generic Object Injection Sink  security/detect-object-injection
+  221:32  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/weather.ts
+  42:18  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/meet/server/work.ts
+  15:1  warning  Unused eslint-disable directive (no problems were reported from 'no-control-regex')
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/newsletter/logic/time-zone.ts
+  286:13  warning  Unsafe Regular Expression      security/detect-unsafe-regex
+  317:24  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/newsletter/server/preferences.ts
+  176:48  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/newsletter/server/run.ts
+  431:52  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/novutalent/server/profile-pdf.ts
+  135:11  warning  Generic Object Injection Sink  security/detect-object-injection
+  135:30  warning  Generic Object Injection Sink  security/detect-object-injection
+  229:21  warning  Generic Object Injection Sink  security/detect-object-injection
+  291:35  warning  Generic Object Injection Sink  security/detect-object-injection
+  291:50  warning  Generic Object Injection Sink  security/detect-object-injection
+  291:64  warning  Generic Object Injection Sink  security/detect-object-injection
+  291:79  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/report/server/archetypeSlug.ts
+  47:19  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  54:37  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/report/server/contentGating.ts
+   91:7   warning  Generic Object Injection Sink               security/detect-object-injection
+   91:39  warning  Function Call Object Injection Sink         security/detect-object-injection
+   93:7   warning  Generic Object Injection Sink               security/detect-object-injection
+  112:38  warning  Generic Object Injection Sink               security/detect-object-injection
+  158:20  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  164:7   warning  Generic Object Injection Sink               security/detect-object-injection
+  182:18  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  184:10  warning  Generic Object Injection Sink               security/detect-object-injection
+  184:36  warning  Generic Object Injection Sink               security/detect-object-injection
+  185:5   warning  Generic Object Injection Sink               security/detect-object-injection
+  185:5   warning  Generic Object Injection Sink               security/detect-object-injection
+  201:21  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  211:22  warning  Generic Object Injection Sink               security/detect-object-injection
+  217:7   warning  Generic Object Injection Sink               security/detect-object-injection
+  230:7   warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/report/server/fantasyMap.ts
+  122:19  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/report/server/gateReveal.ts
+  31:17  warning  Generic Object Injection Sink  security/detect-object-injection
+  56:12  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/report/server/personalReport.ts
+  590:9   warning  Generic Object Injection Sink               security/detect-object-injection
+  603:7   warning  Generic Object Injection Sink               security/detect-object-injection
+  614:23  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  616:9   warning  Generic Object Injection Sink               security/detect-object-injection
+  618:17  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/report/ui/SectionFeedback.tsx
+  77:5  warning  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/report/ui/SectionFeedback.tsx:77:5
+  75 |
+  76 |   useEffect(() => {
+> 77 |     setRated(value);
+     |     ^^^^^^^^ Avoid calling setState() directly within an effect
+  78 |   }, [value]);
+  79 |
+  80 |   // Auto-dismiss a toast after 3 seconds  react-hooks/set-state-in-effect
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/report/ui/hooks/useReportShares.ts
+  93:10  warning  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/report/ui/hooks/useReportShares.ts:93:10
+  91 |
+  92 |   useEffect(() => {
+> 93 |     void refresh();
+     |          ^^^^^^^ Avoid calling setState() directly within an effect
+  94 |     return () => abortRef.current?.abort();
+  95 |   }, [refresh]);
+  96 |  react-hooks/set-state-in-effect
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/scoring/logic/config.ts
+   98:20  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  105:5   warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/short-links/logic/shortLink.ts
+  54:70  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/survey/server/sheetSwitches.ts
+  54:39  warning  Generic Object Injection Sink  security/detect-object-injection
+  64:7   warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/survey/ui/SurveyPage.tsx
+  1562:10  warning  Do not use `window.location.href` to navigate to internal Next.js pages. Use `redirect()` in the render phase, or `useRouter().push()` in Client Components' event handlers instead. See: https://nextjs.org/docs/messages/no-location-assign-relative-destination  @next/next/no-location-assign-relative-destination
+  1573:5   warning  Do not use `window.location.href` to navigate to internal Next.js pages. Use `redirect()` in the render phase, or `useRouter().push()` in Client Components' event handlers instead. See: https://nextjs.org/docs/messages/no-location-assign-relative-destination  @next/next/no-location-assign-relative-destination
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/unlock-feedback/logic/reasons.ts
+  158:17  warning  Generic Object Injection Sink  security/detect-object-injection
+  172:6   warning  Generic Object Injection Sink  security/detect-object-injection
+  172:16  warning  Generic Object Injection Sink  security/detect-object-injection
+  172:29  warning  Generic Object Injection Sink  security/detect-object-injection
+  172:40  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/unlock-feedback/server/emails/unlock-feedback.ts
+  81:55  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/ux-review/server/review.ts
+  2077:15  warning  Generic Object Injection Sink        security/detect-object-injection
+  2092:32  warning  Generic Object Injection Sink        security/detect-object-injection
+  2092:51  warning  Generic Object Injection Sink        security/detect-object-injection
+  2171:72  warning  Generic Object Injection Sink        security/detect-object-injection
+  2172:17  warning  Generic Object Injection Sink        security/detect-object-injection
+  2174:21  warning  Function Call Object Injection Sink  security/detect-object-injection
+  2177:28  warning  Generic Object Injection Sink        security/detect-object-injection
+  2178:18  warning  Generic Object Injection Sink        security/detect-object-injection
+  2180:14  warning  Generic Object Injection Sink        security/detect-object-injection
+  2185:14  warning  Function Call Object Injection Sink  security/detect-object-injection
+  2186:34  warning  Generic Object Injection Sink        security/detect-object-injection
+  2186:69  warning  Function Call Object Injection Sink  security/detect-object-injection
+  2188:30  warning  Generic Object Injection Sink        security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/ux-signals/logic/signals.ts
+   98:25  warning  Generic Object Injection Sink  security/detect-object-injection
+   98:50  warning  Generic Object Injection Sink  security/detect-object-injection
+  324:27  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/ux-signals/server/posthog-visits.ts
+  42:17  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  43:54  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/features/ux-signals/server/report.ts
+  48:21  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/scripts/probes/audit-visual.mjs
+  25:3  warning  Unused eslint-disable directive (no problems were reported from 'no-undef')
+
+/Users/eman/loveiq-worktrees/ap-switches-on/scripts/probes/verify-consent-return.mjs
+  81:13  warning  Do not use `window.location.href` to navigate to internal Next.js pages. Use `redirect()` in the render phase, or `useRouter().push()` in Client Components' event handlers instead. See: https://nextjs.org/docs/messages/no-location-assign-relative-destination  @next/next/no-location-assign-relative-destination
+
+/Users/eman/loveiq-worktrees/ap-switches-on/shared/consent/consent.ts
+   71:46  warning  Generic Object Injection Sink        security/detect-object-injection
+  108:58  warning  Generic Object Injection Sink        security/detect-object-injection
+  114:63  warning  Function Call Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/shared/emails/sns.ts
+  95:19  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/shared/format/redact-report-token.ts
+  84:7  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/shared/http/ratelimit.ts
+  274:24  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/shared/observability/logger.ts
+   66:15  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  159:28  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  160:36  warning  Generic Object Injection Sink               security/detect-object-injection
+  164:11  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/shared/observability/slack.ts
+  186:18  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  187:20  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  192:22  warning  Variable Assigned to Object Injection Sink  security/detect-object-injection
+  193:48  warning  Generic Object Injection Sink               security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/shared/observability/strip-url-query.ts
+  32:3   warning  Unsafe Regular Expression      security/detect-unsafe-regex
+  78:32  warning  Generic Object Injection Sink  security/detect-object-injection
+  79:32  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/shared/testing/read-app-css.ts
+  22:27  warning  Found readFileSync from package "node:fs" with non literal argument at index 0  security/detect-non-literal-fs-filename
+
+/Users/eman/loveiq-worktrees/ap-switches-on/shared/ui/overlay-history.ts
+   57:18  warning  Generic Object Injection Sink  security/detect-object-injection
+   57:49  warning  Generic Object Injection Sink  security/detect-object-injection
+  127:51  warning  Generic Object Injection Sink  security/detect-object-injection
+
+/Users/eman/loveiq-worktrees/ap-switches-on/shared/url/signed-image-url.ts
+  77:48  warning  Generic Object Injection Sink  security/detect-object-injection
+
+✖ 612 problems (0 errors, 612 warnings)
+  0 errors and 2 warnings potentially fixable with the `--fix` option.
+
+
+> loveiq-web@0.1.0 typecheck
+> tsc --noEmit
+
+
+> loveiq-web@0.1.0 test
+> vitest run
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.1.2 /Users/eman/loveiq-worktrees/ap-switches-on
+
+{"level":"warn","time":"2026-12-25T15:18:32.979Z","pid":73136,"hostname":"Emans-MacBook-Pro.local","status":500,"what":"report_price_quote","msg":"journey: source fetch failed"}
+{"level":"warn","time":"2026-12-25T15:18:32.980Z","pid":73136,"hostname":"Emans-MacBook-Pro.local","what":"analytics_event","err":{"type":"Error","message":"analytics exploded","stack":"Error: analytics exploded\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:660:13\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at supabaseFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:6:69)\n    at fetchJson (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:670:23)\n    at Module.buildSubmissionJourney (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:731:7)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:662:21\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)"},"msg":"journey: source fetch threw"}
+{"level":"warn","time":"2026-12-25T15:18:32.985Z","pid":73136,"hostname":"Emans-MacBook-Pro.local","what":"report_session","err":{"type":"Error","message":"analytics exploded","stack":"Error: analytics exploded\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:660:13\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at supabaseFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:6:69)\n    at fetchJson (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:670:23)\n    at Module.buildSubmissionJourney (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:760:7)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:662:21\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)"},"msg":"journey: source fetch threw"}
+{"level":"warn","time":"2026-12-25T15:18:32.985Z","pid":73136,"hostname":"Emans-MacBook-Pro.local","what":"payment","err":{"type":"Error","message":"analytics exploded","stack":"Error: analytics exploded\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:660:13\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at supabaseFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:6:69)\n    at fetchJson (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:670:23)\n    at Module.buildSubmissionJourney (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:772:7)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:662:21\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)"},"msg":"journey: source fetch threw"}
+{"level":"warn","time":"2026-12-25T15:18:32.986Z","pid":73136,"hostname":"Emans-MacBook-Pro.local","what":"personal_report","err":{"type":"Error","message":"analytics exploded","stack":"Error: analytics exploded\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:660:13\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at supabaseFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:6:69)\n    at fetchJson (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:670:23)\n    at Module.buildSubmissionJourney (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:782:7)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:662:21\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)"},"msg":"journey: source fetch threw"}
+{"level":"warn","time":"2026-12-25T15:18:32.986Z","pid":73136,"hostname":"Emans-MacBook-Pro.local","what":"email_return","err":{"type":"Error","message":"analytics exploded","stack":"Error: analytics exploded\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:660:13\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at supabaseFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:6:69)\n    at fetchJson (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:670:23)\n    at Module.buildSubmissionJourney (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:788:7)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:662:21\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)"},"msg":"journey: source fetch threw"}
+{"level":"warn","time":"2026-12-25T15:18:32.986Z","pid":73136,"hostname":"Emans-MacBook-Pro.local","what":"gate_click","err":{"type":"Error","message":"analytics exploded","stack":"Error: analytics exploded\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:660:13\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at supabaseFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:6:69)\n    at fetchJson (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:670:23)\n    at Module.buildSubmissionJourney (/Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/server/journey.ts:795:7)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/attribution/tests/journey.test.ts:662:21\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)"},"msg":"journey: source fetch threw"}
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+{"level":"warn","time":"2026-12-25T15:18:37.684Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","key":"pricing_uplift_enabled","err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/system_flags","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/system_flags\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:283:15\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:155:23\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at fetchFlagRows (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:154:33)\n    at fetchFlag (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:192:22)\n    at isFeatureEnabled (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:221:25)\n    at persistQuote (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1445:31)\n    at resolveQuote (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1538:27)"},"msg":"system_flags fetch failed - failing to default"}
+{"level":"warn","time":"2026-12-25T15:18:37.699Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":9,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:283:15\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:530:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at supabaseServiceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:529:33)\n    at getReportCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1757:26)\n    at loadCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1632:42)\n    at withUpgradeCredit (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1845:27)\n    at Module.getReportPriceQuoteForContext (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1653:10)"},"msg":"pricing: upgrade credit lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.701Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":9,"err":{"type":"Error","message":"upgrade_credit_lookup_failed","stack":"Error: upgrade_credit_lookup_failed\n    at getReportCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1761:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async withUpgradeCredit (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1845:21)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:471:5\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20"},"msg":"pricing: upgrade credit lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.703Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":9,"err":{"type":"Error","message":"Unexpected fetch call: https://test.supabase.co/rest/v1/payment","stack":"Error: Unexpected fetch call: https://test.supabase.co/rest/v1/payment\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:566:13\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:530:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at supabaseServiceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:529:33)\n    at getReportCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1757:26)\n    at loadCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1632:42)\n    at withUpgradeCredit (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1845:27)\n    at Module.getReportPriceQuoteForContext (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1644:14)"},"msg":"pricing: upgrade credit lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.703Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":9,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/personal_report","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/personal_report\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:644:15\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:38:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at serviceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:37:33)\n    at readInitialGateState (/Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:87:28)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:497:17)\n    at resolveQuote (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1532:30)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"},"msg":"pre-unlock: gate state read failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.709Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","submissionId":42,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/prepaid_report_access","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/prepaid_report_access\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:644:15\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:132:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at serviceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:131:33)\n    at findOne (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:159:26)\n    at findEntitlementByConsumedSubmission (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:317:10)\n    at hasBoundEntitlement (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:329:19)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:507:13)"},"msg":"pay-to-start: bound-entitlement lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.710Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":9,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:644:15\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:530:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at supabaseServiceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:529:33)\n    at getReportCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1757:26)\n    at loadCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1632:42)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:502:17)\n    at resolveQuote (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1532:30)"},"msg":"pricing: upgrade credit lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.711Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":9,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/personal_report","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/personal_report\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:724:15\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:38:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at serviceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:37:33)\n    at readInitialGateState (/Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:87:28)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:497:17)\n    at resolveQuote (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1532:30)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"},"msg":"pre-unlock: gate state read failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.711Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","submissionId":42,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/prepaid_report_access","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/prepaid_report_access\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:724:15\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:132:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at serviceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:131:33)\n    at findOne (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:159:26)\n    at findEntitlementByConsumedSubmission (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:317:10)\n    at hasBoundEntitlement (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:329:19)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:507:13)"},"msg":"pay-to-start: bound-entitlement lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.712Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":9,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:724:15\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:530:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at supabaseServiceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:529:33)\n    at getReportCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1757:26)\n    at loadCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1632:42)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:502:17)\n    at resolveQuote (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1532:30)"},"msg":"pricing: upgrade credit lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.713Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":4243,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/personal_report","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/personal_report\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:795:17\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:38:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at serviceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:37:33)\n    at readInitialGateState (/Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:87:28)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:497:17)\n    at resolveQuote (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1532:30)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"},"msg":"pre-unlock: gate state read failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.713Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","submissionId":42,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/prepaid_report_access","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/prepaid_report_access\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:795:17\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:132:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at serviceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:131:33)\n    at findOne (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:159:26)\n    at findEntitlementByConsumedSubmission (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:317:10)\n    at hasBoundEntitlement (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:329:19)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:507:13)"},"msg":"pay-to-start: bound-entitlement lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.715Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":4243,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:795:17\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:530:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at supabaseServiceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:529:33)\n    at getReportCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1757:26)\n    at loadCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1632:42)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:502:17)\n    at resolveQuote (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1532:30)"},"msg":"pricing: upgrade credit lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.715Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":4242,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/personal_report","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/personal_report\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:795:17\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:38:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at serviceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:37:33)\n    at readInitialGateState (/Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/initialGateState.ts:87:28)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:497:17)\n    at resolveQuote (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1532:30)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"},"msg":"pre-unlock: gate state read failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.715Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","submissionId":42,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/prepaid_report_access","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/prepaid_report_access\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:795:17\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:132:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at serviceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:131:33)\n    at findOne (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:159:26)\n    at findEntitlementByConsumedSubmission (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:317:10)\n    at hasBoundEntitlement (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/server/entitlement.ts:329:19)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:507:13)"},"msg":"pay-to-start: bound-entitlement lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.716Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":4242,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:795:17\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:530:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at supabaseServiceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:529:33)\n    at getReportCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1757:26)\n    at loadCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1632:42)\n    at pinsListPrice (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:502:17)\n    at resolveQuote (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1532:30)"},"msg":"pricing: upgrade credit lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.716Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":9,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:900:17\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:530:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at supabaseServiceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:529:33)\n    at getReportCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1757:26)\n    at loadCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1632:42)\n    at withUpgradeCredit (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1845:27)\n    at Module.getReportPriceQuoteForContext (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1653:10)"},"msg":"pricing: upgrade credit lookup failed"}
+{"level":"warn","time":"2026-12-25T15:18:37.717Z","pid":74158,"hostname":"Emans-MacBook-Pro.local","personalReportId":9,"err":{"type":"Error","message":"Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment","stack":"Error: Unexpected fetch call: GET https://test.supabase.co/rest/v1/payment\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:900:17\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at fetchWithTimeout (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:7:5)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:530:5\n    at Object.fire (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/tests/reportPricing.test.ts:11:62)\n    at supabaseServiceFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:529:33)\n    at getReportCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1757:26)\n    at loadCredits (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1632:42)\n    at withUpgradeCredit (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1845:27)\n    at Module.getReportPriceQuoteForContext (/Users/eman/loveiq-worktrees/ap-switches-on/features/pricing/logic/reportPricing.ts:1653:10)"},"msg":"pricing: upgrade credit lookup failed"}
+Not implemented: HTMLMediaElement's play() method
+Not implemented: navigation to another Document
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+{"level":"warn","time":"2026-12-25T15:18:39.267Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"ga4 day records: 503","stack":"Error: ga4 day records: 503\n    at ga4Days (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:346:22)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 1)\n    at async Module.loadSeries (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:374:30)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:513:16"},"msg":"brain: GA4's day records could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.284Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"brain_daily_rollup failed (500)","stack":"Error: brain_daily_rollup failed (500)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:526:34\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3397:10)\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3381:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3339:10)\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3989:64"},"msg":"brain: the daily rollup could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.292Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"CircuitOpenError","message":"Circuit open: supabase is currently unavailable","stack":"CircuitOpenError: Circuit open: supabase is currently unavailable\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:531:34\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20","name":"[REDACTED]"},"msg":"brain: the daily rollup could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.294Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"CircuitOpenError","message":"Circuit open: supabase is currently unavailable","stack":"CircuitOpenError: Circuit open: supabase is currently unavailable\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:530:53\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20","name":"[REDACTED]"},"msg":"brain: GA4's day records could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.294Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"CircuitOpenError","message":"Circuit open: supabase is currently unavailable","stack":"CircuitOpenError: Circuit open: supabase is currently unavailable\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:530:53\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20","name":"[REDACTED]"},"msg":"brain: the dashboard's facts could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.300Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"ap_facts failed (503)","stack":"Error: ap_facts failed (503)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/facts.ts:681:24\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"},"msg":"brain: the dashboard's facts could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.319Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"ga4 day records: 503","stack":"Error: ga4 day records: 503\n    at ga4Days (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:346:22)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 1)\n    at async loadSeries (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:374:30)\n    at async Module.noticeJumps (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:745:18)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:632:12"},"msg":"brain: GA4's day records could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.324Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"ga4 day records: 503","stack":"Error: ga4 day records: 503\n    at ga4Days (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:346:22)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 1)\n    at async loadSeries (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:374:30)\n    at async Module.noticeJumps (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:745:18)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:689:12\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20"},"msg":"brain: GA4's day records could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.325Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"ga4 day records: 503","stack":"Error: ga4 day records: 503\n    at ga4Days (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:346:22)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 1)\n    at async loadSeries (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:374:30)\n    at async Module.noticeJumps (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:745:18)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:697:12\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20"},"msg":"brain: GA4's day records could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.330Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"CircuitOpenError","message":"Circuit open: supabase is currently unavailable","stack":"CircuitOpenError: Circuit open: supabase is currently unavailable\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:710:46\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3397:10)\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3381:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3339:10)\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3989:64","name":"[REDACTED]"},"msg":"brain: the daily rollup could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.330Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"CircuitOpenError","message":"Circuit open: supabase is currently unavailable","stack":"CircuitOpenError: Circuit open: supabase is currently unavailable\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:709:53\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3397:10)\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3381:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3339:10)\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3989:64","name":"[REDACTED]"},"msg":"brain: GA4's day records could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.330Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"CircuitOpenError","message":"Circuit open: supabase is currently unavailable","stack":"CircuitOpenError: Circuit open: supabase is currently unavailable\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:709:53\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3397:10)\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3381:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3339:10)\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3989:64","name":"[REDACTED]"},"msg":"brain: the dashboard's facts could not be read for the series"}
+{"level":"warn","time":"2026-12-25T15:18:39.331Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"ap_facts failed (503)","stack":"Error: ap_facts failed (503)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/facts.ts:681:24\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"},"msg":"brain: the dashboard's facts could not be read for the series"}
+{"level":"warn","time":"2026-10-16T10:00:00.000Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"ga4 day records: 503","stack":"Error: ga4 day records: 503\n    at ga4Days (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:346:22)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 1)\n    at async Module.loadSeries (/Users/eman/loveiq-worktrees/ap-switches-on/features/brain/server/jumps.ts:374:30)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/brain/tests/brain-jumps.test.ts:871:12"},"msg":"brain: GA4's day records could not be read for the series"}
+{"level":"warn","time":"2026-10-16T10:00:00.000Z","pid":74323,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"ap_facts failed (503)","stack":"Error: ap_facts failed (503)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/facts.ts:681:24\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"},"msg":"brain: the dashboard's facts could not be read for the series"}
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: navigation to another Document
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+{"level":"error","time":"2026-12-25T15:18:44.059Z","pid":74248,"hostname":"Emans-MacBook-Pro.local","coach":"mira","err":{"type":"Error","message":"Supabase not configured","stack":"Error: Supabase not configured\n    at supabaseFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/supabase.ts:322:11)\n    at readPublished (/Users/eman/loveiq-worktrees/ap-switches-on/features/mira/server/coach-config.ts:31:23)\n    at getCoachConfig (/Users/eman/loveiq-worktrees/ap-switches-on/features/mira/server/coach-config.ts:90:17)\n    at Module.MiraLayout (/Users/eman/loveiq-worktrees/ap-switches-on/app/mira/layout.tsx:27:22)\n    at runNextTicks (node:internal/process/task_queues:65:5)\n    at listOnTimeout (node:internal/timers:644:9)\n    at process.processTimers (node:internal/timers:618:7)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/mira/tests/mira-frame.test.tsx:822:19\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20"},"msg":"mira coach config: read failed, using the settings in code"}
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: navigation to another Document
+Not implemented: navigation to another Document
+Not implemented: navigation to another Document
+Not implemented: navigation to another Document
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: Window's scrollTo() method
+Not implemented: navigation to another Document
+Not implemented: navigation to another Document
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: navigation to another Document
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+{"level":"warn","time":"2026-12-25T15:18:57.363Z","pid":76837,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"network down","stack":"Error: network down\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/cron/tests/brain-reconcile-cron.test.ts:48:33\n    at Mock (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/spy.BO0hTE3G.js:377:25)\n    at buildReadings (/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/brain-reconcile/route.ts:389:29)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/cron/tests/brain-reconcile-cron.test.ts:317:34\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20"},"msg":"brain-reconcile: anon corpus probe failed"}
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+{"level":"error","time":"2026-12-25T15:18:59.200Z","pid":76360,"hostname":"Emans-MacBook-Pro.local","coach":"mira","err":{"type":"Error","message":"Supabase not configured","stack":"Error: Supabase not configured\n    at supabaseFetch (/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/supabase.ts:322:11)\n    at readPublished (/Users/eman/loveiq-worktrees/ap-switches-on/features/mira/server/coach-config.ts:31:23)\n    at getCoachConfig (/Users/eman/loveiq-worktrees/ap-switches-on/features/mira/server/coach-config.ts:90:17)\n    at Module.MiraLayout (/Users/eman/loveiq-worktrees/ap-switches-on/app/mira/layout.tsx:27:22)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/mira/tests/mira-settings.test.tsx:576:33\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20"},"msg":"mira coach config: read failed, using the settings in code"}
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+(node:75346) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 exit listeners added to [Worker]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit
+(Use `node --trace-warnings ...` to show where the warning was created)
+Not implemented: Window's scrollTo() method
+Not implemented: navigation to another Document
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+{"level":"warn","time":"2026-12-25T15:19:03.727Z","pid":77952,"hostname":"Emans-MacBook-Pro.local","error":"HTTP 500 ...","msg":"AP: PostHog query failed"}
+{"level":"warn","time":"2026-12-25T15:19:06.950Z","pid":78138,"hostname":"Emans-MacBook-Pro.local","kind":"dropout-funnel","length":8282,"max":3000,"msg":"digest-image: signed URL over Slack's image_url cap; skipping image block"}
+{"level":"warn","time":"2026-12-25T15:19:08.404Z","pid":78538,"hostname":"Emans-MacBook-Pro.local","err":{"type":"TypeError","message":"Cannot read properties of undefined (reading 'ok')","stack":"TypeError: Cannot read properties of undefined (reading 'ok')\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/posthog.ts:84:16\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async notStaff (/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/posthog.ts:117:15)\n    at async Module.fetchGlossary (/Users/eman/loveiq-worktrees/ap-switches-on/features/admin/server/ap/posthog.ts:1279:107)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/admin/tests/ap-search-ai.test.ts:348:15\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20"},"msg":"AP: the team's PostHog visits could not be read"}
+{"level":"info","time":"2026-12-25T15:19:19.045Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","posted":1,"updated":0,"failed":0,"remaining":0,"msg":"journey-backfill: run complete"}
+{"level":"info","time":"2026-12-25T15:19:20.258Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","posted":2,"updated":0,"failed":0,"remaining":0,"msg":"journey-backfill: run complete"}
+{"level":"info","time":"2026-12-25T15:19:20.270Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","posted":1,"updated":1,"failed":0,"remaining":0,"msg":"journey-backfill: run complete"}
+{"level":"info","time":"2026-12-25T15:19:20.271Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","posted":1,"updated":0,"failed":0,"remaining":0,"msg":"journey-backfill: run complete"}
+{"level":"info","time":"2026-12-25T15:19:20.272Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","posted":1,"updated":1,"failed":0,"remaining":0,"msg":"journey-backfill: run complete"}
+{"level":"info","time":"2026-12-25T15:19:20.273Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","posted":1,"updated":1,"failed":0,"remaining":0,"msg":"journey-backfill: run complete"}
+{"level":"info","time":"2026-12-25T15:19:20.276Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","posted":1,"updated":0,"failed":0,"remaining":0,"msg":"journey-backfill: run complete"}
+{"level":"info","time":"2026-12-25T15:19:20.277Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","posted":1,"updated":0,"failed":0,"remaining":0,"msg":"journey-backfill: run complete"}
+{"level":"error","time":"2026-12-25T15:19:20.278Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"writeRow 503","stack":"Error: writeRow 503\n    at writeRow (/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/journey-backfill/route.ts:215:22)\n    at async Module.GET (/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/journey-backfill/route.ts:283:7)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/cron/tests/journey-backfill.test.ts:327:17\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20"},"msg":"journey-backfill failed"}
+{"level":"error","time":"2026-12-25T15:19:20.284Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"readThreadParent 500","stack":"Error: readThreadParent 500\n    at readThreadParent (/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/journey-backfill/route.ts:186:22)\n    at async Module.GET (/Users/eman/loveiq-worktrees/ap-switches-on/app/api/cron/journey-backfill/route.ts:264:20)\n    at async /Users/eman/loveiq-worktrees/ap-switches-on/features/cron/tests/journey-backfill.test.ts:345:17\n    at async file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20"},"msg":"journey-backfill failed"}
+{"level":"info","time":"2026-12-25T15:19:20.288Z","pid":80264,"hostname":"Emans-MacBook-Pro.local","posted":0,"updated":0,"failed":1,"remaining":0,"msg":"journey-backfill: run complete"}
+Not implemented: navigation to another Document
+Not implemented: navigation to another Document
+Not implemented: navigation to another Document
+Not implemented: navigation to another Document
+Not implemented: navigation to another Document
+Not implemented: navigation to another Document
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+To /var/folders/l6/6g_yy1h11tg69yv2kjjptnpc0000gn/T/replay-pr-hHlmGJ/origin.git
+ * [new branch]      main -> main
+Switched to a new branch 'replay/c1-01a0a390'
+To /var/folders/l6/6g_yy1h11tg69yv2kjjptnpc0000gn/T/replay-pr-hHlmGJ/origin.git
+ * [new branch]      replay/c1-01a0a390 -> replay/c1-01a0a390
+Switched to branch 'main'
+Switched to a new branch 'replay/c1-01a0e111'
+To /var/folders/l6/6g_yy1h11tg69yv2kjjptnpc0000gn/T/replay-pr-hHlmGJ/origin.git
+ * [new branch]      replay/c1-01a0e111 -> replay/c1-01a0e111
+GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)
+Not implemented: Window's scrollTo() method
+Switched to branch 'main'
+Not implemented: Window's scrollTo() method
+Switched to a new branch 'replay/c1-01a0e222'
+To /var/folders/l6/6g_yy1h11tg69yv2kjjptnpc0000gn/T/replay-pr-hHlmGJ/origin.git
+ * [new branch]      replay/c1-01a0e222 -> replay/c1-01a0e222
+GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)
+Switched to branch 'main'
+Switched to a new branch 'replay/c1-01a0e333'
+To /var/folders/l6/6g_yy1h11tg69yv2kjjptnpc0000gn/T/replay-pr-hHlmGJ/origin.git
+ * [new branch]      replay/c1-01a0e333 -> replay/c1-01a0e333
+pull request create failed: a pull request already exists for this branch
+Switched to branch 'main'
+{"level":"warn","time":"2026-12-25T15:19:31.482Z","pid":84638,"hostname":"Emans-MacBook-Pro.local","status":401,"msg":"mira voice: the speech service refused"}
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: navigation to another Document
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+3:19:33 PM [vite] (ssr) warning: invalid import "../../../data/report3-copy/${file.replace(/\.ts$/, "")}". A file extension must be included in the static part of the import. For example: import(`./foo/${bar}.js`).
+  Plugin: vite:dynamic-import-vars
+  File: /Users/eman/loveiq-worktrees/ap-switches-on/features/report/tests/v4CopyFiles0110.test.ts
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+{"level":"warn","time":"2026-12-25T15:19:36.707Z","pid":86086,"hostname":"Emans-MacBook-Pro.local","skipped":["\"Personal plan\" (403)"],"msg":"brain-reconcile: spreadsheets this account cannot read were skipped"}
+{"level":"warn","time":"2026-12-25T15:19:36.719Z","pid":86086,"hostname":"Emans-MacBook-Pro.local","skipped":["\"Budget\" (404)"],"msg":"brain-reconcile: spreadsheets this account cannot read were skipped"}
+{"level":"warn","time":"2026-12-25T15:19:36.727Z","pid":86086,"hostname":"Emans-MacBook-Pro.local","skipped":["\"Budget\" (403)","\"Personal plan\" (404)","\"Hiring\" (403)"],"msg":"brain-reconcile: spreadsheets this account cannot read were skipped"}
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+Not implemented: Window's scrollTo() method
+Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+{"level":"warn","time":"2026-12-25T15:19:40.898Z","pid":87236,"hostname":"Emans-MacBook-Pro.local","err":{"type":"Error","message":"quota","stack":"Error: quota\n    at /Users/eman/loveiq-worktrees/ap-switches-on/features/admin/tests/ap-ads-split.test.ts:157:30\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3397:10)\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3381:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3339:10)\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3989:64"},"msg":"AP: Google Ads search ads read failed"}
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: navigation to another Document
+{"level":"warn","time":"2026-12-25T15:19:45.008Z","pid":88518,"hostname":"Emans-MacBook-Pro.local","missingEnvCount":0,"missingEnv":[],"supabaseOk":false,"kvOk":null,"stripeOk":null,"msg":"Health check failed (core dependency down)"}
+{"level":"warn","time":"2026-12-25T15:19:45.045Z","pid":88518,"hostname":"Emans-MacBook-Pro.local","missingEnvCount":0,"missingEnv":[],"supabaseOk":false,"kvOk":null,"stripeOk":null,"msg":"Health check failed (core dependency down)"}
+{"level":"warn","time":"2026-12-25T15:19:45.046Z","pid":88518,"hostname":"Emans-MacBook-Pro.local","kvOk":false,"stripeOk":null,"msg":"Health check degraded — a non-critical dependency is unreachable (site still up)"}
+{"level":"warn","time":"2026-12-25T15:19:45.050Z","pid":88518,"hostname":"Emans-MacBook-Pro.local","kvOk":null,"stripeOk":false,"msg":"Health check degraded — a non-critical dependency is unreachable (site still up)"}
+{"level":"warn","time":"2026-12-25T15:19:45.051Z","pid":88518,"hostname":"Emans-MacBook-Pro.local","missingEnvCount":1,"missingEnv":["SES_SECRET_ACCESS_KEY"],"supabaseOk":true,"kvOk":null,"stripeOk":null,"msg":"Health check failed (core dependency down)"}
+{"level":"warn","time":"2026-12-25T15:19:45.052Z","pid":88518,"hostname":"Emans-MacBook-Pro.local","missingEnvCount":1,"missingEnv":["SES_ACCESS_KEY_ID"],"supabaseOk":true,"kvOk":null,"stripeOk":null,"msg":"Health check failed (core dependency down)"}
+{"level":"warn","time":"2026-12-25T15:19:45.052Z","pid":88518,"hostname":"Emans-MacBook-Pro.local","missingEnvCount":1,"missingEnv":["SES_SECRET_ACCESS_KEY"],"supabaseOk":true,"kvOk":null,"stripeOk":null,"msg":"Health check failed (core dependency down)"}
+{"level":"warn","time":"2026-12-25T15:19:45.053Z","pid":88518,"hostname":"Emans-MacBook-Pro.local","missingEnvCount":2,"missingEnv":["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY"],"supabaseOk":false,"kvOk":null,"stripeOk":null,"msg":"Health check failed (core dependency down)"}
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+{"level":"error","time":"2026-12-25T15:19:46.692Z","pid":89058,"hostname":"Emans-MacBook-Pro.local","value":"x-forwarded-for","msg":"[ratelimit] TRUSTED_CLIENT_IP_HEADER is not a single-address header — reading x-real-ip instead"}
+Not implemented: Window's open() method
+Not implemented: navigation to another Document
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: navigation to another Document
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+Not implemented: Window's scrollTo() method
+{"level":"warn","time":"2026-12-25T15:19:57.747Z","pid":91027,"hostname":"Emans-MacBook-Pro.local","keys":["survey_sheet_science","survey_sheet_trustpilot","survey_sheet_expert","survey_sheet_halfway","survey_sheet_desire","survey_sheet_report_map","survey_sheet_upsell","report_gate_archetype_reveal","report_gate_choose_price"],"err":{"type":"Error","message":"supabase_not_configured","stack":"Error: supabase_not_configured\n    at getSupabaseConfig (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:147:38)\n    at fetchFlagRowsFor (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:174:35)\n    at areFeaturesEnabled (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:255:26)\n    at enabledSurveySheets (/Users/eman/loveiq-worktrees/ap-switches-on/features/survey/server/sheetSwitches.ts:52:20)\n    at surveySheetsForVisit (/Users/eman/loveiq-worktrees/ap-switches-on/features/survey/server/sheetSwitches.ts:102:22)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:114:24\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 1)\n    at async Module.Page (/Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:111:80)\n    at async journeyFor (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/tests/survey-page.test.tsx:44:20)"},"msg":"system_flags fetch failed - failing to default"}
+{"level":"warn","time":"2026-12-25T15:19:57.754Z","pid":91027,"hostname":"Emans-MacBook-Pro.local","key":"report_gate_choose_price","err":{"type":"Error","message":"supabase_not_configured","stack":"Error: supabase_not_configured\n    at getSupabaseConfig (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:147:38)\n    at fetchFlagRows (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:153:35)\n    at fetchFlag (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:192:22)\n    at isFeatureEnabled (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:221:25)\n    at isGatePriceEnabled (/Users/eman/loveiq-worktrees/ap-switches-on/features/report/[token]/gateRevealSwitch.ts:23:10)\n    at gatePriceTestForVisit (/Users/eman/loveiq-worktrees/ap-switches-on/features/survey/server/sheetSwitches.ts:83:10)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:117:24\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 2)\n    at async Module.Page (/Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:111:80)"},"msg":"system_flags fetch failed - failing to default"}
+{"level":"warn","time":"2026-12-25T15:19:57.755Z","pid":91027,"hostname":"Emans-MacBook-Pro.local","key":"survey_2","err":{"type":"Error","message":"supabase_not_configured","stack":"Error: supabase_not_configured\n    at getSupabaseConfig (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:147:38)\n    at fetchFlagRows (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:153:35)\n    at fetchFlag (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:192:22)\n    at isFeatureEnabled (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:221:25)\n    at survey2ForVisit (/Users/eman/loveiq-worktrees/ap-switches-on/features/survey/server/survey2Switch.ts:30:19)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:120:24\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 3)\n    at async Module.Page (/Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:111:80)\n    at async journeyFor (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/tests/survey-page.test.tsx:44:20)"},"msg":"system_flags fetch failed - failing to default"}
+{"level":"warn","time":"2026-12-25T15:19:57.755Z","pid":91027,"hostname":"Emans-MacBook-Pro.local","key":"survey_guide_all","err":{"type":"Error","message":"supabase_not_configured","stack":"Error: supabase_not_configured\n    at getSupabaseConfig (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:147:38)\n    at fetchFlagRows (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:153:35)\n    at fetchFlag (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:192:22)\n    at isFeatureEnabled (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:221:25)\n    at guideForAllVisit (/Users/eman/loveiq-worktrees/ap-switches-on/features/survey/server/guideSwitch.ts:21:19)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:123:24\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 4)\n    at async Module.Page (/Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:111:80)\n    at async journeyFor (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/tests/survey-page.test.tsx:44:20)"},"msg":"system_flags fetch failed - failing to default"}
+{"level":"warn","time":"2026-12-25T15:19:57.755Z","pid":91027,"hostname":"Emans-MacBook-Pro.local","key":"survey_2_details","err":{"type":"Error","message":"supabase_not_configured","stack":"Error: supabase_not_configured\n    at getSupabaseConfig (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:147:38)\n    at fetchFlagRows (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:153:35)\n    at fetchFlag (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:192:22)\n    at isFeatureEnabled (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:221:25)\n    at detailsQuestionsForVisit (/Users/eman/loveiq-worktrees/ap-switches-on/features/survey/server/survey2Switch.ts:50:19)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:126:24\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 5)\n    at async Module.Page (/Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:111:80)\n    at async journeyFor (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/tests/survey-page.test.tsx:44:20)"},"msg":"system_flags fetch failed - failing to default"}
+{"level":"warn","time":"2026-12-25T15:19:57.755Z","pid":91027,"hostname":"Emans-MacBook-Pro.local","key":"survey_2_micro_rewards","err":{"type":"Error","message":"supabase_not_configured","stack":"Error: supabase_not_configured\n    at getSupabaseConfig (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:147:38)\n    at fetchFlagRows (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:153:35)\n    at fetchFlag (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:192:22)\n    at isFeatureEnabled (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:221:25)\n    at microRewardsForVisit (/Users/eman/loveiq-worktrees/ap-switches-on/features/survey/server/survey2Switch.ts:69:19)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:129:24\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 6)\n    at async Module.Page (/Users/eman/loveiq-worktrees/ap-switches-on/app/survey/page.tsx:111:80)\n    at async journeyFor (/Users/eman/loveiq-worktrees/ap-switches-on/features/pay-to-start/tests/survey-page.test.tsx:44:20)"},"msg":"system_flags fetch failed - failing to default"}
+{"level":"warn","time":"2026-12-25T15:20:01.334Z","pid":91872,"hostname":"Emans-MacBook-Pro.local","csrf_fail":true,"reason":"missing_token","path":"/api/test","ip":"[REDACTED]","msg":"CSRF token check failed"}
+{"level":"warn","time":"2026-12-25T15:20:01.363Z","pid":91872,"hostname":"Emans-MacBook-Pro.local","csrf_fail":true,"reason":"missing_token","path":"/api/test","ip":"[REDACTED]","msg":"CSRF token check failed"}
+{"level":"warn","time":"2026-12-25T15:20:01.363Z","pid":91872,"hostname":"Emans-MacBook-Pro.local","csrf_fail":true,"reason":"missing_token","path":"/api/test","ip":"[REDACTED]","msg":"CSRF token check failed"}
+{"level":"warn","time":"2026-12-25T15:20:01.364Z","pid":91872,"hostname":"Emans-MacBook-Pro.local","csrf_fail":true,"reason":"length_mismatch","path":"/api/test","ip":"[REDACTED]","msg":"CSRF token check failed"}
+{"level":"warn","time":"2026-12-25T15:20:01.364Z","pid":91872,"hostname":"Emans-MacBook-Pro.local","csrf_fail":true,"reason":"value_mismatch","path":"/api/test","ip":"[REDACTED]","msg":"CSRF token check failed"}
+{"level":"warn","time":"2026-12-25T15:20:01.364Z","pid":91872,"hostname":"Emans-MacBook-Pro.local","csrf_fail":true,"reason":"value_mismatch","path":"/api/test","ip":"[REDACTED]","msg":"CSRF token check failed"}
+{"level":"warn","time":"2026-12-25T15:20:03.022Z","pid":92273,"hostname":"Emans-MacBook-Pro.local","key":"crons_on_aws","err":{"type":"Error","message":"supabase_not_configured","stack":"Error: supabase_not_configured\n    at getSupabaseConfig (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:147:38)\n    at fetchFlagRows (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:153:35)\n    at fetchFlag (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:192:22)\n    at isFeatureEnabled (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:221:25)\n    at cronsAllowedHere (/Users/eman/loveiq-worktrees/ap-switches-on/shared/http/cron-platform.ts:22:10)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/shared/http/tests/cron-platform.test.ts:32:18\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)"},"msg":"system_flags fetch failed - failing to default"}
+{"level":"warn","time":"2026-12-25T15:20:03.025Z","pid":92273,"hostname":"Emans-MacBook-Pro.local","key":"crons_on_aws","err":{"type":"Error","message":"supabase_not_configured","stack":"Error: supabase_not_configured\n    at getSupabaseConfig (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:147:38)\n    at fetchFlagRows (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:153:35)\n    at fetchFlag (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:192:22)\n    at isFeatureEnabled (/Users/eman/loveiq-worktrees/ap-switches-on/shared/flags/system-flags.ts:221:25)\n    at cronsAllowedHere (/Users/eman/loveiq-worktrees/ap-switches-on/shared/http/cron-platform.ts:22:10)\n    at /Users/eman/loveiq-worktrees/ap-switches-on/shared/http/tests/cron-platform.test.ts:46:18\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26\n    at file:///Users/eman/loveiq-worktrees/ap-switches-on/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20\n    at new Promise (<anonymous>)"},"msg":"system_flags fetch failed - failing to default"}
+
+ Test Files  1089 passed (1089)
+      Tests  18439 passed (18439)
+   Start at  15:18:25
+   Duration  104.51s (tests 41%, setup 18%, environment 17%, transform 16%, import 9%)
+
+    Isolate  1089 workers spawned · ~364ms startup each (spawn + environment, per file)
+             at least ~22.96s faster with isolate: false — reuses workers across files instead of one per file
+
+
+> loveiq-web@0.1.0 docs:check
+> npm run docs:truth && npm run docs:lint && npm run docs:spell && prettier --check "**/*.md"
+
+
+> loveiq-web@0.1.0 docs:truth
+> node scripts/check-docs-truth.mjs
+
+Documentation warnings:
+- .env.example: "UX_REVIEW_OPEN_PR" is not documented in the canonical docs set
+- .env.example: "SCANNER_VERSION" is not documented in the canonical docs set
+
+Documentation truth check passed for 138 markdown files.
+
+> loveiq-web@0.1.0 docs:lint
+> markdownlint-cli2
+
+markdownlint-cli2 v0.25.0 (markdownlint v0.42.2)
+Finding: **/*.md !**/node_modules !infra/cdk.out !.next !.agents !.claude !.codeium !coverage !playwright-report !test-results
+Linting: 138 files
+Summary: 0 issues in 0 files
+
+> loveiq-web@0.1.0 docs:spell
+> cspell lint "**/*.md" --no-progress --no-must-find-files
+
+CSpell: Files checked: 123, Issues found: 0 in 0 files.
+Checking formatting...
+All matched files use Prettier code style!
+remote: 
+remote: Create a pull request for 'fix/ap-switches-on-25-dec' on GitHub by visiting:        
+remote:      https://github.com/loveiqhq/loveiq/pull/new/fix/ap-switches-on-25-dec        
+remote: 
+To https://github.com/loveiqhq/loveiq.git
+ * [new branch]          fix/ap-switches-on-25-dec -> fix/ap-switches-on-25-dec
+branch 'fix/ap-switches-on-25-dec' set up to track 'origin/fix/ap-switches-on-25-dec'.
+EXIT 0

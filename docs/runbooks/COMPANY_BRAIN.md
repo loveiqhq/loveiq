@@ -306,7 +306,7 @@ nothing on the questions these sources exist for.
 
 ### What can never enter the corpus
 
-Two classes are refused or masked at the **shared write path**, so every source gains
+Three classes are refused or masked at the **shared write path**, so every source gains
 the rule at once and no ingester has to remember it:
 
 - **Static credentials** — API keys, tokens and private keys matched by
@@ -321,6 +321,12 @@ the rule at once and no ingester has to remember it:
   This is not theoretical: the Gmail cron runs hourly and an admin magic link is valid
   for one hour, so before 2026-09-09 a link mailed at :05 was searchable at :11 with
   most of its life left. 41 already-indexed chunks were redacted in place.
+
+- **Payment cards** — a card number with its security code nearby: the number is masked, the rest
+  of the page stays. Long texts are masked before they are cut into parts.
+
+Zero bytes come out before any of the three looks. A UTF-16 file has one between every two letters,
+so a key in one would pass every check, and it is stored without them.
 
 Beyond the write path, some material is kept out **by decision, in every path it can
 arrive by**, because excluding a document from one ingester while another indexes the
@@ -570,7 +576,7 @@ When registering any callback — Resend, Stripe, Slack — paste the `www`
 host, then confirm rows actually arrive. An endpoint that returns 401 to an
 unsigned probe proves it is deployed, not that it is reachable by the sender.
 
-**Forty-seven tools, in three groups.** Thirty-five read, twelve write. Three of them belong to the
+**Forty-five tools, in three groups.** Thirty-three read, twelve write. Three of them belong to the
 Meet bot (`meet_bot_switch`, `record_meet_call`, `report_meet_status`; see `features/meet/AGENT_README.md`). The write ones act
 immediately and are described at the bottom of this section — a teammate who reads
 only the first table will not know the brain can send an email.
@@ -597,7 +603,7 @@ only the first table will not know the brain can send an email.
 | `ux_signals`             | Marcus's 22 behaviour signals measured on the last 1 to 28 days of real production visits (PostHog, our own probes excluded). A signal's number is shown only once its measure has been right on at least 80% of the nightly persona walks of the last 28 days, on the walks where the behaviour happened and on those where it did not (`features/ux-signals`). Unproven signals say why, with the first walk they got wrong                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `check_answer`           | Before an answer is sent: every number, date and quoted phrase in the draft is looked up in the documents it cites, and anything not there is listed with the nearest figure the source holds. A sentence that names an id is checked against that record alone: the part cited, never the whole document, since a long document holds nearly every number. Deterministic: it cannot judge wording, and says which sentences it could not check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `experiments`            | The A/B registry (the `admin_experiment` table): every test with its hypothesis, deciding metric, dates and outcome, a live readout for a running test whose arms are stamped (read by `features/admin/server/experiment-readouts.ts`, in plain words that never call a winner the numbers cannot support), and the four tests that ended before the registry existed. A finished pricing test, and the 2.x one from before the registry, also gets its final numbers over its own dates, one line per stretch of unchanged prices (`get_price_list_changes`), each reader in the list their quote was dealt (`report_price_quote_arm_history`), not the one a later re-sync moved it to. For a running test, the people each arm needs before a difference in purchases can be called (the readout counts purchases whatever metric decides the test; 95% confidence, 80% power, sized for the gap so far, a 50% lift when the arms are level, or a 1.0% against 1.5% yardstick before anyone buys) and the day that is reached at the pace so far                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `comment_asks`           | Every ask left in a Figma or Google Docs comment: who asked whom, for what, a link, and whether it is still open, checked live. Figma is read from its API for every file whose link was shared somewhere the brain reads; Google from each person's notification emails, checked against Drive as that person. Says what it could not read                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `comment_asks`           | Every ask left in a Google Docs, Sheets or Slides comment: who asked whom, for what, a link, and whether it is still open, checked live. Read from each person's notification emails, checked against Drive as that person. Says what it could not read                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `decision_conflicts`     | Recorded decisions that may not both stand: one may replace the other, or they give different answers to the same question. Found daily by the decision radar, each pair proposed and then checked on its own by a model, so each is a question for a person                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `brain_health`           | How the brain itself is doing over 1 to 30 days, against the days before: use by tool, weak and empty searches and the questions it could not answer well, failed calls and error messages, speed, the weekly test batteries with what fails, and every brain job that failed or stopped running. Since 2026-10-11 it also says where a search's time went (embedding the question, the ranked search) and how many searches fell back to the smaller one, from `brain_query.stage_ms`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `whats_new`              | What the brain produced on its own since a time (default the last 24 hours): notices, the Night Shift's research answers and decisions, newest first with ids, plus how many questions still wait for tonight. The door for "what's new", and what the Claude Code session hook shows at startup                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -680,13 +686,12 @@ later `date:` is the current decision.
 
 **Live state — read at ask time, full history, no lag:**
 
-| Tool                      | For                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_product_tables`     | Every table, view and analysis function in our database, with its columns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `query_product_data`      | Read any of them: payments, refunds, email delivery, call invitations, submissions, answers, reports, shares, invites, waitlist, marketing spend, admin tables. Prefer an `rpc/get_*` function when one fits — they encode the business logic already                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `query_external_service`  | Read-only GET against eight outside services — Stripe, Slack, GitHub, PostHog, Vercel, Figma, Trustpilot, Clarity — for what they know and we do not store: dispute detail, payout timing, a Slack thread, an open pull request, a runtime error, a design file                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `query_product_analytics` | What visitors did on the site, counted from PostHog with one read-only HogQL query: page views, video plays, taps, landing arms, whether the hero media was seen. The bottom of any rate of something done on a page comes from here too, never from the server's daily visit count (`get_business_numbers`, `funnel_event`). A query with no LIMIT gets 1,000 rows; a bigger LIMIT is refused                                                                                                                                                                                                                                                                            |
-| `design_changes`          | What changed in a Figma design since a date, in one call: frames, components and text layers added, removed, renamed or rewritten, grouped by page and frame with links, and who saved each version (with its label and description), not who made each change. Takes the Figma link, so any file. A page or frame is read whole, text included; a whole file only its top three levels, where a layer shown as added or removed may instead have moved up from or down below them, and the line says so. A comparison is kept for a day when the shared cache is reachable, so asking again reads only the version list. Five comparisons a minute for everyone together |
+| Tool                      | For                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_product_tables`     | Every table, view and analysis function in our database, with its columns                                                                                                                                                                                                                                                                                                                      |
+| `query_product_data`      | Read any of them: payments, refunds, email delivery, call invitations, submissions, answers, reports, shares, invites, waitlist, marketing spend, admin tables. Prefer an `rpc/get_*` function when one fits — they encode the business logic already                                                                                                                                          |
+| `query_external_service`  | Read-only GET against seven outside services — Stripe, Slack, GitHub, PostHog, Vercel, Trustpilot, Clarity — for what they know and we do not store: dispute detail, payout timing, a Slack thread, an open pull request, a runtime error                                                                                                                                                      |
+| `query_product_analytics` | What visitors did on the site, counted from PostHog with one read-only HogQL query: page views, video plays, taps, landing arms, whether the hero media was seen. The bottom of any rate of something done on a page comes from here too, never from the server's daily visit count (`get_business_numbers`, `funnel_event`). A query with no LIMIT gets 1,000 rows; a bigger LIMIT is refused |
 
 **Crosstabs of survey answers: `rpc/get_answer_crosstab`** (since 2026-10-21, asked for by
 Sanjin). How the people who gave each answer to one question answered others: obstacles (16014)
@@ -729,27 +734,6 @@ what would work, because PostgREST's error text reaches Jarvis cut at 400 charac
   attacker's-view checker (`scripts/crosstab-leaks.ts`) found no count under 5 that could be
   pinned down in any of them; each privacy rule broken on purpose was caught. The MCP battery
   runs that checker on two live tables every Monday (`mcp-crosstab-*`).
-
-**LoveIQ's designs live in more than one Figma file**, and a link names its file
-(`figma.com/design/<key>/<name>?node-id=1-2`). `show_design` and `design_changes` take the
-link itself; the main file is only the default when no link is given. The Jarvis
-descriptions used to say every design was in one file, so ids from the Report 3.0 file,
-the one Marcus links for reviews, were sent to the main file and came back "No node in
-this file".
-
-**Figma's rate limit is one allowance for the whole team.** Figma counts per user and
-plan, so every tool on the token shares it (file, node and image reads: 15 a minute on
-Professional and 20 on Organization for a full or dev seat; a seat that can only view or
-comment on design files gets 20 a month). `show_design`, `design_changes` and the gateway's
-Figma reads all go through `figmaFetch` in `features/brain/server/see/figma.ts`: a 429 whose
-`Retry-After` is 10 seconds or less is waited out once, and a longer one is answered with
-the wait, the plan tier Figma reports, and how to ask for less (several node ids in one
-`nodes?ids=a,b,c` request). On 2026-09-29 an agent sent 31 single-node reads in one
-minute and got seven 429s in 40 seconds; `design_changes` exists so that comparing two
-versions costs the version list and two reads instead, and it takes five calls a minute
-for everyone together, keyed on the tool rather than the caller, because every caller
-spends the same allowance. `comment_asks` reads comments with
-its own fetch, and a 429 there is reported as a Figma file that could not be read.
 
 **Read-only by allowlist — the HTTP method was never the guard.** This section
 used to claim construction was enough: a table read is a GET, a function call is a
@@ -1028,9 +1012,9 @@ time, so it cannot drift.
 Reachable with credentials that already exist for other reasons: Stripe,
 PostHog, Slack (subject to scopes, below). Resend was one until it was retired on 5 Dec 2026. GitHub needs no credential at all
 because the repository is public. Registered and waiting on one env var each:
-`VERCEL_TOKEN`, `FIGMA_TOKEN`, `TRUSTPILOT_API_KEY`, `CLARITY_API_TOKEN` — Trustpilot takes its key as a query parameter rather than a
-header, and Figma uses its own header, which is why the gateway supports four auth
-shapes.
+`VERCEL_TOKEN`, `TRUSTPILOT_API_KEY`, `CLARITY_API_TOKEN` — Trustpilot takes its key as a query parameter rather than a
+header, which is why the gateway supports three auth shapes. Figma was read here too until
+24 Dec 2026, when it was retired: we no longer use it.
 
 **How this list was arrived at:** every external hostname the application talks to
 was enumerated from the source and checked against coverage, rather than recalled.
@@ -1050,6 +1034,16 @@ that" when the truth is "nobody gave me a key".
 Enabled 2026-08-28. The **LoveIQ Brain** app holds
 `app_mentions:read, chat:write, im:write, im:history, im:read, channels:history,
 channels:read, channels:join, users:read` and is a member of all 9 public channels.
+
+Public channels made after that were never joined, and nothing said so: on 2026-12-17
+`#new-assessments` had never been read. Since then each run's "conversations discovered" log
+line names every public channel the bot is not in (`publicButNotIn`), leaving out channels
+shared with other workspaces and the denylist (`NEVER_INDEX` in `ingest/slack.ts`), which
+holds `#hr` and `#recruiting` because both name candidates. It never joins by itself:
+membership stays the boundary, and joining would undo a deliberate removal. To have one read,
+`/invite @LoveIQ Brain` in it. A **private** channel cannot even be listed until someone
+invites the bot (the private handover channel for new assessments was invited on 2026-12-17,
+after it was missed the same way).
 
 Reads use `SLACK_BRAIN_BOT_TOKEN` first and fall back to `SLACK_BOT_TOKEN`,
 deliberately: adding read scopes to the main bot would force a reinstall of the app
@@ -1339,7 +1333,7 @@ model; it runs here so the report follows the tests:
    is a JSON summary: total, clean, the probes failing and those that passed only on a retry.
    A battery exits 0 once its result is stored, whatever failed: failures are findings.
    The tool battery runs with `--live`, against loveiq.org rather than in the runner, so it
-   measures production with production's keys (the runner has no Figma, Google or Notion keys).
+   measures production with production's keys (the runner has no Google or Notion keys).
 2. `scripts/brain-cron.ts brain-health` writes "How the brain did in the week to <day>" as
    a notice, so `whats_new` and the session hook show it. The notice leaves out the text of
    the questions asked, because it sits in the searchable corpus; `brain_health` lists them
@@ -1751,6 +1745,39 @@ Text comes out three ways, and asking the wrong one is a 403 that reads like a
 permission error: Google-native files must be **exported** (Docs to text, Sheets to
 CSV), plain-text formats **download** with `alt=media`, and `.docx` downloads then
 goes through `mammoth`, which was already a dependency.
+
+Code files (`.py`, `.js`) download as plain text too, and a `.zip` is read for the text files
+inside it (code, JSON, Markdown, HTML, YAML), each under its own path. Handover packages arrive
+zipped: the Libido Blueprint's "Engine · Final" (the reference engine, its test profiles and
+every expected report) sat unread in the shared final folder while the four documents next to
+it were indexed (2026-12-17). Zips and code go in on stricter terms than documents:
+
+- **Ours only.** The owner must be one of our own accounts. Drive also lists what people
+  outside the company share with a colleague, their code included.
+- **Final only, and not too big.** A zip whose name says "old version" stays out: an answer
+  from a replaced engine is a wrong answer. A zip may be 20 MB and a code file 2 MB, by the size
+  in Drive's listing, so a bigger one is never downloaded.
+- **Nothing a document would be refused for.** Contracts, CVs, lists of people, private legal
+  papers and chats inside a zip stay out. So do CSVs (the team's data export is one per table),
+  SQL dumps, hidden files, macOS metadata and anything named like a secret. Every file is judged on
+  its whole text, before its secrets come out.
+- **No keys.** A file that holds one is replaced by a note and named in the log, so somebody can
+  rotate it. Around a secret's name (password, token, API key and the like, in English, German and
+  Bosnian) or a login in a web address, whole paragraphs are left out, from 100 characters before
+  the name to 300 after, harmless code included: where a value starts and ends can't be told for
+  every language. A secret with no name near it can't be found.
+- **Bounded.** At most 400 files, 2 MB each and 8 MB together. Every byte that unpacks counts, kept
+  or not, so a zip bomb is cut off whatever its header claims. A run that is out of time leaves
+  the zip to the next one. A repeated file is read once. Past 800,000 characters the longest files
+  are cut first, and the text says what is missing.
+
+An empty, damaged or password-locked zip counts under `empty=`.
+
+**A file that gives nothing is not downloaded again until somebody edits it** (2026-12-24).
+Before that, 96 empty and refused files took 115 of each run's 120 seconds, and no run had
+reached the end of its queue since 1 December. The list is kept in the process
+(`gaveNothing`), so the first runs after a deploy read them once more and may still say
+`stopped=time-budget`; run after run, that line means something new.
 
 ~~**PDFs are the known gap.**~~ Fixed 2026-08-30. Drive still refuses to export
 them ("Export only supports Docs Editors files", HTTP 403), so the bytes are
@@ -2374,7 +2401,8 @@ boundary was drawn by the people in them rather than by the company.
 - **~~Bulk email outranks conversation on broad questions.~~ FIXED 2026-09-14.**
   Two halves of this entry were already stale when it was read: `List-Unsubscribe`
   IS captured at ingest and is the first clause of `machineSent`, alongside
-  `Auto-Submitted` and `Precedence`. The real defect was finer. A flat -0.25 on all
+  `Auto-Submitted`, `Precedence` and, since 2026-12-24, a "newsletter" address. The real
+  defect was finer. A flat -0.25 on all
   bulk mail treats an OpenAI pricing newsletter and our own `[JIRA] (SCRUM-922)`
   ticket as the same thing, which is exactly why raising it had been measured and
   rejected. The penalty now splits on whether the message is about US — 0.25 when
