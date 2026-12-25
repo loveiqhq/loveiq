@@ -8,6 +8,8 @@
  */
 import { useId, useRef, type FC } from "react";
 
+import { FOCUS, Heading, LINE_FIELD } from "./LibidoParts";
+
 export interface DetailsValue {
   name: string;
   email: string;
@@ -29,11 +31,8 @@ export const asContact = (d: DetailsValue) => ({
   optin: d.optin,
 });
 
-const LABEL = "font-serif text-[18px] font-medium leading-[1.3] text-[#161021] sm:text-[20px]";
-const GUIDE = "mt-1 font-sans text-[13px] leading-[19px] text-[#4a4458]";
-const INPUT =
-  "mt-3 w-full border-b-2 bg-transparent pb-2.5 pt-1.5 font-sans text-[17px] text-[#161021] placeholder:text-black/35 focus:outline-none";
-const ERROR = "mt-2 font-sans text-[13px] font-medium text-[#d93a3a]";
+const LABEL = "block text-[15px] font-bold leading-[21px] text-[#161021]";
+const GUIDE = "mt-1 text-[13px] leading-[18px] text-[#6b6678]";
 
 const LibidoDetails: FC<{
   value: DetailsValue;
@@ -49,84 +48,88 @@ const LibidoDetails: FC<{
   const set = (patch: Partial<DetailsValue>) => onChange({ ...value, ...patch });
   const emailBad = issues.includes("email");
   return (
-    <div className="flex flex-col gap-7">
-      <div>
-        <label htmlFor={`${id}-name`} className={LABEL}>
-          What should we call you in our emails? (optional)
-        </label>
-        <p className={GUIDE}>Only used in our emails. You can leave it empty.</p>
-        <input
-          id={`${id}-name`}
-          type="text"
-          autoComplete="given-name"
-          enterKeyHint="next"
-          maxLength={80}
-          placeholder="Enter your name."
-          value={value.name}
-          onChange={(e) => set({ name: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") email.current?.focus();
-          }}
-          className={`${INPUT} border-[rgba(107,91,149,0.2)] focus:border-[rgba(107,91,149,0.5)]`}
-        />
-      </div>
+    <>
+      <Heading text="Your details" />
+      <div className="mt-[22px] flex flex-col gap-[26px]">
+        <div>
+          <label htmlFor={`${id}-name`} className={LABEL}>
+            What should we call you in our emails? (optional)
+          </label>
+          <p className={GUIDE}>Only used in our emails. You can leave it empty.</p>
+          <input
+            id={`${id}-name`}
+            type="text"
+            autoComplete="given-name"
+            enterKeyHint="next"
+            maxLength={80}
+            placeholder="e.g. Alex"
+            value={value.name}
+            onChange={(e) => set({ name: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") email.current?.focus();
+            }}
+            className={`mt-2.5 ${LINE_FIELD}`}
+          />
+        </div>
 
-      <div>
-        <label htmlFor={`${id}-email`} className={LABEL}>
-          What’s your email? Feel free to use an anonymous one.
-        </label>
-        <p className={GUIDE}>Use an inbox you check. A private one works best.</p>
-        <input
-          ref={email}
-          id={`${id}-email`}
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          enterKeyHint="go"
-          maxLength={254}
-          placeholder="Enter a valid email address."
-          value={value.email}
-          aria-invalid={emailBad || undefined}
-          aria-describedby={emailBad ? `${id}-email-error` : undefined}
-          onChange={(e) => set({ email: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") onEnter();
-          }}
-          className={`${INPUT} ${emailBad ? "border-[#d93a3a]" : "border-[rgba(107,91,149,0.2)] focus:border-[rgba(107,91,149,0.5)]"}`}
-        />
-        {emailBad && (
-          <p id={`${id}-email-error`} className={ERROR}>
-            Enter a valid email address.
-          </p>
-        )}
-      </div>
+        <div>
+          <label htmlFor={`${id}-email`} className={LABEL}>
+            What’s your email? Feel free to use an anonymous one.
+          </label>
+          <p className={GUIDE}>Use an inbox you check. A private one works best.</p>
+          <input
+            ref={email}
+            id={`${id}-email`}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            enterKeyHint="go"
+            maxLength={254}
+            placeholder="e.g. name@example.com"
+            value={value.email}
+            aria-invalid={emailBad || undefined}
+            aria-describedby={emailBad ? `${id}-email-error` : undefined}
+            onChange={(e) => set({ email: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onEnter();
+            }}
+            className={`mt-2.5 ${LINE_FIELD} ${emailBad ? "!border-[#d93a3a]" : ""}`}
+          />
+          {emailBad && (
+            <p id={`${id}-email-error`} className="mt-2 text-[13px] font-medium text-[#d93a3a]">
+              Enter a valid email address.
+            </p>
+          )}
 
-      <div className="rounded-[14px] border border-[#e8e8ee] bg-[#f3f4f7] px-4 py-3.5">
-        <div className="flex items-center gap-4">
-          <span
-            id={`${id}-optin`}
-            className="flex-1 font-sans text-[15px] font-semibold leading-[21px] text-[#161021]"
-          >
+          <p id={`${id}-optin`} className="mt-3.5 text-[14px] font-bold leading-5 text-[#161021]">
             Would you like to receive free Applied Psychometrics hints and insights?
-          </span>
+          </p>
+          <p id={`${id}-optin-about`} className={GUIDE}>
+            Insights on desire, intimacy and new tests. We see which emails are opened, to improve
+            them.
+          </p>
           <button
             type="button"
             role="switch"
             aria-checked={value.optin}
-            aria-labelledby={`${id}-optin`}
+            aria-labelledby={`${id}-optin ${id}-optin-answer`}
+            aria-describedby={`${id}-optin-about`}
             onClick={() => set({ optin: !value.optin })}
-            className={`flex h-[26px] w-[44px] flex-none items-center rounded-full p-[3px] transition-colors focus-visible-ring ${value.optin ? "justify-end bg-[#6b5b95]" : "justify-start bg-[#d9d4e2]"}`}
+            className={`mt-2.5 flex min-h-[52px] w-full items-center gap-5 rounded-[14px] border py-1.5 pl-[18px] pr-4 text-left text-[15px] leading-[22px] text-[#3f3a4d] ${FOCUS} ${value.optin ? "border-[#6b5b95] bg-[#f1edf8]" : "border-[#e8e8ee] bg-[#f3f4f7]"}`}
           >
-            <span className="h-5 w-5 rounded-full bg-white shadow-[0_1px_2px_rgba(22,16,33,0.25)]" />
+            <span id={`${id}-optin-answer`} className="flex-1">
+              {value.optin ? "Yes, please" : "No, thanks"}
+            </span>
+            <span
+              aria-hidden
+              className={`flex h-[26px] w-11 flex-none items-center rounded-full p-[3px] ${value.optin ? "justify-end bg-[#6b5b95]" : "bg-[#d9d4e2]"}`}
+            >
+              <span className="h-5 w-5 rounded-full bg-white shadow-[0_1px_2px_rgba(22,16,33,0.2)]" />
+            </span>
           </button>
         </div>
-        <p className="mt-1.5 font-sans text-[13px] leading-[19px] text-[#4a4458]">
-          {value.optin ? "Yes, please. " : "Switch on if you’d like them. "}
-          Insights on desire, intimacy and new tests. We see which emails are opened, to improve
-          them.
-        </p>
       </div>
-    </div>
+    </>
   );
 };
 

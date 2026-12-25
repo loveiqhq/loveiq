@@ -185,9 +185,7 @@ export const GuideScreen: FC<{
   onContinue: () => void;
   onBack: () => void;
   onSkip: () => void;
-  /** Where the cards' events go (the Libido Blueprint sends its own); the main survey's funnel by default. */
-  ping?: (event: string) => void;
-}> = ({ cardIndex, minutes, onContinue, onBack, onSkip, ping }) => {
+}> = ({ cardIndex, minutes, onContinue, onBack, onSkip }) => {
   const index = Math.min(Math.max(cardIndex, 0), GUIDE_CARD_COUNT - 1);
   const cards = guideCards(minutes);
   const card = cards[index]!;
@@ -199,14 +197,10 @@ export const GuideScreen: FC<{
       backEvent: index > 0 ? `guide_back_${number}` : null,
       onContinue,
       onBack,
-      ping,
     });
 
   return (
-    <main
-      id="main-content"
-      className="relative flex min-h-dvh flex-col overflow-hidden bg-[#140a1a]"
-    >
+    <main className="relative flex min-h-dvh flex-col overflow-hidden bg-[#140a1a]">
       {/* Today's slides' glows, in opacity only, and still under reduced motion (globals.css) */}
       <div className="pointer-events-none absolute bottom-0 left-0 -translate-x-1/2 translate-y-1/2">
         <div

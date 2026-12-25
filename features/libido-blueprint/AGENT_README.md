@@ -19,22 +19,32 @@ before building on any core file.
   (`guide:<id>` rows), because some carry the licensed examples.
 - `logic/norms.ts` — norms N1, N2, N3 and N4b, and the norm-group lookups (L8, L10).
 - `logic/score.ts` — `scoreLibidoBlueprint`: answers in, the result to store out (S1 to S17, R1 to R11).
-- `server/store.ts` — the two tables: `libido_blueprint_text` (the licensed wording and guide lines)
-  and `libido_blueprint_response` (one finished survey: answers, result, spec version, consent version
-  and time).
+- `server/store.ts` — `libido_blueprint_text` (the licensed wording and guide lines), and a finished
+  survey: `libido_blueprint_save` writes its answers and, apart from them, its details screen, both or
+  neither, so no answers stay behind that a request for them couldn't find.
 - `server/followUp.ts` — Mira's one follow-up after AI.1 and AI.2 (AI Prompt · Final §9, word for
   word; claude-sonnet-4-6 at temperature 0.3 through `askOnce` in `features/mira/server/model.ts`).
   Self-harm words never reach the model; when she asks nothing, fixed support words with the
-  country's line are shown. `app/api/libido-blueprint/follow-up/route.ts` serves it.
-- `ui/LibidoBlueprintSurvey.tsx` — the screens. The questions wear the main survey's design, built from
-  its own parts in `features/survey/ui` (consent screen, card, answer buttons, ring scale, progress,
-  guidance rows, Previous / Next, Auto-advance), as the team agreed on 4 Dec 2026. Start opens Mark's
-  short guide, the main survey's own cards, before the consent (Skip intro goes straight there).
+  country's line are shown, and past the hourly limit self-harm words still get them.
+  `app/api/libido-blueprint/follow-up/route.ts` serves it. While she reads, whatever else the reader
+  does (an edit, Skip, Back, Pause) ends the wait, and her late words are dropped.
+- `ui/LibidoBlueprintSurvey.tsx` — the screens, drawn as on the Master File's boards and compared by
+  overlay on 25 Dec 2026 (the 4 Dec "main survey's look for now" ended with the final boards of
+  17 Dec). `ui/LibidoWizard.tsx` is the Pre-Survey Wizard: Start opens the short guide's three cards,
+  then the consent (Skip intro goes straight there). `ui/LibidoParts.tsx` holds the question screens'
+  parts: heading, answers, dots, the rows that open, top row and footer, and `PageColour`, the color
+  Safari paints behind its bars (the body's from iOS 26, the theme color before). The main survey's look is its
+  own; only its Auto-advance, card navigation and sheet frame are shared. Different from the boards on
+  purpose: small purples and greys one shade darker where the board's miss 4.5:1, no question codes, an
+  opened "Why we ask this" grows downward instead of moving the question, and the third guide card
+  follows the first two (its board is an older draft).
   `ui/LibidoSheets.tsx` holds the short screens: LoveIQ's reviews after the relationship question
   (only where Trustpilot is on with its numbers set), research fact after B1.2, expert quote before
-  C.4, State of Desire after C.7, the report map before the details screen. `ui/LibidoDetails.tsx` is
+  C.4, State of Desire after C.7, the report map before the details screen; the last two scroll
+  where the window is too low for them. `ui/LibidoDetails.tsx` is
   the details screen, the survey's last. `ui/useStepHistory.ts` gives every screen its own history
-  entry, so the phone's Back shows the screen before instead of leaving with the answers; the report's
+  entry, so the phone's Back shows the screen before instead of leaving with the answers (an in-page
+  link's entry, such as the skip link's, goes at once: Next.js reloads the page when Back meets one); the report's
   pages (`ReportStories`), the sheets and the price sheet do the same (`useCloseOnBack`). Every screen
   opens at its top.
 - `app/api/libido-blueprint/route.ts` — the submit: off unless `LIBIDO_BLUEPRINT_ENABLED=true`, scores on the
@@ -61,7 +71,8 @@ before building on any core file.
   only the free part: on the profile no name of the two strongest turn-ons and turn-offs (the page
   blurs stand-in words), and the page blurred behind the paywall's card repeats the teaser's words.
   Payment (`server/confirm.ts`, `app/api/stripe/libido-blueprint`) sets `unlocked_at`; a full refund or
-  an opened dispute clears it. Each reason page's paragraph is written by the model once, after payment
+  an opened dispute clears it, and a dispute that leaves the money with us (`won`, `warning_closed`)
+  sets it again. No second checkout opens while an earlier one can still be paid. Each reason page's paragraph is written by the model once, after payment
   (`server/aiParagraphs.ts`: AI Prompt · Final, the `checks.py` rules, 1,000 calls a day at most), else
   our stand-in sentences show.
 - The report's pages are the Master File's boards (Mia, Clara, Daniel; 393 × 844), compared by overlay
@@ -111,7 +122,10 @@ before building on any core file.
   `SLACK_EXPERT_TALKS_CHANNEL_ID`, else an alert says which survey's request nobody saw).
 - Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen and consent time), for
   7 days after consent; Start over and a sent survey clear it. Continue asks for consent again and
-  the State of Desire tick isn't kept: on a shared device the next person gave neither.
+  the State of Desire tick isn't kept: on a shared device the next person gave neither. For the same
+  reason the start page always begins a new run, with nothing of the last one. Without Pause
+  the answers live in the page alone (DPIA §8.2), so the browser asks before it leaves or reloads (an
+  iPhone's Safari can't) and pulling the page down doesn't reload it.
 - Mira's prompt still says "LoveIQ's AI" (Sanjin's fix list asks for Applied Psychometrics): kept word
   for word until the AI Prompt changes.
 - Before production: load the wording into its table there, and settle the open points of the

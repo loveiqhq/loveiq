@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState, type FC, type MouseEvent } fr
 import { track } from "@features/analytics/client";
 
 import { LIBIDO_PAID_PARAM } from "../../logic/payment";
+import { PageColour } from "../LibidoParts";
 import { LibidoPriceSheet } from "./PriceSheet";
 import { ReportScreenView } from "./screens";
 import { PreviousStory } from "./screens/Unlock";
@@ -118,6 +119,8 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
     const onPop = () => {
       const k = Number(window.location.hash.slice(1));
       if (Number.isInteger(k) && k >= 1 && k <= n) setI(k - 1);
+      // The site's skip link isn't a story: its entry goes at once, as in the survey (useStepHistory).
+      else if (window.location.hash === "#main-content") window.history.back();
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -203,6 +206,7 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
       data-clarity-mask="true"
       className="flex h-dvh justify-center overflow-hidden bg-[#f6f3fb] font-sans text-[#3f3a4d] [line-height:normal]"
     >
+      <PageColour colour="#ffffff" />
       {/* The card look (margins, rounded corners) only where there is height to spare: a phone on
           its side is wide but short, and keeps the whole height for the story. */}
       <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-white [@media(min-width:640px)_and_(min-height:700px)]:my-6 [@media(min-width:640px)_and_(min-height:700px)]:h-[calc(100dvh-48px)] [@media(min-width:640px)_and_(min-height:700px)]:rounded-[28px] [@media(min-width:640px)_and_(min-height:700px)]:shadow-[0_24px_60px_rgba(22,16,33,0.12)]">

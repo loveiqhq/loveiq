@@ -9,7 +9,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { TEXT_MAX } from "@features/libido-blueprint/logic/items";
-import { followUp } from "@features/libido-blueprint/server/followUp";
+import { crisisSupport, followUp } from "@features/libido-blueprint/server/followUp";
 import { libidoBlueprintEnabled } from "@features/libido-blueprint/server/store";
 import { requestCountry } from "@features/mira/server/crisis";
 import { verifyCsrfToken } from "@shared/http/csrf";
@@ -36,11 +36,11 @@ export async function POST(request: Request) {
     limit: 12,
     windowMs: 60 * 60 * 1000,
   });
-  if (!rate.allowed) return NextResponse.json({ followUp: null });
   const parsed = schema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   const { item, answer, hasPartner } = parsed.data;
-  return NextResponse.json({
-    followUp: await followUp(item, answer, hasPartner, requestCountry(request)),
-  });
+  const country = requestCountry(request);
+  // Past the limit the survey moves on without Mira. Someone in danger is answered all the same.
+  if (!rate.allowed) return NextResponse.json({ followUp: crisisSupport(answer, country) });
+  return NextResponse.json({ followUp: await followUp(item, answer, hasPartner, country) });
 }

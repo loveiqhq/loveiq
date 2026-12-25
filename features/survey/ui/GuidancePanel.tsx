@@ -23,22 +23,18 @@ const Chevron: FC<{ open: boolean }> = ({ open }) => (
   </svg>
 );
 
-/** A row that opens: "Why we ask this", or another survey's own row (the Libido Blueprint's answer meanings). */
-export const GuidanceRow: FC<{
-  label: string;
-  text: string;
-  questionId: string;
-  /** In place of the main survey's tracking, for another survey's own events. */
-  onToggle?: (expanded: boolean) => void;
-}> = ({ label, text, questionId, onToggle }) => {
+const Row: FC<{ label: string; text: string; questionId: string }> = ({
+  label,
+  text,
+  questionId,
+}) => {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
 
   const toggle = () => {
     const next = !open;
     setOpen(next);
-    if (onToggle) onToggle(next);
-    else trackSurveyGuidanceExpanded({ question_id: questionId, section: "why", expanded: next });
+    trackSurveyGuidanceExpanded({ question_id: questionId, section: "why", expanded: next });
   };
 
   return (
@@ -75,7 +71,7 @@ const GuidancePanel: FC<GuidancePanelProps> = ({ question }) => {
 
   if (!why) return null;
 
-  return <GuidanceRow label="Why we ask this" text={why} questionId={question.qId} />;
+  return <Row label="Why we ask this" text={why} questionId={question.qId} />;
 };
 
 export default GuidancePanel;

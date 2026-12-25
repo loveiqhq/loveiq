@@ -54,8 +54,15 @@ export function useStepHistory(onBack: () => void) {
   // On every render, so that `onBack` knows the screen on show.
   useEffect(() => {
     const onPop = () => {
-      const at = window.history.state?.[STEP];
-      // Without the mark it isn't ours: a sheet's entry, or an in-page link's.
+      // An in-page link's entry (the site's "Skip to main content") has no state. Left there, the
+      // entries pushed after it go without Next.js's own mark, and Next.js loads the page again when
+      // Back meets one: every answer gone (a walk by keyboard, 25 Dec 2026). So it goes at once.
+      if (!window.history.state) {
+        window.history.back();
+        return;
+      }
+      const at = window.history.state[STEP];
+      // Without the mark it isn't ours: a sheet's entry.
       if (typeof at !== "number") return;
       clearTimeout(fallback.current);
       if (at === depth.current) return;

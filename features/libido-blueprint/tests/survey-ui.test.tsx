@@ -12,7 +12,7 @@ import { __resetOverlayHistoryForTests } from "@shared/ui/overlay-history";
 
 vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
 
-/** The screens in the main survey's design: Previous / Next, the blocked hint, skips, the rings. */
+/** The question screens: Previous / Next, the blocked hint, skips, the dots. */
 const ITEMS: Item[] = [
   {
     id: "T.G",
@@ -106,7 +106,7 @@ async function start(user: ReturnType<typeof userEvent.setup>) {
   expect(screen.getAllByRole("checkbox")).toHaveLength(2);
   expect(screen.queryByText(/research|statistics/)).not.toBeInTheDocument();
   const agree = screen.getByRole("button", { name: "I agree" });
-  expect(agree).toBeDisabled();
+  expect(agree).toHaveAttribute("aria-disabled", "true");
   for (const box of screen.getAllByRole("checkbox")) await user.click(box);
   await user.click(agree);
   await screen.findByRole("button", { name: "Next" }, { timeout: 2000 });
@@ -177,8 +177,8 @@ describe("Libido Blueprint screens", () => {
 
     expect(screen.getByText("Think about the past month.")).toBeInTheDocument();
     await user.click(next());
-    expect(screen.getAllByRole("button", { name: /of 8$/ })).toHaveLength(9);
-    await user.click(screen.getByRole("button", { name: "0 of 8" }));
+    expect(screen.getAllByRole("radio", { name: /of 9/ })).toHaveLength(9);
+    await user.click(screen.getByRole("radio", { name: "1 of 9, Low" }));
     await user.click(next());
 
     // The details screen: Next names what is missing under its field, and sends nothing yet.
@@ -201,7 +201,9 @@ describe("Libido Blueprint screens", () => {
       optin: false,
     });
     // When "I agree" was pressed travels with the answers (L14).
-    expect(Date.now() - Date.parse(sent.consentAt)).toBeLessThan(60_000);
+    // How long ago it was agreed, so that a phone's wrong clock changes nothing.
+    expect(sent.consentAgo).toBeGreaterThanOrEqual(0);
+    expect(sent.consentAgo).toBeLessThan(60_000);
     expect(await screen.findByText("Your answers didn’t save")).toBeInTheDocument();
   });
 
@@ -267,7 +269,7 @@ describe("Libido Blueprint screens", () => {
     await user.click(screen.getByRole("button", { name: "I agree" }));
     const box = await screen.findByRole("textbox", { name: AI_ITEMS[0]!.text }, { timeout: 2000 });
     await user.type(box, "We barely touch.");
-    expect(screen.getByText("16/500")).toBeInTheDocument();
+    expect(screen.getByText("16 / 500")).toBeInTheDocument();
     // Their own words, typed or shown back, stay out of Clarity's recordings (as in the main survey).
     const hidden = (el: Element) => el.closest('[data-clarity-mask="true"]') !== null;
     expect(hidden(box)).toBe(true);
@@ -289,6 +291,8 @@ describe("Libido Blueprint screens", () => {
       answer: "We barely touch.",
       hasPartner: false,
     });
+    // Her boards draw no answer format line.
+    expect(screen.queryByText("Answer in a few words, or skip.")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Skip this question" }));
     expect(screen.getByText("Why we ask this")).toBeInTheDocument();
   });
@@ -366,12 +370,15 @@ describe("Libido Blueprint screens", () => {
     expect(
       screen.queryByRole("radio", { name: "Want sex about as much as my partner does" })
     ).not.toBeInTheDocument();
+    // The final boards draw the guide line and no answer format line here.
+    expect(screen.getByText("Choose the one that matters most to you.")).toBeVisible();
+    expect(screen.queryByText("Select one option.")).not.toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Have more sex drive" }));
     await user.click(next());
     expect(
       screen.getByRole("heading", { name: "How important is it to you to have more sex drive?" })
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "5 of 7" }));
+    await user.click(screen.getByRole("radio", { name: "5 of 7" }));
 
     // A new END.6 answer clears END.7, whose question named the old one (L17).
     await user.click(screen.getByRole("button", { name: "Previous" }));
@@ -390,13 +397,18 @@ describe("Libido Blueprint screens", () => {
     await user.click(screen.getByRole("radio", { name: "Nothing, I’m just curious" }));
     expect(screen.getByRole("region", { name: "Question 4 of 7" })).toBeInTheDocument();
     await user.click(next());
+    expect(screen.queryByText("Select all that apply.")).not.toBeInTheDocument();
+    expect(screen.getByText("Read at your own pace, with steps to improve")).toBeVisible();
     await user.click(screen.getByRole("checkbox", { name: /^A short guide/ }));
     await user.click(screen.getByRole("checkbox", { name: "None of these" }));
     await user.click(next());
-    await user.click(screen.getByRole("button", { name: "6 of 7" }));
+    await user.click(screen.getByRole("radio", { name: "6 of 7" }));
     await user.click(next());
     // The report map opens right before the details screen (Flow 9b).
-    expect(screen.getByText("3 questions left")).toBeInTheDocument();
+    // On a phone too low for it, its words scroll and "Keep going" stays in sight.
+    const words = screen.getByText("3 questions left").closest(".min-h-0")!;
+    expect(words).toContainElement(screen.getByText("Track your change"));
+    expect(words).not.toContainElement(screen.getByRole("button", { name: /keep going/i }));
     await user.click(screen.getByRole("button", { name: /keep going/i }));
     await fillDetails(user);
 
@@ -526,7 +538,6 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
   const keep = (draft: Record<string, unknown>, ageMs = 60 * 60 * 1000) => {
     const consentAt = new Date(Date.now() - ageMs).toISOString();
     localStorage.setItem(DRAFT_KEY, JSON.stringify({ consentAt, ...draft }));
-    return consentAt;
   };
 
   it("Start opens Mark's short guide: three cards, then the consent, counted under the survey's own name (M5)", async () => {
@@ -546,6 +557,26 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     // Its own events, never the main survey's funnel.
     for (const n of [1, 2, 3])
       expect(track).toHaveBeenCalledWith(`libido_blueprint_guide_card_${n}`);
+  });
+
+  it("I agree waits for both ticks, and says so when pressed without them", async () => {
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    const agree = screen.getByRole("button", { name: "I agree" });
+    const [adult, data] = screen.getAllByRole("checkbox");
+    // At rest the page is the board's: nothing under the buttons but the terms.
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    await user.click(adult!);
+    await user.click(agree);
+    expect(screen.getByRole("status")).toHaveTextContent("Tick both boxes above to continue.");
+    expect(data).not.toBeChecked();
+    // Enter in a tick is "I agree", as in any form.
+    await user.click(data!);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("radio", { name: "Woman" })).toBeInTheDocument();
   });
 
   it("Skip intro goes straight to the consent, and says from which card", async () => {
@@ -572,7 +603,11 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
 
     await user.click(screen.getByRole("button", { name: "Pause" }));
     expect(screen.getByRole("heading", { name: "Paused" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Resume" })).toHaveFocus();
+    // The pause stays in the question's frame: Pause itself becomes Resume, and Next waits.
+    const resume = screen.getAllByRole("button", { name: "Resume" });
+    expect(resume).toHaveLength(2);
+    expect(resume[1]).toHaveFocus();
+    expect(next()).toBeDisabled();
     expect(track).toHaveBeenCalledWith("libido_blueprint_pause", {
       item: "INT.A",
       done: 1,
@@ -584,7 +619,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     expect(kept).toMatchObject({ answers: { "T.G": "woman", "INT.A": 30 }, at: "INT.A" });
     expect(Date.now() - Date.parse(kept.consentAt)).toBeLessThan(60_000);
 
-    await user.click(screen.getByRole("button", { name: "Resume" }));
+    await user.click(resume[0]!);
     expect(screen.getByRole("textbox", { name: "How old are you?" })).toHaveValue("30");
     await user.click(next());
     expect(JSON.parse(localStorage.getItem(DRAFT_KEY)!).at).toBe("T.P");
@@ -650,7 +685,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
 
   it("a submit with a picked-up draft sends the new consent time, never the draft's or its tick, then clears it", async () => {
     // A tick kept by an older page: whoever continues didn't give it.
-    const oldConsentAt = keep({ answers: {}, at: "details", stateOfDesire: true });
+    keep({ answers: {}, at: "details", stateOfDesire: true });
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ success: true, reportUrl: "/libido-blueprint/report/abc" }), {
         status: 200,
@@ -676,8 +711,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
       await fillDetails(user);
       await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/libido-blueprint/report/abc"));
       const sent = sentBody(fetchMock);
-      expect(sent.consentAt).not.toBe(oldConsentAt);
-      expect(Date.now() - Date.parse(sent.consentAt)).toBeLessThan(60_000);
+      expect(sent.consentAgo).toBeLessThan(60_000);
       expect(sent).not.toHaveProperty("stateOfDesire");
       expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
     } finally {
@@ -749,7 +783,10 @@ describe("Back goes one screen back, never out of the survey and its answers (re
     await traverse(1);
     expect(screen.getByRole("radio", { name: "Woman" })).toBeChecked();
     await traverse(-1);
-    expect(screen.getByRole("button", { name: "I agree" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "I agree" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
     await traverse(-1);
     expect(screen.getByText("Three rules to increase your report quality:")).toBeInTheDocument();
     await traverse(-1);
@@ -828,29 +865,6 @@ describe("Back goes one screen back, never out of the survey and its answers (re
     expect(screen.getByRole("radio", { name: "Woman" })).toBeInTheDocument();
   });
 
-  it("not while Mira reads the answer: her question still comes, one screen on", async () => {
-    let answer = (_: Response) => {};
-    vi.stubGlobal("fetch", () => new Promise<Response>((done) => (answer = done)));
-    const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={AI_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
-    await user.click(screen.getByRole("button", { name: /start/i }));
-    await user.click(screen.getByRole("button", { name: /skip intro/i }));
-    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
-    await user.click(screen.getByRole("button", { name: "I agree" }));
-    await user.type(await screen.findByRole("textbox", { name: AI_ITEMS[0]!.text }), "We rush.");
-    await user.click(next());
-    await traverse(-1);
-    expect(screen.getByText("Mira is reading your answer…")).toBeInTheDocument();
-    await act(async () =>
-      answer(
-        Response.json({ followUp: { kind: "question", text: "I see. What gets in the way?" } })
-      )
-    );
-    expect(await screen.findByRole("heading", { name: "What gets in the way?" })).toBeVisible();
-    await traverse(-1);
-    expect(screen.getByRole("textbox", { name: AI_ITEMS[0]!.text })).toHaveValue("We rush.");
-  });
-
   it("from answers that didn’t save to the details, still filled in", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     const user = userEvent.setup();
@@ -865,6 +879,217 @@ describe("Back goes one screen back, never out of the survey and its answers (re
     expect(screen.getByText(/They’re still here/)).toBeInTheDocument();
     await traverse(-1);
     expect(screen.getByDisplayValue("mia@example.com")).toBeInTheDocument();
+  });
+
+  it("the site’s skip link leaves no entry behind: Next.js reloads the page when Back meets one", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    await user.click(screen.getByRole("radio", { name: "Woman" }));
+    await user.click(next());
+    const at = entries();
+    await act(async () => {
+      window.location.hash = "main-content";
+      await new Promise((done) => setTimeout(done, 60));
+    });
+    expect(window.location.hash).toBe("");
+    expect(entries()).toBe(at);
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(await screen.findByRole("radio", { name: "Woman" })).toBeChecked();
+  });
+});
+
+describe("what the reader does while Mira reads ends the wait (code review, 25 Dec 2026)", () => {
+  const ai1 = () => screen.findByRole("textbox", { name: AI_ITEMS[0]!.text });
+  /** AI.1 written and on its way to Mira; the call returned is her question arriving. */
+  async function reading(user: ReturnType<typeof userEvent.setup>) {
+    let answer = (_: Response) => {};
+    const asked = vi.fn(() => new Promise<Response>((done) => (answer = done)));
+    vi.stubGlobal("fetch", asked);
+    render(
+      <LibidoBlueprintSurvey items={[ITEMS[0]!, ...AI_ITEMS]} intros={{ sesii: "", sdi2: "" }} />
+    );
+    await agree(user);
+    await user.click(screen.getByRole("radio", { name: "Woman" }));
+    await user.click(next());
+    await user.type(await ai1(), "We rush.");
+    await user.click(next());
+    expect(screen.getByText("Mira is reading your answer…")).toBeInTheDocument();
+    const late = () =>
+      act(async () =>
+        answer(
+          Response.json({ followUp: { kind: "question", text: "I see. What gets in the way?" } })
+        )
+      );
+    return { asked, late };
+  }
+  const noQuestion = () => expect(screen.queryByText("You wrote")).not.toBeInTheDocument();
+
+  it("Skip keeps nothing of what was typed, however late her question comes", async () => {
+    const user = userEvent.setup();
+    const { late } = await reading(user);
+    await user.click(screen.getByRole("button", { name: "Skip this question" }));
+    expect(await screen.findByRole("heading", { name: AI_ITEMS[2]!.text })).toBeVisible();
+    await late();
+    noQuestion();
+    expect(screen.getByRole("heading", { name: AI_ITEMS[2]!.text })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(await ai1()).toHaveValue("");
+  });
+
+  it("an edit stays as typed, and Next asks her about it", async () => {
+    const user = userEvent.setup();
+    const { asked, late } = await reading(user);
+    await user.type(await ai1(), " Always.");
+    expect(screen.queryByText("Mira is reading your answer…")).not.toBeInTheDocument();
+    await late();
+    noQuestion();
+    expect(await ai1()).toHaveValue("We rush. Always.");
+    await user.click(next());
+    expect(asked).toHaveBeenCalledTimes(2);
+    await late();
+    expect(await screen.findByRole("heading", { name: "What gets in the way?" })).toBeVisible();
+    expect(screen.getByText("We rush. Always.")).toBeInTheDocument();
+  });
+
+  it("Back and Previous go to the question before, and Pause stays paused", async () => {
+    const user = userEvent.setup();
+    const { late } = await reading(user);
+    await traverse(-1);
+    await late();
+    expect(screen.getByRole("radio", { name: "Woman" })).toBeChecked();
+    await user.click(next());
+    expect(await ai1()).toHaveValue("We rush.");
+    await user.click(next());
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(await screen.findByRole("radio", { name: "Woman" })).toBeChecked();
+    await late();
+    expect(screen.getByRole("radio", { name: "Woman" })).toBeChecked();
+
+    await user.click(next());
+    await user.click(next());
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    await late();
+    expect(screen.getByRole("heading", { name: "Paused" })).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Resume" })[0]!);
+    expect(await ai1()).toHaveValue("We rush.");
+  });
+});
+
+describe("the start page begins a new run (code review, 25 Dec 2026)", () => {
+  it("with nothing left of the last one: who starts next may be someone else", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    await user.click(screen.getByRole("radio", { name: "Woman" }));
+    await traverse(-1);
+    await user.click(screen.getByRole("button", { name: "Return to site" }));
+    expect(await screen.findByRole("button", { name: /^start$/i })).toBeInTheDocument();
+    await vi.waitFor(() => expect(entries()).toBe(0));
+    await agree(user);
+    expect(screen.getByRole("radio", { name: "Woman" })).not.toBeChecked();
+    expect(entries()).toBe(3);
+  });
+
+  it("offers what Pause kept", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    await user.click(screen.getByRole("radio", { name: "Woman" }));
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    await user.click(screen.getAllByRole("button", { name: "Resume" })[0]!);
+    await screen.findByRole("radio", { name: "Woman" });
+    await traverse(-1);
+    await user.click(screen.getByRole("button", { name: "Return to site" }));
+    expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start over" })).toBeInTheDocument();
+  });
+});
+
+describe("the strips behind a phone browser’s bars (a real iPhone, 25 Dec 2026)", () => {
+  it("take the page’s own colour: the dark guide’s, then white with the questions", async () => {
+    // Safari 26 and later reads the body’s colour, older ones the theme colour.
+    const strips = () => [
+      document.body.style.backgroundColor,
+      document.querySelector('meta[name="theme-color"]')?.getAttribute("content"),
+    ];
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    expect(strips()).toEqual(["rgb(255, 255, 255)", "#ffffff"]);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    expect(strips()).toEqual(["rgb(102, 57, 95)", "#66395f"]);
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    expect(strips()).toEqual(["rgb(169, 130, 159)", "#a9829f"]);
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    expect(strips()).toEqual(["rgb(255, 255, 255)", "#ffffff"]);
+    expect(document.querySelectorAll('meta[name="theme-color"]')).toHaveLength(1);
+    cleanup();
+    expect(strips()).toEqual(["", undefined]);
+  });
+});
+
+describe("a survey the server refuses", () => {
+  /** The details filled in and sent, with this answer. */
+  async function refusedWith(error: string) {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error }, { status: 400 })));
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
+    await agree(user);
+    await fillDetails(user);
+  }
+
+  it("for its email goes back to the details and says so", async () => {
+    await refusedWith("Invalid email");
+    expect(await screen.findByText(/That email address didn’t go through/)).toBeInTheDocument();
+    expect(screen.getByDisplayValue("mia@example.com")).toBeInTheDocument();
+  });
+
+  it("for anything else never blames the email", async () => {
+    await refusedWith("Invalid input");
+    expect(await screen.findByText("Your answers didn’t save")).toBeInTheDocument();
+    expect(screen.queryByText(/email address didn’t go through/)).not.toBeInTheDocument();
+  });
+});
+
+describe("answers nobody has sent or kept yet", () => {
+  /** What the browser would do as the page closes or loads again: ask first, or just go. */
+  const asksFirst = () => {
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    return leaving.defaultPrevented;
+  };
+
+  it("leaving asks first, and a phone’s pull to refresh is off, until Pause keeps them", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    expect(asksFirst()).toBe(false);
+    await user.click(screen.getByRole("radio", { name: "Woman" }));
+    expect(asksFirst()).toBe(true);
+    expect(document.documentElement.style.overscrollBehaviorY).toBe("none");
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    expect(asksFirst()).toBe(false);
+    expect(document.documentElement.style.overscrollBehaviorY).toBe("");
+  });
+
+  it("asks while they didn’t save, never on the way to the report", async () => {
+    // An answer without the report's address (a proxy's page, say) counts as not saved.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ ok: true })));
+    const user = userEvent.setup();
+    await start(user);
+    await user.click(screen.getByRole("radio", { name: "Woman" }));
+    await user.click(next());
+    await user.type(screen.getByRole("textbox", { name: "How old are you?" }), "30");
+    for (let i = 0; i < 3; i++) await user.click(next());
+    await user.click(screen.getByRole("radio", { name: "1 of 9, Low" }));
+    await user.click(next());
+    await fillDetails(user);
+    expect(await screen.findByText("Your answers didn’t save")).toBeInTheDocument();
+    expect(asksFirst()).toBe(true);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {}))
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByText("Working out your results…")).toBeInTheDocument();
+    expect(asksFirst()).toBe(false);
   });
 });
 
