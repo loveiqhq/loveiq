@@ -87,7 +87,7 @@ export function useRunsWithEvidence(runs: readonly Report3Run[]) {
 
 /**
  * For a fold's `onFocus`: it opens once the focus is on a study's button its fade covers or its
- * peek leaves out, where only the keyboard gets. A button in plain sight leaves it as it is.
+ * peek leaves out, so the focus is never out of sight. A button in plain sight leaves it as it is.
  */
 export const openForEvidence =
   (setOpen: (open: true) => void) =>

@@ -302,7 +302,8 @@ has no `evidence` and the page draws nothing.
 - **Where a button can stand.** At the sentence's end, wherever `ui/v3/V4Runs.tsx` draws the copy.
   Not in the archetype card, the belief and trigger cards, the fantasy table, the partnership
   loop, Attachment's five patterns, the 2.0 charts or a heading. A closed article or practice
-  shows none in its peek; the open one does.
+  shows none in its peek; the open one does. A folded passage opens once the focus is on a button
+  its peek hides, so a new fold needs `openForEvidence` on its copy.
 - **The window.** `ui/v3/V4Evidence.tsx`: the share window's look in a native `<dialog>`. Time in
   it counts as reading time of the chapter behind it.
 - **Counted.** `report_evidence_opened` and `report_evidence_paper_opened`, with `evidence_id` and

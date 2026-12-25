@@ -141,6 +141,22 @@ describe("How do you know?", () => {
     );
   });
 
+  it("stands before the words a paywall blurs, when the sentence runs on into them", () => {
+    const { container } = render(
+      <V4EvidenceProvider entries={[madeUp("one", "summary", "Some people ask")]}>
+        <V4Runs
+          runs={[
+            { text: "Some people ask why" },
+            { text: " it is like this. Then they stop.", veiled: true },
+          ]}
+        />
+      </V4EvidenceProvider>
+    );
+    expect(container).toHaveTextContent(
+      "Some people ask why How do you know? it is like this. Then they stop."
+    );
+  });
+
   it("takes the focus into the window, and gives it back to the button however it is closed", async () => {
     plant(madeUp("one", "typical_beliefs", await firstBelief()));
     const user = userEvent.setup();

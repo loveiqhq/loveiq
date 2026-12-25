@@ -1612,9 +1612,9 @@ describe("GET /api/report — the studies behind the report's claims", () => {
   const READABLE = madeUp("readable", "typical_beliefs", paragraph(chapter.intro[0]!));
   const PAID = madeUp("paid", "typical_beliefs", paragraph(chapter.practice.free.at(-1)!));
 
-  const switches = (evidence: () => Promise<boolean>) =>
-    mockIsFeatureEnabled.mockImplementation(async (key: string) =>
-      key === "report_evidence" ? evidence() : true
+  const switches = (evidence: (withoutRow: boolean) => Promise<boolean>) =>
+    mockIsFeatureEnabled.mockImplementation(async (key: string, withoutRow: boolean) =>
+      key === "report_evidence" ? evidence(withoutRow) : true
     );
   const holds = (accessPlan: "full_report" | null) =>
     vi.mocked(getReportAccessPlanForSubmission).mockResolvedValue({
@@ -1708,6 +1708,7 @@ describe("GET /api/report — the studies behind the report's claims", () => {
 
   it.each([
     ["while the switch is off", async () => false],
+    ["before the switch has a row in the database", async (withoutRow: boolean) => withoutRow],
     ["when the switch can't be read", async () => Promise.reject(new Error("no answer"))],
   ])("sends none %s", async (_when, evidence) => {
     switches(evidence);

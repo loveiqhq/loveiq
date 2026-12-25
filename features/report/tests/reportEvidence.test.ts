@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/report/preview/route";
 import { EVIDENCE } from "@/data/report3-evidence";
 import { KNOWN_ARCHETYPES } from "@features/report/server/archetypeSlug";
+import { payloadForReader } from "@features/report/server/evidence";
 import {
   cardStudies,
   CHAPTER_OF,
@@ -68,6 +69,15 @@ describe("the studies a report carries", () => {
     expect(await sentIds(`${archetype}&plan=`)).toEqual(all.filter((id) => id.startsWith("open")));
     // All of them for the reader who paid: none was a claim nobody gets.
     expect(await sentIds(`${archetype}&plan=full_report`)).toEqual(all);
+  });
+
+  it("counts no words that are drawn blurred", async () => {
+    const report = await previewReport("plan=full_report");
+    const { runs } = report.typicalBeliefs.intro[0];
+    plant(madeUp("intro", "typical_beliefs", words(runs)));
+    expect(ids(payloadForReader(true, report).evidence!)).toEqual(["intro"]);
+    runs.at(-1).veiled = true;
+    expect(payloadForReader(true, report).evidence).toEqual([]);
   });
 
   // The other chapters: Report 2.0's copy, drawn as V4's cards for a reader who paid and not
