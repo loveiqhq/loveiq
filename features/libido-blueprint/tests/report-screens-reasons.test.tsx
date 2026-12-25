@@ -265,8 +265,9 @@ describe("What you can stop worrying about", () => {
       cleanup();
       return seen;
     };
-    // The second stands above the line from the start, and is ticked with the first scroll.
-    expect(ticked(0, 10, 70, 0)).toEqual([1, 1, 2, 3, 3]);
+    // The second stands above the line from the start, and is ticked with the first scroll. A tick
+    // stays when the reader scrolls back up.
+    expect(ticked(0, 10, 70, 10)).toEqual([1, 1, 2, 3, 3]);
     // A page that ends before the last one gets there: all of them by its end.
     long.mockReturnValue(800);
     expect(ticked(100, 145)).toEqual([1, 3, 4]);
