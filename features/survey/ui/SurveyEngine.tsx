@@ -844,8 +844,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   /**
    * Mark's micro-rewards (card "Six micro-rewards in survey"): in the half that sees them, the
    * first way on from one of six questions shows how others answered instead of moving on, once
-   * per run, and moves on by itself once its seconds run out (MICRO_REWARD_HOLD_MS: 6 for a card,
-   * 8 for bars). Says whether it opened, so the move holds.
+   * per run, and moves on by itself once its seconds run out (MICRO_REWARD_HOLD_MS: 6 seconds
+   * for both kinds). Says whether it opened, so the move holds.
    */
   const offerEcho = useCallback((): boolean => {
     if (!question || !echoAhead(question.qId)) return false;
