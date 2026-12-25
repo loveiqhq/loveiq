@@ -80,10 +80,14 @@ const InfoSheetFrame: FC<InfoSheetFrameProps> = ({
     scrimLabel="Continue the survey"
     onDismiss={onDismiss}
     exitOnClose
-    panelClassName="gap-[14px]"
+    panelClassName="max-h-[calc(100%-var(--liq-consent-h,0px))] gap-[14px]"
   >
     <SheetGrabber />
-    {children}
+    {/* A phone held sideways is lower than the taller ones: there their words scroll, so the title
+        and "Keep going" stay in reach. Anywhere else this wrapper isn't there (contents). */}
+    <div className="contents [@media(max-height:380px)]:-mx-5 [@media(max-height:380px)]:flex [@media(max-height:380px)]:min-h-0 [@media(max-height:380px)]:flex-col [@media(max-height:380px)]:gap-[14px] [@media(max-height:380px)]:overflow-y-auto [@media(max-height:380px)]:px-5 [@media(max-height:380px)]:[touch-action:pan-y]">
+      {children}
+    </div>
     <KeepGoingButton className={keepGoingClassName} onPress={keepGoing ?? (() => onKeepGoing())} />
   </SurveySheetShell>
 );
@@ -666,7 +670,7 @@ export const DesireSheet: FC<InfoSheetHandlers & { open: boolean }> = ({ open, .
         </div>
         <label
           htmlFor={tickId}
-          className="flex cursor-pointer items-start gap-[10px] border-t border-solid border-[#efedf2] pt-3"
+          className="relative flex cursor-pointer items-start gap-[10px] border-t border-solid border-[#efedf2] pt-3"
         >
           <input
             id={tickId}
