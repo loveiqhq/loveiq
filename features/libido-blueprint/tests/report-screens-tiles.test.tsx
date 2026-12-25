@@ -207,7 +207,9 @@ describe("the stack of tiles as the page scrolls", () => {
     };
     const event = (k: number, via: string) => [
       "libido_report_tile",
-      { screen: "turn_ons", open: true, source: boxes[k]!.src, index: k + 1, via },
+      { screen: "turn_ons", open: true, index: k + 1, via },
+      // Which one stands there is a finding of the report: never Google's.
+      { source: boxes[k]!.src },
     ];
     return { user, glide, button, expanded, scrollTo, event, lines: boxes.map((b) => b.src_line) };
   }
@@ -278,23 +280,19 @@ describe("a tile", () => {
     expect(panel(buttons[0]!)).not.toBeVisible();
     expect(panel(buttons[2]!)).toBeVisible();
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
-    expect(track).toHaveBeenLastCalledWith("libido_report_tile", {
-      screen: "turn_ons",
-      source: "A3",
-      index: 3,
-      open: true,
-      via: "tap",
-    });
+    expect(track).toHaveBeenLastCalledWith(
+      "libido_report_tile",
+      { screen: "turn_ons", index: 3, open: true, via: "tap" },
+      { source: "A3" }
+    );
 
     await user.click(buttons[2]!);
     expect(expanded()).toEqual(["false", "false", "false"]);
-    expect(track).toHaveBeenLastCalledWith("libido_report_tile", {
-      screen: "turn_ons",
-      source: "A3",
-      index: 3,
-      open: false,
-      via: "tap",
-    });
+    expect(track).toHaveBeenLastCalledWith(
+      "libido_report_tile",
+      { screen: "turn_ons", index: 3, open: false, via: "tap" },
+      { source: "A3" }
+    );
   });
 
   it("titles the kind with C07-KIND-LABEL in both chapters, once the payload sends it", () => {

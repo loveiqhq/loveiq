@@ -152,10 +152,11 @@ description, the recipients, the risks, the open points to settle before launch 
   far people get, from the start page to the free report's prices (`libido_blueprint_step`, which none
   of the tools gets), take every visitor, with the link's tags or the hostname of the site it was on; a
   finished survey keeps those too. The report's steps carry an id made from its link instead of the
-  browser's ([DPIA.md](DPIA.md) §8.2, 9). The events carry question ids, not answers, though one, for
-  PostHog only, says when an answer drew Mira's support words. PostHog leaves the question area and the spot of each tapped answer out, and
-  records the report pages. Clarity stops before the first question and gets none of the report's
-  words (since 2026-12-23). Every event on a report page holds its address with the token; on
+  browser's ([DPIA.md](DPIA.md) §8.2, 9). The events carry question ids, not answers. What says more
+  goes to PostHog only: that an answer drew Mira's support words, and which of the report's findings
+  was pressed (a reason, a tile, a card). PostHog leaves the question area and the spot of each
+  tapped answer out, and records the report pages. Clarity stops before the first question and gets
+  none of the report's words (since 2026-12-23). Every event on a report page holds its address with the token; on
   production Google Analytics and Clarity get it too, as for the main report (Eman, 2026-12-19;
   [DPIA.md](DPIA.md) §8.3). A first payment names the browser in PostHog by the buyer's Stripe email.
 - **Data requests and retention**: the staff data-subject tool exports a person's surveys, and erases

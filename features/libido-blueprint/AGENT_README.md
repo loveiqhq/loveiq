@@ -119,8 +119,9 @@ before building on any core file.
   mask empties text, not every attribute: keep a result out of `aria-valuetext` and the like. PostHog
   records the report, but every copy of a question sits in `ph-no-capture`, the `sr-only` one too.
   Neither hides where a tap lands, which tells the answer: so PostHog's heatmap goes off at "I agree"
-  (`capture_heatmaps`) and the pointer's moves over the card stop at the window. How
-  Mira's follow-up ended goes to PostHog only (`track`'s third argument).
+  (`capture_heatmaps`) and the pointer's moves over the card stop at the window. How Mira's follow-up
+  ended goes to PostHog only (`track`'s third argument), and so does what names a finding of the
+  report: the reason, tile or card an event is about.
 - Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
   Confidence card, straight to the guide's checkout (its own hook, `useGuideCheckout`, source
   `libido-report`); M2 Novelty & Play is "Coming soon" with a notify me, no price asked; M3 each

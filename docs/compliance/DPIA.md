@@ -1263,7 +1263,9 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   the answer), skips, pauses and resumes, the short screens with the State of Desire tick
   (`ticked`), the last screen's missing fields, Mira's follow-up, the report's screens, the price
   sheet, checkout and the next-step cards. How the follow-up ended goes to PostHog only (since
-  2026-12-22): `support` follows an answer about self-harm, abuse or feeling unsafe.
+  2026-12-22): `support` follows an answer about self-harm, abuse or feeling unsafe. So does, since
+  2026-12-26, what names a finding of the report: the reason a product link was pressed on, the tile
+  that was opened, and the card whose "notify me" was pressed (the therapist's, say).
 - The question area and the screen reader's copy of each question carry `ph-no-capture`, so PostHog
   keeps the questions, the taps on their answers, the typed words, Mira's words and the details out of
   autocapture and blanks them in recordings. Checked on 2026-12-23 with PostHog's own recorder
