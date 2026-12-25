@@ -5,20 +5,28 @@
  * text the payload doesn't send yet stays out, and the links lead to the next step page. Texts
  * shaped like the library's ("**Title.** Body", "None…", "{page}") are made up here, never copied.
  */
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import InTheWay from "@features/libido-blueprint/ui/report/screens/InTheWay";
 import Reason from "@features/libido-blueprint/ui/report/screens/Reason";
 import StopWorrying from "@features/libido-blueprint/ui/report/screens/StopWorrying";
-import type { LibidoReportPayload, ScreenKey } from "@features/libido-blueprint/ui/report/types";
+import type {
+  LibidoReportPayload,
+  ScreenKey,
+  ScreenProps,
+} from "@features/libido-blueprint/ui/report/types";
 
 import { testPayload } from "./reportFixture";
 
 vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const withStatics = (
   p: LibidoReportPayload,
@@ -219,6 +227,52 @@ describe("What you can stop worrying about", () => {
     const items = within(screen.getByRole("list")).getAllByRole("listitem");
     expect(items.map((li) => li.textContent)).toEqual(p.report.ch12!.item_ids);
     expect(screen.getByText("C12-CLOSE-FIX C12-CLOSE-WORK")).toBeInTheDocument();
+  });
+
+  it("ticks the first alone until the reader scrolls, then each one past 72% of the window", () => {
+    // The story's window: 600 px of a page `long` px high, the four items 200 px apart from 100 down.
+    const long = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1400);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      const k = [...(this.closest("ul")?.children ?? [])].indexOf(this);
+      const down = this.closest("[role='region']")!.scrollTop;
+      return { top: k < 0 ? 0 : 100 + 200 * k - down } as DOMRect;
+    });
+    const p = testPayload("Mia");
+    const story = (page?: ReactNode) => (
+      <div role="region" aria-label="story">
+        {page}
+      </div>
+    );
+    const ticked = (...tops: number[]) => {
+      // The window still stands where the story before was left.
+      const { rerender } = render(story());
+      const region = screen.getByRole("region");
+      region.scrollTop = 500;
+      rerender(
+        story(<StopWorrying payload={p} screen={p.screens[0]!} go={vi.fn<ScreenProps["go"]>()} />)
+      );
+      const on = () =>
+        screen.getAllByRole("listitem").filter((li) => li.querySelector(".opacity-100")).length;
+      const seen = [on()];
+      for (const top of tops) {
+        region.scrollTop = top;
+        fireEvent.scroll(region);
+        seen.push(on());
+      }
+      cleanup();
+      return seen;
+    };
+    // The second stands above the line from the start, and is ticked with the first scroll.
+    expect(ticked(0, 10, 70, 0)).toEqual([1, 1, 2, 3, 3]);
+    // A page that ends before the last one gets there: all of them by its end.
+    long.mockReturnValue(800);
+    expect(ticked(100, 145)).toEqual([1, 3, 4]);
+    // One with next to nothing to scroll: all of them at once.
+    long.mockReturnValue(640);
+    expect(ticked()).toEqual([4]);
   });
 
   it("Jonas: the closing lines with his safety reason", () => {

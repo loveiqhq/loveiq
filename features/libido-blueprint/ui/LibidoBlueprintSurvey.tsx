@@ -65,8 +65,8 @@ import {
   ExpertSheet,
   ReportMapSheet,
   ResearchSheet,
+  ReviewSheet,
   SHEET_AFTER,
-  TrustpilotSheet,
   trustpilotSheetReady,
   type LibidoSheetId,
 } from "./LibidoSheets";
@@ -902,7 +902,7 @@ function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) 
             </div>
           </section>
         </div>
-        <TrustpilotSheet
+        <ReviewSheet
           open={sheet === "review"}
           onKeepGoing={() => closeSheet("review", "keep_going")}
           onDismiss={(via) => closeSheet("review", via)}
@@ -1211,7 +1211,7 @@ function MiraAsks({ wrote, text }: { wrote: string; text: string }) {
       {wrote && (
         <div className="mb-6 flex flex-col items-end gap-1.5">
           <span className="text-[12px] font-semibold leading-4 text-[#6b6678]">You wrote</span>
-          <p className="max-w-[82%] whitespace-pre-line break-words rounded-[18px_18px_4px_18px] bg-[#f5f6f8] px-3.5 py-2.5 text-[14px] leading-[21px] text-[#3f3a4d]">
+          <p className="box-content max-w-[82%] whitespace-pre-line break-words rounded-[18px_18px_4px_18px] bg-[#f5f6f8] px-3.5 py-2.5 text-[14px] leading-[21px] text-[#3f3a4d]">
             {wrote}
           </p>
         </div>

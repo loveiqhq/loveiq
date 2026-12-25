@@ -814,6 +814,12 @@ describe("Libido Blueprint: LoveIQ's reviews after About you (Mark, 21 Dec, M4)"
     expect(
       await screen.findByText(/Very interesting report, and personalised/)
     ).toBeInTheDocument();
+    // Trustpilot's own logo, as the board has it, never its name typed beside a star.
+    expect(screen.getByRole("img", { name: "Trustpilot" })).toHaveAttribute(
+      "src",
+      "/libido-blueprint/trustpilot.webp"
+    );
+    expect(screen.queryByText("Trustpilot")).not.toBeInTheDocument();
     expect(track).toHaveBeenCalledWith("libido_blueprint_sheet", {
       sheet: "review",
       action: "open",

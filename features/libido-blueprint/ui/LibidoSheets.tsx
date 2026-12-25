@@ -11,11 +11,13 @@
  * with its true numbers (2,369 participants, where the board says +2.500). Its tick is consent to an
  * email with a 5€ off code: it goes with the answers and is kept with the details. And the review
  * right after the About you questions (board RW-SC-2): LoveIQ's own Trustpilot sheet, its TrustScore
- * and one real review, as Mark chose on 21 Dec 2026 (M4), shown when the main survey's would be.
+ * and one real review, as Mark chose on 21 Dec 2026 (M4), shown when the main survey's would be,
+ * under Trustpilot's own logo, as this board has it.
  */
 import Image from "next/image";
-import { useId, useRef, type FC, type ReactNode, type RefObject } from "react";
+import { useId, useRef, type ComponentProps, type FC, type ReactNode, type RefObject } from "react";
 
+import { TrustpilotSheet } from "@features/survey/ui/sheets/InfoSheets";
 import { GradientText, IconTile, KeepGoingButton } from "@features/survey/ui/sheets/parts";
 import SurveySheetShell, {
   SheetBody,
@@ -23,11 +25,7 @@ import SurveySheetShell, {
   type SheetDismissVia,
 } from "@features/survey/ui/sheets/SurveySheetShell";
 
-export {
-  DesireSheet,
-  TrustpilotSheet,
-  trustpilotSheetReady,
-} from "@features/survey/ui/sheets/InfoSheets";
+export { DesireSheet, trustpilotSheetReady } from "@features/survey/ui/sheets/InfoSheets";
 
 export type LibidoSheetId = "review" | "research" | "expert" | "desire" | "reportmap";
 
@@ -84,6 +82,22 @@ function Frame({
     </SurveySheetShell>
   );
 }
+
+export const ReviewSheet: FC<ComponentProps<typeof TrustpilotSheet>> = (props) => (
+  <TrustpilotSheet
+    {...props}
+    logo={
+      <Image
+        src="/libido-blueprint/trustpilot.webp"
+        alt="Trustpilot"
+        width={112}
+        height={27}
+        unoptimized
+        className="mb-0.5 h-auto w-28"
+      />
+    }
+  />
+);
 
 const FlaskIcon: FC = () => (
   <svg
