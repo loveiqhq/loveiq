@@ -42,9 +42,9 @@ const open = async (query: string) => {
 };
 const buttons = () => screen.queryAllByRole("button", { name: /^How do you know\?/ });
 /** A chapter's cards draw their full copy only once open. */
-const openCards = async (user: ReturnType<typeof userEvent.setup>) => {
+const openCards = () => {
   for (const card of screen.getAllByRole("button", { name: /^Read all of/ })) {
-    await user.click(card);
+    fireEvent.click(card);
   }
 };
 /** What the page sent to our own `analytics_event` table. */
@@ -84,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   unplant();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
@@ -95,7 +96,7 @@ describe("How do you know?", () => {
     const one = madeUp("one", "typical_beliefs", claim);
     plant({ ...one, study: { ...one.study, title: "Is this made up?" } });
     const user = userEvent.setup();
-    await open("evidence=1");
+    await open("plan=full_report&evidence=1");
 
     const [button] = buttons();
     expect(button).toHaveAccessibleName(`How do you know? ${claim}`);
@@ -187,7 +188,7 @@ describe("How do you know?", () => {
     const report = await previewReport("plan=full_report");
     plant(...designedStudies(report), ...cardStudies(report));
     await open("plan=full_report&evidence=1");
-    await openCards(userEvent.setup());
+    openCards();
     const drawn = buttons().map((button) => button.getAttribute("aria-label"));
     expect(EVIDENCE.length).toBeGreaterThan(100);
     expect(
@@ -225,27 +226,25 @@ describe("How do you know?", () => {
 
   it("stands nowhere in the copy a locked reader sees blurred", async () => {
     plant(...designedStudies(await previewReport("plan=")));
+    // Time stands still, or the plans pop-up would cover the page on a slow machine.
+    vi.useFakeTimers();
     const container = await open("plan=&evidence=1");
-    await openCards(userEvent.setup());
+    openCards();
     expect(buttons().length).toBeGreaterThan(20);
     expect(container.querySelectorAll("[inert] .rv4-evidence")).toHaveLength(0);
   });
 
   it("keeps the plans pop-up waiting while a reader has a study open", async () => {
     plant(madeUp("one", "typical_beliefs", await firstBelief()));
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      await open("evidence=1");
-      fireEvent.click(buttons()[0]!);
-      act(() => void vi.advanceTimersByTime(5_000));
-      expect(screen.getByRole("dialog")).toHaveTextContent("A made-up study.");
+    vi.useFakeTimers();
+    await open("evidence=1");
+    fireEvent.click(buttons()[0]!);
+    act(() => void vi.advanceTimersByTime(5_000));
+    expect(screen.getByRole("dialog")).toHaveTextContent("A made-up study.");
 
-      fireEvent.click(screen.getByRole("button", { name: "Close" }));
-      act(() => void vi.advanceTimersByTime(1_600));
-      expect(screen.getByRole("dialog")).toHaveClass("report-pricing-modal__dialog");
-    } finally {
-      vi.useRealTimers();
-    }
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    act(() => void vi.advanceTimersByTime(1_600));
+    expect(screen.getByRole("dialog")).toHaveClass("report-pricing-modal__dialog");
   });
 
   it("is not there while the switch is off", async () => {
