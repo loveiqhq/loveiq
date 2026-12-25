@@ -99,7 +99,7 @@ const EMAIL = /[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/gi;
  * `rpt_` finds nothing at all. The Libido Blueprint's has no prefix, so its path tells it.
  */
 export const REPORT_TOKEN =
-  /rp(?:ts?|p)_[A-Za-z0-9_<>-]*|(?<=libido-blueprint\/report\/)[A-Za-z0-9_-]{20,}/g;
+  /rp(?:ts?|p)_[A-Za-z0-9_<>-]*|(?<=libido-blueprint(?:\/|%2[Ff])report(?:\/|%2[Ff]))[A-Za-z0-9_-]{20,}/g;
 /** Masked in every table that has a column of this name. */
 const PERSONAL_COLUMNS = new Set([
   "first_name",
