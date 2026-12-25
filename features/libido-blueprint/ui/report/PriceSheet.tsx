@@ -31,6 +31,7 @@ import { useCloseOnBack } from "@features/report/ui/hooks/useCloseOnBack";
 import { GradientText } from "@features/survey/ui/sheets/parts";
 import SurveySheetShell, {
   OPEN_GUARD_MS,
+  SheetBody,
   SheetGrabber,
   type SheetDismissVia,
 } from "@features/survey/ui/sheets/SurveySheetShell";
@@ -329,163 +330,165 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
       scrimLabel={PRICE_SHEET_COPY.scrim}
       onDismiss={(via) => close(via)}
       exitOnClose
-      panelClassName="gap-4 max-h-[calc(100dvh-8px)] [@media(max-height:600px)]:overflow-y-auto [@media(max-height:600px)]:[touch-action:pan-y]"
+      panelClassName="max-h-[calc(100%-var(--liq-consent-h,0px)-8px)] gap-4"
     >
       <SheetGrabber />
-      <div className="flex items-start gap-2">
-        <h2
-          id={titleId}
-          ref={headingRef}
-          tabIndex={-1}
-          className="flex-1 pt-1 font-serif text-[22px] font-semibold leading-[1.2] tracking-[-0.2px] text-[#161021] outline-none [text-wrap:balance]"
-        >
-          {PRICE_SHEET_COPY.title.lead}
-          <GradientText italic>{PRICE_SHEET_COPY.title.emph}</GradientText>
-        </h2>
-        <button
-          type="button"
-          aria-label={PRICE_SHEET_COPY.close}
-          onClick={() => close("close")}
-          className="-mr-2 flex h-11 w-11 flex-none items-center justify-center rounded-full text-[#3a2a55] focus-visible-ring"
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            aria-hidden="true"
+      <SheetBody className="gap-4">
+        <div className="flex items-start gap-2">
+          <h2
+            id={titleId}
+            ref={headingRef}
+            tabIndex={-1}
+            className="flex-1 pt-1 font-serif text-[22px] font-semibold leading-[1.2] tracking-[-0.2px] text-[#161021] outline-none [text-wrap:balance]"
           >
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-      </div>
-      <p className="-mt-2 text-[15px] leading-[22px] text-[#3f3a4d]">{PRICE_SHEET_COPY.lead}</p>
-
-      <fieldset
-        className="grid grid-cols-2 gap-2.5"
-        onKeyDown={() => (viaKeys.current = true)}
-        onPointerDown={() => (viaKeys.current = false)}
-      >
-        <legend className="sr-only">{own.group}</legend>
-        {LIBIDO_MENU.map((tile) => {
-          const checked = choice.option === tile.option;
-          return (
-            <label
-              key={tile.option}
-              className={`${TILE} ${tileState(checked)}`}
-              data-option={tile.option}
+            {PRICE_SHEET_COPY.title.lead}
+            <GradientText italic>{PRICE_SHEET_COPY.title.emph}</GradientText>
+          </h2>
+          <button
+            type="button"
+            aria-label={PRICE_SHEET_COPY.close}
+            onClick={() => close("close")}
+            className="-mr-2 flex h-11 w-11 flex-none items-center justify-center rounded-full text-[#3a2a55] focus-visible-ring"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
             >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+        <p className="-mt-2 text-[15px] leading-[22px] text-[#3f3a4d]">{PRICE_SHEET_COPY.lead}</p>
+
+        <fieldset
+          className="grid grid-cols-2 gap-2.5"
+          onKeyDown={() => (viaKeys.current = true)}
+          onPointerDown={() => (viaKeys.current = false)}
+        >
+          <legend className="sr-only">{own.group}</legend>
+          {LIBIDO_MENU.map((tile) => {
+            const checked = choice.option === tile.option;
+            return (
+              <label
+                key={tile.option}
+                className={`${TILE} ${tileState(checked)}`}
+                data-option={tile.option}
+              >
+                <input
+                  type="radio"
+                  name={groupName}
+                  className="sr-only"
+                  checked={checked}
+                  onChange={() => pick(tile.option)}
+                />
+                <span className="text-[19px] font-extrabold leading-6 text-[#161021]">
+                  {euros(tile.cents)}
+                </span>
+                <span className="pr-5 text-[12.5px] leading-4 text-[#5f6675]">
+                  {tileNote(LIBIDO_PRICE_ARM, tile.option)}
+                </span>
+                <Mark checked={checked} />
+              </label>
+            );
+          })}
+          {/* The fourth tile: the own amount's field over its words. A tap anywhere on it lands in the
+            field, which picks it. */}
+          <div
+            className={`${TILE} ${tileState(custom)}`}
+            data-option="custom"
+            onClick={(event) => {
+              if (event.target instanceof Element && event.target.closest("label")) return;
+              amountRef.current?.focus();
+            }}
+          >
+            <label className="flex items-baseline gap-1 pr-6">
+              <span aria-hidden="true" className="text-[19px] font-extrabold text-[#161021]">
+                €
+              </span>
+              <input
+                ref={amountRef}
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                enterKeyHint="go"
+                placeholder={own.ownPlaceholder}
+                aria-label={own.ownAria}
+                aria-invalid={(custom && typed && problem !== null) || undefined}
+                aria-describedby={custom && typed && problem ? hintId : undefined}
+                value={choice.amountText}
+                onFocus={() => {
+                  if (!custom) pick("custom");
+                }}
+                onChange={(event) => {
+                  settle();
+                  setChoice({ option: "custom", amountText: event.target.value });
+                }}
+                onBlur={() => {
+                  if (!typed) return;
+                  track("libido_price_custom_amount", {
+                    amount_cents: parseAmountCents(choice.amountText),
+                    valid: problem === null,
+                    ...(problem ? { reason: problem } : {}),
+                  });
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void press();
+                }}
+                className="w-full min-w-0 bg-transparent text-[19px] font-extrabold leading-6 text-[#161021] outline-none placeholder:text-[#a7a1b3]"
+              />
+            </label>
+            <label className="pr-5 text-[12.5px] leading-4 text-[#5f6675]">
               <input
                 type="radio"
                 name={groupName}
                 className="sr-only"
-                checked={checked}
-                onChange={() => pick(tile.option)}
+                checked={custom}
+                onChange={() => {
+                  pick("custom");
+                  if (!viaKeys.current) amountRef.current?.focus();
+                }}
               />
-              <span className="text-[19px] font-extrabold leading-6 text-[#161021]">
-                {euros(tile.cents)}
-              </span>
-              <span className="pr-5 text-[12.5px] leading-4 text-[#5f6675]">
-                {tileNote(LIBIDO_PRICE_ARM, tile.option)}
-              </span>
-              <Mark checked={checked} />
+              {own.own}
             </label>
-          );
-        })}
-        {/* The fourth tile: the own amount's field over its words. A tap anywhere on it lands in the
-            field, which picks it. */}
-        <div
-          className={`${TILE} ${tileState(custom)}`}
-          data-option="custom"
-          onClick={(event) => {
-            if (event.target instanceof Element && event.target.closest("label")) return;
-            amountRef.current?.focus();
-          }}
-        >
-          <label className="flex items-baseline gap-1 pr-6">
-            <span aria-hidden="true" className="text-[19px] font-extrabold text-[#161021]">
-              €
-            </span>
-            <input
-              ref={amountRef}
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              enterKeyHint="go"
-              placeholder={own.ownPlaceholder}
-              aria-label={own.ownAria}
-              aria-invalid={(custom && typed && problem !== null) || undefined}
-              aria-describedby={custom && typed && problem ? hintId : undefined}
-              value={choice.amountText}
-              onFocus={() => {
-                if (!custom) pick("custom");
-              }}
-              onChange={(event) => {
-                settle();
-                setChoice({ option: "custom", amountText: event.target.value });
-              }}
-              onBlur={() => {
-                if (!typed) return;
-                track("libido_price_custom_amount", {
-                  amount_cents: parseAmountCents(choice.amountText),
-                  valid: problem === null,
-                  ...(problem ? { reason: problem } : {}),
-                });
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") void press();
-              }}
-              className="w-full min-w-0 bg-transparent text-[19px] font-extrabold leading-6 text-[#161021] outline-none placeholder:text-[#a7a1b3]"
-            />
-          </label>
-          <label className="pr-5 text-[12.5px] leading-4 text-[#5f6675]">
-            <input
-              type="radio"
-              name={groupName}
-              className="sr-only"
-              checked={custom}
-              onChange={() => {
-                pick("custom");
-                if (!viaKeys.current) amountRef.current?.focus();
-              }}
-            />
-            {own.own}
-          </label>
-          <Mark checked={custom} />
-        </div>
-      </fieldset>
-      {custom && typed && problem ? (
-        <p id={hintId} role="status" className="-mt-2 text-[13px] leading-[18px] text-[#b42318]">
-          {/* Our own words: the gate's (`ownRange`) offer €0 first, which this sheet doesn't sell. */}
-          Your own amount can be from {euros(CHOOSE_PRICE_CUSTOM_MIN_CENTS)} to{" "}
-          {euros(CHOOSE_PRICE_CUSTOM_MAX_CENTS)}.
-        </p>
-      ) : null}
+            <Mark checked={custom} />
+          </div>
+        </fieldset>
+        {custom && typed && problem ? (
+          <p id={hintId} role="status" className="-mt-2 text-[13px] leading-[18px] text-[#b42318]">
+            {/* Our own words: the gate's (`ownRange`) offer €0 first, which this sheet doesn't sell. */}
+            Your own amount can be from {euros(CHOOSE_PRICE_CUSTOM_MIN_CENTS)} to{" "}
+            {euros(CHOOSE_PRICE_CUSTOM_MAX_CENTS)}.
+          </p>
+        ) : null}
 
-      <button
-        type="button"
-        disabled={busy}
-        aria-busy={busy || undefined}
-        onClick={() => void press()}
-        className="flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-[linear-gradient(135deg,#d54203_0%,#a950c2_43%,#7268cd_100%)] px-6 text-[16px] font-semibold text-white shadow-[0_10px_26px_-12px_rgba(191,102,217,0.75)] focus-visible-ring disabled:opacity-70"
-      >
-        {cents === null ? own.cta.empty : own.cta.paid(cents)}
-        <span aria-hidden="true">→</span>
-      </button>
-      <p className="-mt-1 text-center text-[12.5px] leading-[18px] text-[#5f5a6e]">
-        {PRICE_SHEET_COPY.oneTime}
-      </p>
-      <p role="status" className="sr-only">
-        {busy ? PRICE_SHEET_COPY.opening : ""}
-      </p>
-      {state.status === "error" ? (
-        <p role="alert" className="-mt-2 text-center text-[14px] leading-5 text-[#b42318]">
-          {state.message}
+        <button
+          type="button"
+          disabled={busy}
+          aria-busy={busy || undefined}
+          onClick={() => void press()}
+          className="flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-[linear-gradient(135deg,#d54203_0%,#a950c2_43%,#7268cd_100%)] px-6 text-[16px] font-semibold text-white shadow-[0_10px_26px_-12px_rgba(191,102,217,0.75)] focus-visible-ring disabled:opacity-70"
+        >
+          {cents === null ? own.cta.empty : own.cta.paid(cents)}
+          <span aria-hidden="true">→</span>
+        </button>
+        <p className="-mt-1 text-center text-[12.5px] leading-[18px] text-[#5f5a6e]">
+          {PRICE_SHEET_COPY.oneTime}
         </p>
-      ) : null}
+        <p role="status" className="sr-only">
+          {busy ? PRICE_SHEET_COPY.opening : ""}
+        </p>
+        {state.status === "error" ? (
+          <p role="alert" className="-mt-2 text-center text-[14px] leading-5 text-[#b42318]">
+            {state.message}
+          </p>
+        ) : null}
+      </SheetBody>
     </SurveySheetShell>
   );
 };

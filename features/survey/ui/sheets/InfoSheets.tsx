@@ -19,6 +19,7 @@ import {
 import { trustpilotLabel } from "@shared/ui/trustpilot/label";
 import SurveySheetShell, {
   OPEN_GUARD_MS,
+  SheetBody,
   SheetGrabber,
   type SheetDismissVia,
 } from "./SurveySheetShell";
@@ -83,11 +84,7 @@ const InfoSheetFrame: FC<InfoSheetFrameProps> = ({
     panelClassName="max-h-[calc(100%-var(--liq-consent-h,0px))] gap-[14px]"
   >
     <SheetGrabber />
-    {/* A phone held sideways is lower than the taller ones: there their words scroll, so the title
-        and "Keep going" stay in reach. Anywhere else this wrapper isn't there (contents). */}
-    <div className="contents [@media(max-height:380px)]:-mx-5 [@media(max-height:380px)]:flex [@media(max-height:380px)]:min-h-0 [@media(max-height:380px)]:flex-col [@media(max-height:380px)]:gap-[14px] [@media(max-height:380px)]:overflow-y-auto [@media(max-height:380px)]:px-5 [@media(max-height:380px)]:[touch-action:pan-y]">
-      {children}
-    </div>
+    <SheetBody className="gap-[14px]">{children}</SheetBody>
     <KeepGoingButton className={keepGoingClassName} onPress={keepGoing ?? (() => onKeepGoing())} />
   </SurveySheetShell>
 );
