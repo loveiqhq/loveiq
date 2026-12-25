@@ -214,6 +214,9 @@ const BARE_SECRET_RE = new RegExp(
     // on a first pass ("shr_", "ppd_") and matched nothing at all.
     "rpts?_[A-Za-z0-9_-]{12,}", // report access + share tokens
     "rpp_[A-Za-z0-9_-]{12,}", // prepaid report access token
+    // The Libido Blueprint's report link: 32 characters and no prefix, so its path tells it, also
+    // as an email's click tracking writes it (%2F).
+    "(?<=libido-blueprint(?:/|%2[Ff])report(?:/|%2[Ff]))[A-Za-z0-9_-]{20,}",
     // Third-party one-click links found live in the mailbox and in Slack. Each one acts
     // on a named customer with no authentication: the Calendly link CANCELS their
     // booking, the customer.io link unsubscribes them, and a Stripe receipt shows the

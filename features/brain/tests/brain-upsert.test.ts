@@ -432,6 +432,10 @@ describe("the repo ingester redacts the same things the shared write path does",
     ["https://www.loveiq.org/report/rpt_AbCd1234EfGh5678IjKl", true],
     ["open rpts_AbCd1234EfGh5678IjKl to see it", true],
     ["prepaid rpp_AbCd1234EfGh5678IjKlMnOp to unlock", true],
+    // The Libido Blueprint's report link, as written and as an email's click tracking wraps it.
+    ["appliedpsychometrics.org/libido-blueprint/report/Qm9k-3_fA7bC2dE5gH8jK1lM4nP6rS0t", true],
+    ["CL0/https:%2F%2Fx.org%2Flibido-blueprint%2Freport%2FQm9k-3_fA7bC2dE5gH8jK1lM4nP6r/1", true],
+    ["app/libido-blueprint/report/[token]/page.tsx", false],
     ["https://github.com/join?invitation_token=abcdef1234567890", true],
     ["callback?token_hash=63bfcdb4aaaa1111&type=magiclink", true],
     ["https://x.com/y?auth_token=abcd1234", true],
@@ -452,7 +456,7 @@ describe("the repo ingester redacts the same things the shared write path does",
      * path, however well-intentioned. Both shapes are simple enough to read literally.
      */
     const paramsSrc = /const SECRET_PARAMS =\n([\s\S]*?);\n/.exec(src)?.[1];
-    const bareSrc = /const BARE_SECRET_RE = \/([\s\S]*?)\/([a-z]*);/.exec(src)?.[1];
+    const bareSrc = /const BARE_SECRET_RE =\s+\/([\s\S]*?)\/([a-z]*);/.exec(src)?.[1];
     expect(paramsSrc, "SECRET_PARAMS not found — the guard moved or was deleted").toBeTruthy();
     expect(bareSrc, "BARE_SECRET_RE not found — the guard moved or was deleted").toBeTruthy();
 

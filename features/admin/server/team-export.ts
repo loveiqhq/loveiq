@@ -96,9 +96,10 @@ const EMAIL = /[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/gi;
  * A report's access token (`rpt_`), a share link's (`rpts_`) or a prepaid one's (`rpp_`), in a
  * link's path or in `?token=`. Also
  * `rpt_<redacted>`, the stand-in an earlier fix left in old analytics rows, so a check for
- * `rpt_` finds nothing at all.
+ * `rpt_` finds nothing at all. The Libido Blueprint's has no prefix, so its path tells it.
  */
-export const REPORT_TOKEN = /rp(?:ts?|p)_[A-Za-z0-9_<>-]*/g;
+export const REPORT_TOKEN =
+  /rp(?:ts?|p)_[A-Za-z0-9_<>-]*|(?<=libido-blueprint\/report\/)[A-Za-z0-9_-]{20,}/g;
 /** Masked in every table that has a column of this name. */
 const PERSONAL_COLUMNS = new Set([
   "first_name",
