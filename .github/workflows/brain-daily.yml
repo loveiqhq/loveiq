@@ -10,6 +10,9 @@ name: Company Brain daily jobs
 # runner does. scripts/brain-cron.ts calls the same route handlers the app host runs, so the
 # day claim, the cron_run row, the Slack post and the stall watch behave exactly as before.
 #
+# THIS LOG IS PUBLIC, like the repository. A job prints counts and short error texts, never a brief,
+# a plan or a record: preview a brief on your own machine (docs/runbooks/COMPANY_BRAIN.md).
+#
 # NO `schedule:`. The AWS host's cron starts each job through `inputs.job`
 # (features/cron/server/github-jobs.ts), UTC: the Night Shift at 00:41, the Monday health
 # report at 01:41, the brief at 06:41 with retries at 07:41 and 08:41, the decision
@@ -42,10 +45,6 @@ on:
         description: "Optional query string, e.g. ?day=2026-09-22 or ?limit=3"
         required: false
         default: ""
-      dry_run:
-        description: "brain-brief only: print the brief in the log instead of posting it"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -117,7 +116,6 @@ jobs:
           # Inputs travel through the environment: `${{ }}` inside `run:` is substituted
           # before bash sees it, so a quote in the query would be command execution.
           QUERY: ${{ inputs.query }}
-          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: |
           set -o pipefail
           # FAIL, do not skip. Without the Slack webhook the brief is "delivered" into
@@ -138,7 +136,7 @@ jobs:
             exit 1
           fi
           case "$JOB" in
-            brain-brief) npx tsx scripts/brain-cron.ts brain-brief $DRY_RUN "$QUERY" ;;
+            brain-brief) npx tsx scripts/brain-cron.ts brain-brief "$QUERY" ;;
             # The decision radar follows the miner, so tonight's new decisions are checked
             # against the ones already recorded. Both run; the job fails if either did.
             brain-mine)
