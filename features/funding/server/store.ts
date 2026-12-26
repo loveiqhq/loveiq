@@ -5,6 +5,7 @@
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 
+import type { DraftBlock, FactRecord } from "../logic/draft";
 import type { MailChunk } from "../logic/outcomes";
 import type { OpportunityRow } from "../logic/types";
 
@@ -39,9 +40,14 @@ export async function insertRow(row: Record<string, unknown>): Promise<void> {
   );
 }
 
-export async function patchRow(id: string, patch: Record<string, unknown>): Promise<void> {
+/** `onlyIf`: a further PostgREST filter ("&draft=is.null"); a row it doesn't match is left alone. */
+export async function patchRow(
+  id: string,
+  patch: Record<string, unknown>,
+  onlyIf = ""
+): Promise<void> {
   await must(
-    await supabaseFetch(`${ROWS}?id=eq.${encodeURIComponent(id)}`, {
+    await supabaseFetch(`${ROWS}?id=eq.${encodeURIComponent(id)}${onlyIf}`, {
       method: "PATCH",
       body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
       headers: MINIMAL,
@@ -49,6 +55,10 @@ export async function patchRow(id: string, patch: Record<string, unknown>): Prom
     "funding_patch"
   );
 }
+
+/** A grant's first draft (logic/draft.ts). One that has one, waiting or on its page, keeps it. */
+export const saveDraft = (id: string, blocks: readonly DraftBlock[]): Promise<void> =>
+  patchRow(id, { draft: JSON.stringify(blocks) }, "&draft=is.null&draft_published_at=is.null");
 
 export async function startRun(kind: "scout" | "sync" | "audit"): Promise<number | null> {
   const res = await supabaseFetch(RUNS, {
@@ -283,4 +293,21 @@ export async function loadMail(since: string): Promise<MailChunk[]> {
     "funding_mail"
   );
   return (await res.json()) as MailChunk[];
+}
+
+/** The brain's records a draft's facts name ("<source>/<id>"); one that isn't there is left out. */
+export async function loadRecords(ids: readonly string[]): Promise<FactRecord[]> {
+  const out: FactRecord[] = [];
+  for (const id of ids) {
+    const slash = id.indexOf("/");
+    const res = await must(
+      await supabaseFetch(
+        `/rest/v1/brain_chunk?select=title,url,body,period_end,updated_at&source=eq.${encodeURIComponent(id.slice(0, slash))}&source_id=eq.${encodeURIComponent(id.slice(slash + 1))}&limit=1`
+      ),
+      "funding_records"
+    );
+    const [found] = (await res.json()) as Omit<FactRecord, "id">[];
+    if (found) out.push({ id, ...found });
+  }
+  return out;
 }

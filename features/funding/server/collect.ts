@@ -12,6 +12,7 @@ import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from "nod
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
+import { decodeEntities } from "@shared/format/html-escape";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 
@@ -201,7 +202,8 @@ function pinnedGet(
  * A fetch for an address the radar did not choose itself (a page an agent reported, a source it
  * added): public web addresses only, the host's addresses checked and the connection pinned to
  * them, every redirect hop checked the same way. The risk is a request into the runner's own
- * network; what comes back is only fingerprinted or read for links.
+ * network; what comes back is only fingerprinted, read for links, or read by a model that has no
+ * tools (readPage).
  */
 async function safeFetch(
   url: string,
@@ -418,16 +420,35 @@ const TOKENS = new RegExp(
   "gi"
 );
 
+const visibleText = (html: string) =>
+  decode(dropBlocks(html.slice(0, 1_000_000), ["script", "style", "noscript"]));
+
 /**
  * What matters on a programme page: its dates, amounts and status words, in order. A page that
  * only changed its news teaser or a counter keeps its fingerprint, so it is not re-checked.
  */
 export function pageFingerprint(html: string): string {
-  const text = decode(dropBlocks(html.slice(0, 1_000_000), ["script", "style", "noscript"]));
+  const text = visibleText(html);
   const tokens = [
     ...new Set((text.match(TOKENS) ?? []).map((t) => t.toLowerCase().replace(/\s+/g, " "))),
   ];
   return createHash("sha256").update(tokens.join("|")).digest("hex").slice(0, 32);
+}
+
+/**
+ * The words on a call's page, for the draft of its application (logic/draft.ts). Null when they
+ * can't be read: no answer, refused, a captcha, a PDF, or a page only a browser fills.
+ */
+export async function readPage(url: string): Promise<string | null> {
+  try {
+    const res = await safeFetch(url, { headers: { "User-Agent": UA }, timeoutMs: 20_000 });
+    const html = await res.text();
+    const text = decodeEntities(visibleText(html));
+    const read = res.ok && !classifyBlock(res.status, res.url, html, 1) && !html.startsWith("%PDF");
+    return read && text.length >= 1000 ? text : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The pages worth re-reading tonight: tracked, shown, with a page, and not finished for good. */

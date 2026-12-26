@@ -324,6 +324,13 @@ export interface OpportunityRow extends HumanFields {
   reviewed_at?: string | null;
   /** The last funder reply (an email-made change) her email told her about. */
   status_alerted_at?: string | null;
+  /**
+   * The first draft of its application (logic/draft.ts) until the sync puts it on its page: Notion
+   * blocks as JSON in a text column, because the team's data export refuses keys it doesn't know.
+   */
+  draft?: string | null;
+  /** When the draft went onto the page. From then on it is a person's, never written again. */
+  draft_published_at?: string | null;
   active: boolean;
 }
 
