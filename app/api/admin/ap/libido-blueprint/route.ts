@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { fetchCookieConsent } from "@features/admin/server/ap/cookie-consent";
 import { comparisonRange, parseFilters } from "@features/admin/server/ap/filters";
 import {
   buildLibidoBlueprintPage,
@@ -24,8 +25,11 @@ export async function GET(request: Request) {
   const cmp = comparisonRange(filters);
 
   try {
-    const reads = await fetchLibidoBlueprint(cmp?.from ?? filters.from, filters.to, filters.from);
-    return NextResponse.json(buildLibidoBlueprintPage({ reads, filters, today, now }), {
+    const [reads, cookies] = await Promise.all([
+      fetchLibidoBlueprint(cmp?.from ?? filters.from, filters.to, filters.from),
+      fetchCookieConsent(filters.from, filters.to),
+    ]);
+    return NextResponse.json(buildLibidoBlueprintPage({ reads, cookies, filters, today, now }), {
       headers: NO_STORE,
     });
   } catch (err) {

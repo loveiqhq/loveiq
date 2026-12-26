@@ -15,7 +15,10 @@ import type { CookieReachDay, PostHogResult } from "./posthog";
 /** The log's first day: CookieYes kept the answers before it, and they weren't brought over. */
 export const COOKIE_CONSENT_FROM = "2026-12-04";
 
-/** novutalent.com's and appliedpsychometrics.org's banners write to the same log: AP shows LoveIQ's own site. */
+/**
+ * novutalent.com's and appliedpsychometrics.org's banners write to the same log: this section shows
+ * LoveIQ's own site, and the Libido Blueprint page the company's (cookieAnswers).
+ */
 const SITE = "loveiq.org";
 
 /** One site's Berlin day, as ap_cookie_consent sends it. */
@@ -156,6 +159,15 @@ function total(days: CookieDay[]): Counts {
 
 const valueOf = (f: (typeof FIGURES)[number], c: Counts) =>
   f.share ? ratio(f.of(c), c.first) : f.of(c);
+
+/** One site's answers, a row per figure: how many, and their share of the first ones. Null: not read. */
+export function cookieAnswers(read: CookieDay[] | null, site: string): Table["rows"] {
+  const t = read && total(read.filter((d) => d.site === site));
+  return FIGURES.map((f) => ({
+    label: f.label,
+    values: [t && f.of(t), t && f.share ? ratio(f.of(t), t.first) : null],
+  }));
+}
 
 type Reach = Omit<CookieReachDay, "day">;
 

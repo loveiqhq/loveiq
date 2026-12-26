@@ -1,8 +1,8 @@
 /**
  * Reports › Libido Blueprint, read as the page reads it (features/admin/server/ap/libido-blueprint.ts):
- * the survey's own tables, never ap_facts. What a reader does after their survey counts over the
- * surveys finished in the range; money counts on the day it moved. The tables are on staging only until
- * the launch.
+ * the survey's own tables and the company site's cookie answers, never ap_facts. What a reader does
+ * after their survey counts over the surveys finished in the range; money counts on the day it moved.
+ * The survey's tables are on staging only until the launch.
  */
 import { fmt } from "@features/admin/server/ap/format";
 import { LIBIDO_MENU } from "@features/libido-blueprint/logic/payment";
@@ -441,5 +441,41 @@ select q.kind, count(*) as active
  order by 1;`,
     },
     related: ["libido.unlocked"],
+  },
+  "libido.cookies": {
+    label: "Cookie banner",
+    what: "What visitors to appliedpsychometrics.org answer to its cookie banner. A browser's first answer counts once, by what it chose, and the shares are of those; an answer given later in Cookie settings counts apart, as Later answers. Analytics allowed is every first answer that said yes to analytics, by either button.",
+    stat: "Count",
+    per: "per browser, its first answer",
+    formula: {
+      num: "First answers of the range on appliedpsychometrics.org, by choice and by what they allowed",
+      den: "All first answers of the range",
+    },
+    caveat:
+      "The banner is the whole site's, so the visitors to its other pages are in. Answers given to CookieYes, that site's banner before, weren't brought over, and those visitors aren't asked again. Our probes aren't recorded; the team's own answers can't be told apart, so they're in.",
+    tables: [
+      PROD(
+        "cookie_consent_log",
+        "id, site, consent_id, choice (accept_all, reject_all, custom), analytics, created_at",
+        "Period, by created_at (Berlin day), and the site (appliedpsychometrics.org)."
+      ),
+    ],
+    query: {
+      lang: "SQL",
+      text: `with ranked as (
+  select choice, analytics, (created_at at time zone 'Europe/Berlin')::date as day,
+         row_number() over (partition by consent_id order by id) = 1 as first
+    from cookie_consent_log
+   where site = 'appliedpsychometrics.org')
+select count(*) filter (where first) as answers,
+       count(*) filter (where first and choice = 'accept_all') as accept_all,
+       count(*) filter (where first and choice = 'reject_all') as reject_all,
+       count(*) filter (where first and choice = 'custom') as own_choice,
+       count(*) filter (where first and analytics) as analytics_allowed,
+       count(*) filter (where not first) as later_answers
+  from ranked
+ where day between :from and :to;`,
+    },
+    related: ["libido.visits"],
   },
 };

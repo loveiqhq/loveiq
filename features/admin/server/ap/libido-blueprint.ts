@@ -3,6 +3,8 @@
  * read from their own tables, never ap_facts. Counts only: a details email is read here to leave the
  * team out and goes no further, and no name or answer is read at all.
  *
+ * The company site's cookie answers are the one read from another table (cookie-consent.ts).
+ *
  * How far people get before and after the survey is sent is libido_blueprint_step's rows (the browser
  * sends one for everyone, cookies or not). They name nobody, so the team's own can't be left out of
  * them.
@@ -21,10 +23,12 @@ import { LIBIDO_MENU, LIBIDO_PRICE_OPTIONS } from "@features/libido-blueprint/lo
 import { LIBIDO_STEPS, type LibidoStepName } from "@features/libido-blueprint/logic/steps";
 import type { RequestKind } from "@features/libido-blueprint/server/store";
 import { isStaffEmail } from "@shared/env/staff-email";
+import { COMPANY_SITE } from "@shared/env/company-site";
 import { reportingDay } from "@shared/time/reporting-day";
 
 import { countRows, fetchAllRows, supabaseFetch } from "../supabase";
 import { head, type Column, type PageHead, type Table, type Tile } from "./common";
+import { cookieAnswers, type CookieDay } from "./cookie-consent";
 import { bucketCaption, comparisonRange, trendBuckets, windowOf, type ApFilters } from "./filters";
 import { fmt, type GoodWhen, type Unit } from "./format";
 import { ratio, sameAge } from "./metrics";
@@ -407,6 +411,11 @@ const REQUEST_COLUMNS: Column[] = [
   { label: "Request", unit: "text" },
   { label: "Active", unit: "count", info: "libido.requests" },
 ];
+const COOKIE_COLUMNS: Column[] = [
+  { label: "Answer", unit: "text" },
+  { label: "Count", unit: "count", info: "libido.cookies" },
+  { label: "Of all answers", unit: "pct", info: "libido.cookies" },
+];
 
 export const MISSING =
   "The Libido Blueprint's tables aren't on this database yet. They come with its launch, so there is nothing to count.";
@@ -423,11 +432,15 @@ export interface LibidoBlueprintPayload extends PageHead {
   prices: Table;
   /** The requests still on, by kind. */
   requests: Table;
+  /** What the company site's visitors answer to its cookie banner, on the test's pages and its others. */
+  cookies: Table;
 }
 
 export function buildLibidoBlueprintPage(input: {
   /** From the period before's first day (when compared) to the range's last; null: no tables. */
   reads: LibidoReads | null;
+  /** The range's answers to every site's cookie banner; null when they couldn't be read. */
+  cookies: CookieDay[] | null;
   filters: ApFilters;
   today: string;
   now: Date;
@@ -459,6 +472,7 @@ export function buildLibidoBlueprintPage(input: {
       sources: { columns: SOURCE_COLUMNS, rows: [] },
       prices: { columns: PRICE_COLUMNS, rows: [] },
       requests: { columns: REQUEST_COLUMNS, rows: [] },
+      cookies: { columns: COOKIE_COLUMNS, rows: [] },
     };
   }
 
@@ -550,6 +564,13 @@ export function buildLibidoBlueprintPage(input: {
         label,
         values: [asked.filter((k) => k === kind).length],
       })),
+    },
+    cookies: {
+      columns: COOKIE_COLUMNS,
+      // That banner asks about analytics alone.
+      rows: cookieAnswers(input.cookies, new URL(COMPANY_SITE).host).filter(
+        (r) => r.label !== "Ads allowed"
+      ),
     },
   };
 }

@@ -49,7 +49,7 @@ export default function ApLibidoBlueprint() {
           <RangeLine
             data={data}
             // Staging reads its own database: never call that production's (DATA-8).
-            sources={`${isProductionSite() ? "Production database" : "This deployment’s database"} (the Libido Blueprint’s own tables)`}
+            sources={`${isProductionSite() ? "Production database" : "This deployment’s database"} (the Libido Blueprint’s own tables and the cookie banner’s)`}
             trend={data.tiles[0]?.trend}
           />
           {data.missing ? (
@@ -102,14 +102,23 @@ export default function ApLibidoBlueprint() {
                 />
                 <DataTable table={data.requests} />
               </Card>
+              <Card id="cookies" labelledBy="h-cookies">
+                <SectionHead
+                  id="h-cookies"
+                  title="Cookie banner"
+                  info="libido.cookies"
+                  description="What visitors to appliedpsychometrics.org answer to its cookie banner, on the test's pages and the site's others. Without a yes, no analytics tool runs there."
+                />
+                <DataTable table={data.cookies} />
+              </Card>
             </>
           )}
           <p className={NOTE}>
             The team&rsquo;s own runs are left out: a details email of ours (ADMIN_TEST_EMAIL_REGEX,
-            @loveiq.org by default) or a payment made with one. Visits, starts and the steps after
-            them name nobody, so the team&rsquo;s are in them. What a reader does after their survey
-            counts over the surveys finished in the range; a checkout counts on the day it started
-            and a payment on the day it was paid.
+            @loveiq.org by default) or a payment made with one. Visits, starts, the steps after them
+            and the cookie answers name nobody, so the team&rsquo;s are in them. What a reader does
+            after their survey counts over the surveys finished in the range; a checkout counts on
+            the day it started and a payment on the day it was paid.
           </p>
         </Busy>
       )}

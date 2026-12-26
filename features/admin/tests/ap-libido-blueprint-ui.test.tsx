@@ -72,6 +72,19 @@ const READS: LibidoReads = {
 const payload = (reads: LibidoReads | null = READS) =>
   buildLibidoBlueprintPage({
     reads,
+    cookies: [
+      {
+        day: "2026-12-09",
+        site: "appliedpsychometrics.org",
+        first: 4,
+        changes: 1,
+        acceptAll: 1,
+        rejectAll: 2,
+        custom: 1,
+        analytics: 2,
+        advertisement: 0,
+      },
+    ],
     filters: parseFilters({ period: "custom", from: "2026-12-08", to: "2026-12-14" }, TODAY),
     today: TODAY,
     now: new Date("2026-12-19T09:00:00Z"),
@@ -124,9 +137,10 @@ describe("the Libido Blueprint page", () => {
     expect(screen.getByRole("button", { name: "About Where visits come from" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Price picks" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Requests from the report" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "About Cookie banner" })).toBeTruthy();
   });
 
-  it("tables how far people get, where they come from, the price picks and the requests", () => {
+  it("tables how far people get, where they come from, the price picks, the requests and the cookie answers", () => {
     view.payload = payload();
     render(<ApLibidoBlueprint />);
     const reach = rowsOf("Step");
@@ -159,6 +173,14 @@ describe("the Libido Blueprint page", () => {
       ["Stress guide, notify me", "0"],
       ["Help finding a therapist", "0"],
       ["Novelty and Play guide, notify me", "1"],
+    ]);
+    expect(rowsOf("Answer")).toEqual([
+      ["Answers", "4", "—"],
+      ["Accept all", "1", "25.0%"],
+      ["Reject all", "2", "50.0%"],
+      ["Own choice", "1", "25.0%"],
+      ["Analytics allowed", "2", "50.0%"],
+      ["Later answers", "1", "—"],
     ]);
   });
 
