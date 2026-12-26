@@ -3,6 +3,7 @@ import posthog, { type CaptureOptions } from "posthog-js";
 import type { PayToStartWizard } from "@features/pay-to-start/logic/journey";
 import type { OptInSheetDismissVia, OptInSheetOutcome } from "@features/survey/optInSheet";
 import type { SurveySheetCloseVia, SurveySheetId } from "@features/survey/surveySheets";
+import type { EchoCloseVia, MicroRewardApId } from "@features/survey/survey2/microRewards";
 import type { ChoosePriceOption } from "@features/report/logic/choosePrice";
 import type { PricingExperimentGroup } from "@features/pricing/logic/reportPricing";
 import type {
@@ -1703,7 +1704,7 @@ export const trackSurveyFormError = (params: {
  * own probes. Called after track(), and never in its way: a lost row costs the reader nothing.
  */
 const persistSurveySheetEvent = (row: {
-  sheet: SurveySheetId | "missOut";
+  sheet: SurveySheetId | MicroRewardApId | "missOut";
   question_id: string;
   event: "shown" | "closed";
   via?: string;
@@ -1788,9 +1789,13 @@ export const trackOptInSheetClosed = ({
  * A sheet between questions opened (features/survey/surveySheets.ts): which one, over which
  * question. Once per run each. PostHog and GA4, and our own survey_sheet_event under the
  * survey's session (persistSurveySheetEvent). AP measures the sheets through its question funnel,
- * before and after each switch goes on.
+ * before and after each switch goes on. Mark's six micro-rewards send it too, under their own ids
+ * (microReward1-6, features/survey/survey2/microRewards.ts): the statistics shown over a question.
  */
-export const trackSurveySheetShown = (params: { sheet: SurveySheetId; question_id: string }) => {
+export const trackSurveySheetShown = (params: {
+  sheet: SurveySheetId | MicroRewardApId;
+  question_id: string;
+}) => {
   track("survey_sheet_shown", params);
   persistSurveySheetEvent({ ...params, event: "shown" });
 };
@@ -1800,11 +1805,12 @@ export const trackSurveySheetShown = (params: { sheet: SurveySheetId; question_i
  * how long it was open, and `ticked`: for the State of Desire sheet whether its box was ticked,
  * for the premium survey upsell whether premium was picked when Next was pressed (its
  * click-through; nothing is sold). Those go to PostHog, not GA4, which sees only that it closed;
- * our own survey_sheet_event keeps all of it.
+ * our own survey_sheet_event keeps all of it. A micro-reward's statistics close the same way,
+ * `via` "timer" when their 6 seconds ran out (EchoCloseVia).
  */
 export const trackSurveySheetClosed = (
-  params: { sheet: SurveySheetId; question_id: string },
-  detail: { via: SurveySheetCloseVia; ms_open: number; ticked?: boolean }
+  params: { sheet: SurveySheetId | MicroRewardApId; question_id: string },
+  detail: { via: SurveySheetCloseVia | EchoCloseVia; ms_open: number; ticked?: boolean }
 ) => {
   track("survey_sheet_closed", params, detail);
   persistSurveySheetEvent({ ...params, ...detail, event: "closed" });

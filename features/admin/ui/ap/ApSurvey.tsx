@@ -49,6 +49,8 @@ import {
   type SheetSpot,
 } from "./sheets";
 import SheetsSection, { clicks, SheetBadge, sheetsCsvTable } from "./SurveySheets";
+import DetailsTest, { detailsCsvTables } from "./DetailsTest";
+import MicroRewardsTest, { microRewardsCsvTables } from "./MicroRewardsTest";
 import Survey2Test, { survey2CsvTables } from "./Survey2Test";
 import TimeDropSection, { chapterBand, overFive } from "./SurveyTimeDrop";
 import { OrderTests } from "./OrderTests";
@@ -59,12 +61,14 @@ import {
   ORDER_NAMES,
   ORDER_TEST_END_DAY,
   pooledFor,
+  sheetsOrder,
   skipFunnels,
   SURVEY_2_LAST_DAY,
   type SurveyOrder,
 } from "./surveyOrders";
 import { useApFilters } from "./useApFilters";
 import { SURVEY_2_AREAS_QID, SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
+import { reportingDay } from "@shared/time/reporting-day";
 
 /** The design's three colours, one per group (at most three). */
 const SEGMENT_COLORS = ["#4000b6", "#fe6839", "#9d8ad7"];
@@ -170,15 +174,40 @@ export default function ApSurvey() {
 
   const questions = data?.questions ?? null;
   // Until one is picked: what every new run was asked on the range's last day, else the version
-  // beside it: Survey 2.0 from the day its test ended, the new order from the day the question
-  // order test ended, the old order before that. A pick the range's pills no longer offer (the
-  // old order, in a range it has no runs in) falls back.
+  // beside it: version A of Survey 2.0's last questions from the day their test went on to the day
+  // it went off, Survey 2.0 from the day its test ended, the new order from the day the question
+  // order test ended, the old order before that; the runs with micro-rewards last, for a range
+  // with no others. A pick the range's pills no longer offer (the old order, in a range it has no
+  // runs in) falls back.
+  const dayOf = (iso: string | null | undefined) => (iso ? reportingDay(new Date(iso)) : null);
+  const detailsDay = dayOf(questions?.detailsSince);
+  const detailsOffDay = dayOf(questions?.detailsUntil);
   const opensOn: Order[] =
     !data || data.range.to < ORDER_TEST_END_DAY
       ? ["survey"]
       : data.range.to < SURVEY_2_LAST_DAY
         ? ["test", "survey2"]
-        : ["survey2", "test"];
+        : detailsDay !== null &&
+            data.range.to >= detailsDay &&
+            (detailsOffDay === null || data.range.to < detailsOffDay)
+          ? [
+              "detailsA",
+              "detailsB",
+              "survey2",
+              "test",
+              "detailsARewards",
+              "detailsBRewards",
+              "survey2Rewards",
+            ]
+          : [
+              "survey2",
+              "detailsA",
+              "detailsB",
+              "test",
+              "survey2Rewards",
+              "detailsARewards",
+              "detailsBRewards",
+            ];
   const offered = data ? offeredOrders(questions, data.range.from) : [];
   const order: Order =
     [picked, ...opensOn].find((o): o is Order => o !== null && offered.includes(o)) ?? opensOn[0]!;
@@ -259,6 +288,24 @@ export default function ApSurvey() {
                               },
                             ]
                           : []),
+                        ...(
+                          [
+                            ["detailsA", questions.detailsA],
+                            ["detailsB", questions.detailsB],
+                            ["survey2Rewards", questions.survey2Rewards],
+                            ["detailsARewards", questions.detailsARewards],
+                            ["detailsBRewards", questions.detailsBRewards],
+                          ] as const
+                        ).flatMap(([o, f]) =>
+                          f
+                            ? [
+                                {
+                                  name: `Questions · ${ORDER_NAMES[o]}`,
+                                  table: questionTable(f.rows, pooledFor(questions, o)),
+                                },
+                              ]
+                            : []
+                        ),
                         ...(questions.survey2Control
                           ? [
                               {
@@ -272,6 +319,10 @@ export default function ApSurvey() {
                           : []),
                       ]
                     : [{ name: "Questions", table: questionTable(questions?.rows ?? []) }]),
+                  ...(data.detailsReadout ? detailsCsvTables(data.detailsReadout) : []),
+                  ...(data.microRewardsReadout
+                    ? microRewardsCsvTables(data.microRewardsReadout)
+                    : []),
                   ...(data.survey2Readout ? survey2CsvTables(data.survey2Readout) : []),
                   {
                     name: "Intro wizard",
@@ -357,6 +408,24 @@ export default function ApSurvey() {
                                 },
                               ]
                             : []),
+                          ...(
+                            [
+                              ["detailsA", questions.detailsA],
+                              ["detailsB", questions.detailsB],
+                              ["survey2Rewards", questions.survey2Rewards],
+                              ["detailsARewards", questions.detailsARewards],
+                              ["detailsBRewards", questions.detailsBRewards],
+                            ] as const
+                          ).flatMap(([o, f]) =>
+                            f
+                              ? [
+                                  {
+                                    name: `Sheets · ${ORDER_NAMES[o]}`,
+                                    table: sheetsCsvTable(data, f.rows, o),
+                                  },
+                                ]
+                              : []
+                          ),
                           ...(questions.survey2Control
                             ? [
                                 {
@@ -445,6 +514,9 @@ export default function ApSurvey() {
           {/* Mark's Sheets section (Survey copy board, 17 Nov 2026): above the demographics. */}
           <SheetsSection data={data} rows={rows} order={sheetOrder} />
 
+          {/* The test of Survey 2.0's last questions, for a range that reaches Survey 2.0. */}
+          {data.detailsReadout && <DetailsTest t={data.detailsReadout} />}
+          {data.microRewardsReadout && <MicroRewardsTest t={data.microRewardsReadout} />}
           {/* The ended Survey 2.0 test (registry #14), its pills' readout, for a range it reaches. */}
           {data.survey2Readout && <Survey2Test t={data.survey2Readout} />}
 
@@ -1346,7 +1418,7 @@ function FunnelSection({
     }
   // The sheets' figures for this funnel's own runs: begun in the range, in the order shown.
   const sheetsSeen = data.sheets.seen?.ok
-    ? (data.sheets.seen.value[order ?? "survey"] ?? null)
+    ? (data.sheets.seen.value[sheetsOrder(order ?? "survey")] ?? null)
     : null;
   const sheetsKnown = sheetsSeen !== null;
   // A column clicked becomes the first sort and the first becomes the second; the first clicked
@@ -1704,7 +1776,7 @@ function FunnelSection({
                     spot={spot}
                     figures={sheetsSeen?.bySheet[spot.id]}
                     known={sheetsKnown}
-                    from={data.sheets.from && sheetCountedFrom(spot.id, data.range.from)}
+                    from={sheetCountedFrom(spot.id, data)}
                   />
                 ))}
               </Fragment>
@@ -1903,6 +1975,8 @@ function SheetFunnelRow({
   const meta = SHEET_NAMES[spot.id];
   const bounce = sheetBounce(figures);
   const count = (n: number | undefined) => (known ? fmt("count", n ?? 0) : "—");
+  // A micro-reward has no number and isn't a sheet: it shows on its question once answered.
+  const what = spot.n === null ? "it" : "the sheet";
   return (
     <div
       role="row"
@@ -1915,22 +1989,23 @@ function SheetFunnelRow({
       </span>
       <span role="rowheader" className="flex flex-col gap-px px-3 py-2">
         <span className="text-[13px] font-bold leading-snug text-ap-ink">
-          Sheet {spot.n} · {meta.name}
+          {spot.n === null ? meta.name : `Sheet ${spot.n} · ${meta.name}`}
         </span>
         <a href="#sheets" className="text-[11px] font-semibold text-ap-violet">
-          Sheet {spot.where.charAt(0).toLowerCase() + spot.where.slice(1)}
+          {spot.n === null ? "Shown" : "Sheet"}{" "}
+          {spot.where.charAt(0).toLowerCase() + spot.where.slice(1)}
         </a>
         {from && <span className="text-[11px] text-ap-muted">Counted from {from}</span>}
       </span>
       <span
         role="cell"
-        title="Saw the sheet (it opened)"
+        title={spot.n === null ? "Saw it (it showed)" : "Saw the sheet (it opened)"}
         className="px-3 py-2 text-right text-[13px] tabular-nums"
       >
         {count(figures?.saw)}
       </span>
       <span role="cell" className="px-3 py-2 text-xs text-ap-muted">
-        saw the sheet
+        saw {what}
       </span>
       <span role="cell" className="px-3 py-2 text-right text-[13px] text-ap-muted">
         —
@@ -1940,14 +2015,14 @@ function SheetFunnelRow({
       </span>
       <span
         role="cell"
-        title="Left while the sheet was open"
+        title={`Left while ${what} showed`}
         className="px-3 py-2 text-right text-[13px] font-bold tabular-nums"
       >
         {count(figures?.leftOpen)}
       </span>
       <span
         role="cell"
-        title="Bounce rate: left while the sheet was open, of those it opened for"
+        title={`Bounce rate: left while ${what} showed, of those it showed for`}
         // The ink: the brighter red reads 4.49:1 on the sheet row's lilac (review, 22 Nov 2026).
         className={`px-3 py-2 text-right text-[13px] tabular-nums ${overFive(bounce) ? "font-bold text-ap-bad-ink" : "text-ap-body"}`}
       >
@@ -1955,7 +2030,7 @@ function SheetFunnelRow({
       </span>
       <span
         role="cell"
-        title="Median time the sheet stayed open"
+        title={`Median time ${what} showed`}
         className="px-3 py-2 text-right text-[13px] tabular-nums"
       >
         {fmt("mmss", figures?.medianMs ?? null)}

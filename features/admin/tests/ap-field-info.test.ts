@@ -88,8 +88,9 @@ describe("the field info cards", () => {
         .map((t) => `${k}: ${t.table}`)
     );
     expect(unlisted).toEqual([]);
+    // The switches are the one table the team's copy leaves out: a card may say only it isn't there.
     const said = Object.values(FIELDS).flatMap((d) => d.tables.filter((t) => t.unlisted));
-    expect(said.map((t) => t.table)).toEqual(["system_flags"]);
+    expect([...new Set(said.map((t) => t.table))]).toEqual(["system_flags"]);
   });
 
   it("name each table once", () => {

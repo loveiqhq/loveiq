@@ -6,6 +6,12 @@
 import { assessmentScope } from "./assessment";
 import { deviceClass, type Facts, type IntroFact, type SubFact } from "./facts";
 import { addDays } from "./days";
+import { buildDetailsTest, type DetailsRead, type DetailsReadout } from "./details-test";
+import {
+  buildMicroRewardsTest,
+  type MicroRewardsRead,
+  type MicroRewardsReadout,
+} from "./micro-rewards-test";
 import { withoutGuide } from "./guide";
 import {
   bucketCaption,
@@ -32,6 +38,7 @@ import {
   type Totals,
 } from "./metrics";
 import { head, type PageHead, type Tile } from "./common";
+import { MICRO_REWARD_AP_IDS } from "@features/survey/survey2/microRewards";
 import {
   MISS_OUT_SHEET,
   POSTHOG_FROM,
@@ -140,6 +147,10 @@ export interface SurveyPayload extends PageHead {
    * from that day to the range's last, whatever the range's first.
    */
   survey2Readout: Survey2Readout | null;
+  /** The test of Survey 2.0's last questions (details-test.ts), or null before Survey 2.0. */
+  detailsReadout: DetailsReadout | null;
+  /** The micro-rewards test (micro-rewards-test.ts), or null before Survey 2.0. */
+  microRewardsReadout: MicroRewardsReadout | null;
   /**
    * The sheets between the questions (Mark's Survey copy board, 17 Nov 2026): which are
    * switched on now, and what PostHog saw of each in the range.
@@ -154,6 +165,11 @@ export interface SurveyPayload extends PageHead {
     seen: PostHogResult<SurveySheetsByOrder> | null;
     /** The day the sheets began, when the range starts earlier: its figures are from then. */
     from: string | null;
+    /**
+     * The micro-rewards' days (Berlin): their switch's first switch-on, and its switch-off (null
+     * while on). Null when it never went on, or the questions couldn't be read.
+     */
+    microRewards: { from: string; to: string | null } | null;
   };
 }
 
@@ -438,6 +454,13 @@ export function buildSurveyPage(input: {
   beforeAll?: { intro: IntroFact[]; guide: IntroFact[] | null } | null;
   /** The Survey 2.0 test's reads, its switch-on's day to its last (readSurvey2Test); null parts: unread. */
   survey2?: Survey2Read | null;
+  /** The test of Survey 2.0's last questions' reads, from Survey 2.0's switch-on's day (readDetailsTest). */
+  details?: DetailsRead | null;
+  /**
+   * The micro-rewards test's finished surveys and their facts, from its switch-on
+   * (readMicroRewardsTest); its runs are the last questions test's. Null when nothing was read.
+   */
+  micro?: MicroRewardsRead | null;
 }): SurveyPayload {
   const { filters: f, today, now } = input;
   // The intro's rows are the intro's visitors' (and the landing card's): ap_facts counts every
@@ -448,6 +471,9 @@ export function buildSurveyPage(input: {
     intro: withoutGuide(input.previous.intro, input.prevGuide ?? null),
   };
   const scope = assessmentScope(f);
+  // The micro-rewards' switch, read with the questions (switchSpell).
+  const rewardsSince = input.questions?.rewardsSince ?? null;
+  const rewardsUntil = input.questions?.rewardsUntil ?? null;
   // An earlier period the filters can't follow (tablets before they were told apart, sources
   // before they were recorded, new or returning before finishers kept their visit) is not
   // compared.
@@ -657,14 +683,40 @@ export function buildSurveyPage(input: {
       from: f.from,
       to: f.to,
     }),
+    detailsReadout: buildDetailsTest({
+      questions: input.details?.questions ?? null,
+      questionsError: input.details?.error ?? null,
+      from: f.from,
+      to: f.to,
+    }),
+    microRewardsReadout: buildMicroRewardsTest({
+      questions: input.details?.questions ?? null,
+      questionsError: input.details?.error ?? null,
+      // Without the finished surveys' facts none can be placed: blank, never noughts.
+      subs: input.micro?.facts ? subsIn(input.micro.facts, scope) : null,
+      rows: input.micro?.rows ?? null,
+      from: f.from,
+      to: f.to,
+    }),
     sheets: {
-      // A sheet taken out opens for nobody, whatever its switch says (surveySheetsForVisit).
+      // A sheet taken out opens for nobody, whatever its switch says (surveySheetsForVisit). The
+      // micro-rewards count as on while their switch is.
       on: input.sheetsOn
-        ? [...input.sheetsOn.filter((id) => !isRetiredSheet(id)), MISS_OUT_SHEET]
+        ? [
+            ...input.sheetsOn.filter((id) => !isRetiredSheet(id)),
+            MISS_OUT_SHEET,
+            ...(rewardsSince && !rewardsUntil ? MICRO_REWARD_AP_IDS : []),
+          ]
         : null,
       seen: f.to < SHEETS_FROM ? null : (input.sheetsSeen ?? null),
       from:
         f.to >= SHEETS_FROM && f.from < SHEETS_FROM ? rangeLabel(SHEETS_FROM, SHEETS_FROM) : null,
+      microRewards: rewardsSince
+        ? {
+            from: reportingDay(new Date(rewardsSince)),
+            to: rewardsUntil ? reportingDay(new Date(rewardsUntil)) : null,
+          }
+        : null,
     },
   };
 }

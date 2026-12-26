@@ -1,8 +1,16 @@
 import type { SurveyQuestion } from "@/data/survey-data";
 import { OPTION_GROUPS } from "@features/survey/optionGroups";
+import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
+import type { MicroRewardsArm } from "@shared/experiments/microRewardsArm";
 
 import { withSurvey2Copy } from "./copy";
-import { SURVEY_2_AREAS_QID, SURVEY_2_DETAILS_QID, SURVEY_2_ORDER } from "./order";
+import { B_DETAILS } from "./details";
+import {
+  SURVEY_2_AREAS_QID,
+  SURVEY_2_DETAILS_B_QID,
+  SURVEY_2_DETAILS_QID,
+  survey2Order,
+} from "./order";
 
 /**
  * The details page as a screen (Mark's boards "Details · 1 · Name", "2a · Email", "3 · Country",
@@ -19,6 +27,17 @@ export const DETAILS_STEP: SurveyQuestion = {
   required: true,
   guide: "We use these to personalise your report and send it to you.",
   supportAndGuidance: "We use these to personalise your report and send it to you.",
+};
+
+/**
+ * Version B's page (Mark's boards "One page F1", "Details · step a · before the email", "Default-on
+ * D2"): today's page with only the name and email rows, and its own line under the title.
+ */
+export const DETAILS_STEP_B: SurveyQuestion = {
+  ...DETAILS_STEP,
+  qId: SURVEY_2_DETAILS_B_QID,
+  guide: B_DETAILS.sub,
+  supportAndGuidance: B_DETAILS.sub,
 };
 
 /** The guide line both 16016 screens keep from today's question. */
@@ -49,13 +68,19 @@ export function areasStep(topics: SurveyQuestion): SurveyQuestion {
 }
 
 /**
- * Survey 2.0's screens, in SURVEY_2_ORDER, each in its 2.0 wording (copy.ts). A question the data
- * doesn't hold is left out rather than drawn empty (survey2Order.test.ts holds the list to all 61).
+ * Survey 2.0's screens, in its order for the run's version of the last questions (survey2Order;
+ * null: today's page), each in its 2.0 wording (copy.ts). A question the data doesn't hold is left
+ * out rather than drawn empty (survey2Order.test.ts holds the list to all 61).
  */
-export function survey2Screens(questions: readonly SurveyQuestion[]): SurveyQuestion[] {
+export function survey2Screens(
+  questions: readonly SurveyQuestion[],
+  details: DetailsQuestionsArm | null = null,
+  rewards: MicroRewardsArm | null = null
+): SurveyQuestion[] {
   const byId = new Map(questions.map((q) => [q.qId, q]));
-  return SURVEY_2_ORDER.flatMap((qId): SurveyQuestion[] => {
+  return survey2Order(details, rewards).flatMap((qId): SurveyQuestion[] => {
     if (qId === SURVEY_2_DETAILS_QID) return [DETAILS_STEP];
+    if (qId === SURVEY_2_DETAILS_B_QID) return [DETAILS_STEP_B];
     if (qId === SURVEY_2_AREAS_QID) {
       const topics = byId.get("16016");
       return topics ? [areasStep(topics)] : [];
