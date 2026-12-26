@@ -1111,6 +1111,52 @@ describe("ingestDrive", () => {
     expect(dbCalls.filter((c) => c.method === "DELETE")).toHaveLength(0);
   });
 
+  it("leaves out what DRIVE_EXCLUDE names, and removes what was stored of it", async () => {
+    const by = (id: string, emailAddress: string) => ({ ...FILE, id, owners: [{ emailAddress }] });
+    const theirs = [
+      by("whole-domain", "ana@client.example"),
+      by("written-with-an-at", "Ben@Other.Example"),
+      by("one-address", "cleo@mail.example"),
+      by("One-File", "dan@mail.example"),
+    ];
+    const kept = [
+      by("same-mail-host", "dan@mail.example"),
+      by("ends-alike", "eva@notclient.example"),
+      { ...FILE, id: "no-owner", owners: undefined },
+      FILE,
+    ];
+    files = [
+      ...theirs,
+      ...kept,
+      // Our own shortcut to a file of theirs.
+      {
+        ...FILE,
+        id: "shortcut",
+        mimeType: "application/vnd.google-apps.shortcut",
+        shortcutDetails: { targetId: "behind-it", targetMimeType: FILE.mimeType },
+      },
+    ];
+    targets = { "behind-it": by("behind-it", "ana@client.example") };
+    existing = [...theirs, ...kept].map((f) => ({
+      source_id: `doc:${f.id}`,
+      meta: { edited: "before", owner: f.owners?.[0]?.emailAddress },
+    }));
+    const read = () =>
+      httpCalls.flatMap((u) => /files\/([^/?]+)\/export/.exec(u)?.[1] ?? []).sort();
+    process.env.DRIVE_EXCLUDE = " client.example, @Other.example ,,cleo@mail.example,one-file";
+    try {
+      await ingestDrive(STAMP);
+    } finally {
+      delete process.env.DRIVE_EXCLUDE;
+    }
+    expect(read()).toEqual(kept.map((f) => f.id).sort());
+    expect(deletedIds().sort()).toEqual(theirs.map((f) => `doc:${f.id}`).sort());
+    // The control: without the setting the same files go in.
+    httpCalls.length = 0;
+    await ingestDrive(STAMP);
+    expect(read()).toHaveLength(theirs.length + kept.length + 1);
+  });
+
   it("asks Drive only for native Google Docs, which are the only exportable kind", async () => {
     await ingestDrive(STAMP);
     const list = httpCalls.find(isWalkListing)!;
