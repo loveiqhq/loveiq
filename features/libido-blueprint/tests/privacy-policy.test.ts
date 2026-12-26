@@ -81,6 +81,8 @@ describe("the privacy policy on the Libido Blueprint", () => {
   it("keeps our own counts from the analytics tools: PostHog's copy of our database gets no Libido table", () => {
     expect(text).toContain("is not shared with any of the recipients above");
     expect(text).toContain("We count some things ourselves, whatever you choose");
+    // proxy.ts sets __Host-liq_vid after a yes, for a year.
+    expect(text).toContain("After a yes, a cookie of ours with a random ID links your visits");
     const sql = readdirSync("supabase/migrations")
       .filter((f) => f.includes("libido_blueprint"))
       .map((f) => readFileSync(`supabase/migrations/${f}`, "utf8"))
