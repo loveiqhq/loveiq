@@ -46,7 +46,9 @@ goes quiet: 3 h, 26 h and 8 days, plus 3 h for the clock itself. A start GitHub 
 The stall test counts a GitHub job only if it is scheduled (by GitHub or the clock) and
 records under that name. For a job in GitHub Actions the alert names its workflow
 (`GITHUB_WORKFLOW`), because the fix is usually to start it by hand, not to debug it. Every
-watched GitHub job is on the clock, and a test fails if one is left on GitHub's schedule.
+watched GitHub job is on the clock, and a test fails if one is left on GitHub's schedule. A brain
+job skipped to save the Claude seat (`scripts/brain-budget.ts`) records `success` with a message
+starting "skipped:", so the stall watcher stays quiet; the clock doesn't start it again that day.
 
 **Belongs:** cron job handlers + their tests.
 

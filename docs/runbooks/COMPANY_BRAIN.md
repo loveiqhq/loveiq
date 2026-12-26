@@ -1268,6 +1268,20 @@ watch behave exactly as they did on Vercel.
   after the seat (repository variable `CLAUDE_TOKEN_OWNER_SLACK_ID`, Eman). The limit resets
   on its own; run the job again from Actions once it has. On 2026-09-19 `generate-fix`
   stopped on "You've hit your session limit" for exactly this reason.
+- **The jobs that can wait stand aside first.** Before every job, `scripts/brain-budget.ts` asks
+  Claude Code how much of the seat's week and of its five-hour window is used. Pace is the used
+  share of the week's allowance divided by the share of the week that has passed. Above 1.0 the
+  Slack screenshots and the funding audit are skipped, above 1.2 the Night Shift and the funding
+  scout too, but never while less than a fifth of the allowance is used. The brief, the miner, the
+  radar and the Monday report don't wait for the week. With less than 5% of the five-hour window
+  left, only the brief and the Monday report run. A skip is a green run that says so in its log,
+  its summary and a `cron_run` row starting with "skipped:", and it alerts nobody. When the
+  allowance can't be read, the job runs and its log says so. The persona walkers use the same seat
+  and aren't checked.
+- **A skipped job isn't started again that day**, because the clock only looks at the hour. The
+  Slack screenshots have their next slot six hours later. The Night Shift (its questions stay
+  queued), the scout and the miner wait for the next day. The funding audit waits for the 1st of
+  the next month, so start it by hand once there is room. A run started by hand is checked too.
 - **The AWS host's cron starts them.** GitHub's own schedule starts this repo's workflows 4.5 to
   5.5 hours late and drops some (measured 2026-09-25: health-monitor due 08:00 ran ~13:20;
   the Night Shift due 00:30 ran 05:08), and on 2026-09-28 the miner ran 8.5 hours late.
@@ -1319,8 +1333,15 @@ a new writing tool is on neither.
   the next night and stops spending the seat.
 - **Model.** The `sonnet` alias. `BRAIN_RESEARCH_MODEL=opus` in the workflow buys deeper
   research at a higher cost to the seat's allowance.
+- **Two questions come back every month.** The night queues them itself (`STANDING_QUESTIONS`):
+  the handover map from the first Monday (what only one person knows, and which document to
+  write first) and the clear-out from the 1st (ten things to delete, proposals only). Each
+  stays due for a week, so a night that was skipped, full or failed is made up for. The month
+  is in the question, so each month is a new record. Colleagues' waiting questions go first,
+  and `cron_run` names a standing question that found the queue full (`waiting=`).
 - **Running it by hand.** Run the workflow with `job: brain-night-shift`. `cron_run` records
-  `queued=N answered=N failed=N`, and says "error" only when the agent itself failed.
+  `queued=N answered=N failed=N`, and says "error" only when the agent itself failed or a
+  standing question could not be written.
 
 ### Mondays: the test batteries, then the brain's report on itself
 
@@ -1341,6 +1362,10 @@ model; it runs here so the report follows the tests:
 
 The stall watcher expects all three every eight days. Run it by hand with
 `job: brain-health`; a re-run the same day replaces the notice.
+
+When the usage log can't be read, no report is written and the run says why in brackets.
+"100,000 rows or more" means two weeks of calls have outgrown the read: raise its limit in
+`selfReport`. Anything else is a read that failed: run the job again.
 
 ### Calls into the Notion CRM
 

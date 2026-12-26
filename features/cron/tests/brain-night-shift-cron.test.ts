@@ -75,6 +75,22 @@ describe("GET /api/cron/brain-night-shift", () => {
     );
   });
 
+  it("names the standing questions that found the queue full", async () => {
+    mockRun.mockResolvedValue({
+      queued: 3,
+      answered: 3,
+      failed: 0,
+      limited: false,
+      error: null,
+      waiting: ["handover-map", "clear-out"],
+    });
+    expect((await call()).status).toBe(200);
+    expect(mockRecordCronRun.mock.calls[0]!.slice(2)).toEqual([
+      "success",
+      "queued=3 answered=3 failed=0 waiting=handover-map,clear-out",
+    ]);
+  });
+
   it("fails the run when the agent failed or a usage limit stopped it, so the workflow alerts", async () => {
     mockRun.mockResolvedValue({
       queued: 3,

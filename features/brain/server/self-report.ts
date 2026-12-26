@@ -267,8 +267,9 @@ export interface SelfReport {
   days: number;
   since: string;
   until: string;
-  /** Null when the usage log could not be read. */
+  /** Null when the usage log could not be read; `unread` says why. */
   now: WindowStats | null;
+  unread: string | null;
   before: WindowStats | null;
   /** The batteries' own calls in the window, counted apart; null when unknown. */
   testCalls: number | null;
@@ -291,21 +292,31 @@ export async function selfReport(
   const beforeSince = new Date(nowMs - 2 * days * 86_400_000).toISOString();
   const enc = encodeURIComponent;
 
+  let unread: string | null = null;
+  // Each read fails on its own: one that times out must not blank the parts that were read.
   const [calls, testCalls, runs, batteryRows] = await Promise.all([
     readAll<CallRow>(
       `/rest/v1/brain_query?select=created_at,surface,actor,tool,query:args->>query,source_count,` +
         `content_score,latency_ms,error,stage_ms&created_at=gte.${enc(beforeSince)}` +
         `&surface=neq.mcp-battery&order=id.asc`,
       // two weeks passed the usual 20,000 once a watcher asked every few minutes (Dec 2026)
-      100_000
-    ),
+      100_000,
+      (why) => {
+        unread = why;
+      }
+    ).catch((err) => {
+      unread = err instanceof Error ? err.message : String(err);
+      return null;
+    }),
     supabaseFetch(
       `/rest/v1/brain_query?select=id&surface=eq.mcp-battery&created_at=gte.${enc(since)}`,
       { headers: { Prefer: "count=exact", Range: "0-0" } }
-    ).then((res) => {
-      const total = Number(res.headers.get("content-range")?.split("/")[1]);
-      return res.ok && Number.isFinite(total) ? total : null;
-    }),
+    )
+      .then((res) => {
+        const total = Number(res.headers.get("content-range")?.split("/")[1]);
+        return res.ok && Number.isFinite(total) ? total : null;
+      })
+      .catch(() => null),
     readAll<{
       cron_name: string;
       status: string;
@@ -314,7 +325,7 @@ export async function selfReport(
     }>(
       `/rest/v1/cron_run?select=cron_name,status,started_at,error_message` +
         `&cron_name=in.(${JOB_NAMES()})&started_at=gte.${enc(since)}&order=id.asc`
-    ),
+    ).catch(() => null),
     readAll<{
       cron_name: string;
       status: string;
@@ -324,8 +335,8 @@ export async function selfReport(
       `/rest/v1/cron_run?select=cron_name,status,started_at,error_message` +
         `&cron_name=in.(${BATTERIES.join(",")})&order=id.desc`,
       1000
-    ),
-  ]).catch(() => [null, null, null, null] as const);
+    ).catch(() => null),
+  ]);
 
   let jobs: JobHealth[] | null = null;
   if (runs) {
@@ -353,6 +364,7 @@ export async function selfReport(
     days,
     since: since.slice(0, 10),
     until: new Date(nowMs).toISOString().slice(0, 10),
+    unread,
     now: calls
       ? windowStats(
           calls.filter((r) => r.created_at >= since),
@@ -468,7 +480,7 @@ export function renderSelfReport(
   const b = r.before;
   if (!s || !b) {
     out.push(
-      "Use, searches, errors and speed: the usage log (brain_query) could not be read, so none of them is reported."
+      `Use, searches, errors and speed: the usage log (brain_query) could not be read (${r.unread}), so none of them is reported.`
     );
   } else {
     const surfaces =

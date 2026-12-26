@@ -39,6 +39,7 @@ Claude Code) is the door people use; the operator's guide is
 - `server/night-shift.ts` — the Night Shift: `queue_research` writes a `research` record, and the
   nightly `brain-night-shift` job (GitHub Actions) answers it with Claude Code, the brain's read-only
   tools over MCP (`RESEARCH_TOOLS`) and the web; every writing tool is denied (`WRITE_TOOLS`).
+  Two monthly questions are queued by the job itself (`STANDING_QUESTIONS`).
 - `server/whats-new.ts` — `whats_new`: notices, research answers and decisions since a time. Also
   what `scripts/jarvis-overnight.mjs` (a SessionStart hook) shows when a Claude Code session starts.
 - `server/jumps.ts` — `explain_change` and the daily "Unusual numbers" notice: each metric against its
