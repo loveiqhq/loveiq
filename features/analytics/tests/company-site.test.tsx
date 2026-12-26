@@ -1,0 +1,387 @@
+/**
+ * @vitest-environment jsdom
+ * @vitest-environment-options { "url": "https://appliedpsychometrics.org/libido-blueprint?utm_source=google" }
+ *
+ * The Libido Blueprint's pages on the company's own site (shared/env/company-site.ts). Its privacy
+ * policy promises that nothing which measures loads, and nothing is stored, before the visitor says
+ * yes, and that it never uses advertising tools. On loveiq.org neither holds (app/layout.tsx).
+ */
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const ph = vi.hoisted(() => ({
+  config: {} as { capture_heatmaps?: boolean },
+  init: vi.fn(),
+  register: vi.fn(),
+  capture: vi.fn(),
+  set_config: vi.fn(),
+}));
+vi.mock("posthog-js", () => ({ default: ph }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/libido-blueprint" }));
+
+import { hasConsent, trackReportPurchase } from "@features/analytics/client";
+import { useGuideCheckout } from "@features/guide-purchase/ui/useGuideCheckout";
+import {
+  CONSENT_CHANGE_EVENT,
+  clearDeclinedCookies,
+  pushConsentUpdate,
+  startCompanyTrackers,
+  stopClarity,
+  tellClarity,
+  whenAnalyticsAllowed,
+} from "@shared/consent/browser";
+import { CONSENT_VERSION, categoriesFor, readConsent } from "@shared/consent/consent";
+import { testPayload } from "@features/libido-blueprint/tests/reportFixture";
+import { LibidoConsent } from "@features/libido-blueprint/ui/LibidoWizard";
+import LibidoReportStories from "@features/libido-blueprint/ui/report/ReportStories";
+import ConsentBanner, { OPEN_SETTINGS_EVENT } from "@shared/ui/consent/ConsentBanner";
+import UtmCapture from "@shared/ui/UtmCapture";
+
+type Win = Window & {
+  dataLayer?: unknown[];
+  gtag?: unknown;
+  clarity?: unknown;
+  google_tag_manager?: unknown;
+};
+const win = window as Win;
+
+const answer = (analytics: "yes" | "no", advertisement = "no") => {
+  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:${advertisement},other:no; path=/`;
+  window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT));
+};
+const scripts = () => [...document.head.querySelectorAll("script")].map((s) => s.src);
+
+let sent: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  document.cookie = "cookieyes-consent=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+  localStorage.clear();
+  document.head.innerHTML = "";
+  delete win.dataLayer;
+  delete win.gtag;
+  delete win.clarity;
+  delete win.google_tag_manager;
+  ph.config = {};
+  ph.init.mockClear();
+  ph.set_config.mockClear();
+  sent = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", sent);
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", "phc_test");
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", "https://eu.i.posthog.com");
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("NEXT_PUBLIC_DEPLOY_ENV", "production");
+  vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://www.loveiq.org");
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute("open");
+  };
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+
+describe("nothing measures before the visitor's yes", () => {
+  it("waits for an answer that allows analytics, then starts once", () => {
+    const start = vi.fn();
+    whenAnalyticsAllowed(start);
+    answer("no", "yes");
+    expect(start).not.toHaveBeenCalled();
+    answer("yes");
+    answer("yes");
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts at once for a visitor who allowed it before, on any page of the site", () => {
+    answer("yes");
+    const start = vi.fn();
+    whenAnalyticsAllowed(start);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("PostHog, Google Analytics and Clarity load after the yes, not with the page", async () => {
+    await import("@/instrumentation-client");
+    expect(ph.init).not.toHaveBeenCalled();
+    expect(scripts()).toEqual([]);
+    expect(win.dataLayer).toBeUndefined();
+    answer("yes");
+    expect(ph.init).toHaveBeenCalledTimes(1);
+    expect(scripts()).toEqual([
+      "https://www.googletagmanager.com/gtag/js?id=G-QTYY69L46N",
+      "https://appliedpsychometrics.org/clarity-init.js",
+    ]);
+  });
+
+  it("nor do they on a yes nobody gave, which CookieYes could store before the answer", async () => {
+    document.cookie =
+      "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:no,action:no,necessary:yes,functional:yes,analytics:yes; path=/";
+    document.cookie = "_ga=x; path=/";
+    await import("@/instrumentation-client");
+    render(<ConsentBanner offerReviews companySite />);
+    expect(ph.init).not.toHaveBeenCalled();
+    expect(scripts()).toEqual([]);
+    expect(hasConsent("analytics")).toBe(false);
+    await waitFor(() => expect(document.cookie).not.toContain("_ga="));
+  });
+
+  it("the ad's tags in the address are kept on the device only after the yes", () => {
+    render(<UtmCapture />);
+    expect(localStorage).toHaveLength(0);
+    act(() => answer("yes"));
+    expect(localStorage.getItem("loveiq-utm")).toContain("google");
+  });
+
+  it("a yes in the middle of the questions starts nothing that sees which answer is tapped", async () => {
+    await import("@/instrumentation-client");
+    // What "I agree" does, before the first question.
+    stopClarity();
+    ph.config.capture_heatmaps = false;
+    // Still on its way: Clarity's tag puts its own start before what waits in this queue.
+    expect((win.clarity as { q: unknown[] }).q).toEqual([["stop"]]);
+    answer("yes");
+    expect(scripts()).toEqual(["https://www.googletagmanager.com/gtag/js?id=G-QTYY69L46N"]);
+    expect(ph.init.mock.calls[0]![1]).toMatchObject({ capture_heatmaps: false });
+  });
+});
+
+/** The website's own tab: the cookie changes, and this tab gets no event. */
+const answerElsewhere = (analytics: "yes" | "no") => {
+  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:no,other:no; path=/`;
+};
+
+describe("a yes taken back in another tab", () => {
+  it.each([
+    [
+      "back in this tab",
+      () => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+    ],
+    // Never hidden, so it only gets the focus.
+    ["back in this window, beside the other", () => window.dispatchEvent(new Event("focus"))],
+    ["at once, where the browser reports it", () => cookieStore.dispatchEvent(new Event("change"))],
+  ])(
+    "%s, ends what this one sends, without a reload that would lose a survey's answers",
+    async (_, back) => {
+      vi.stubGlobal("cookieStore", new EventTarget());
+      await import("@/instrumentation-client");
+      answer("yes");
+      const { before_send: beforeSend } = ph.init.mock.calls[0]![1];
+      const off = () => (window as unknown as Record<string, unknown>)["ga-disable-G-QTYY69L46N"];
+      const clarity = vi.fn();
+      win.clarity = clarity;
+      const event = { event: "$snapshot", properties: { a: 1 } };
+      back();
+      expect(beforeSend(event)).toBe(event);
+      expect(off()).toBe(false);
+      expect(clarity).not.toHaveBeenCalled();
+
+      sessionStorage.setItem("ph_phc_test_primary_window_exists", "true");
+      answerElsewhere("no");
+      expect(beforeSend(event)).toBeNull();
+      expect(off()).toBe(true);
+      expect(clarity).not.toHaveBeenCalled();
+      expect(ph.set_config).not.toHaveBeenCalled();
+      back();
+      expect(clarity).toHaveBeenCalledWith("stop");
+      // PostHog wrote its entry again, after the other tab had removed it.
+      expect(ph.set_config).toHaveBeenCalledWith({ disable_persistence: true });
+      // Each tab's own storage, which the other one can't empty.
+      expect(sessionStorage).toHaveLength(0);
+    }
+  );
+});
+
+describe("no advertising tool, whatever the shared cookie says", () => {
+  // CookieYes's "Accept all" on the site's other pages says yes to a category its banner never names.
+  const all = categoriesFor("accept_all");
+  const denied = { ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied" };
+
+  it("Google and Clarity hear yes to analytics and no to ads", () => {
+    startCompanyTrackers();
+    pushConsentUpdate(all);
+    const calls = win.dataLayer!.map((c) =>
+      typeof c === "object" && "0" in c! ? [...(c as IArguments)] : c
+    );
+    expect(calls).toEqual([
+      ["consent", "default", expect.objectContaining({ ...denied, analytics_storage: "granted" })],
+      ["js", expect.any(Date)],
+      ["config", "G-QTYY69L46N", expect.objectContaining({ allow_google_signals: false })],
+      ["consent", "update", expect.objectContaining({ ...denied, analytics_storage: "granted" })],
+      { event: "cookie_consent_update" },
+    ]);
+    const clarity = vi.fn();
+    win.clarity = clarity;
+    tellClarity(all);
+    expect(clarity).toHaveBeenCalledWith("consentv2", {
+      ad_Storage: "denied",
+      analytics_Storage: "granted",
+    });
+  });
+
+  it("a sale is no Google Ads conversion, with or without the yes", () => {
+    const gtag = vi.fn();
+    win.gtag = gtag;
+    win.google_tag_manager = { "G-QTYY69L46N": {} };
+    const sale = { transaction_id: "cs_1", value: 9.99, currency: "EUR" };
+    trackReportPurchase(sale);
+    answer("yes", "yes");
+    trackReportPurchase(sale);
+    expect(gtag).not.toHaveBeenCalledWith("event", "conversion", expect.anything());
+    expect(JSON.stringify(win.dataLayer)).toContain('"purchase"');
+  });
+});
+
+describe("the body confidence guide, sold from the report", () => {
+  it("opens on LoveIQ for a buyer Stripe never brought back, and its button stores nothing before the yes", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, hostname: "appliedpsychometrics.org", assign });
+    sent.mockImplementation(async (url: string) =>
+      url === "/api/stripe/guide"
+        ? Response.json({ state: "paid" })
+        : new Response(null, { status: 204 })
+    );
+    const { result } = renderHook(() =>
+      useGuideCheckout({ guide: "body_confidence", priceCents: 399 })
+    );
+    await act(() => result.current.start("card", "libido-report"));
+    // The purchase cookie is this site's, the guide LoveIQ's: the route hands the buyer over.
+    expect(assign.mock.calls).toEqual([["/api/stripe/guide"]]);
+    expect(localStorage).toHaveLength(0);
+  });
+});
+
+describe("a no after a yes", () => {
+  it("removes what the yes let onto the device, and nothing the test needs", () => {
+    const kept = ["cookieyes-consent", "__Host-csrf"];
+    const gone = [
+      "_ga",
+      "_ga_QTYY69L46N",
+      "_clck",
+      "_clsk",
+      "ph_phc_test_posthog",
+      "__Host-liq_vid",
+    ];
+    for (const name of [...kept, ...gone]) document.cookie = `${name}=x; path=/; Secure`;
+    for (const key of ["loveiq-utm", "loveiq-survey-utm", "loveiq-landing", "ph_phc_test_posthog"])
+      localStorage.setItem(key, "x");
+    for (const key of ["_cltk", "ph_phc_test_window_id"]) sessionStorage.setItem(key, "x");
+    localStorage.setItem("libido-blueprint-draft", "x");
+    sessionStorage.setItem("libido-blueprint-return", "x");
+    const names = () => document.cookie.split("; ").map((c) => c.split("=")[0]);
+
+    clearDeclinedCookies(categoriesFor("custom", { analytics: true }));
+    expect(names()).toEqual([...kept, ...gone]);
+    clearDeclinedCookies(categoriesFor("reject_all"));
+    expect(names()).toEqual(kept);
+    const keys = (store: Storage) => Array.from({ length: store.length }, (_, i) => store.key(i));
+    expect(keys(localStorage)).toEqual(["libido-blueprint-draft"]);
+    expect(keys(sessionStorage)).toEqual(["libido-blueprint-return"]);
+    document.cookie = "__Host-csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; Secure";
+  });
+
+  it("is a press away on the report's last page too, paid or not", () => {
+    for (const paid of [true, false]) {
+      window.history.replaceState(null, "", "#16");
+      render(
+        <>
+          <ConsentBanner offerReviews companySite />
+          <LibidoReportStories payload={testPayload("Mia", paid)} />
+        </>
+      );
+      const settings = () => document.querySelector("dialog")!.hasAttribute("open");
+      expect(settings()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Cookie settings" }));
+      expect(settings()).toBe(true);
+      cleanup();
+    }
+    window.history.replaceState(null, "", "#1");
+    render(<LibidoReportStories payload={testPayload("Mia")} />);
+    expect(screen.queryByRole("button", { name: "Cookie settings" })).toBeNull();
+  });
+});
+
+describe("the banner on the company's site", () => {
+  it("names its tools and links its own policy, in a new tab: an open survey stays open", () => {
+    render(<ConsentBanner offerReviews companySite />);
+    const banner = screen.getByRole("region", { name: "Cookie choices" });
+    for (const tool of ["Google Analytics", "PostHog", "Microsoft Clarity"])
+      expect(banner).toHaveTextContent(tool);
+    expect(document.body.textContent).not.toMatch(/LoveIQ|\bads?\b|advertis|Trustpilot/i);
+    for (const link of document.querySelectorAll("a")) {
+      expect(["/privacy#cookies", "/cookie-settings"]).toContain(link.getAttribute("href"));
+      expect(link).toHaveAttribute("target", "_blank");
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+  });
+
+  it("Accept all allows what it names, and the log keeps this banner's own version", () => {
+    render(<ConsentBanner offerReviews companySite />);
+    fireEvent.click(
+      screen.getByRole("region", { name: "Cookie choices" }).querySelector(".liq-consent-accept")!
+    );
+    const { categories } = readConsent(document.cookie);
+    expect(Object.entries(categories).filter(([, on]) => on)).toEqual([["analytics", true]]);
+    const body = JSON.parse(sent.mock.calls[0]![1].body);
+    expect(body).toMatchObject({ choice: "accept_all", analytics: true, advertisement: false });
+    expect(body.version).toMatch(/^[a-z0-9.-]{1,32}$/);
+    expect(body.version).not.toBe(CONSENT_VERSION);
+  });
+
+  it("keeps an old Accept all of CookieYes's for analytics alone, all this site asks about", () => {
+    document.cookie =
+      "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:yes,action:yes,necessary:yes,functional:yes,analytics:yes,performance:yes,advertisement:yes,other:yes; path=/";
+    render(<ConsentBanner offerReviews companySite />);
+    act(() => void window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT)));
+    fireEvent.click(screen.getByRole("button", { name: "Save choices" }));
+    expect(JSON.parse(sent.mock.calls[0]![1].body)).toMatchObject({
+      choice: "custom",
+      functional: false,
+      analytics: true,
+      advertisement: false,
+    });
+  });
+
+  it("an answer given in the settings' own tab counts here too, and nothing here still asks for one", async () => {
+    vi.stubGlobal("cookieStore", new EventTarget());
+    await import("@/instrumentation-client");
+    render(<ConsentBanner offerReviews companySite />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    answerElsewhere("yes");
+    act(() => void cookieStore.dispatchEvent(new Event("change")));
+    expect(screen.queryByRole("region", { name: "Cookie choices" })).toBeNull();
+    expect(document.querySelector("dialog")).not.toHaveAttribute("open");
+    expect(ph.init).toHaveBeenCalledTimes(1);
+  });
+
+  it("a yes can be taken back from the test's own pages, and the page starts again without them", () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, hostname: "appliedpsychometrics.org", reload });
+    answer("yes");
+    render(
+      <>
+        <ConsentBanner offerReviews companySite />
+        <LibidoConsent onAgree={() => {}} onReturn={() => {}} />
+      </>
+    );
+    const save = () => fireEvent.click(screen.getByRole("button", { name: "Save choices" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cookie settings" }));
+    save();
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cookie settings" }));
+    fireEvent.click(screen.getByRole("switch", { name: /Analytics/ }));
+    save();
+    expect(readConsent(document.cookie).categories.analytics).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});

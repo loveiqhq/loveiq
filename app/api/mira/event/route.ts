@@ -46,6 +46,7 @@ import { NAV_EVENTS, NAV_PLACES, NAV_SURFACES, type NavEvent } from "@features/m
 import { isMinor } from "@features/mira/server/minor";
 import { getMiraAccount } from "@features/mira/server/session";
 import { logMiraEvent, rateMessage } from "@features/mira/server/store";
+import { onCompanySite } from "@shared/env/company-site";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 
@@ -158,11 +159,14 @@ export async function POST(request: Request) {
   const body = parsed.data;
 
   const account = await getMiraAccount();
-  const anon = account ? null : await anonId();
+  // The company's site has no Mira, only a report with the guide's button on it: a press counts
+  // without an id, whose cookie would have to wait for that site's banner.
+  const company = onCompanySite(request.headers.get("host"));
+  const anon = account || company ? null : await anonId();
   const who = account ? { userId: account.id } : { anonId: anon };
   // Prefixed: the browser picks its own id, and one equal to an account id must not spend
   // that account's allowance.
-  const person = account ? `u:${account.id}` : `a:${anon}`;
+  const person = account ? `u:${account.id}` : `a:${anon ?? ip}`;
   const daily = await Promise.all([
     checkRateLimit(person, { bucket: "mira-event-day", limit: DAILY_EVENTS, windowMs: DAY_MS }),
     checkRateLimit(ip, { bucket: "mira-event-ip-day", limit: DAILY_EVENTS * 6, windowMs: DAY_MS }),

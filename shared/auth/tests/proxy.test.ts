@@ -238,6 +238,14 @@ describe("proxy middleware", () => {
     expect(hsts).toContain("preload");
   });
 
+  it("on the company's site asks for https there only, as that site's own pages do", () => {
+    const request: { headers: Headers } = makeNextRequest("http://localhost:3000/libido-blueprint");
+    request.headers.set("host", "appliedpsychometrics.org");
+    proxy(request as never);
+    // includeSubDomains would bind every address under it, for two years, from this app.
+    expect(mockResponseHeaders.get("Strict-Transport-Security")).toBe("max-age=63072000");
+  });
+
   it("sets Referrer-Policy", () => {
     proxy(makeNextRequest());
     expect(mockResponseHeaders.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
@@ -391,6 +399,35 @@ describe("proxy middleware", () => {
       (call) => call[0] === "__liq_vid" || call[0] === "__Host-liq_vid"
     );
     expect(visitorCall).toBeDefined();
+  });
+
+  describe("the company's site", () => {
+    const cookiesSetOn = async (host: string, path: string, consent: string) => {
+      const request = makeNextRequest(`https://${host}${path}`, undefined, undefined, consent);
+      (request as { headers: Headers }).headers.set("host", host);
+      mockCookiesSet.mockClear();
+      await proxy(request);
+      return mockCookiesSet.mock.calls.map((call) => call[0]).filter((n) => n !== "__liq_lv");
+    };
+
+    it("stores nothing with a cookie answer: its static pages promise to keep the answer alone", async () => {
+      const yes = "action:yes,analytics:yes";
+      expect(await cookiesSetOn("appliedpsychometrics.org", "/api/consent", yes)).toEqual([]);
+      // The test's own pages there, and loveiq.org, as before.
+      const both = ["__csrf", "__liq_vid"];
+      expect(await cookiesSetOn("appliedpsychometrics.org", "/libido-blueprint", yes)).toEqual(
+        both
+      );
+      expect(await cookiesSetOn("www.loveiq.org", "/api/consent", yes)).toEqual(both);
+    });
+
+    it("mints no __liq_vid on a yes nobody gave, which CookieYes could store before the answer", async () => {
+      const unasked = "action:no,analytics:yes";
+      expect(await cookiesSetOn("appliedpsychometrics.org", "/libido-blueprint", unasked)).toEqual([
+        "__csrf",
+      ]);
+      expect(await cookiesSetOn("www.loveiq.org", "/glossary", unasked)).toContain("__liq_vid");
+    });
   });
 
   it("logs API requests via logger", () => {
@@ -1125,6 +1162,11 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     expect(
       shouldCountSurveyView(makeVisitRequest({ path: "/survey", dest: null, accept: HTML }))
     ).toBe(false);
+  });
+
+  it("does not count the Libido Blueprint: another site's visitor, counted by its own steps", () => {
+    for (const path of ["/libido-blueprint", "/libido-blueprint/report/abc123"])
+      expect(shouldCountVisit(makeVisitRequest({ path })), path).toBe(false);
   });
 
   it("does not count a file: no page's path holds a dot", () => {

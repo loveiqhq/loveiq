@@ -1,14 +1,18 @@
 /**
  * One answer to the cookie banner, stored in `cookie_consent_log`: our proof of consent
  * (Art. 7(1) GDPR), which CookieYes kept for us until 4 Dec 2026. Sent by
- * shared/consent/browser.ts (logConsent) on loveiq.org, and by novutalent.com's own banner.
+ * shared/consent/browser.ts (logConsent) on loveiq.org and on the Libido Blueprint's pages
+ * (appliedpsychometrics.org), and by the banners of that site's static pages and of novutalent.com.
  *
  * Strict gates:
- *   - CSRF (double-submit header) for our own pages. A sister site cannot hold our CSRF cookie,
- *     so its request passes on its exact Origin instead (SISTER_SITES), sent as text/plain so the
- *     browser needs no preflight. Anything else gets the CSRF check.
+ *   - CSRF (double-submit header) for loveiq.org's pages. A sister site cannot hold our CSRF
+ *     cookie, so its request passes on its exact Origin instead (SISTER_SITES), sent as text/plain
+ *     so the browser needs no preflight. The company's static pages don't hold it either: a request
+ *     from that site's own address, the Libido Blueprint's pages included, passes on that Origin.
+ *     Anything else gets the CSRF check.
  *   - IP rate-limited at 20/min
- *   - Zod, strict: the answer's fields only, and Accept all / Reject all must match their switches
+ *   - Zod, strict: the answer's fields only
+ *   - Accept all / Reject all must match the switches the banner showed
  *   - Probes write nothing
  *
  * The page's path is cut to its first segment here, whatever the browser sent: a report link
@@ -16,6 +20,7 @@
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { COMPANY_SITE, onCompanySite } from "@shared/env/company-site";
 import { verifyCsrfHeaderOrBody } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { isProbeRequest } from "@shared/http/probe-cookie";
@@ -39,12 +44,7 @@ const schema = z
     path: z.string().max(2048).optional(),
     _csrf: z.string().optional(),
   })
-  .strict()
-  .refine(
-    (a) =>
-      a.choice === "custom" ||
-      [a.functional, a.analytics, a.advertisement].every((on) => on === (a.choice === "accept_all"))
-  );
+  .strict();
 
 /** "/report/rpt_x?y" → "/report"; anything that is not a plain first segment → null. */
 function firstSegment(path: string | undefined): string | null {
@@ -72,8 +72,23 @@ export async function POST(request: Request) {
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) return reply(400, { error: "Invalid input." });
+  const a = parsed.data;
+  // The company's banner asks about analytics alone, so that is all its Accept all covers.
+  const host = request.headers.get("host");
+  const company = !sister && onCompanySite(host);
+  const acceptAll = a.choice === "accept_all";
+  const beyondAnalytics = acceptAll && !company;
+  if (
+    a.choice !== "custom" &&
+    (a.analytics !== acceptAll ||
+      a.functional !== beyondAnalytics ||
+      a.advertisement !== beyondAnalytics)
+  ) {
+    return reply(400, { error: "Invalid input." });
+  }
 
-  if (!sister && !(await verifyCsrfHeaderOrBody(request, parsed.data._csrf))) {
+  const sameOrigin = company && origin === `https://${host}`;
+  if (!sister && !sameOrigin && !(await verifyCsrfHeaderOrBody(request, a._csrf))) {
     return reply(403, { error: "Invalid request." });
   }
 
@@ -86,13 +101,12 @@ export async function POST(request: Request) {
 
   if (isProbeRequest(request.headers.get("cookie"))) return reply(204);
 
-  const a = parsed.data;
   try {
     const res = await supabaseFetch("/rest/v1/cookie_consent_log", {
       method: "POST",
       headers: { Prefer: "return=minimal" },
       body: JSON.stringify({
-        site: sister ?? "loveiq.org",
+        site: sister ?? (company ? new URL(COMPANY_SITE).host : "loveiq.org"),
         consent_id: a.consentId,
         choice: a.choice,
         functional: a.functional,

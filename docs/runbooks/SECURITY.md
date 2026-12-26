@@ -204,6 +204,16 @@ what an operator compares `dig` output with during an incident.
   is relaxed (the default), so the `loveiq.org` signature and the `bounce.loveiq.org` MAIL FROM
   both align with a sender on `loveiq.org` or one of its subdomains.
 
+**Amazon SES, `appliedpsychometrics.org` (the Libido Blueprint's emails, set up 23 Dec 2026):**
+
+- DKIM: the three Easy DKIM CNAMEs of that identity, in the same form. They alone let its email
+  through: the root's SPF is `v=spf1 -all` and DMARC is `p=reject; sp=reject; adkim=s; aspf=s`, so an
+  email without that signature is refused.
+- No MAIL FROM of its own: with `aspf=s` a subdomain would not align.
+- Sender: only `hello@appliedpsychometrics.org`. Both stages' SES users name that one address in their
+  policy, next to `*@loveiq.org`; anything else on the domain is denied. Nobody reads that address,
+  so the emails set Reply-To to `hello@loveiq.org`.
+
 **Resend's, to delete (the Resend account was closed on 6 Dec 2026):**
 
 - `send.loveiq.org`: MX `10 feedback-smtp.eu-west-1.amazonses.com` and TXT
@@ -212,7 +222,8 @@ what an operator compares `dig` output with during an incident.
 
 Nothing sends from `send.loveiq.org` any more: both stages set `RESEND_FROM` to
 `LoveIQ <hello@loveiq.org>`, and the code falls back to the same address (`fromAddress()` in
-`shared/emails/mailer.ts`). Amazon SES sends only from `@loveiq.org`.
+`shared/emails/mailer.ts`). Amazon SES sends only from `@loveiq.org` and, for the Libido Blueprint, from
+`hello@appliedpsychometrics.org`.
 
 To check from a shell:
 
@@ -373,7 +384,7 @@ audit steps; the page then opens it. An operator's one-time link carries it the 
 
 ## Secure headers & CSP
 
-- Security headers are set in `proxy.ts` (HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, CSP). The CSP is a host allowlist with `'unsafe-inline'` scripts: a nonce-based policy was tried and blocked React hydration in Safari (see the comment in `proxy.ts`).
+- Security headers are set in `proxy.ts` (HSTS, on appliedpsychometrics.org without `includeSubDomains` and `preload`, which are that site's to decide; X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, CSP). The CSP is a host allowlist with `'unsafe-inline'` scripts: a nonce-based policy was tried and blocked React hydration in Safari (see the comment in `proxy.ts`).
 - If you add new third-party scripts/resources, update CSP in `proxy.ts` accordingly.
 - Inline scripts still take the `nonce` prop passed from the layout, but that alone does not make a nonce-based policy safe again: Next.js's own bootstrap and streaming scripts carry no nonce, which is what broke Safari. Restoring one needs those covered first and a hydration check in Safari.
 - Measurement hosts (GA4, Google Ads) belong in both `img-src` and `connect-src`: a browser may send the same ping as an image or as a request, and Safari sends Google Ads conversions as images. `shared/auth/tests/proxy.test.ts` checks both directives.

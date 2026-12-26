@@ -97,13 +97,18 @@ describe("clearDeclinedCookies", () => {
     document.cookie = "_ga=GA1.1.1.2; path=/";
     document.cookie = "_ga_QTYY69L46N=GS1.1.1; path=/";
     document.cookie = "_gcl_au=1.1.1; path=/";
+    document.cookie = "_clck=1; path=/";
     document.cookie = "__csrf=tok; path=/";
+    localStorage.setItem("loveiq-utm", "{}");
     clearDeclinedCookies(categoriesFor("reject_all"));
     expect(cookieNames()).not.toContain("_ga");
     expect(cookieNames()).not.toContain("_ga_QTYY69L46N");
     // CookieYes's list never held these, so it never removed them either.
     expect(cookieNames()).toContain("_gcl_au");
+    expect(cookieNames()).toContain("_clck");
     expect(cookieNames()).toContain("__csrf");
+    expect(localStorage.getItem("loveiq-utm")).toBe("{}");
+    localStorage.clear();
   });
 
   it("keeps them when analytics is allowed", () => {

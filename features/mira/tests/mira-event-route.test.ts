@@ -22,11 +22,11 @@ import { getMiraAccount } from "@features/mira/server/session";
 import { logMiraEvent, rateMessage } from "@features/mira/server/store";
 import { checkRateLimit } from "@shared/http/ratelimit";
 
-function post(body: unknown) {
+function post(body: unknown, host = "localhost") {
   return POST(
     new Request("http://localhost/api/mira/event", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-csrf-token": "t" },
+      headers: { "Content-Type": "application/json", "x-csrf-token": "t", host },
       body: JSON.stringify(body),
     })
   );
@@ -89,6 +89,19 @@ describe("POST /api/mira/event", () => {
       .mock.calls.filter(([, cfg]) => cfg.bucket === "mira-event-day")
       .map(([key]) => key);
     expect(keys).toEqual([`a:${id}`, `u:${id}`]);
+  });
+
+  it("counts the report's guide button on the company's site without an id for the browser", async () => {
+    // A cookie there waits for the banner's yes, and no chat of Mira's would ever use this one.
+    const click = { type: "guide", name: "buy_click", detail: "libido-report" };
+    expect((await post(click, "appliedpsychometrics.org")).status).toBe(200);
+    expect(anonId).not.toHaveBeenCalled();
+    expect(vi.mocked(logMiraEvent).mock.calls[0]!.slice(0, 2)).toEqual([
+      "guide_buy_click",
+      { anonId: null },
+    ]);
+    const keys = vi.mocked(checkRateLimit).mock.calls.map(([key, cfg]) => `${cfg.bucket}=${key}`);
+    expect(keys).toContain("mira-event-day=a:127.0.0.1");
   });
 
   it("records an NPS answer or a 'Not now', and nothing outside 0 to 10", async () => {

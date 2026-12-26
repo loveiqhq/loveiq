@@ -33,6 +33,9 @@ export const EMAIL_LINKS = {
   restOfYourReport: { medium: "nurture", campaign: "rest_of_your_report" },
   chapterTeaser: { medium: "nurture", campaign: "chapter_teaser" },
   creditReminder: { medium: "nurture", campaign: "credit_reminder" },
+  // The Libido Blueprint's (features/libido-blueprint/server/emails.ts).
+  libidoReportReady: { medium: "report", campaign: "libido_report_ready" },
+  libidoRetakeReminder: { medium: "nurture", campaign: "libido_retake_reminder" },
 } as const;
 
 export type EmailLink = (typeof EMAIL_LINKS)[keyof typeof EMAIL_LINKS];

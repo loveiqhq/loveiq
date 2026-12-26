@@ -50,7 +50,10 @@ export default function PrivacyPolicyPage() {
                   hello@loveiq.org
                 </a>
               </p>
-              <p className="mb-4">(&quot;LoveIQ&quot;, &quot;we&quot;, &quot;us&quot;)</p>
+              <p className="mb-4">
+                (&quot;LoveIQ&quot;, &quot;Applied Psychometrics&quot;, &quot;we&quot;,
+                &quot;us&quot;)
+              </p>
               <h3 className="text-gray-900 font-medium mb-2">Data protection officer</h3>
               <p>
                 Eman Čičkušić, reachable at{" "}
@@ -68,11 +71,12 @@ export default function PrivacyPolicyPage() {
             <section>
               <h2 className="text-gray-900 font-semibold mb-4">2. Scope of this Privacy Policy</h2>
               <p>
-                This Privacy Policy applies to the LoveIQ platform, including our website, mobile
-                applications, surveys, psychometric tools, reports, subscription services and any
-                related digital services (&quot;Platform&quot;). We process personal data in
-                compliance with the General Data Protection Regulation (GDPR), the German Federal
-                Data Protection Act (BDSG), and all applicable EU data-protection laws.
+                This Privacy Policy applies to the LoveIQ and Applied Psychometrics platform,
+                including the Libido Blueprint, our website, mobile applications, surveys,
+                psychometric tools, reports, Mira, subscription services and any related digital
+                services (&quot;Platform&quot;). We process personal data in compliance with the
+                General Data Protection Regulation (GDPR), the German Federal Data Protection Act
+                (BDSG), and all applicable EU data-protection laws.
               </p>
             </section>
 
@@ -95,9 +99,14 @@ export default function PrivacyPolicyPage() {
                   Personality, attachment, relationship and sexuality-related self-descriptions
                 </li>
                 <li>Emotional, behavioral and relational self-assessments</li>
+                <li>
+                  Answers about your mood, worry and stress (short standard checks), and about
+                  health and life circumstances that can affect desire
+                </li>
               </ul>
               <p className="mb-4">
-                These data qualify as special categories of personal data under Art. 9 GDPR.
+                These data qualify as special categories of personal data under Art. 9 GDPR,
+                including data about your sex life and your health.
               </p>
 
               <h3 className="text-gray-900 font-medium mb-2">3.3 Usage and Technical Data</h3>
@@ -191,7 +200,7 @@ export default function PrivacyPolicyPage() {
                 <li>Your answer to that question</li>
                 <li>Your phone number, if you say yes</li>
               </ul>
-              <p>
+              <p className="mb-4">
                 We use your number only to call you about the talk you asked for. Your request goes
                 to a private channel that a few people on our team can read, among them the people
                 who set up the talks, with your first name, phone number and country (section 7.7).
@@ -204,6 +213,42 @@ export default function PrivacyPolicyPage() {
                   hello@loveiq.org
                 </a>
                 : we won&apos;t call, and we&apos;ll delete your number and your request.
+              </p>
+
+              <h3 className="text-gray-900 font-medium mb-2">3.7 The Libido Blueprint</h3>
+              <p className="mb-4">
+                The Libido Blueprint is our survey about sexual desire, on our website
+                appliedpsychometrics.org. When you finish it, we keep:
+              </p>
+              <ul className="list-disc list-inside mb-4 space-y-1">
+                <li>
+                  Your answers, those in your own words too, with Mira&apos;s follow-up questions
+                </li>
+                <li>Your result and your report</li>
+                <li>Your email address and, if you give it, your name, apart from your answers</li>
+                <li>When you gave your consent, and its wording</li>
+                <li>The ad, email or website that brought you</li>
+                <li>
+                  What you ask us for: our newsletter, a State of Desire code, a reminder to take
+                  the survey again, help finding a therapist, or a note when a guide is ready
+                </li>
+                <li>Which report came before, if you took it before with the same email address</li>
+              </ul>
+              <p className="mb-4">
+                Two kinds of answers aren&apos;t used for your result or your report: what you write
+                in your own words, and the closing questions (what you&apos;d like to change, which
+                help you&apos;d want, and how you liked the survey). They help us understand what
+                brings people here and decide what to build next.
+              </p>
+              <p className="mb-4">
+                If you ask us for a therapist, a few people on our team look for one who fits you
+                and write to you by email. A therapist gets nothing about you unless you agree
+                first.
+              </p>
+              <p>
+                If you press Pause, your answers stay in that browser, so you can continue within 7
+                days. &quot;Start over&quot; removes them. The survey is only for adults: if you
+                enter an age under 18, it ends and we keep nothing.
               </p>
             </section>
 
@@ -242,8 +287,20 @@ export default function PrivacyPolicyPage() {
                 <li>Technical operation and security: Art. 6(1)(f) GDPR (legitimate interest)</li>
                 <li>Marketing communications: Art. 6(1)(a) GDPR (consent)</li>
                 <li>
-                  Processing of sensitive psychometric, sexual and relationship data: Art. 9(2)(a)
-                  GDPR (explicit consent)
+                  Processing of sensitive psychometric, sexual, relationship and health data,
+                  including your answers about mood, worry and stress: Art. 9(2)(a) GDPR (explicit
+                  consent)
+                </li>
+                <li>
+                  Making your Libido Blueprint answers anonymous for research and statistics
+                  (section 5a): Art. 6(1)(f) GDPR (legitimate interest in research on desire and
+                  relationships) and Art. 9(2)(j) GDPR with § 27 BDSG. Once anonymous, the data is
+                  no longer personal data.
+                </li>
+                <li>
+                  What you ask us for in the Libido Blueprint (a State of Desire code, a reminder,
+                  help finding a therapist, or a note when a guide is ready): Art. 6(1)(a) and Art.
+                  9(2)(a) GDPR (explicit consent)
                 </li>
                 <li>
                   Mira: coaching on what you share about your sex life and health, and keeping the
@@ -258,6 +315,30 @@ export default function PrivacyPolicyPage() {
                 <li>Legal compliance: Art. 6(1)(c) GDPR</li>
               </ul>
               <p>You may withdraw consent at any time with effect for the future.</p>
+            </section>
+
+            {/* Section 5a */}
+            <section>
+              <h2 className="text-gray-900 font-semibold mb-4">5a. Research and Statistics</h2>
+              <p className="mb-4">
+                We may use your Libido Blueprint answers for research on desire and relationships
+                and to publish statistics, for example how common a pattern is among people your
+                age. Before we do, we remove what identifies you: your name, your email address,
+                your report&apos;s link and anything you wrote in your own words. Published results
+                describe groups, not single people.
+              </p>
+              <p>
+                We don&apos;t ask for your consent for this. German law allows it for research and
+                statistics, under strict conditions (§ 27 BDSG). You can say no at any time by
+                writing to{" "}
+                <a
+                  href="mailto:ec@loveiq.org"
+                  className="text-[#C2410C] underline hover:text-[#fe6839] transition-colors"
+                >
+                  ec@loveiq.org
+                </a>
+                . Your report and our service don&apos;t change if you do.
+              </p>
             </section>
 
             {/* Section 6 */}
@@ -278,6 +359,15 @@ export default function PrivacyPolicyPage() {
                 automatically, have no legal effect and are not a diagnosis or treatment. A message
                 that suggests you may be in danger is answered with support lines without the AI
                 model.
+              </p>
+              <p className="mb-4">
+                In the Libido Blueprint, the same AI model reads each of the two answers you write
+                in your own words, so Mira can ask you one follow-up question about it. It gets that
+                answer and whether you have a partner. An answer that mentions self-harm is met with
+                support lines without the AI model. Your scores come from fixed rules, not from the
+                AI model. Once your full report is open, the model writes a short paragraph for each
+                of your reasons. For that it gets sentences our system picks from your answers and
+                scores, and your gender. It doesn&apos;t get your name or your email address.
               </p>
               <p>We do not use your data to train public or third-party AI models.</p>
             </section>
@@ -401,6 +491,39 @@ export default function PrivacyPolicyPage() {
                 an account. Mira also keeps her own log of steps; without an account, a random id in
                 a cookie on your browser links it and counts your free messages.
               </p>
+              <p className="mb-4">
+                The Libido Blueprint&apos;s pages are on appliedpsychometrics.org. There, Google
+                Analytics, PostHog and Microsoft Clarity load only after you say yes to analytics in
+                the cookie banner. The legal basis is your consent (Art. 6(1)(a) GDPR). You can take
+                that yes back at any time. Use &quot;Cookie settings&quot; before the first
+                question, on the last page of your report, or at{" "}
+                <a
+                  href="https://appliedpsychometrics.org/cookie-settings"
+                  className="text-[#C2410C] underline hover:text-[#fe6839] transition-colors"
+                >
+                  appliedpsychometrics.org/cookie-settings
+                </a>
+                . The tools then stop, and we remove what they kept in your browser.
+              </p>
+              <p className="mb-4">
+                Before that yes, these pages keep only two cookies: one with your choice and one
+                that protects our forms. If you pause the survey or start a purchase, your browser
+                also keeps what it needs to pick that up again.
+              </p>
+              <p className="mb-4">
+                The recordings leave out the questions, your answers, your name and your email
+                address. PostHog also records your report as it appears on the page. Microsoft
+                Clarity records the layout of your report and where you tap and scroll, but not its
+                words. If you buy the full report or a guide there after that yes, our server tells
+                Google Analytics and PostHog, and PostHog gets the email address you paid with.
+              </p>
+              <p className="mb-4">
+                We count some things ourselves, whatever you choose: visits to the start page,
+                surveys started, how far people get in the survey and in the free report, the ad or
+                website that brought you, and presses on the guide&apos;s button in your report.
+                After a yes, a cookie of ours with a random ID links your visits for up to a year.
+                We remove it when you take that yes back.
+              </p>
 
               <h3 className="text-gray-900 font-medium mb-2">7.5 Advertising and attribution</h3>
               <ul className="list-disc list-inside mb-4 space-y-1">
@@ -409,7 +532,8 @@ export default function PrivacyPolicyPage() {
                   every purchase; without your consent it is sent without cookies or identifiers
                   (Google&apos;s consent mode). The Google Ads tag itself loads on every visit and
                   may set a measurement cookie (<code>_gcl_au</code>) before you answer the cookie
-                  banner. For Google Ads, Google acts as an independent controller.
+                  banner. The tag isn&apos;t used on the Libido Blueprint&apos;s pages. For Google
+                  Ads, Google acts as an independent controller.
                 </li>
               </ul>
 
@@ -430,9 +554,9 @@ export default function PrivacyPolicyPage() {
                   Slack Technologies Ltd. (IE) - our team&apos;s messaging. It receives alerts about
                   technical problems, and posts that let the team follow sign-ups and returns: one
                   for each finished survey, and a note when a reader comes back to their report. It
-                  also receives your request if you ask for a free talk with one of our experts.
-                  Slack can process this data in the USA, under the EU-US Data Privacy Framework and
-                  the EU Standard Contractual Clauses.
+                  also receives your request if you ask for a free talk with one of our experts or
+                  for a therapist. Slack can process this data in the USA, under the EU-US Data
+                  Privacy Framework and the EU Standard Contractual Clauses.
                 </li>
               </ul>
               <p className="mb-4">
@@ -451,6 +575,16 @@ export default function PrivacyPolicyPage() {
                 your first name, phone number and country, and your email address masked. Its legal
                 basis is your consent (section 5).
               </p>
+              <p className="mb-4">
+                If you ask us for a therapist in the Libido Blueprint, your name and email address
+                go to that private channel, so we can write to you. The post says nothing about your
+                answers. Its legal basis is your consent (section 5).
+              </p>
+              <p className="mb-4">
+                If you ask for a State of Desire code in the Libido Blueprint, your email address
+                goes to the team in Slack in full, so we can send you the code. The post says
+                nothing about your answers. Its legal basis is your consent (section 5).
+              </p>
 
               <h3 className="text-gray-900 font-medium mb-2">7.8 Reviews and social proof</h3>
               <ul className="list-disc list-inside mb-4 space-y-1">
@@ -464,13 +598,15 @@ export default function PrivacyPolicyPage() {
               <ul className="list-disc list-inside mb-4 space-y-1">
                 <li>
                   Anthropic Ireland, Limited (IE) and Anthropic, PBC (USA) - the AI model (Claude)
-                  that writes Mira&apos;s replies and daily emails. It receives what you write to
-                  Mira and the context she needs: your coaching style and, with an account, your
-                  name, gender, country and, if you allow it, your LoveIQ result. Anthropic stores
-                  this data in the USA and may process it in the USA, Europe, Asia or Australia,
-                  under the EU Standard Contractual Clauses. It deletes the data within 30 days. If
-                  its automated safety systems flag a conversation, it may keep it for up to 2
-                  years. Anthropic may not use the data to train its models.
+                  that writes Mira&apos;s replies and daily emails, her follow-up questions in the
+                  Libido Blueprint and the short paragraphs in its full report. It receives what you
+                  write to Mira and the context she needs: your coaching style and, with an account,
+                  your name, gender, country and, if you allow it, your LoveIQ result. What it
+                  receives from the Libido Blueprint is in section 6. Anthropic stores this data in
+                  the USA and may process it in the USA, Europe, Asia or Australia, under the EU
+                  Standard Contractual Clauses. It deletes the data within 30 days. If its automated
+                  safety systems flag a conversation, it may keep it for up to 2 years. Anthropic
+                  may not use the data to train its models.
                 </li>
               </ul>
 
@@ -529,6 +665,12 @@ export default function PrivacyPolicyPage() {
                 your request in Slack.
               </p>
               <p className="mb-4">
+                The Libido Blueprint: we keep what section 3.7 lists until you ask us to delete it.
+                When you do, we also delete your State of Desire and therapist requests in Slack. We
+                then keep only your payment records, for as long as tax law requires, and when you
+                gave your consent.
+              </p>
+              <p className="mb-4">
                 Mira: without an account, your chat stays in your browser and, once you agree to it,
                 Mira keeps it too, until you delete it on the chat page and at most 12 months after
                 its last message. With an account, Mira saves your chats while &quot;Remember our
@@ -572,7 +714,7 @@ export default function PrivacyPolicyPage() {
                   ec@loveiq.org
                 </a>
                 . A request for access, a copy or deletion covers all your data, including your Mira
-                data.
+                and Libido Blueprint data.
               </p>
             </section>
 
@@ -601,7 +743,7 @@ export default function PrivacyPolicyPage() {
               <p className="mb-4">
                 Because LoveIQ processes sensitive psychological, sexual and relational data using
                 automated analysis, we have conducted a Data Protection Impact Assessment (DPIA),
-                with its own part for Mira.
+                with its own parts for Mira and the Libido Blueprint.
               </p>
               <p className="mb-4">The DPIA includes:</p>
               <ul className="list-disc list-inside space-y-1">

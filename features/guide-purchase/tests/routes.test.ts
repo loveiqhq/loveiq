@@ -35,7 +35,7 @@ vi.mock("@features/guide-purchase/server/purchase", async (importOriginal) => {
   };
 });
 
-import { POST } from "@/app/api/stripe/guide/route";
+import { GET as OWNED, POST } from "@/app/api/stripe/guide/route";
 import { GET as STATUS } from "@/app/api/stripe/guide/status/route";
 import { GET as OPEN } from "@/app/mira/guide/open/route";
 import {
@@ -211,6 +211,41 @@ describe("POST /api/stripe/guide", () => {
     expect(params.cancel_url.startsWith("https://staging.loveiq.org/")).toBe(true);
   });
 
+  it("brings a buyer from the company's site back to LoveIQ, where the guide is", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://www.loveiq.org");
+    const response = await POST(
+      new Request("https://0.0.0.0:3000/api/stripe/guide", {
+        method: "POST",
+        headers: { "content-type": "application/json", host: "appliedpsychometrics.org" },
+        body: JSON.stringify(VALID),
+      })
+    );
+    expect(response.status).toBe(200);
+    const [params] = sessionsCreate.mock.calls[0] as [
+      { success_url: string; cancel_url: string; metadata: Record<string, string> },
+    ];
+    expect(params.success_url.startsWith("https://www.loveiq.org/mira/guide/checkout?")).toBe(true);
+    expect(params.cancel_url.startsWith("https://www.loveiq.org/mira/guide/")).toBe(true);
+    // The confirmation email's link opens there too.
+    expect(params.metadata.origin).toBe("https://www.loveiq.org");
+  });
+
+  it.each([
+    ["appliedpsychometrics.org", false, "0"],
+    ["appliedpsychometrics.org", true, "1"],
+    ["www.loveiq.org", false, "1"],
+  ])("a sale begun on %s with analytics %s is measured: %s", async (host, gaConsent, measured) => {
+    await POST(
+      new Request("https://0.0.0.0:3000/api/stripe/guide", {
+        method: "POST",
+        headers: { "content-type": "application/json", host },
+        body: JSON.stringify({ ...VALID, gaConsent }),
+      })
+    );
+    const [params] = sessionsCreate.mock.calls[0] as [{ metadata: Record<string, string> }];
+    expect(params.metadata.measured).toBe(measured);
+  });
+
   it("sends a browser that already owns the guide straight to it, charging nothing", async () => {
     vi.mocked(findPurchaseByToken).mockResolvedValue(row({ status: "paid" }));
     const response = await post(VALID, `__liq_gd=${TOKEN}`);
@@ -234,6 +269,33 @@ describe("POST /api/stripe/guide", () => {
     expect(sessionsCreate).not.toHaveBeenCalled();
   });
 
+  it("opens a new session when a yes to analytics on the company's site was taken back", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ stripe_session_id: "cs_test_open" }));
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "open",
+      purchase: row({ stripe_session_id: "cs_test_open" }),
+      session: {
+        url: "https://checkout.stripe.com/c/open",
+        amount_subtotal: 399,
+        metadata: { measured: "1" },
+      } as never,
+      firstFlip: false,
+    });
+    const response = await POST(
+      new Request("https://0.0.0.0:3000/api/stripe/guide", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          host: "appliedpsychometrics.org",
+          cookie: `__liq_gd=${TOKEN}`,
+        },
+        body: JSON.stringify({ ...VALID, gaConsent: false }),
+      })
+    );
+    expect(sessionsExpire).toHaveBeenCalledWith("cs_test_open");
+    expect((await response.json()).url).toBe("https://checkout.stripe.com/c/new");
+  });
+
   it("closes an open session at an old price and opens a new one under the same token", async () => {
     vi.mocked(findPurchaseByToken).mockResolvedValue(row({ stripe_session_id: "cs_test_open" }));
     vi.mocked(confirmGuideSession).mockResolvedValue({
@@ -250,6 +312,27 @@ describe("POST /api/stripe/guide", () => {
       url: "https://checkout.stripe.com/c/new",
     });
     expect(setCookie(response)).toContain(`__liq_gd=${TOKEN}`);
+  });
+
+  it("opens no second checkout while the first can't be closed: paid a moment ago, or still payable", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ stripe_session_id: "cs_test_open" }));
+    const open = {
+      state: "open",
+      purchase: row({ stripe_session_id: "cs_test_open" }),
+      session: { url: "https://checkout.stripe.com/c/open", amount_subtotal: 299 },
+      firstFlip: false,
+    } as Awaited<ReturnType<typeof confirmGuideSession>>;
+    // Stripe closes only an open one: this was paid between our look at it and the close.
+    sessionsExpire.mockRejectedValue(new Error("not open any more"));
+    vi.mocked(confirmGuideSession)
+      .mockResolvedValueOnce(open)
+      .mockResolvedValueOnce({ ...open, state: "paid" });
+    expect(await (await post(VALID, `__liq_gd=${TOKEN}`)).json()).toEqual({ state: "paid" });
+
+    // Stripe didn't answer, and it can still be paid: no other one, the buyer tries again.
+    vi.mocked(confirmGuideSession).mockResolvedValue(open);
+    expect((await post(VALID, `__liq_gd=${TOKEN}`)).status).toBe(500);
+    expect(sessionsCreate).not.toHaveBeenCalled();
   });
 
   it("sends a payment still settling to the status page", async () => {
@@ -280,6 +363,40 @@ describe("POST /api/stripe/guide", () => {
       expect.objectContaining({ channel: "ops", kind: "guide_checkout_failure" })
     );
     expect(sessionsCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/stripe/guide (a guide bought on the company's site)", () => {
+  const owned = (cookie?: string) =>
+    OWNED(
+      new Request("https://appliedpsychometrics.org/api/stripe/guide", {
+        headers: cookie ? { cookie } : {},
+      })
+    );
+
+  it("opens it on LoveIQ through the buyer's own private link, which no page script sees", async () => {
+    const response = await owned(`__liq_gd=${TOKEN}`);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      `https://www.loveiq.org/mira/guide/open?t=${TOKEN}`
+    );
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
+  it("shows a browser without a purchase what the guide is", async () => {
+    expect((await owned()).headers.get("location")).toBe(
+      "https://www.loveiq.org/guides/body-confidence"
+    );
+  });
+
+  it("is rate limited", async () => {
+    vi.mocked(checkRateLimit).mockResolvedValue({
+      allowed: false,
+      remaining: 0,
+      resetAt: new Date(),
+    } as Awaited<ReturnType<typeof checkRateLimit>>);
+    expect((await owned(`__liq_gd=${TOKEN}`)).status).toBe(429);
   });
 });
 
@@ -317,6 +434,20 @@ describe("GET /api/stripe/guide/status", () => {
       },
     });
     expect(setCookie(response)).toContain(`__liq_gd=${TOKEN}`);
+  });
+
+  it("says when the tools may not hear of the sale: bought on the company's site without a yes", async () => {
+    const paid = (measured: string) =>
+      vi.mocked(confirmGuideSession).mockResolvedValue({
+        state: "paid",
+        purchase: row({ status: "paid", amount_cents: 399, paid_at: new Date().toISOString() }),
+        session: { metadata: { measured } } as never,
+        firstFlip: false,
+      });
+    paid("0");
+    expect((await (await status("cs_test_abcdefghij")).json()).measured).toBe(false);
+    paid("1");
+    expect(await (await status("cs_test_abcdefghij")).json()).not.toHaveProperty("measured");
   });
 
   it("does not hand the cookie over hours after the payment", async () => {

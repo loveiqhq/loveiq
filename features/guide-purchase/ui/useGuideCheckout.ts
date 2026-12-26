@@ -4,9 +4,15 @@ import posthog from "posthog-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getGaMeasurementContext, track } from "@features/analytics/client";
 import { GUIDE_CHECKOUT_API, type GuideCheckoutResponse } from "@features/guide-purchase/logic/api";
-import { GUIDE_PATH, type GuideId } from "@features/guide-purchase/logic/journey";
+import {
+  GUIDE_CHECKOUT_PATH,
+  GUIDE_PATH,
+  type GuideId,
+} from "@features/guide-purchase/logic/journey";
 import { trackGuide } from "@features/guides/ui/track";
+import { onCompanySite } from "@shared/env/company-site";
 import { getCsrfToken } from "@shared/http/csrf-client";
+import { siteUrl } from "@shared/seo/site-url";
 import { getStoredUtm } from "@shared/url/utm";
 import { UNLOCK_COPY } from "./unlockContent";
 
@@ -21,6 +27,9 @@ export interface GuideCheckoutState {
 }
 
 const IDLE: GuideCheckoutState = { status: "idle", message: null, place: null };
+
+/** The guide's own page, by its full address: the report also sells it on the company's site. */
+const GUIDE_URL = siteUrl + GUIDE_PATH;
 
 /** A checkout call that hasn't answered in this long frees the buttons and says so. */
 const CHECKOUT_TIMEOUT_MS = 15_000;
@@ -62,7 +71,8 @@ function reasonForStatus(status: number): CheckoutFailure {
  * pressed, then wherever its answer says.
  *
  *   redirect       → Stripe Checkout (or the status page while a payment settles)
- *   paid           → this browser already owns the guide: open it
+ *   paid           → this browser already owns the guide: open it (from the company's site by way of
+ *                    the route, as the purchase cookie is that host's)
  *   price_changed  → the price changed under the page: reload, never charge one not shown
  *   unavailable    → checkout is paused: say so beside the button
  *   404            → the guide stopped selling: it is free, so open it
@@ -87,7 +97,8 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
 
   const start = useCallback(
     // `source` names the button in the guide's events: the paywall's by default, the landing
-    // page's ("landing-card", "landing-link") from its own checkout.
+    // page's ("landing-card", "landing-link") and the Libido Blueprint report's ("libido-report")
+    // from their own.
     async (place: GuideCheckoutPlace, source: string = `unlock-${place}`) => {
       if (inFlight.current) return;
       inFlight.current = true;
@@ -142,7 +153,7 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
         }
         if (answer?.state === "unavailable") return fail(answer.message, "unavailable");
         if (response.status === 404) {
-          window.location.assign(GUIDE_PATH);
+          window.location.assign(GUIDE_URL);
           return;
         }
         if (!response.ok || !answer) {
@@ -150,11 +161,11 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
         }
 
         if (answer.state === "paid") {
-          window.location.assign(GUIDE_PATH);
+          window.location.assign(onCompanySite(location.hostname) ? GUIDE_CHECKOUT_API : GUIDE_URL);
           return;
         }
         // Stripe's page; our own status page (a payment still settling) is no checkout begun.
-        if (new URL(answer.url, window.location.href).origin !== window.location.origin) {
+        if (new URL(answer.url).pathname !== GUIDE_CHECKOUT_PATH) {
           posthog.capture("checkout_started", {
             currency: "EUR",
             plan: "guide",

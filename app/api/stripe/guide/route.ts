@@ -11,6 +11,7 @@ import type { GuideCheckoutResponse } from "@features/guide-purchase/logic/api";
 import {
   BODY_CONFIDENCE_GUIDE,
   GUIDE_CHECKOUT_PATH,
+  GUIDE_LANDING_PATH,
   GUIDE_PRICE_CENTS,
   readGuideToken,
 } from "@features/guide-purchase/logic/journey";
@@ -19,6 +20,7 @@ import {
   guideSessionExpiresAt,
 } from "@features/guide-purchase/server/checkout";
 import { confirmGuideSession } from "@features/guide-purchase/server/confirm";
+import { buildGuideOpenUrl } from "@features/guide-purchase/server/emails/confirmation";
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
 import {
   GUIDE_COOKIE,
@@ -29,11 +31,13 @@ import {
   setPurchaseSession,
   type GuidePurchase,
 } from "@features/guide-purchase/server/purchase";
+import { onCompanySite } from "@shared/env/company-site";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { publicUrl } from "@shared/http/public-url";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
 import { escapeSlack, notifySlack } from "@shared/observability/slack";
+import { siteUrl } from "@shared/seo/site-url";
 
 export const runtime = "nodejs";
 
@@ -44,8 +48,9 @@ export const runtime = "nodejs";
  * confirmed by the webhook, the status page or this route, whichever comes first.
  *
  * A browser that already holds a token never pays twice: paid sends it to the guide, an open
- * session is handed back (closed instead when its price is no longer the one on sale), and an
- * expired or failed one is replaced under the same token. A refunded purchase starts afresh.
+ * session is handed back (closed instead when its price is no longer the one on sale, or the
+ * cookie banner's answer changed since), and an expired or failed one is replaced under the same
+ * token. A refunded purchase starts afresh.
  */
 
 const RATE_LIMIT = { bucket: "guide-checkout", limit: 10, windowMs: 60_000 };
@@ -67,6 +72,26 @@ const bodySchema = z.object({
 
 function reply(body: GuideCheckoutResponse, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE });
+}
+
+/**
+ * From the company's site to a guide bought there (useGuideCheckout's "paid"): the purchase cookie
+ * is that host's and the guide is on LoveIQ, so this goes on to the email's private link, which
+ * opens it. A redirect, because no page script may read the token.
+ */
+export async function GET(request: Request) {
+  const rateLimit = await checkRateLimit(getClientIp(request), {
+    ...RATE_LIMIT,
+    bucket: "guide-owned",
+  });
+  if (!rateLimit.allowed) {
+    return NextResponse.json({ error: "Please try again later." }, { status: 429 });
+  }
+  const token = readGuideToken(request.headers.get("cookie"));
+  return NextResponse.redirect(
+    token ? buildGuideOpenUrl(siteUrl, token) : siteUrl + GUIDE_LANDING_PATH,
+    { status: 303, headers: { ...NO_STORE, "Referrer-Policy": "no-referrer" } }
+  );
 }
 
 async function alertCheckoutFailure(detail: string): Promise<void> {
@@ -118,7 +143,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
   }
 
-  const origin = publicUrl(request).origin;
+  // Where Stripe brings the buyer back, and the email's link. The Libido Blueprint's report sells the
+  // guide from the company's site too, but the guide and its pages are only on LoveIQ.
+  const { host, origin: visited } = publicUrl(request);
+  const company = onCompanySite(host);
+  const origin = company ? siteUrl : visited;
+  // The company's site promises that no analytics tool hears of a visitor who hasn't said yes.
+  const measured = !company || parsed.data.gaConsent === true;
 
   try {
     let reuse: GuidePurchase | null = null;
@@ -131,11 +162,25 @@ export async function POST(request: Request) {
       return response;
     }
     if (existing?.status === "pending" && existing.stripe_session_id) {
-      const settled = await confirmGuideSession({
-        sessionId: existing.stripe_session_id,
-        source: "checkout",
-        stripe,
-      });
+      const sessionId = existing.stripe_session_id;
+      const look = () => confirmGuideSession({ sessionId, source: "checkout", stripe });
+      let settled = await look();
+      const canReuse =
+        !!settled.session?.url &&
+        settled.session.amount_subtotal === GUIDE_PRICE_CENTS &&
+        (settled.session.metadata?.measured !== "0") === measured;
+      if (settled.state === "open" && !canReuse) {
+        // At a price no longer on sale, or before the cookie banner's answer changed: closed, so it
+        // cannot be paid as well. Stripe closes only an open one: a refusal most likely means it was
+        // paid a moment ago, so look again. While it can still be paid no other opens beside it: the
+        // buyer gets an error and presses again.
+        const closed = await stripe.checkout.sessions.expire(sessionId).then(
+          () => true,
+          () => false
+        );
+        settled = closed ? { ...settled, state: "expired" } : await look();
+        if (settled.state === "open") throw new Error("guide_stale_checkout_still_open");
+      }
       switch (settled.state) {
         case "paid":
           return reply({ state: "paid" });
@@ -143,18 +188,10 @@ export async function POST(request: Request) {
           // Paid with a method that is still settling: the status page waits for it.
           return reply({
             state: "redirect",
-            url: `${origin}${GUIDE_CHECKOUT_PATH}?session_id=${encodeURIComponent(existing.stripe_session_id)}`,
+            url: `${origin}${GUIDE_CHECKOUT_PATH}?session_id=${encodeURIComponent(sessionId)}`,
           });
         case "open":
-          if (settled.session?.url && settled.session.amount_subtotal === GUIDE_PRICE_CENTS) {
-            return reply({ state: "redirect", url: settled.session.url });
-          }
-          // At a price no longer on sale: closed, so it cannot be paid as well.
-          await stripe.checkout.sessions.expire(existing.stripe_session_id).catch(() => {
-            logger.warn("guide purchase: expiring a stale session failed");
-          });
-          reuse = existing;
-          break;
+          return reply({ state: "redirect", url: settled.session!.url! });
         case "expired":
         case "failed":
           reuse = existing;
@@ -198,6 +235,7 @@ export async function POST(request: Request) {
       gaClientId: parsed.data.gaClientId ?? null,
       gaSessionId: parsed.data.gaSessionId ?? null,
       gaConsent: parsed.data.gaConsent === true,
+      measured,
       posthogDistinctId: parsed.data.posthogDistinctId ?? null,
       utmTracker: purchase.utm_tracker ?? utmTracker,
       requestIp: ip,

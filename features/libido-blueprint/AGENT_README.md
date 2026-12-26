@@ -1,0 +1,158 @@
+<!-- cspell:words SESII -->
+
+# features/libido-blueprint
+
+**Purpose:** the Libido Blueprint survey (Desire Blueprint until 15 Dec 2026): its questions, show/skip
+rules, screens and scoring, built from Sanjin's "Survey Spec · Final", version 1.5 (17 Dec 2026), with
+the Manual · Final as the authority on scoring. The spec is the source of truth: when it changes,
+change the code and the test to match. The handover package (Manual, Survey Spec, Text Library, AI
+Prompt, Test Profiles and the reference engine) is in the shared "final" Drive folder; the designs are
+on the Master File canvas ("Report / Libido Blueprint master file / Draft"). Sanjin logs every change
+made after the 16 Dec handover on the canvas board "Changes since handover", newest first: read it
+before building on any core file.
+
+**Entry:**
+
+- `logic/items.ts` — every question in order, who sees it, the rules (Logic L1 to L18), and each
+  screen's lines: guide, answer line, "Why we ask this" (`WHY`, one per section) and "What the
+  answers mean" (our own questions). Licensed items' guide lines come from the database
+  (`guide:<id>` rows), because some carry the licensed examples.
+- `logic/norms.ts` — norms N1, N2, N3 and N4b, and the norm-group lookups (L8, L10).
+- `logic/score.ts` — `scoreLibidoBlueprint`: answers in, the result to store out (S1 to S17, R1 to R11).
+- `server/store.ts` — `libido_blueprint_text` (the licensed wording and guide lines), and a finished
+  survey: `libido_blueprint_save` writes its answers and, apart from them, its details screen, both or
+  neither, so no answers stay behind that a request for them couldn't find.
+- `server/followUp.ts` — Mira's one follow-up after AI.1 and AI.2 (AI Prompt · Final §9, word for
+  word; claude-sonnet-4-6 at temperature 0.3 through `askOnce` in `features/mira/server/model.ts`).
+  Self-harm words never reach the model; when she asks nothing, fixed support words with the
+  country's line are shown, and past the hourly limit self-harm words still get them.
+  `app/api/libido-blueprint/follow-up/route.ts` serves it. While she reads, whatever else the reader
+  does (an edit, Skip, Back, Pause) ends the wait, and her late words are dropped.
+- `ui/LibidoBlueprintSurvey.tsx` — the screens, drawn as on the Master File's boards and compared by
+  overlay on 25 Dec 2026 (the 4 Dec "main survey's look for now" ended with the final boards of
+  17 Dec). `ui/LibidoWizard.tsx` is the Pre-Survey Wizard: Start opens the short guide's three cards,
+  then the consent (Skip intro goes straight there). `ui/LibidoParts.tsx` holds the question screens'
+  parts: heading, answers, dots, the rows that open, top row and footer, and `PageColour`, the color
+  Safari paints behind its bars (the body's from iOS 26, the theme color before). The main survey's look is its
+  own; only its Auto-advance, card navigation and sheet frame are shared. Different from the boards on
+  purpose: small purples and greys one shade darker where the board's miss 4.5:1, no question codes, an
+  opened "Why we ask this" grows downward instead of moving the question, and the third guide card
+  follows the first two (its board is an older draft).
+  `ui/LibidoSheets.tsx` holds the short screens: LoveIQ's reviews after the relationship question
+  (only where Trustpilot is on with its numbers set), research fact after B1.2, expert quote before
+  C.4, State of Desire after C.7, the report map before the details screen; the last two scroll
+  where the window is too low for them. `ui/LibidoDetails.tsx` is
+  the details screen, the survey's last. `ui/useStepHistory.ts` gives every screen its own history
+  entry, so the phone's Back shows the screen before instead of leaving with the answers (an in-page
+  link's entry, such as the skip link's, goes at once: Next.js reloads the page when Back meets one); the report's
+  pages (`ReportStories`), the sheets and the price sheet do the same (`useCloseOnBack`). Every screen
+  opens at its top.
+- `app/api/libido-blueprint/route.ts` — the submit: off unless `LIBIDO_BLUEPRINT_ENABLED=true`, scores on the
+  server, keeps the details apart (`libido_blueprint_contact`), ties a retake to the same email's
+  earlier report, and answers with the private report link (only its token's sha256 is stored).
+- `logic/report.ts` — the report: Sanjin's Engine · Final ported line by line (reasons, pattern,
+  myth, chapters 2 to 13, rule-outs, guides, the paywall's count). Texts come in from the private
+  `report:` rows; `tests/report-parity.test.ts` checks every word against the engine's answer key
+  where the private files are (`LIBIDO_TEXTS`, `LIBIDO_ENGINE`), `report-engine.test.ts` by ids in CI.
+  D13 ("Wanting more") also fires for a desire that feels too high without a gap with the partner; those
+  readers get its rows marked `:high` once Sanjin has approved them (S9 a) and they are loaded.
+- `scripts/libido-blueprint/load-licensed-text.ts` — fills `libido_blueprint_text` from a local JSON copy of
+  Sanjin's sheet, so the wording never enters the repo.
+- `tests/` — the spec's Checks sheet (Mia) to three decimals, the show/skip rules, band edges and the
+  rarity table against its rounding rule; `survey-ui.test.tsx` walks the screens.
+
+**Rules:**
+
+- The test lives on the company's own site, `https://appliedpsychometrics.org/libido-blueprint`
+  (Eman, 24 Dec 2026), served by this app through that site's CloudFront; `next.config.js` forwards
+  `/libido-blueprint…` on `www.loveiq.org` there. Its landing and methodology pages are that site's own
+  (`/libido-test`, in the appliedpsychometrics-website repo). So a link to anything else of LoveIQ's
+  (legal pages, assessments, the guide) carries its full address (`siteUrl`), and the emails use the
+  company's (`testOrigin`, `server/emails.ts`). The hosts are in `shared/env/company-site.ts`.
+- On the company's site nothing that measures loads before the visitor's yes in the cookie banner,
+  because that site's privacy policy promises it: PostHog, GA4, Clarity and the ad's stored tags wait
+  (`whenAnalyticsAllowed`), Google Ads and the tag manager never load, taking the yes back reloads
+  the page (taken back in another tab, it ends what this one sends: `analyticsAllowed`), and a
+  purchase, the guide's too, reaches GA4 and PostHog only with the buyer's yes. Our own counts take
+  everyone, for AP-Analytics › Libido Blueprint: how far people get (`logic/steps.ts`, in
+  `libido_blueprint_step`), and the ad, email or site that brought each finished survey, on its own
+  row, from where the #payments line takes it. A new step needs the table's CHECK changed first. The
+  policy keeps these counts from the tools, and PostHog copies production's tables, so a new Libido
+  table takes its rights back from `posthog_readonly` (`tests/privacy-policy.test.ts` checks).
+  The banner has its own words there (`COMPANY_TEXT`), and the consent screen a "Cookie settings"
+  button in place of that site's round one.
+- The SESII-W/M and SDI-2 are licensed and their wording is confidential. This repo is public, so their
+  questions, answer labels, guide lines and instructions never go in it: only ids, order, answer values
+  and reversals. The instructions have no screen of their own: the short guide says it shorter (Survey
+  Spec v1.5, Flow step 0).
+- The report (owned by Eman since 18 Dec): `logic/report.ts` ports Sanjin's Engine · Final, word for
+  word on his seven people; its texts are `report:` rows in `libido_blueprint_text`, never in the repo.
+  `/libido-blueprint/report/<token>` shows it as stories; before payment `server/reportView.ts` sends
+  only the free part: on the profile no name of the two strongest turn-ons and turn-offs (the page
+  blurs stand-in words), and the page blurred behind the paywall's card repeats the teaser's words.
+  Payment (`server/confirm.ts`, `app/api/stripe/libido-blueprint`) sets `unlocked_at`; a full refund or
+  an opened dispute clears it, and a dispute that leaves the money with us (`won`, `warning_closed`)
+  sets it again. No second checkout opens while an earlier one can still be paid. Each reason page's paragraph is written by the model once, after payment
+  (`server/aiParagraphs.ts`: AI Prompt · Final, the `checks.py` rules, 1,000 calls a day at most), else
+  our stand-in sentences show.
+- The report's pages are the Master File's boards (Mia, Clara, Daniel; 393 × 844), compared by overlay
+  on 25 Dec 2026, and the drawn board wins over the engine's own page builder. Different on purpose:
+  small greys one shade darker where the board's miss 4.5:1, "Compared with women aged 18 to 39" (S5),
+  a way back on the paywall, the stress guide's tick starts empty (it's a consent), and the cover's X
+  leaves for the site, because we have no list of reports. The boards draw stories 5 and 6 only for a
+  reader who hasn't paid: a buyer's pages turn past the paywall, and story 5 loses its invitation to
+  unlock (`past` in `ReportStories.tsx`). Kept as drawn, though it misses 4.5:1:
+  white words on the gradient buttons (2.8 to 3.5:1, as the main survey's orange Continue). The two
+  pages of tiles are tied to the scroll (`ui/report/screens/tileStack.ts`): 300 px open the next tile,
+  a tap or the Tab key glides to it, and with reduced motion they only open by tap. A tap turns the
+  page only in the outer 36 px.
+- The closing questions are END.6, END.7, END.1 and END.3 (v1.5, 17 Dec 2026): END.7 names the END.6
+  choice and is skipped after "Nothing, I’m just curious" (L17); END.6's partner option needs a
+  partner, and men read "Have more sex drive" (L18). END.2, END.4 (with its phone number) and END.5
+  are gone. Scoring never needs them.
+- The consent names mood, worry and stress next to sex life (`CONSENT_VERSION`
+  libido-consent-2026-12-23) and says nothing about research: Mark wants that in the privacy policy
+  only (23 Dec 2026, M13), so it rests on § 27 BDSG, not on consent, and no answer is used for it
+  before the DPO signs the balancing (DPIA §8.7, 4).
+  The privacy policy describes the survey (`app/privacy-policy`, from Mark's draft on the canvas, with
+  Mark's yes since 23 Dec 2026): it must be live first, and `tests/privacy-policy.test.ts` holds it to the code.
+- Clarity gets no question, answer or word of the report (DPIA §8.3, §8.9): `stopClarity()` at "I
+  agree", with a mask on the question card behind it, and `data-clarity-mask` on the whole report. The
+  mask empties text, not every attribute: keep a result out of `aria-valuetext` and the like. PostHog
+  records the report, but every copy of a question sits in `ph-no-capture`, the `sr-only` one too.
+  Neither hides where a tap lands, which tells the answer: so PostHog's heatmap goes off at "I agree"
+  (`capture_heatmaps`) and the pointer's moves over the card stop at the window. How Mira's follow-up
+  ended goes to PostHog only (`track`'s third argument), and so does what names a finding of the
+  report: the reason, tile or card an event is about.
+- Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
+  Confidence card, straight to the guide's checkout (its own hook, `useGuideCheckout`, source
+  `libido-report`); M2 Novelty & Play is "Coming soon" with a notify me, no price asked; M3 each
+  State of Desire tick posts one line with the address in the survey channel, so he can send the 5€
+  code (the journey bot's, the webhook only where the bot can't); M4 the reviews; M5 the guide; M8
+  the board's three faces on the therapist card, which are AI-made and named as nobody. On 23 Dec
+  2026: M12 the privacy policy; M13 above; M14 the sentence a buyer accepts at checkout; M15 the
+  therapist card keeps the board's words, because the team looks for a therapist by hand. Sanjin on 19
+  Dec 2026, S1: another gender is compared with the average of women and men, and the texts say
+  "other people".
+- Still open: Sanjin's S9 and S11 (report texts) before the launch; S2, S3, S10 and M6 (the guide
+  cards' components) can follow. All are on the page "Libido Blueprint: what's still open". Until then
+  the build shows the texts as they are. The closing questions keep no line of their own (Mark,
+  25 Dec 2026, S12): the privacy policy (3.7) says what they are for.
+- A "notify me" or a retake reminder that couldn't be stored is taken back and says so
+  (`ui/report/savedSwitch.tsx`): the page never promises an email we don't hold. What was stored
+  stays on when the reader turns the page or comes back another day (the payload's `requests`; a
+  reminder keeps its own day). `/api/cron/libido-reminders` (daily) emails each reminder once, on its
+  day (`sent_at`). Nothing sends the "notify me" emails yet: they wait for the guides, and a press
+  says so. "Find the right therapist" is answered by a person: the press posts the name and email in
+  the private #expert-talks, and taking it back posts that too (`server/therapistRequest.ts`; needs
+  `SLACK_EXPERT_TALKS_CHANNEL_ID`, else an alert says which survey's request nobody saw).
+- Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen and consent time), for
+  7 days after consent; Start over and a sent survey clear it. Continue asks for consent again and
+  the State of Desire tick isn't kept: on a shared device the next person gave neither. For the same
+  reason the start page always begins a new run, with nothing of the last one. Without Pause
+  the answers live in the page alone (DPIA §8.2), so the browser asks before it leaves or reloads (an
+  iPhone's Safari can't) and pulling the page down doesn't reload it.
+- Mira's prompt still says "LoveIQ's AI" (Sanjin's fix list asks for Applied Psychometrics): kept word
+  for word until the AI Prompt changes.
+- Before production: load the wording into its table there, and settle the open points of the
+  survey's DPIA section (`docs/compliance/DPIA.md` §8.7). It is activity 31 in `docs/compliance/ROPA.md`.

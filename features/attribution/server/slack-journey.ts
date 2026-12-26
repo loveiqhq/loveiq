@@ -597,6 +597,8 @@ export const EMAIL_NAMES = new Map<string, string>([
   [EMAIL_LINKS.ptsLastReminder.campaign, "last survey reminder"],
   [EMAIL_LINKS.ptsSurveyPaused.campaign, "survey-paused email"],
   [EMAIL_LINKS.ptsSurveyPaused2.campaign, "second survey-paused email"],
+  [EMAIL_LINKS.libidoReportReady.campaign, "Libido Blueprint report-ready email"],
+  [EMAIL_LINKS.libidoRetakeReminder.campaign, "Libido Blueprint retake reminder"],
   // The two that tag their own links with their stage.
   ["72h_no_unlock", "72h email"],
   ["chapter_nudge", "chapter email"],

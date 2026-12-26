@@ -1,4 +1,5 @@
 import { readFeatureFlag } from "@shared/flags/system-flags";
+import { LIBIDO_PRIVATE_TABLES } from "@features/libido-blueprint/server/store";
 import { meetCallRow, meetStatusRow, nextStatus } from "@features/meet/server/calls";
 import { escapeSlack, notifySlack } from "@shared/observability/slack";
 import { NextResponse } from "next/server";
@@ -6280,7 +6281,7 @@ async function callTool(
     }
     const match = typeof args.match === "string" ? args.match.toLowerCase().trim() : "";
     const lines = [...spec.entries()]
-      .filter(([table]) => !NEVER_LIST.has(table))
+      .filter(([table]) => !NEVER_LIST.has(table) && !LIBIDO_PRIVATE_TABLES.has(table))
       .filter(([table]) => !match || table.toLowerCase().includes(match))
       .map(([table, cols]) => `${table}(${cols.join(", ")})`);
     if (lines.length === 0) {
@@ -6292,7 +6293,9 @@ async function callTool(
     // `listable`, not `spec.size`: quoting the raw total against a filtered listing
     // makes the hidden rows look like something `match` excluded, which is the kind of
     // silent reshaping every other cap in this file announces.
-    const listable = [...spec.keys()].filter((t) => !NEVER_LIST.has(t)).length;
+    const listable = [...spec.keys()].filter(
+      (t) => !NEVER_LIST.has(t) && !LIBIDO_PRIVATE_TABLES.has(t)
+    ).length;
     return textResult(
       `${lines.length} of ${listable} tables/views/functions:\n\n${lines.join("\n")}` +
         (match
@@ -6321,6 +6324,15 @@ async function callTool(
       return textResult(
         `rpc/${table.slice(4)} writes to the database, so this tool will not call it. ` +
           "query_product_data only reads. Use an rpc/get_* analysis function or a table.",
+        true
+      );
+    }
+
+    if (LIBIDO_PRIVATE_TABLES.has(table)) {
+      return textResult(
+        `${table} holds people's answers about their sex lives, their details or licensed ` +
+          "wording, whose consent names only their own report, so this tool does not read it. " +
+          "The Libido Blueprint's sales are in libido_blueprint_payment, and AP-Analytics has its page.",
         true
       );
     }

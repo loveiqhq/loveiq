@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AreaId, JournalEntry, JournalShare } from "@features/mira/journal";
 import { miraApi } from "../api";
 import type { SupportCountry } from "../SupportPanel";
@@ -186,7 +186,8 @@ export function useJournal(enabled = true): Journal {
   }, []);
 
   const current = useRef(settings);
-  useEffect(() => {
+  // Before the screen can be tapped: a tap ahead of a plain effect saved, but still read as off.
+  useLayoutEffect(() => {
     current.current = settings;
   }, [settings]);
   const setSettings = useCallback(

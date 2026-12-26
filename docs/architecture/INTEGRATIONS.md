@@ -38,7 +38,7 @@
   - Survey webhook: `SLACK_SURVEY_WEBHOOK_URL` env var
   - Payments webhook: `SLACK_PAYMENTS_WEBHOOK_URL` env var
   - Ops webhook: `SLACK_OPS_WEBHOOK_URL` env var (5xx errors, failed cron runs, Stripe disputes and refunds, daily digest)
-  - Journey bot: `SLACK_BOT_TOKEN` + `SLACK_JOURNEY_CHANNEL_ID` (the live-updating #incoming-surveys message and its "Came back" replies); `SLACK_REACTIVATIONS_CHANNEL_ID` adds #report-reactivations, one post per reader who comes back to their report and reads it for a minute; `SLACK_EXPERT_TALKS_CHANNEL_ID` adds the private #expert-talks, one post per Survey 2.0 run that asks for a free talk with an expert, with the phone number to call
+  - Journey bot: `SLACK_BOT_TOKEN` + `SLACK_JOURNEY_CHANNEL_ID` (the live-updating #incoming-surveys message and its "Came back" replies); `SLACK_REACTIVATIONS_CHANNEL_ID` adds #report-reactivations, one post per reader who comes back to their report and reads it for a minute; `SLACK_EXPERT_TALKS_CHANNEL_ID` adds the private #expert-talks, one post per Survey 2.0 run that asks for a free talk with an expert, with the phone number to call, and one per Libido Blueprint reader who asks for a therapist, with the name and email
   - Used in: `app/api/contact/route.ts`, `app/api/survey/route.ts`, `app/api/stripe/webhook/route.ts`
 
 **Cookie Consent:**
@@ -47,7 +47,7 @@
   - Code: `shared/ui/consent/` (banner, footer "Cookie settings" button), `shared/consent/` (cookie parser, what an answer does)
   - Proof of consent: `POST /api/consent` writes `cookie_consent_log` (no IP, no user agent)
   - CSP: no cookie banner host is allowed in `proxy.ts`
-  - Decides: GA4 and Google Ads follow the banner. Clarity and PostHog run on all visits (see "Measuring" in [`ARCHITECTURE.md`](ARCHITECTURE.md))
+  - Decides: GA4 and Google Ads follow the banner. Clarity and PostHog run on all visits, except on the company's site, where all but Ads wait for a yes and Ads never loads (see "Measuring" in [`ARCHITECTURE.md`](ARCHITECTURE.md))
 
 ## Data Storage
 
@@ -114,9 +114,9 @@
 
 - PostHog - Product events, session recordings and client error capture
   - SDK/Client: `posthog-js` (`features/analytics/client.ts`)
-  - Runs on all visits, not behind the cookie banner (see "Measuring" in [`ARCHITECTURE.md`](ARCHITECTURE.md))
+  - Runs on all visits, not behind the cookie banner, except on the company's site (see "Measuring" in [`ARCHITECTURE.md`](ARCHITECTURE.md))
 - Microsoft Clarity - Heatmaps and session recordings
-  - Script: `public/clarity-init.js`, emitted on production only; runs on all visits
+  - Script: `public/clarity-init.js`, emitted on production only; runs on all visits, except on the company's site
 
 **Error Tracking:**
 

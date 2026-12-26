@@ -2,7 +2,9 @@
  * Persists top-of-funnel signals to `funnel_event` so the daily Slack digest
  * can render its Saw-Q1 row (its visitors are proxy.ts's own count). These
  * events fire BEFORE any survey_submission exists, which is why they can't live in analytics_event
- * (NOT NULL FK to survey_submission).
+ * (NOT NULL FK to survey_submission). The Libido Blueprint's steps go to a table of their own,
+ * `libido_blueprint_step`: PostHog copies funnel_event from production, and the privacy policy
+ * promises that none of the tools gets how far people get in that test (§7.4).
  *
  * Strict gates:
  *   - CSRF token required (double-submit cookie; body fallback for beacon)
@@ -13,7 +15,8 @@
  * Body: {
  *   event: one of ALLOWED_EVENTS,
  *   visitor_id: uuid,
- *   utm_source?: string,
+ *   utm_source?, utm_medium?, utm_campaign?: string,
+ *   day?: "YYYY-MM-DD", // a Libido Blueprint report's: its survey's day
  *   _csrf?: string,  // sendBeacon fallback
  * }
  */
@@ -23,16 +26,18 @@ import { z } from "zod";
 import { verifyCsrfHeaderOrBody } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { supabaseFetch } from "@features/admin/server/supabase";
+import { reportingDay } from "@shared/time/reporting-day";
 import { sanitizeUtmSource } from "@shared/url/utm";
 import { cookies } from "next/headers";
 import { isLandingVariant, LANDING_VARIANT_COOKIE } from "@shared/experiments/landingVariant";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import logger from "@shared/observability/logger";
+import { LIBIDO_STEPS } from "@features/libido-blueprint/logic/steps";
 import { PAY_TO_START_JOURNEY, readPrepaidToken } from "@features/pay-to-start/logic/journey";
 
 // Top-of-funnel signals that all predate survey_submission, so analytics_event
 // can't host them — see funnel_event migrations for the table-level CHECK
-// constraint (which must list every one of them):
+// constraint (which must list every one of them but the last):
 //   • survey_engine_mount                        — original. unique_visitor was too, until
 //     13 Dec 2026: a visit is a real page load, counted by proxy.ts alone, and a beacon is
 //     never one (nothing has sent it here since the server took the count over, 14 Jun 2026)
@@ -42,6 +47,8 @@ import { PAY_TO_START_JOURNEY, readPrepaidToken } from "@features/pay-to-start/l
 //     the CHECK kept; pay to start (/sexual-archetype) sends them again since 18.10
 //   • guide_card_1..3, guide_back_2..3, guide_skip_1..3 — the short guide in place of the intro
 //     (Survey 2.0's runs, and every run while survey_guide_all is on; 20261123130000, applied first)
+//   • LIBIDO_STEPS — the Libido Blueprint's own, from its start page to its report's prices, in
+//     libido_blueprint_step (20261225230000, applied first)
 const ALLOWED_EVENTS = [
   "survey_engine_mount",
   "intro_slide_1",
@@ -69,6 +76,7 @@ const ALLOWED_EVENTS = [
   "guide_skip_1",
   "guide_skip_2",
   "guide_skip_3",
+  ...LIBIDO_STEPS,
 ] as const;
 
 /**
@@ -79,6 +87,16 @@ const PAY_TO_START_EVENTS: ReadonlySet<string> = new Set([
   "prepaid_gate_viewed",
   "prepaid_checkout_started",
 ]);
+
+/**
+ * How far people get in the Libido Blueprint. It lives on the company's site and is no LoveIQ visit,
+ * so its steps carry no landing arm, and have a bucket of their own. Their day is Berlin's, as its
+ * surveys and payments are counted beside them (features/admin/server/ap/libido-blueprint.ts).
+ */
+const LIBIDO_EVENTS: ReadonlySet<string> = new Set(LIBIDO_STEPS);
+
+/** Its report's, the last three. Only these may name an earlier day: their survey's. */
+const REPORT_EVENTS: ReadonlySet<string> = new Set(LIBIDO_STEPS.slice(-3));
 
 /**
  * The steps added with the intro cards' Back and Skip, on a rate-limit bucket of their own, and
@@ -114,6 +132,9 @@ const schema = z.object({
   // trimmed-and-stored, NOT rejected, so an over-long UTM never drops the whole
   // survey_engine_mount event (that event is the consent-free start denominator).
   utm_source: z.string().max(2048).optional(),
+  utm_medium: z.string().max(2048).optional(),
+  utm_campaign: z.string().max(2048).optional(),
+  day: z.iso.date().optional(),
   _csrf: z.string().optional(),
 });
 
@@ -152,7 +173,9 @@ export async function POST(request: Request) {
       ? "funnel-event-intro"
       : PAY_TO_START_EVENTS.has(parsed.data.event)
         ? "funnel-event-pay-to-start"
-        : "funnel-event",
+        : LIBIDO_EVENTS.has(parsed.data.event)
+          ? "funnel-event-libido"
+          : "funnel-event",
     limit: 30,
     windowMs: 60_000,
   });
@@ -166,28 +189,37 @@ export async function POST(request: Request) {
     return new NextResponse(null, { status: 204 });
   }
 
-  const { event, visitor_id, utm_source } = parsed.data;
+  const { event, visitor_id, utm_source, utm_medium, utm_campaign, day } = parsed.data;
   void parsed.data._csrf;
   // Authoritative server-side normalization (same policy as proxy.ts) so both
   // funnel_event writers store byte-identical channel labels even if a client
   // sends a raw/dirty value.
   const cleanUtm = sanitizeUtmSource(utm_source);
+  const medium = sanitizeUtmSource(utm_medium);
+  const campaign = sanitizeUtmSource(utm_campaign);
 
   // PK (visitor_id, day, event_type) handles dedup — duplicates are no-ops
   // thanks to Prefer: resolution=ignore-duplicates.
   try {
     const armFromCookie = (await cookies()).get(LANDING_VARIANT_COOKIE)?.value ?? null;
+    const libido = LIBIDO_EVENTS.has(event);
+    const today = libido ? reportingDay() : new Date().toISOString().slice(0, 10);
+    const table = libido ? "libido_blueprint_step" : "funnel_event";
 
-    const insertRes = await supabaseFetch("/rest/v1/funnel_event", {
+    const insertRes = await supabaseFetch(`/rest/v1/${table}`, {
       method: "POST",
       headers: {
         Prefer: "return=minimal,resolution=ignore-duplicates",
       },
       body: JSON.stringify({
         visitor_id,
-        day: new Date().toISOString().slice(0, 10),
+        // A Libido Blueprint report's steps count on its survey's day, so a reader who comes back
+        // counts once and beside the survey they finished.
+        day: REPORT_EVENTS.has(event) && day && day < today ? day : today,
         event_type: event,
         ...(cleanUtm ? { utm_source: cleanUtm } : {}),
+        ...(medium ? { utm_medium: medium } : {}),
+        ...(campaign ? { utm_campaign: campaign } : {}),
         // The landing arm, read SERVER-SIDE from the sticky cookie rather than
         // taken from the request body. The body version was client-attested on a
         // surface that decides which homepage ships: this route accepts a
@@ -200,11 +232,13 @@ export async function POST(request: Request) {
         // that paid before it (its entitlement cookie), as proxy.ts labels that survey's
         // page view. Otherwise an arm cookie from an earlier visit to "/" credited that arm
         // with a buyer's survey start that no visit of the arm led to.
-        ...(PAY_TO_START_EVENTS.has(event) || readPrepaidToken(request.headers.get("cookie"))
-          ? { landing_variant: PAY_TO_START_JOURNEY }
-          : isLandingVariant(armFromCookie)
-            ? { landing_variant: armFromCookie }
-            : {}),
+        ...(libido
+          ? {}
+          : PAY_TO_START_EVENTS.has(event) || readPrepaidToken(request.headers.get("cookie"))
+            ? { landing_variant: PAY_TO_START_JOURNEY }
+            : isLandingVariant(armFromCookie)
+              ? { landing_variant: armFromCookie }
+              : {}),
       }),
     });
 
@@ -220,7 +254,7 @@ export async function POST(request: Request) {
         .catch(() => "");
       logger.warn(
         { status: insertRes.status, event, respBody: respBody.slice(0, 500) },
-        "funnel_event insert non-2xx"
+        `${table} insert non-2xx`
       );
     }
   } catch (err) {

@@ -1,4 +1,5 @@
 import { NextResponse, after } from "next/server";
+import { onCompanySite } from "@shared/env/company-site";
 import { publicUrl } from "@shared/http/public-url";
 import type { NextRequest } from "next/server";
 import { createSupabaseMiddleware } from "@shared/auth/supabase-middleware";
@@ -287,7 +288,7 @@ function refererHost(request: NextRequest): string {
  * True when this request is a real, countable page view for the daily
  * unique-visit metric: a browser's own load of a public page (13 Dec 2026: not a scanner's
  * fetch, a file's, or one from our redirect domains), not a bot, not
- * `/api|/admin|/jarvis|/login|/_next`. (Next's prefetches stop before this in the proxy,
+ * `/api|/admin|/jarvis|/libido-blueprint|/login|/_next`. (Next's prefetches stop before this in the proxy,
  * isNextPrefetch; `sec-purpose` is belt-and-suspenders.) Exported for unit testing.
  */
 export function shouldCountVisit(request: NextRequest): boolean {
@@ -298,6 +299,9 @@ export function shouldCountVisit(request: NextRequest): boolean {
     path.startsWith("/admin") ||
     // The team's Jarvis sign-in page, not a visitor.
     path.startsWith("/jarvis") ||
+    // The Libido Blueprint is on the company's site and counts its own visits and starts
+    // (libido_blueprint_step): not a LoveIQ visit, and no visit cookie there.
+    path.startsWith("/libido-blueprint") ||
     path.startsWith("/_next") ||
     path === "/login" ||
     // Pay to start's email link: a route that answers with a redirect and renders no page,
@@ -343,10 +347,12 @@ export function shouldCountVisit(request: NextRequest): boolean {
 // features/analytics/client.ts (shared/consent/consent.ts).
 const VISITOR_ID_COOKIE = isProduction ? "__Host-liq_vid" : "__liq_vid";
 const VISITOR_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// ONLY `analytics:yes` authorises a tracking cookie.
+// ONLY `analytics:yes` authorises a tracking cookie, and on the company's site only once answered:
+// CookieYes could store that yes before anyone gave it (`action:no`).
 function hasAnalyticsConsent(request: NextRequest): boolean {
   const value = request.cookies.get(CONSENT_COOKIE)?.value;
-  return !!value && readConsent(`${CONSENT_COOKIE}=${value}`).categories.analytics;
+  const { decided, categories } = readConsent(`${CONSENT_COOKIE}=${value ?? ""}`);
+  return categories.analytics && (decided || !onCompanySite(request.headers.get("host")));
 }
 
 function generateCsrfToken(): string {
@@ -1021,7 +1027,12 @@ export async function proxy(request: NextRequest) {
   // plaintext connections to the apex AND every subdomain on first visit.
   // Operator step: submit https://hstspreload.org/?domain=loveiq.org once
   // this header has been live in prod for a few days.
-  response.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+  // On the company's site only what its own pages ask for: the rest would bind every address under
+  // appliedpsychometrics.org.
+  response.headers.set(
+    "Strict-Transport-Security",
+    `max-age=63072000${onCompanySite(request.headers.get("host")) ? "" : "; includeSubDomains; preload"}`
+  );
   // Cross-Origin-Opener-Policy for origin isolation
   response.headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   // T-16: Cross-Origin-Resource-Policy. `same-origin` stops external sites
@@ -1048,9 +1059,15 @@ export async function proxy(request: NextRequest) {
       : "same-origin"
   );
 
+  // The company's static pages send their cookie answers here, and that site's privacy policy promises
+  // that they store the answer alone. The Libido Blueprint's own pages there get both cookies below
+  // with the page.
+  const keepsNothing =
+    request.nextUrl.pathname === "/api/consent" && onCompanySite(request.headers.get("host"));
+
   // Set CSRF cookie if not present
   const existingCsrf = request.cookies.get(CSRF_COOKIE_NAME);
-  if (!existingCsrf) {
+  if (!existingCsrf && !keepsNothing) {
     const csrfToken = generateCsrfToken();
     response.cookies.set(CSRF_COOKIE_NAME, csrfToken, {
       httpOnly: false, // Must be readable by JavaScript
@@ -1073,7 +1090,7 @@ export async function proxy(request: NextRequest) {
   // the banner removes Google Analytics' cookies client-side (shared/consent/browser.ts).
   const existingVid = request.cookies.get(VISITOR_ID_COOKIE)?.value;
   const hasValidVid = existingVid && VISITOR_ID_REGEX.test(existingVid);
-  if (!hasValidVid && hasAnalyticsConsent(request)) {
+  if (!hasValidVid && !keepsNothing && hasAnalyticsConsent(request)) {
     response.cookies.set(VISITOR_ID_COOKIE, crypto.randomUUID(), {
       httpOnly: false,
       secure: isProduction,

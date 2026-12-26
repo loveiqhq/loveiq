@@ -1,5 +1,13 @@
 import posthog from "posthog-js";
 import { config as zodConfig } from "zod";
+import {
+  analyticsAllowed,
+  followOtherTabs,
+  startCompanyTrackers,
+  whenAnalyticsAllowed,
+  whenAnalyticsWithdrawn,
+} from "@shared/consent/browser";
+import { onCompanySite } from "@shared/env/company-site";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import { POSTHOG_PROXY_PATH, POSTHOG_UI_HOST } from "@shared/analytics/posthog-proxy";
 import { scrollState } from "@shared/ui/body-scroll-lock";
@@ -61,7 +69,18 @@ if (!projectToken || !host) {
   // One of our own probes (scripts/probes/staging-cookie.mjs), not a visitor: it stays out
   // of every PostHog count and replay. track() still runs, and posthog.capture is a no-op.
 } else {
-  posthog.init(projectToken, {
+  whenAnalyticsAllowed(() => startPostHog(projectToken));
+}
+
+followOtherTabs();
+
+// On the company's site Google Analytics and Clarity wait for the visitor's yes too. On loveiq.org
+// app/layout.tsx loads them with the page.
+if (onCompanySite(location.hostname) && isProductionSite())
+  whenAnalyticsAllowed(startCompanyTrackers);
+
+function startPostHog(token: string): void {
+  posthog.init(token, {
     /**
      * Our own origin, not PostHog's. `next.config.js` rewrites it straight through.
      *
@@ -95,6 +114,8 @@ if (!projectToken || !host) {
      * Safe to flip back by deleting this line if PostHog Surveys is ever adopted.
      */
     disable_surveys: true,
+    // Off already when a Libido Blueprint reader says yes to cookies between two questions.
+    capture_heatmaps: posthog.config?.capture_heatmaps,
     /**
      * `deploy_env` as a super property, so it rides on every subsequent event.
      *
@@ -122,8 +143,11 @@ if (!projectToken || !host) {
      * A `$dead_swipe` says a swipe moved nothing, never why; `scrollState()` says
      * whether we had frozen the page, the reader was zoomed in, or at the end.
      * Wrapped so a failure to describe the page can never drop the event itself.
+     *
+     * And on the company's site nothing leaves once the yes is taken back, in any tab.
      */
     before_send: (event) => {
+      if (!analyticsAllowed()) return null;
       if (event?.event === "$dead_swipe") {
         try {
           Object.assign(event.properties, scrollState());
@@ -134,4 +158,6 @@ if (!projectToken || !host) {
       return event;
     },
   });
+  // Nor does this tab keep PostHog's entry on the device, or write it again after another removed it.
+  whenAnalyticsWithdrawn(() => posthog.set_config({ disable_persistence: true }));
 }

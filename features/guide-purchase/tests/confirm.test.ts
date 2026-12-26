@@ -199,6 +199,15 @@ describe("confirmGuideSession", () => {
     );
   });
 
+  it("a sale from the company's site without a yes to analytics reaches neither tool", async () => {
+    const { metadata } = checkoutSession();
+    await confirm(checkoutSession({ metadata: { ...metadata, measured: "0" } }));
+    expect(sendGa4PurchaseEvent).not.toHaveBeenCalled();
+    expect(sendPosthogPurchaseEvent).not.toHaveBeenCalled();
+    expect(sendGuideConfirmationEmail).toHaveBeenCalled();
+    expect(mockNotifySlack.mock.calls.some(([input]) => input.kind === "guide_paid")).toBe(true);
+  });
+
   it("tells #ops when the email did not go, since it is the way back in", async () => {
     vi.mocked(sendGuideConfirmationEmail).mockResolvedValue(false);
     await confirm(checkoutSession());

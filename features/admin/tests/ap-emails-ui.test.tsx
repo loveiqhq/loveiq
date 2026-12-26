@@ -666,10 +666,17 @@ describe("what the page says about today's emails", () => {
 describe("the sidebar", () => {
   it("lists Emails under Reports and under Assessment A, and Promotional emails as soon", () => {
     const reports = NAV.find((g) => g.title === "Reports")!.items;
-    expect(reports.map((x) => x.key)).toEqual(["focus", "emails", "optins", "meetbot", "promo"]);
+    expect(reports.map((x) => x.key)).toEqual([
+      "focus",
+      "emails",
+      "optins",
+      "meetbot",
+      "libido",
+      "promo",
+    ]);
     expect(reports[1]).toMatchObject({ label: "Emails", href: "/admin/ap/emails", level: 1 });
     expect(reports[3]).toMatchObject({ label: "Meet bot", href: "/admin/ap/meet-bot" });
-    expect(reports[4]).toMatchObject({ label: "Promotional emails", href: "", badge: "soon" });
+    expect(reports[5]).toMatchObject({ label: "Promotional emails", href: "", badge: "soon" });
     const items = NAV.flatMap((g) => g.items);
     const i = items.findIndex((x) => x.key === "a-unlock");
     expect(items[i + 1]).toMatchObject({

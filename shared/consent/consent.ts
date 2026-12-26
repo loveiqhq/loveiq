@@ -3,7 +3,9 @@
  *
  * Our own banner (shared/ui/consent/ConsentBanner.tsx) replaced CookieYes on 4 Dec 2026. The cookie
  * keeps CookieYes's name and format on purpose: everyone who answered CookieYes keeps their answer,
- * and every reader that gates tracking reads one parser, this one.
+ * and every reader here that gates tracking reads one parser, this one. The company's site, which the
+ * Libido Blueprint's pages share, reads and writes the same cookie on its static pages (public/consent.js
+ * in the appliedpsychometrics-website repo): change the format only in both.
  *
  *   consentid:<id>,consent:yes|no,action:yes,necessary:yes,functional:yes|no,analytics:yes|no,
  *   performance:yes|no,advertisement:yes|no,other:yes|no
@@ -19,6 +21,8 @@ export const CONSENT_COOKIE = "cookieyes-consent";
  * visitor saw). Bump it when the banner's text or its categories change.
  */
 export const CONSENT_VERSION = "2026-12-04.2";
+/** The same for the company's site, whose banner has its own words (shared/env/company-site.ts). */
+export const COMPANY_CONSENT_VERSION = "2026-12-25.ap";
 
 export const CONSENT_CATEGORIES = [
   "functional",
