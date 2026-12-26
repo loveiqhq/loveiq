@@ -449,4 +449,3 @@ Detailed implementation lives in `docs/runbooks/SECURITY.md` and the residual-ri
 - 2026-09-30: activity 15 now records the corporate site's consent banner (CookieYes), GA4 and PostHog, which went live the same evening and run only after consent.
 - 2026-09-30: added activity 15, the corporate website appliedpsychometrics.org (live since 2026-09-30, server logs only for now). Controller named as the registered company rather than "LoveIQ (Eman)".
 - 2026-05-26: created per T-18 residual-risk audit. Aligns with DPIA + Lawful Basis docs.
-
