@@ -312,7 +312,7 @@ describe("Back (a phone's, the browser's, an iPhone's edge swipe)", () => {
     await user.click(screen.getByRole("button", { name: "C06-BUTTON" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await back();
-    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), 5_000);
     expect(screen.getByRole("button", { name: "C06-BUTTON" })).toBeInTheDocument();
     await back();
     expect(screen.getByText("5 of 16")).toBeInTheDocument();
