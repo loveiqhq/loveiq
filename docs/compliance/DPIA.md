@@ -1423,8 +1423,9 @@ payment that failed. #payments and #ops never get a name, an email or a report l
    the smallest group a published number may describe. If the balancing fails, research needs an
    optional tick; the details screen has room for one and the consent screen stays as it is.
 5. **Purposes past the report**: the two free-text answers, Mira's follow-up on them and the closing
-   questions; the tick names the report only. **Before launch** the closing questions say what they
-   are for (8.9, condition 2); Sanjin has the wording.
+   questions; the tick names the report only. Mark keeps the closing questions without a note
+   (2026-12-25), so the privacy policy says what these answers are for (3.7). **Before launch** the
+   DPO says whether that is enough (8.9, condition 2).
 6. **Analytics**: the working report link stays in PostHog, Google Analytics and Clarity as the main
    report's (Eman, 19 Dec 2026). The follow-up's outcome no longer goes to Google (2026-12-22), and
    Clarity gets no question, no answer and none of the report's words (2026-12-23, 8.3). The policy
@@ -1493,8 +1494,9 @@ Eman Čičkušić, data protection officer:
 Date: 2026-12-23
 
 Where the conditions stand: 1 is met since 2026-12-23 (8.3; LB3), 3 since 2026-12-24 (8.7, item 13).
-2 waits for the wording, which Sanjin has since 2026-12-23, and holds the launch. 4 holds the first
-research use.
+2 asks for a note at the questions; Mark wants them without one (2026-12-25), and the privacy policy
+says it instead (3.7). It holds the launch until the DPO accepts that or asks for the note again. 4
+holds the first research use.
 
 Changed since the opinion, on 2026-12-25, each lowering a risk above: the survey's address is the
 company's own site, the analytics tools wait there for the visitor's yes, and PostHog no longer gets

@@ -134,9 +134,10 @@ before building on any core file.
   therapist card keeps the board's words, because the team looks for a therapist by hand. Sanjin on 19
   Dec 2026, S1: another gender is compared with the average of women and men, and the texts say
   "other people".
-- Still open: Sanjin's S9 and S11 (report texts) and S12 (the line under the closing questions) before
-  the launch; S2, S3, S10 and M6 (the guide cards' components) can follow. All are on the page "Libido
-  Blueprint: what's still open". Until then the build shows the texts as they are.
+- Still open: Sanjin's S9 and S11 (report texts) before the launch; S2, S3, S10 and M6 (the guide
+  cards' components) can follow. All are on the page "Libido Blueprint: what's still open". Until then
+  the build shows the texts as they are. The closing questions keep no line of their own (Mark,
+  25 Dec 2026, S12): the privacy policy (3.7) says what they are for.
 - A "notify me" or a retake reminder that couldn't be stored is taken back and says so
   (`ui/report/savedSwitch.tsx`): the page never promises an email we don't hold. What was stored
   stays on when the reader turns the page or comes back another day (the payload's `requests`; a
