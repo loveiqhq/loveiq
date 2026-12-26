@@ -2,8 +2,10 @@ import posthog from "posthog-js";
 import { config as zodConfig } from "zod";
 import {
   analyticsAllowed,
+  followOtherTabs,
   startCompanyTrackers,
   whenAnalyticsAllowed,
+  whenAnalyticsWithdrawn,
 } from "@shared/consent/browser";
 import { onCompanySite } from "@shared/env/company-site";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
@@ -69,6 +71,8 @@ if (!projectToken || !host) {
 } else {
   whenAnalyticsAllowed(() => startPostHog(projectToken));
 }
+
+followOtherTabs();
 
 // On the company's site Google Analytics and Clarity wait for the visitor's yes too. On loveiq.org
 // app/layout.tsx loads them with the page.
@@ -154,4 +158,6 @@ function startPostHog(token: string): void {
       return event;
     },
   });
+  // Nor does this tab keep PostHog's entry on the device, or write it again after another removed it.
+  whenAnalyticsWithdrawn(() => posthog.set_config({ disable_persistence: true }));
 }

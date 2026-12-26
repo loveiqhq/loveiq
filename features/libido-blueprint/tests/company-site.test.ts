@@ -45,6 +45,10 @@ describe("the Libido Blueprint's address", () => {
       expect((await at(host!, path!)).to, host! + path).toBeNull();
   });
 
+  it("doesn't name LoveIQ's app manifest, which this site doesn't serve", () => {
+    expect(metadata.manifest).toBeNull();
+  });
+
   it("its link previews as Applied Psychometrics", () => {
     const site = "https://appliedpsychometrics.org";
     expect(metadata.openGraph).toMatchObject({ siteName: "Applied Psychometrics" });

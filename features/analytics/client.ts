@@ -15,7 +15,7 @@ import type {
   TourTrigger,
 } from "@features/report/logic/guidedTour";
 import { getCsrfToken } from "@shared/http/csrf-client";
-import { readConsent } from "@shared/consent/consent";
+import { storedConsent } from "@shared/consent/browser";
 import { __resetFunnelVisitorForTests, funnelVisitorId } from "./funnelVisitor";
 import { getSessionId } from "@features/survey/ui/hooks/surveySession";
 import { onCompanySite } from "@shared/env/company-site";
@@ -402,7 +402,7 @@ export const gtagQueueSettled = (maxMs: number): Promise<void> =>
 
 /** The visitor allows this cookie category: the cookie banner's answer (shared/consent/consent.ts). */
 export const hasConsent = (category: ConsentCategory) =>
-  typeof document !== "undefined" && readConsent(document.cookie).categories[category];
+  typeof document !== "undefined" && storedConsent().categories[category];
 
 /**
  * Reads the GA4 `client_id` + `session_id` from the first-party GA cookies, plus

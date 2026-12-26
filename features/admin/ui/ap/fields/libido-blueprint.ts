@@ -452,7 +452,7 @@ select q.kind, count(*) as active
       den: "All first answers of the range",
     },
     caveat:
-      "The banner is the whole site's, so the visitors to its other pages are in. Answers given to CookieYes, that site's banner before, weren't brought over, and those visitors aren't asked again. Our probes aren't recorded; the team's own answers can't be told apart, so they're in.",
+      "The banner is the whole site's, so the visitors to its other pages are in. Answers given to CookieYes, that site's banner before, weren't brought over. Those visitors aren't asked again, and one who later changes that answer counts as a first answer. Our probes aren't recorded; the team's own answers can't be told apart, so they're in.",
     tables: [
       PROD(
         "cookie_consent_log",

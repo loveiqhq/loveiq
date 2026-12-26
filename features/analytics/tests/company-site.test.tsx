@@ -6,7 +6,15 @@
  * policy promises that nothing which measures loads, and nothing is stored, before the visitor says
  * yes, and that it never uses advertising tools. On loveiq.org neither holds (app/layout.tsx).
  */
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ph = vi.hoisted(() => ({
@@ -14,11 +22,12 @@ const ph = vi.hoisted(() => ({
   init: vi.fn(),
   register: vi.fn(),
   capture: vi.fn(),
+  set_config: vi.fn(),
 }));
 vi.mock("posthog-js", () => ({ default: ph }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/libido-blueprint" }));
 
-import { trackReportPurchase } from "@features/analytics/client";
+import { hasConsent, trackReportPurchase } from "@features/analytics/client";
 import { useGuideCheckout } from "@features/guide-purchase/ui/useGuideCheckout";
 import {
   CONSENT_CHANGE_EVENT,
@@ -33,7 +42,7 @@ import { CONSENT_VERSION, categoriesFor, readConsent } from "@shared/consent/con
 import { testPayload } from "@features/libido-blueprint/tests/reportFixture";
 import { LibidoConsent } from "@features/libido-blueprint/ui/LibidoWizard";
 import LibidoReportStories from "@features/libido-blueprint/ui/report/ReportStories";
-import ConsentBanner from "@shared/ui/consent/ConsentBanner";
+import ConsentBanner, { OPEN_SETTINGS_EVENT } from "@shared/ui/consent/ConsentBanner";
 import UtmCapture from "@shared/ui/UtmCapture";
 
 type Win = Window & {
@@ -61,6 +70,7 @@ beforeEach(() => {
   delete win.google_tag_manager;
   ph.config = {};
   ph.init.mockClear();
+  ph.set_config.mockClear();
   sent = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", sent);
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", "phc_test");
@@ -113,6 +123,18 @@ describe("nothing measures before the visitor's yes", () => {
     ]);
   });
 
+  it("nor do they on a yes nobody gave, which CookieYes could store before the answer", async () => {
+    document.cookie =
+      "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:no,action:no,necessary:yes,functional:yes,analytics:yes; path=/";
+    document.cookie = "_ga=x; path=/";
+    await import("@/instrumentation-client");
+    render(<ConsentBanner offerReviews companySite />);
+    expect(ph.init).not.toHaveBeenCalled();
+    expect(scripts()).toEqual([]);
+    expect(hasConsent("analytics")).toBe(false);
+    await waitFor(() => expect(document.cookie).not.toContain("_ga="));
+  });
+
   it("the ad's tags in the address are kept on the device only after the yes", () => {
     render(<UtmCapture />);
     expect(localStorage).toHaveLength(0);
@@ -139,26 +161,44 @@ const answerElsewhere = (analytics: "yes" | "no") => {
 };
 
 describe("a yes taken back in another tab", () => {
-  it("ends what this tab still sends, without a reload that would lose a survey's answers", async () => {
-    await import("@/instrumentation-client");
-    answer("yes");
-    const { before_send: beforeSend } = ph.init.mock.calls[0]![1];
-    const off = () => (window as unknown as Record<string, unknown>)["ga-disable-G-QTYY69L46N"];
-    const clarity = vi.fn();
-    win.clarity = clarity;
-    const event = { event: "$snapshot", properties: { a: 1 } };
-    document.dispatchEvent(new Event("visibilitychange"));
-    expect(beforeSend(event)).toBe(event);
-    expect(off()).toBe(false);
-    expect(clarity).not.toHaveBeenCalled();
+  it.each([
+    [
+      "back in this tab",
+      () => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+    ],
+    // Never hidden, so it only gets the focus.
+    ["back in this window, beside the other", () => window.dispatchEvent(new Event("focus"))],
+    ["at once, where the browser reports it", () => cookieStore.dispatchEvent(new Event("change"))],
+  ])(
+    "%s, ends what this one sends, without a reload that would lose a survey's answers",
+    async (_, back) => {
+      vi.stubGlobal("cookieStore", new EventTarget());
+      await import("@/instrumentation-client");
+      answer("yes");
+      const { before_send: beforeSend } = ph.init.mock.calls[0]![1];
+      const off = () => (window as unknown as Record<string, unknown>)["ga-disable-G-QTYY69L46N"];
+      const clarity = vi.fn();
+      win.clarity = clarity;
+      const event = { event: "$snapshot", properties: { a: 1 } };
+      back();
+      expect(beforeSend(event)).toBe(event);
+      expect(off()).toBe(false);
+      expect(clarity).not.toHaveBeenCalled();
 
-    answerElsewhere("no");
-    expect(beforeSend(event)).toBeNull();
-    expect(off()).toBe(true);
-    // Back in this tab.
-    document.dispatchEvent(new Event("visibilitychange"));
-    expect(clarity).toHaveBeenCalledWith("stop");
-  });
+      sessionStorage.setItem("ph_phc_test_primary_window_exists", "true");
+      answerElsewhere("no");
+      expect(beforeSend(event)).toBeNull();
+      expect(off()).toBe(true);
+      expect(clarity).not.toHaveBeenCalled();
+      expect(ph.set_config).not.toHaveBeenCalled();
+      back();
+      expect(clarity).toHaveBeenCalledWith("stop");
+      // PostHog wrote its entry again, after the other tab had removed it.
+      expect(ph.set_config).toHaveBeenCalledWith({ disable_persistence: true });
+      // Each tab's own storage, which the other one can't empty.
+      expect(sessionStorage).toHaveLength(0);
+    }
+  );
 });
 
 describe("no advertising tool, whatever the shared cookie says", () => {
@@ -296,6 +336,32 @@ describe("the banner on the company's site", () => {
     expect(body).toMatchObject({ choice: "accept_all", analytics: true, advertisement: false });
     expect(body.version).toMatch(/^[a-z0-9.-]{1,32}$/);
     expect(body.version).not.toBe(CONSENT_VERSION);
+  });
+
+  it("keeps an old Accept all of CookieYes's for analytics alone, all this site asks about", () => {
+    document.cookie =
+      "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:yes,action:yes,necessary:yes,functional:yes,analytics:yes,performance:yes,advertisement:yes,other:yes; path=/";
+    render(<ConsentBanner offerReviews companySite />);
+    act(() => void window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT)));
+    fireEvent.click(screen.getByRole("button", { name: "Save choices" }));
+    expect(JSON.parse(sent.mock.calls[0]![1].body)).toMatchObject({
+      choice: "custom",
+      functional: false,
+      analytics: true,
+      advertisement: false,
+    });
+  });
+
+  it("an answer given in the settings' own tab counts here too, and nothing here still asks for one", async () => {
+    vi.stubGlobal("cookieStore", new EventTarget());
+    await import("@/instrumentation-client");
+    render(<ConsentBanner offerReviews companySite />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    answerElsewhere("yes");
+    act(() => void cookieStore.dispatchEvent(new Event("change")));
+    expect(screen.queryByRole("region", { name: "Cookie choices" })).toBeNull();
+    expect(document.querySelector("dialog")).not.toHaveAttribute("open");
+    expect(ph.init).toHaveBeenCalledTimes(1);
   });
 
   it("a yes can be taken back from the test's own pages, and the page starts again without them", () => {

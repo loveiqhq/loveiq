@@ -1,7 +1,8 @@
 /**
- * Our own cookie banner in AP-Analytics (Landing page, Cookie banner): what loveiq.org's
- * visitors answer since it replaced CookieYes on 4 Dec 2026, from ap_cookie_consent
- * (20261204020000), per Berlin day and site.
+ * Our own cookie banners in AP-Analytics: what visitors answer, from ap_cookie_consent
+ * (20261204020000), per Berlin day and site. The Landing page's Cookie banner section shows
+ * loveiq.org's, since it replaced CookieYes there on 4 Dec 2026, and the Libido Blueprint page the
+ * company site's (cookieAnswers).
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 import logger from "@shared/observability/logger";
@@ -15,10 +16,7 @@ import type { CookieReachDay, PostHogResult } from "./posthog";
 /** The log's first day: CookieYes kept the answers before it, and they weren't brought over. */
 export const COOKIE_CONSENT_FROM = "2026-12-04";
 
-/**
- * novutalent.com's and appliedpsychometrics.org's banners write to the same log: this section shows
- * LoveIQ's own site, and the Libido Blueprint page the company's (cookieAnswers).
- */
+/** The Landing page's site. The answers on novutalent.com are in the same log, shown nowhere here. */
 const SITE = "loveiq.org";
 
 /** One site's Berlin day, as ap_cookie_consent sends it. */
@@ -65,8 +63,8 @@ export function parseCookieConsent(json: unknown): CookieDay[] {
 }
 
 /**
- * The answers for a range, or null when they can't be read (the function missing, a timeout):
- * the section then says so, never zeros.
+ * The answers for a range, or null when they can't be read (the function missing, a timeout): the
+ * Landing page then says so and the Libido Blueprint page shows dashes, never zeros.
  */
 export async function fetchCookieConsent(from: string, to: string): Promise<CookieDay[] | null> {
   try {
@@ -76,15 +74,12 @@ export async function fetchCookieConsent(from: string, to: string): Promise<Cook
       timeoutMs: 20_000,
     });
     if (!res.ok) {
-      logger.warn(
-        { status: res.status },
-        "AP landing: the cookie banner's answers could not be read"
-      );
+      logger.warn({ status: res.status }, "AP: the cookie banner's answers could not be read");
       return null;
     }
     return parseCookieConsent(await res.json());
   } catch (err) {
-    logger.warn({ err }, "AP landing: the cookie banner's answers could not be read");
+    logger.warn({ err }, "AP: the cookie banner's answers could not be read");
     return null;
   }
 }

@@ -401,6 +401,35 @@ describe("proxy middleware", () => {
     expect(visitorCall).toBeDefined();
   });
 
+  describe("the company's site", () => {
+    const cookiesSetOn = async (host: string, path: string, consent: string) => {
+      const request = makeNextRequest(`https://${host}${path}`, undefined, undefined, consent);
+      (request as { headers: Headers }).headers.set("host", host);
+      mockCookiesSet.mockClear();
+      await proxy(request);
+      return mockCookiesSet.mock.calls.map((call) => call[0]).filter((n) => n !== "__liq_lv");
+    };
+
+    it("stores nothing with a cookie answer: its static pages promise to keep the answer alone", async () => {
+      const yes = "action:yes,analytics:yes";
+      expect(await cookiesSetOn("appliedpsychometrics.org", "/api/consent", yes)).toEqual([]);
+      // The test's own pages there, and loveiq.org, as before.
+      const both = ["__csrf", "__liq_vid"];
+      expect(await cookiesSetOn("appliedpsychometrics.org", "/libido-blueprint", yes)).toEqual(
+        both
+      );
+      expect(await cookiesSetOn("www.loveiq.org", "/api/consent", yes)).toEqual(both);
+    });
+
+    it("mints no __liq_vid on a yes nobody gave, which CookieYes could store before the answer", async () => {
+      const unasked = "action:no,analytics:yes";
+      expect(await cookiesSetOn("appliedpsychometrics.org", "/libido-blueprint", unasked)).toEqual([
+        "__csrf",
+      ]);
+      expect(await cookiesSetOn("www.loveiq.org", "/glossary", unasked)).toContain("__liq_vid");
+    });
+  });
+
   it("logs API requests via logger", () => {
     proxy(makeNextRequest("http://localhost:3000/api/contact"));
     expect(logger.info).toHaveBeenCalledWith(

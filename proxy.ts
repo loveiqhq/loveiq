@@ -359,10 +359,12 @@ export function shouldCountVisit(request: NextRequest): boolean {
 // features/analytics/client.ts (shared/consent/consent.ts).
 const VISITOR_ID_COOKIE = isProduction ? "__Host-liq_vid" : "__liq_vid";
 const VISITOR_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// ONLY `analytics:yes` authorises a tracking cookie.
+// ONLY `analytics:yes` authorises a tracking cookie, and on the company's site only once answered:
+// CookieYes could store that yes before anyone gave it (`action:no`).
 function hasAnalyticsConsent(request: NextRequest): boolean {
   const value = request.cookies.get(CONSENT_COOKIE)?.value;
-  return !!value && readConsent(`${CONSENT_COOKIE}=${value}`).categories.analytics;
+  const { decided, categories } = readConsent(`${CONSENT_COOKIE}=${value ?? ""}`);
+  return categories.analytics && (decided || !onCompanySite(request.headers.get("host")));
 }
 
 function generateCsrfToken(): string {
@@ -1069,9 +1071,15 @@ export async function proxy(request: NextRequest) {
       : "same-origin"
   );
 
+  // The company's static pages send their cookie answers here, and that site's privacy policy promises
+  // that they store the answer alone. The Libido Blueprint's own pages there get both cookies below
+  // with the page.
+  const keepsNothing =
+    request.nextUrl.pathname === "/api/consent" && onCompanySite(request.headers.get("host"));
+
   // Set CSRF cookie if not present
   const existingCsrf = request.cookies.get(CSRF_COOKIE_NAME);
-  if (!existingCsrf) {
+  if (!existingCsrf && !keepsNothing) {
     const csrfToken = generateCsrfToken();
     response.cookies.set(CSRF_COOKIE_NAME, csrfToken, {
       httpOnly: false, // Must be readable by JavaScript
@@ -1094,7 +1102,7 @@ export async function proxy(request: NextRequest) {
   // the banner removes Google Analytics' cookies client-side (shared/consent/browser.ts).
   const existingVid = request.cookies.get(VISITOR_ID_COOKIE)?.value;
   const hasValidVid = existingVid && VISITOR_ID_REGEX.test(existingVid);
-  if (!hasValidVid && hasAnalyticsConsent(request)) {
+  if (!hasValidVid && !keepsNothing && hasAnalyticsConsent(request)) {
     response.cookies.set(VISITOR_ID_COOKIE, crypto.randomUUID(), {
       httpOnly: false,
       secure: isProduction,
