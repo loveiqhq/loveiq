@@ -47,6 +47,7 @@
 | CSP headers / middleware | `proxy.ts`                           |
 | CSRF cookie setup        | `proxy.ts` (generates + sets cookie) |
 | Security documentation   | `docs/runbooks/SECURITY.md`          |
+| Somebody leaves the team | `scripts/leaver-checklist.ts`        |
 | Security checklist       | `.github/SECURITY_CHECKLIST.md`      |
 | Incident response        | `.github/INCIDENT_RESPONSE_AGENT.md` |
 
