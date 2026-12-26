@@ -10,18 +10,14 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import {
-  type ConsentCategories,
-  type ConsentChoice,
-  categoriesFor,
-  readConsent,
-} from "@shared/consent/consent";
+import { type ConsentCategories, type ConsentChoice, categoriesFor } from "@shared/consent/consent";
 import {
   CONSENT_CHANGE_EVENT,
   clearDeclinedCookies,
   logConsent,
   newConsentId,
   pushConsentUpdate,
+  storedConsent,
   tellClarity,
   whenTagsReady,
   writeConsentCookie,
@@ -71,14 +67,15 @@ const COMPANY_TEXT: typeof CATEGORY_TEXT = [
  * up (globals.css, the report's sticky bars, the guided tour's overlay check).
  *
  * On the company's site (`companySite`, shared/env/company-site.ts) it asks in that site's words and
- * links its pages, which this app doesn't serve: plain links, in a new tab, so a survey stays open.
+ * links its pages, which this app doesn't serve: plain links, in a new tab, so a survey stays open. As on
+ * those pages, a short screen scrolls its words only and keeps both answers in view, side by side.
  */
 /** Re-read on every answer; the server renders no banner (it cannot see the cookie). */
 function onConsentChange(onChange: () => void) {
   window.addEventListener(CONSENT_CHANGE_EVENT, onChange);
   return () => window.removeEventListener(CONSENT_CHANGE_EVENT, onChange);
 }
-const isUnanswered = () => !readConsent(document.cookie).decided;
+const isUnanswered = () => !storedConsent().decided;
 
 export default function ConsentBanner({
   offerReviews,
@@ -103,7 +100,7 @@ export default function ConsentBanner({
   const tagsStarted = useRef(false);
 
   const openSettings = useCallback(() => {
-    const { decided, categories } = readConsent(document.cookie);
+    const { decided, categories } = storedConsent();
     setToggles({
       functional: decided && categories.functional,
       analytics: decided && categories.analytics,
@@ -124,14 +121,17 @@ export default function ConsentBanner({
     void whenTagsReady().then(() => {
       if (unmounted) return;
       tagsStarted.current = true;
-      const { categories } = readConsent(document.cookie);
+      const { categories } = storedConsent();
       pushConsentUpdate(categories);
       clearDeclinedCookies(categories);
     });
+    const closeSettings = () => dialogRef.current?.close();
     window.addEventListener(OPEN_SETTINGS_EVENT, openSettings);
+    window.addEventListener(CONSENT_CHANGE_EVENT, closeSettings);
     return () => {
       unmounted = true;
       window.removeEventListener(OPEN_SETTINGS_EVENT, openSettings);
+      window.removeEventListener(CONSENT_CHANGE_EVENT, closeSettings);
     };
   }, [openSettings]);
 
@@ -141,7 +141,7 @@ export default function ConsentBanner({
   // after Google's tags: up to 6 s later, Clarity would already have started without its cookies.
   useEffect(() => {
     const tell = () => {
-      const { categories } = readConsent(document.cookie);
+      const { categories } = storedConsent();
       if (categories.analytics) tellClarity(categories);
     };
     if (document.readyState === "complete") tell();
@@ -190,7 +190,7 @@ export default function ConsentBanner({
       companySite && choice === "accept_all"
         ? categoriesFor("custom", { analytics: true })
         : categoriesFor(choice, picked);
-    const before = readConsent(document.cookie);
+    const before = storedConsent();
     const consentId = before.consentId ?? newConsentId();
     writeConsentCookie(consentId, categories);
     // Before Google's tags have started, the page load's own signal sends this answer.
@@ -199,9 +199,8 @@ export default function ConsentBanner({
     clearDeclinedCookies(categories);
     logConsent({ consentId, choice, categories });
     trackConsentAnswer(choice);
-    // Also hides the banner: it re-reads the stored answer on this event.
+    // Also hides the banner, which re-reads the stored answer on this event, and closes the settings.
     window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT, { detail: categories }));
-    dialogRef.current?.close();
     // Trackers that waited for a yes can't be unloaded: the page starts again without them.
     if (companySite && before.categories.analytics && !categories.analytics) location.reload();
   };
@@ -219,7 +218,7 @@ export default function ConsentBanner({
     "liq-consent-link font-semibold text-white underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#c4b5fd]";
   // The banner's own two answers: light on its dark panel, alike in every way.
   const onDark =
-    "liq-consent-btn inline-flex min-h-12 w-full items-center justify-center rounded-full bg-white px-6 text-[15px] font-semibold text-[#1b1523] transition-colors hover:bg-[#ebe7f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c4b5fd] sm:w-auto sm:min-w-[168px]";
+    "liq-consent-btn inline-flex min-h-12 w-full items-center justify-center rounded-full bg-white px-3 text-[15px] font-semibold text-[#1b1523] transition-colors hover:bg-[#ebe7f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c4b5fd] sm:w-auto sm:min-w-[168px] sm:px-6";
 
   return (
     <>
@@ -229,10 +228,10 @@ export default function ConsentBanner({
           data-consent-banner=""
           role="region"
           aria-label="Cookie choices"
-          className="liq-consent fixed inset-x-0 bottom-0 z-[9999999] max-h-[60vh] overflow-y-auto bg-[#1b1523] px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-5 text-white shadow-[0_-12px_32px_rgba(22,16,33,0.16)] print:hidden sm:px-8 sm:pb-[max(24px,env(safe-area-inset-bottom))] sm:pt-6"
+          className={`liq-consent fixed inset-x-0 bottom-0 z-[9999999] max-h-[60vh] ${companySite ? "flex" : "overflow-y-auto"} bg-[#1b1523] px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-5 text-white shadow-[0_-12px_32px_rgba(22,16,33,0.16)] print:hidden sm:px-8 sm:pb-[max(24px,env(safe-area-inset-bottom))] sm:pt-6`}
         >
-          <div className="mx-auto flex max-w-[1200px] flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
-            <div className="flex flex-col gap-2">
+          <div className="mx-auto flex max-w-[1200px] flex-1 flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
+            <div className={`flex flex-col gap-2 ${companySite ? "-m-1 overflow-y-auto p-1" : ""}`}>
               <p className="m-0 font-serif text-[22px] leading-tight">Can we use cookies?</p>
               <p className="m-0 text-[15px] leading-relaxed text-white/80">
                 {companySite
@@ -267,7 +266,7 @@ export default function ConsentBanner({
             </div>
             {/* Accept all first, as CookieYes had it, and Reject all right after it in exactly the
                 same style: rejecting stays as easy as accepting. */}
-            <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row">
+            <div className={`flex shrink-0 gap-2.5 ${companySite ? "" : "flex-col sm:flex-row"}`}>
               <button
                 type="button"
                 data-consent-action="accept"

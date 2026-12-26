@@ -16,6 +16,7 @@ const image = {
 export const metadata: Metadata = {
   title,
   description,
+  manifest: null, // the root's is LoveIQ's, and this site serves none
   openGraph: {
     title,
     description,

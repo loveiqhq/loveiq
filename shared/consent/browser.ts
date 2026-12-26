@@ -22,6 +22,7 @@ import {
   CONSENT_VERSION,
   type ConsentCategories,
   type ConsentChoice,
+  type ConsentState,
   categoriesFor,
   clarityConsent,
   consentCookieValue,
@@ -40,9 +41,21 @@ const win = () => window as ConsentWindow;
 /** Fired on window after every answer, with the new categories as its detail. */
 export const CONSENT_CHANGE_EVENT = "liq:consent-change";
 
-/** Whether analytics may run now. Reads the cookie, so an answer given in another tab counts too. */
+/**
+ * The answer as it stands, given in whatever tab. On the company's site it is about analytics alone, all
+ * that site asks about, and only an answer counts: CookieYes could store a yes before anyone gave one
+ * (`action:no`), and its "Accept all" allowed ads and reviews too.
+ */
+export function storedConsent(): ConsentState {
+  const stored = readConsent(document.cookie);
+  if (!onCompanySite(location.hostname)) return stored;
+  const analytics = stored.decided && stored.categories.analytics;
+  return { ...stored, categories: categoriesFor("custom", { analytics }) };
+}
+
+/** Whether analytics may run now. */
 export const analyticsAllowed = (): boolean =>
-  !onCompanySite(location.hostname) || readConsent(document.cookie).categories.analytics;
+  !onCompanySite(location.hostname) || storedConsent().categories.analytics;
 
 /**
  * Runs `start`, which measures or stores something: at once on loveiq.org, where that doesn't wait
@@ -62,7 +75,36 @@ export function whenAnalyticsAllowed(start: () => void): () => void {
   return stop;
 }
 
-/** The company's site uses no advertising tools, whatever the cookie its two banners share says. */
+/** Runs `end` whenever an answer on the company's site leaves analytics off. */
+export function whenAnalyticsWithdrawn(end: () => void): void {
+  window.addEventListener(CONSENT_CHANGE_EVENT, () => {
+    if (!analyticsAllowed()) end();
+  });
+}
+
+/**
+ * On the company's site an answer given in another tab or window is announced in this one too: its
+ * settings open in a new tab, so a survey stays open. The browser reports it at once; where it can't
+ * (without cookieStore), it is read when the visitor is next in this page.
+ */
+export function followOtherTabs(): void {
+  if (!onCompanySite(location.hostname)) return;
+  const stored = () => JSON.stringify(storedConsent());
+  let seen = stored();
+  const recheck = () => {
+    if (stored() === seen) return;
+    seen = stored();
+    const { categories } = storedConsent();
+    window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT, { detail: categories }));
+    // The other tab can't empty this one's sessionStorage.
+    clearDeclinedCookies(categories);
+  };
+  window.cookieStore?.addEventListener("change", recheck);
+  for (const type of ["pageshow", "visibilitychange", "focus"])
+    window.addEventListener(type, recheck);
+}
+
+/** The company's site uses no advertising tools, whatever an answer says. */
 const allowedHere = (categories: ConsentCategories): ConsentCategories =>
   onCompanySite(location.hostname) ? { ...categories, advertisement: false } : categories;
 
@@ -127,18 +169,15 @@ export function startCompanyTrackers(): void {
   });
   // A yes taken back in another tab ends what this one sends, without a reload: a survey may be open
   // here. Google asks this switch before every hit, PostHog in before_send (instrumentation-client.ts).
-  // Clarity has no such question, so it stops when this tab is next seen.
+  // Clarity has no such question and is told to stop.
   Object.defineProperty(page, `ga-disable-${GOOGLE_TAG_IDS[0]}`, {
     configurable: true,
     get: () => !analyticsAllowed(),
   });
-  document.addEventListener("visibilitychange", () => {
-    if (!analyticsAllowed()) stopClarity();
-  });
+  whenAnalyticsWithdrawn(stopClarity);
   addScript(`https://www.googletagmanager.com/gtag/js?id=${GOOGLE_TAG_IDS[0]}`);
   // Already there: stopClarity's stand-in, the visitor's yes came after the first question.
-  if (!page.clarity)
-    addScript("/clarity-init.js", () => tellClarity(readConsent(document.cookie).categories));
+  if (!page.clarity) addScript("/clarity-init.js", () => tellClarity(storedConsent().categories));
 }
 
 /**
@@ -168,7 +207,8 @@ function expireCookie(name: string): void {
 const GA_COOKIES = /^_ga(_|$)/;
 /**
  * And all that waits for the yes on the company's site: Clarity's and PostHog's own, our visitor id
- * (proxy.ts), and the visit's tags and first page (shared/url/utm.ts).
+ * (proxy.ts), and the visit's tags and first page (shared/url/utm.ts). That site's static pages keep
+ * the same list (its repo's public/consent.js): change both.
  */
 const COMPANY_ANALYTICS =
   /^(_ga(_|$)|_cl[cst]k$|ph_|(__Host-|__)liq_vid$|loveiq-((survey-)?utm|landing)$)/;

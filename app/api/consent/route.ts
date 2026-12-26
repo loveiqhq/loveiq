@@ -5,10 +5,11 @@
  * (appliedpsychometrics.org), and by the banners of that site's static pages and of novutalent.com.
  *
  * Strict gates:
- *   - CSRF (double-submit header) for our own pages. A sister site cannot hold our CSRF cookie,
- *     so its request passes on its exact Origin instead (SISTER_SITES), sent as text/plain so the
- *     browser needs no preflight. The company's static pages don't hold it either: they pass on the
- *     Origin of the site they were served from. Anything else gets the CSRF check.
+ *   - CSRF (double-submit header) for loveiq.org's pages. A sister site cannot hold our CSRF
+ *     cookie, so its request passes on its exact Origin instead (SISTER_SITES), sent as text/plain
+ *     so the browser needs no preflight. The company's static pages don't hold it either: a request
+ *     from that site's own address, the Libido Blueprint's pages included, passes on that Origin.
+ *     Anything else gets the CSRF check.
  *   - IP rate-limited at 20/min
  *   - Zod, strict: the answer's fields only
  *   - Accept all / Reject all must match the switches the banner showed
@@ -86,8 +87,8 @@ export async function POST(request: Request) {
     return reply(400, { error: "Invalid input." });
   }
 
-  const companyPage = company && origin === `https://${host}`;
-  if (!sister && !companyPage && !(await verifyCsrfHeaderOrBody(request, a._csrf))) {
+  const sameOrigin = company && origin === `https://${host}`;
+  if (!sister && !sameOrigin && !(await verifyCsrfHeaderOrBody(request, a._csrf))) {
     return reply(403, { error: "Invalid request." });
   }
 
