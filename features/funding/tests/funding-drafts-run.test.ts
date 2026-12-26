@@ -33,6 +33,7 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
   },
 }));
 vi.mock("@features/admin/server/supabase", () => ({
+  fetchAllRows: async (path: string) => io.answer(path),
   supabaseFetch: async (path: string, init?: { body?: string }) => {
     io.db.push({ path, body: init?.body ? JSON.parse(init.body) : null });
     return new Response(JSON.stringify(io.answer(path)));
