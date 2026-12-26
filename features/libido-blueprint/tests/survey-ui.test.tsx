@@ -940,7 +940,8 @@ describe("Back goes one screen back, never out of the survey and its answers (re
     await new Promise((done) => setTimeout(done, 700));
     await user.click(within(sheet).getByRole("checkbox"));
     await traverse(-1);
-    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // It goes in two steps of 220 ms; a busy machine once needed more than waitFor's own second.
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), 5_000);
     expect(screen.getByText("Do you have a regular sexual partner?")).toBeInTheDocument();
     await user.click(next());
     await fillDetails(user);
