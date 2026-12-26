@@ -80,8 +80,12 @@ const ALLOWED_KEYS = new Set([
   "report_gate_archetype_reveal",
   // The EUR 1.99 page's price test: half the readers choose their price, EUR 0 included.
   "report_gate_choose_price",
-  // Survey 2.0 as a 50/50 test of fresh runs: changes what half of all survey takers see.
+  // Survey 2.0 for every fresh run: changes what every survey taker sees.
   "survey_2",
+  // The test of Survey 2.0's last questions: changes what every new survey taker is asked last.
+  "survey_2_details",
+  // The six micro-rewards: change what half of every new survey taker sees, and when.
+  "survey_2_micro_rewards",
   // The body confidence guide's paywall: when on, the guide closes to readers who haven't bought it.
   "guide_paywall",
   // The guide's specialist lead form in production: it asks readers for their email.

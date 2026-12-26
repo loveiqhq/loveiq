@@ -82,11 +82,45 @@ after they had read them, and its mark took their place. Its earlier marks are m
 the funnel's paywall step and the prices table read the same figures, and none of its marks is
 counted.
 
-From 17 Dec 2026 Survey 2.0 is everyone's survey: it won its test (#14), closed in code at
+From 17 Dec 2026 Survey 2.0 is the survey for everyone but pay to start's buyers: it won its test
+(#14), closed in code at
 `SURVEY_2_TEST_END` ([`questionOrderArm.ts`](../shared/experiments/questionOrderArm.ts)). The Survey
 2.0 test's readout and its two halves count the runs begun before that end, the Survey page opens on
 Survey 2.0 for a range that reaches the test's last day, the dashboard's header counts Survey 2.0's
 61 questions, and the state check no longer lists #14 among the running tests.
+
+The test of Survey 2.0's last questions (Mark's A/B test, switch `survey_2_details`) gets the Survey
+page's "Last questions test" section ([`details-test.ts`](../features/admin/server/ap/details-test.ts)):
+Before (Survey 2.0's runs with today's last page, from 19 Dec 2026, 21:10 Berlin, when it took its
+current form, to the switch-on), Version A and
+Version B, counted from the switch's first switch-on on the admin page (`admin_audit_log`) to its
+switch-off, so the result stays once the switch is off. The main number is the share of the runs
+that reached the last questions that went on to finish, with completion from question 1 and
+newsletter yeses beside it, each against Before; CSV included. A run counts in the version it was
+asked, read from the last screens it reached; one that left before them, in the version its session
+drew while the switch was on. Version A and B get a pill and a funnel each, and the page opens on
+version A for a range ending between the switch-on and the switch-off. The Sheets section shows all
+Survey 2.0 runs together under those pills: PostHog can't tell the version of a run that left early.
+From `20261218120000` AP's step reader (`ap_survey_steps`) knows a classic run by its name question
+only among its first 10 questions, so version A's runs, which ask the name last, aren't filed under
+the classic survey. The switch went on on 25 Dec 2026 at 16:08, and the state check expects it on;
+the test has no registry row (`admin_experiment`), so it isn't among the running tests.
+
+The micro-rewards test (Mark's six statistics after an answer, switch `survey_2_micro_rewards`) gets
+the Survey page's "Micro-rewards test" section
+([`micro-rewards-test.ts`](../features/admin/server/ap/micro-rewards-test.ts)): With against
+Without. Each Survey 2.0 run begun while the switch was on, from its first switch-on to its
+switch-off but not while it was off in between (`switchSpell`'s gaps), is placed by its session's
+draw (`assignMicroRewardsArm`; nothing is stamped on the submission). The main number is the share
+of the runs that answered question 1 that reached question 10, the same ten questions in both
+halves, with lift, chance to beat, confidence and a verdict; completion and the paid pre-unlock rate
+of each half's finished surveys are read beside it, and its three tables go into the CSV. The runs
+with micro-rewards ask three questions later, so they get funnels in their own order, one per
+version of the last questions, as pills in a "Micro-rewards test" row; Survey 2.0's and the
+versions' pills keep the runs without them. Time, went back and skipped stay pooled over both halves
+(`ap_survey_steps` has no half), and the funnels say so. The explanations' SQL draws the half with
+`micro_rewards_arm()` (`20261219120000`). The switch went on on 25 Dec 2026 at 16:07, and the
+state check expects it on.
 
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:
@@ -108,7 +142,10 @@ PostHog. The opt-in's "Sure you want to miss out?" sheet is the last (since 25 N
 since the premium survey upsell became sheet 7 in December 2026), from its own events
 (`survey_optin_sheet_shown`, `survey_optin_sheet_closed`, whose `outcome` `yes` is its tap). The
 upsell's Conversion is its click-through (picked premium and pressed Next), on its own row: the
-Conversion tile pools only the State of Desire and miss-out taps. The page's CSV carries the Sheets table too, one per question order in the range. The
+Conversion tile pools only the State of Desire and miss-out taps. The micro-rewards test's six
+statistics follow, "Micro-Reward 1 · 11003" to "Micro-Reward 6 · 09013", listed from their switch's
+first switch-on, without a number or a Conversion and outside the tiles; their spots are in the
+funnels with micro-rewards only, and Science's only in those without them. The page's CSV carries the Sheets table too, one per question order in the range. The
 question funnel sorts by two columns, and Question detail has a question dropdown.
 Landing's pay-to-start table (history: pay to start was retired on 27 Nov 2026) counts "Started
 survey" from `prepaid_report_access.survey_started_at`, recorded from 28 Oct 2026. Landing ends with the Cookie banner section: loveiq.org's answers to our

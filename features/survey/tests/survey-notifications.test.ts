@@ -389,6 +389,8 @@ describe("POST /api/survey notifications", () => {
       ),
       "00000": "alice@example.com",
       "00001": "Alice",
+      // Today's details page asks the country: a 2.0 run without one is the A/B test's (below).
+      "15001": "Germany",
     };
 
     const res = await POST(makeRequest({ ...validBody(), answers }));
@@ -404,6 +406,38 @@ describe("POST /api/survey notifications", () => {
     const payload = JSON.parse((slackCall[1] as { body: string }).body) as { text: string };
     expect(payload.text).toContain("Survey completed #125");
     expect(payload.text).toContain("59 of 61 questions");
+  });
+
+  it("counts a run of version A of the last questions out of its 63 screens", async () => {
+    mockSubmitSurveyOnce.mockResolvedValue({ submissionId: 126, isExisting: false });
+    routeJourneyAndSlack(null);
+    // As the client submits it: the areas of 16016 dropped, the details page as its answers; the
+    // two optional asks skipped. A number answers every question, as a scale one must.
+    const skipped = new Set([SURVEY_2_AREAS_QID, SURVEY_2_DETAILS_QID, "16019", "16020"]);
+    const answers = {
+      ...Object.fromEntries(
+        SURVEY_2_ORDER.filter((qId) => !isHidden(qId) && !skipped.has(qId)).map((qId) => [qId, 4])
+      ),
+      "00000": "alice@example.com",
+      "00001": "Alice",
+      // Version A asks the email, the newsletter and the name, and no country.
+      "16015": "No, I am not interested in this growth opportunity.",
+    };
+
+    // The run names its version, as its draft recorded it: its answers can't show it.
+    const res = await POST(makeRequest({ ...validBody(), answers, detailsArm: "a" }));
+    expect(res.status).toBe(200);
+
+    const slackCall = await vi.waitFor(() => {
+      const call = mockFetchWithTimeout.mock.calls.find((c) =>
+        String(c[0]).startsWith("https://hooks.slack.test/")
+      );
+      expect(call).toBeDefined();
+      return call!;
+    });
+    const payload = JSON.parse((slackCall[1] as { body: string }).body) as { text: string };
+    expect(payload.text).toContain("Survey completed #126");
+    expect(payload.text).toContain("61 of 63 questions");
   });
 
   it("skips Slack for an existing submission and logs the skip", async () => {
