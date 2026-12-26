@@ -100,7 +100,6 @@ describe("POST /api/consent", () => {
   });
 
   it("names the company's site when its banner was answered there", async () => {
-    // This app serves it, so the CSRF check holds as on any page of ours.
     const request = makeRequest(
       { ...ANSWER, path: "/libido-blueprint" },
       { host: "appliedpsychometrics.org", origin: "https://appliedpsychometrics.org" }
@@ -110,10 +109,36 @@ describe("POST /api/consent", () => {
       site: "appliedpsychometrics.org",
       path: "/libido-blueprint",
     });
+    // Without the site's own Origin, the CSRF check holds as on any page of ours.
     vi.mocked(csrf.verifyCsrfHeaderOrBody).mockResolvedValue(false);
     expect((await POST(makeRequest(ANSWER, { host: "appliedpsychometrics.org" }))).status).toBe(
       403
     );
+  });
+
+  it("takes an answer from the company's static pages, which hold no CSRF cookie, by their own Origin", async () => {
+    vi.mocked(csrf.verifyCsrfHeaderOrBody).mockResolvedValue(false);
+    const from = (host: string, origin: string) =>
+      POST(makeRequest({ ...ANSWER, path: "/libido-test" }, { host, origin }));
+    for (const host of ["appliedpsychometrics.org", "staging.appliedpsychometrics.org"]) {
+      mockSupabaseFetch.mockClear();
+      expect((await from(host, `https://${host}`)).status, host).toBe(204);
+      expect(insertedRow()).toMatchObject({
+        site: "appliedpsychometrics.org",
+        path: "/libido-test",
+      });
+    }
+    mockSupabaseFetch.mockClear();
+    for (const [host, origin] of [
+      ["appliedpsychometrics.org", "https://evil.example"],
+      ["appliedpsychometrics.org", "http://appliedpsychometrics.org"],
+      ["appliedpsychometrics.org", "https://staging.appliedpsychometrics.org"],
+      // The rule is the company's alone: loveiq.org's own pages hold the cookie.
+      ["www.loveiq.org", "https://www.loveiq.org"],
+      ["www.loveiq.org", "https://appliedpsychometrics.org"],
+    ] as const)
+      expect((await from(host, origin)).status, `${origin} to ${host}`).toBe(403);
+    expect(mockSupabaseFetch).not.toHaveBeenCalled();
   });
 
   it("on the company's site Accept all is a yes to analytics alone: its banner asks nothing else", async () => {

@@ -15,7 +15,7 @@ import type { CookieReachDay, PostHogResult } from "./posthog";
 /** The log's first day: CookieYes kept the answers before it, and they weren't brought over. */
 export const COOKIE_CONSENT_FROM = "2026-12-04";
 
-/** novutalent.com's banner writes to the same log: AP shows LoveIQ's own site. */
+/** novutalent.com's and appliedpsychometrics.org's banners write to the same log: AP shows LoveIQ's own site. */
 const SITE = "loveiq.org";
 
 /** One site's Berlin day, as ap_cookie_consent sends it. */

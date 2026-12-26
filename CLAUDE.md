@@ -72,7 +72,7 @@ loveiq-web/
 │   │   ├── mcp/route.ts        # Company brain over MCP — Claude's recall layer (each person's own sign-in, or the shared token for unattended jobs)
 │   │   ├── jarvis/             # Jarvis sign-in: sign-in (email a code), verify (code → session), decision (allow Claude), sign-out
 │   │   ├── mira/               # Mira, the AI coach: chat, auth (emailed code), me, chats/[id], event
-│   │   ├── consent/route.ts    # Cookie banner answers → cookie_consent_log (CSRF, rate-limited; also accepts novutalent.com by exact Origin). The banner itself lives in shared/ui/consent/ and shared/consent/
+│   │   ├── consent/route.ts    # Cookie banner answers → cookie_consent_log (CSRF, rate-limited; also accepts novutalent.com and appliedpsychometrics.org's static pages by exact Origin). The banner itself lives in shared/ui/consent/ and shared/consent/
 │   │   ├── analytics-event/route.ts # Persist report-engagement events to analytics_event (CSRF + rate-limited; allowlisted event types only)
 │   │   ├── short-links/route.ts # AI influencer short links: Seedlane creates them (POST) and reads their clicks (GET) with SHORT_LINK_API_KEY; proxy.ts answers loveiq.org/<code>
 │   │   └── admin/                   # Admin API routes (the admin is AP-Analytics only since 2026-10-16)

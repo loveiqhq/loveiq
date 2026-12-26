@@ -636,7 +636,7 @@ const T_COOKIES: FieldTable = {
 };
 
 const COOKIE_RULES =
-  "Counted from 4 Dec 2026, when our own banner replaced CookieYes. CookieYes's answers weren't brought over, and a visitor who answered it keeps that answer and isn't asked again: they count only if they answer again in Cookie settings, and that answer is then their first. Our probes aren't recorded; the team's own answers can't be told apart, so they're in. loveiq.org only: novutalent.com's banner writes to the same table.";
+  "Counted from 4 Dec 2026, when our own banner replaced CookieYes. CookieYes's answers weren't brought over, and a visitor who answered it keeps that answer and isn't asked again: they count only if they answer again in Cookie settings, and that answer is then their first. Our probes aren't recorded; the team's own answers can't be told apart, so they're in. loveiq.org only: the banners of novutalent.com and appliedpsychometrics.org write to the same table.";
 
 const Q_COOKIES = `-- The cookie banner on loveiq.org: first answers, their choices and what they allowed, and the
 -- later answers (Cookie settings). A browser's first answer is its first row (consent_id), so
