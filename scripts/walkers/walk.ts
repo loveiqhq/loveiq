@@ -34,6 +34,8 @@ import { toArchetypeSlug } from "@features/report/server/archetypeSlug";
 import { applyEmailQuestionArm } from "@features/survey/anonymousEmail";
 import { OPTION_GROUPS } from "@features/survey/optionGroups";
 import { SURVEY_2_COPY } from "@features/survey/survey2/copy";
+import { SURVEY_2_DETAILS_B_QID, SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
+import { DETAILS_STEP_B } from "@features/survey/survey2/steps";
 import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
 
 import { stagingCookies } from "../probes/staging-cookie.mjs";
@@ -201,10 +203,17 @@ export function walkableOrigin(origin: string, allowLocal: boolean): boolean {
   return allowLocal && (hostname === "localhost" || hostname === "127.0.0.1");
 }
 
-/** A question as the walker recognises it: by the exact words of its heading. */
-export function findQuestion(headings: string[]): SurveyQuestion | null {
+/**
+ * A question as the walker recognises it: by the exact words of its heading. Version B's page of
+ * the test of Survey 2.0's last questions has today's details page's heading; the line under it,
+ * among the screen's text, tells them apart. Version A's screens are worded as questions the
+ * walker already knows.
+ */
+export function findQuestion(headings: string[], text = ""): SurveyQuestion | null {
   for (const h of headings) {
     const q = BY_TEXT.get(norm(h));
+    if (q?.qId === SURVEY_2_DETAILS_QID && norm(text).includes(norm(DETAILS_STEP_B.guide ?? "")))
+      return DETAILS_STEP_B;
     if (q) return q;
   }
   return null;
@@ -255,8 +264,12 @@ export function answerFor(
   email: string,
   firstName: string
 ): unknown {
-  // Survey 2.0's details screen: the three answers it writes, filled one field at a time.
-  if (q.answerType === "details") return { name: firstName, email, optIn: answers["16015"] };
+  // Survey 2.0's details screen: the three answers it writes, filled one field at a time. Version
+  // B's page asks only the name and the email; its newsletter question comes after it.
+  if (q.answerType === "details")
+    return q.qId === SURVEY_2_DETAILS_B_QID
+      ? { name: firstName, email }
+      : { name: firstName, email, optIn: answers["16015"] };
   // Survey 2.0's areas screen (16016a, never submitted): the areas the persona's topics are in.
   if (q.qId === "16016a") {
     const topics = Array.isArray(answers["16016"]) ? (answers["16016"] as string[]) : [];
@@ -876,7 +889,7 @@ async function main(argv: string[]): Promise<number> {
         await page.waitForTimeout(500);
         continue;
       }
-      const q = findQuestion(s.headings);
+      const q = findQuestion(s.headings, s.text);
       const key = q?.qId ?? s.headings[0] ?? "";
       if (key === previous) {
         if (Date.now() - since > 25_000) {
@@ -997,11 +1010,13 @@ async function main(argv: string[]): Promise<number> {
         await next.click();
       }
       // A No to the newsletter opens "Sure you want to miss out?" on the Next that passes it: the
-      // classic survey's 16015, and Survey 2.0's details screen with its switch left off. The
-      // persona keeps its No, past the sheet's tap guard.
+      // classic survey's 16015, and Survey 2.0's details screen with its switch left off (version
+      // B's page has no switch: its own 16015 comes next). The persona keeps its No, past the
+      // sheet's tap guard.
       const newsletterNo =
         q?.answerType === "details"
-          ? !/^yes/i.test(String((answer as { optIn?: unknown }).optIn ?? ""))
+          ? q.qId !== SURVEY_2_DETAILS_B_QID &&
+            !/^yes/i.test(String((answer as { optIn?: unknown }).optIn ?? ""))
           : q?.qId === "16015" && !/^yes/i.test(String(answer));
       if (newsletterNo) {
         const notNow = page
@@ -1963,10 +1978,13 @@ async function answerQuestion(
       // Survey 2.0's details screen: the name, Next, then the email with the newsletter switch
       // under it (no country or postal code since 19 Dec 2026). The last Next, which passes the
       // switch and submits, is the walk's own; with the switch off it opens the miss-out sheet.
-      const a = answer as { name: string; email: string; optIn: unknown };
+      // Version B's page has only the name and the email.
+      const a = answer as { name: string; email: string; optIn?: unknown };
       await page.getByLabel("Name or nickname").fill(a.name);
       await page.getByRole("button", { name: /^next$/i }).click();
       await page.getByLabel("Email", { exact: true }).fill(a.email);
+      // Version B's page ends at the email: the walk's own Next leaves it for the newsletter question.
+      if (q.qId === SURVEY_2_DETAILS_B_QID) return undefined;
       // The newsletter switch under the email, off until turned on: on for the persona's Yes.
       const yes = typeof a.optIn === "string" && a.optIn.trim().toLowerCase().startsWith("yes");
       if (yes) await page.getByRole("switch", { name: "Keep learning after your report" }).click();

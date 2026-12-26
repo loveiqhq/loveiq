@@ -38,8 +38,12 @@ import { SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 export function surveyQuestionNames(maxLen = 60): Map<string, string> {
   const m = new Map<string, string>();
   // The survey data's questions, then Survey 2.0's own screens (the areas of 16016, the details
-  // page), which the data doesn't hold.
-  for (const q of [...surveyQuestions, ...orderAskedQuestions(surveyQuestions, SURVEY_2_ARM)]) {
+  // page, version B's page of the test of its last questions), which the data doesn't hold.
+  for (const q of [
+    ...surveyQuestions,
+    ...orderAskedQuestions(surveyQuestions, SURVEY_2_ARM),
+    ...orderAskedQuestions(surveyQuestions, SURVEY_2_ARM, "b"),
+  ]) {
     if (!q.qId || !q.question || m.has(q.qId)) continue;
     m.set(q.qId, q.question.length > maxLen ? `${q.question.slice(0, maxLen - 1)}…` : q.question);
   }

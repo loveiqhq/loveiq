@@ -22,6 +22,10 @@ vi.mock("@features/analytics/client", () => ({
   trackSurveySheetClosed: vi.fn(),
   setReportSubmissionContext: vi.fn(),
   setSurveyVariant: vi.fn(),
+  // Version A of the last questions asks the email on a screen of its own, which sends the email
+  // question's exposure as every run that sees the question does.
+  setEmailQuestionArm: vi.fn(),
+  trackExperimentExposure: vi.fn(),
 }));
 const run = vi.hoisted(() => ({
   submit: vi.fn(),
@@ -204,6 +208,8 @@ describe("Survey 2.0's details screen", () => {
       "00000": "sam.private@example.com",
       "16015": YES,
     });
+    // Today's page names no version of the A/B test.
+    expect(run.submit.mock.calls[0]![3]?.detailsArm).toBeUndefined();
     expect(submitted).not.toHaveProperty("15001");
     expect(submitted).not.toHaveProperty("15002");
   });
@@ -613,5 +619,296 @@ describe("Survey 2.0's details screen after the server refused the email", () =>
       run.status = "idle";
       run.errorKind = null;
     }
+  });
+});
+
+/**
+ * The test of Survey 2.0's last questions (Mark, card "New Survey 2.0 iteration", 17 Dec 2026), in
+ * the real engine: version A asks the email, the newsletter question and the name on screens of
+ * their own, B a page with the name and email, then the newsletter question. A No on the
+ * newsletter opens "Sure you want to miss out?" in both, wherever the question stands.
+ */
+describe("the last questions in the A/B test", () => {
+  const OPT_IN = surveyQuestions.find((q) => q.qId === "16015")!;
+  const { yes: YES, no: NO } = optInLabels(OPT_IN.options);
+  const EMAIL = "sam.private@example.com";
+  const NEWSLETTER_HELPER =
+    "This includes insights on sexuality, intimacy, research papers, news and future advanced tests.";
+  const LIST = {
+    a: askedScreens(surveyQuestions, "survey2", [], [], "a"),
+    b: askedScreens(surveyQuestions, "survey2", [], [], "b"),
+  };
+  /** A run of version `v` resumed on `qId`, with these answers. */
+  const onScreen = (v: "a" | "b", qId: string, answers: Record<string, unknown> = {}) =>
+    localStorage.setItem(
+      "loveiq-survey-answers",
+      JSON.stringify({
+        answers: { "17001": 6, "17002": 5, ...answers },
+        currentIndex: LIST[v].findIndex((q) => q.qId === qId),
+        startedAt: new Date().toISOString(),
+        prefilled: [],
+        orderArm: "survey2",
+        detailsArm: v,
+      })
+    );
+  const engine = () => render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 />);
+  const next = () => fireEvent.click(screen.getByRole("button", { name: /^next/i }));
+  const sheet = () => screen.queryByRole("dialog", { name: "Sure you want to miss out?" });
+  /** The miss-out sheet ignores taps for its first 400 ms. */
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 450)));
+  const sent = () => run.submit.mock.calls[0]![0] as Record<string, unknown>;
+
+  beforeEach(() => {
+    run.submit.mockClear();
+    // jsdom keeps one history for the whole file: an entry an earlier test stacked would make the
+    // submit step back through it, and that Back lands in the next test's engine.
+    window.history.replaceState(null, "", "/survey");
+  });
+
+  describe("version A", () => {
+    it("asks the email on two lines, with the board's helper and one underlined field", async () => {
+      onScreen("a", "00000");
+      engine();
+      const title = await screen.findByRole("heading", {
+        level: 2,
+        name: "What\u2019s your email? Feel free to use an anonymous one.",
+      });
+      expect(title.querySelectorAll("br")).toHaveLength(1);
+      expect(
+        screen.getByText(/^We send your report link here, so pick an inbox you check\./)
+      ).toBeTruthy();
+      expect(screen.getByText("Enter a valid email address.")).toBeTruthy();
+      expect(screen.getAllByRole("textbox")).toHaveLength(1);
+      expect(screen.getByPlaceholderText("e.g. nickname@example.com")).toBeTruthy();
+      expect(screen.getByText("61/63")).toBeTruthy();
+    });
+
+    it("after a No on the newsletter, asks 'Sure you want to miss out?'; Not now goes on to the name", async () => {
+      onScreen("a", "16015", { "00000": EMAIL, "16015": NO });
+      engine();
+      expect(await screen.findByText(NEWSLETTER_HELPER)).toBeTruthy();
+      expect(screen.getByText("62/63")).toBeTruthy();
+      next();
+      expect(sheet()).toBeInTheDocument();
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+      expect(await screen.findByRole("heading", { name: "What is your name?" })).toBeTruthy();
+      expect(run.submit).not.toHaveBeenCalled();
+      expect(draft().answers["16015"]).toBe(NO);
+    });
+
+    it("takes the sheet's Yes as the answer and goes on to the name", async () => {
+      onScreen("a", "16015", { "00000": EMAIL, "16015": NO });
+      engine();
+      await screen.findByText(NEWSLETTER_HELPER);
+      next();
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: "Yes, I want to keep learning" }));
+      expect(await screen.findByRole("heading", { name: "What is your name?" })).toBeTruthy();
+      await waitFor(() => expect(draft().answers["16015"]).toBe(YES));
+    });
+
+    it("offers the sheet once: closed, the next Next goes on to the name", async () => {
+      onScreen("a", "16015", { "00000": EMAIL, "16015": NO });
+      const user = userEvent.setup();
+      engine();
+      await screen.findByText(NEWSLETTER_HELPER);
+      next();
+      expect(sheet()).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(sheet()).toBeNull());
+      next();
+      expect(await screen.findByRole("heading", { name: "What is your name?" })).toBeTruthy();
+      expect(sheet()).toBeNull();
+    });
+
+    it("holds the survey while the sheet is open", async () => {
+      onScreen("a", "16015", { "00000": EMAIL, "16015": NO });
+      engine();
+      await screen.findByText(NEWSLETTER_HELPER);
+      next();
+      fireEvent.keyDown(window, { key: "Enter" });
+      fireEvent.keyDown(window, { key: "ArrowRight" });
+      expect(sheet()).toBeInTheDocument();
+      expect(screen.getByText("62/63")).toBeTruthy();
+    });
+
+    it("asks the name on the underlined field with Mark's example name, and sends the three answers", async () => {
+      onScreen("a", "00001", { "00000": EMAIL, "16015": YES });
+      const user = userEvent.setup();
+      engine();
+      const box = await screen.findByRole("textbox", { name: "What is your name?" });
+      expect(box).toHaveAttribute("placeholder", "e.g. Banana Bandit");
+      expect(box.className).toContain("h-[48px]");
+      expect(screen.getByText("63/63")).toBeTruthy();
+      await user.type(box, "Sam");
+      next();
+      await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
+      expect(sent()).toMatchObject({ "00000": EMAIL, "16015": YES, "00001": "Sam" });
+      expect(sent()).not.toHaveProperty("15001");
+      expect(sent()).not.toHaveProperty("15002");
+      // The version goes with them: the server files the Yes and counts the run by it.
+      expect(run.submit.mock.calls[0]![3]).toMatchObject({ detailsArm: "a" });
+    });
+  });
+
+  describe("version B", () => {
+    it("asks the name and email on one page with its own line, then the newsletter", async () => {
+      onScreen("b", "00011");
+      const user = userEvent.setup();
+      engine();
+      expect(
+        await screen.findByText("We use these to send your personalised report to you.")
+      ).toBeTruthy();
+      expect(screen.getByText("61/62")).toBeTruthy();
+      await user.type(screen.getByLabelText("Name or nickname"), "Sam");
+      next();
+      await user.type(await screen.findByLabelText("Email"), EMAIL);
+      expect(screen.queryByRole("switch")).toBeNull();
+      next();
+      expect(
+        await screen.findByRole("heading", {
+          name: "Would you like to receive free LoveIQ hints and insights?",
+        })
+      ).toBeTruthy();
+      expect(screen.getByText(NEWSLETTER_HELPER)).toBeTruthy();
+      expect(screen.getByText("62/62")).toBeTruthy();
+      expect(run.submit).not.toHaveBeenCalled();
+      expect(draft().answers).not.toHaveProperty("16015");
+    });
+
+    it("after a No on the newsletter, asks 'Sure you want to miss out?'; Not now sends the run", async () => {
+      onScreen("b", "16015", { "00001": "Sam", "00000": EMAIL, "16015": NO });
+      engine();
+      await screen.findByText(NEWSLETTER_HELPER);
+      next();
+      expect(sheet()).toBeInTheDocument();
+      expect(run.submit).not.toHaveBeenCalled();
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+      await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
+      expect(sent()).toMatchObject({ "00001": "Sam", "00000": EMAIL, "16015": NO });
+      expect(sent()).not.toHaveProperty("15001");
+      expect(run.submit.mock.calls[0]![3]).toMatchObject({ detailsArm: "b" });
+    });
+  });
+
+  // The server refused the email (handleFixEmail): back to where the version asks it, the rest
+  // kept, as on today's page.
+  it.each([
+    ["a", () => screen.findByPlaceholderText("e.g. nickname@example.com")],
+    ["b", () => screen.findByLabelText("Email")],
+  ] as const)("returns version %s to its email after the server refused it", async (v, field) => {
+    run.status = "error";
+    run.errorKind = "email";
+    localStorage.setItem(
+      "loveiq-survey-answers",
+      JSON.stringify({
+        answers: {
+          "17001": 6,
+          "17002": 5,
+          "00001": "Sam",
+          "00000": "sam@not-an-address",
+          "16015": NO,
+        },
+        currentIndex: LIST[v].length, // past the last screen: the submission's outcome
+        startedAt: new Date().toISOString(),
+        prefilled: [],
+        orderArm: "survey2",
+        detailsArm: v,
+      })
+    );
+    try {
+      const user = userEvent.setup();
+      engine();
+      await user.click(await screen.findByRole("button", { name: /finish processing/i }));
+      await user.click(await screen.findByRole("button", { name: /fix my email/i }));
+      expect(((await field()) as HTMLInputElement).value).toBe("sam@not-an-address");
+      expect(screen.getByText(v === "a" ? "61/63" : "61/62")).toBeTruthy();
+    } finally {
+      run.status = "idle";
+      run.errorKind = null;
+    }
+  });
+
+  it.each([
+    ["a", 4],
+    ["b", 3],
+  ] as const)("counts version %s's screens left on the report map: %i", async (v, left) => {
+    onScreen(v, "17002");
+    render(
+      <SurveyEngine
+        onExit={() => {}}
+        onComplete={() => {}}
+        survey2
+        sheets={["reportMap"]}
+        gatePrice
+      />
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^next/i }));
+    expect(await screen.findByText(new RegExp(`${left} questions left`))).toBeTruthy();
+  });
+
+  it("draws a fresh run's version while the test runs, and keeps it in the draft", async () => {
+    localStorage.removeItem("loveiq-survey-answers");
+    sessionStorage.setItem(SURVEY_SESSION_KEY, "00000000-0000-4000-8000-000000000003"); // draws "b"
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 details="test" />);
+    await waitFor(() => expect((draft() as { detailsArm?: unknown }).detailsArm).toBe("b"));
+  });
+});
+
+/**
+ * Mark's six micro-rewards (card "Six micro-rewards in survey"): the half that sees them is asked
+ * 01002, 03010 and 09013 later, and keeps that order in its draft, so a reload resumes on the
+ * screen it left. The other half resumes on Survey 2.0's order.
+ */
+describe("the micro-rewards half's order", () => {
+  const MICRO = askedScreens(surveyQuestions, "survey2", [], [], null, "on");
+  const title = (qId: string) => SCREENS.find((q) => q.qId === qId)!.question;
+  const resume = (rewardsArm: "on" | "off", index: number) =>
+    localStorage.setItem(
+      "loveiq-survey-answers",
+      JSON.stringify({
+        answers: { "10003": 4 },
+        currentIndex: index,
+        startedAt: new Date().toISOString(),
+        prefilled: [],
+        orderArm: "survey2",
+        rewardsArm,
+      })
+    );
+  const engine = (rewards: "test" | "on" | "off" | null = null) =>
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 rewards={rewards} />);
+
+  it("asks 02002 as question 11 and 01002 as question 25", async () => {
+    resume("on", 10);
+    engine();
+    expect(await screen.findByRole("heading", { level: 2, name: title("02002") })).toBeTruthy();
+    expect(screen.getByText("11/61")).toBeTruthy();
+    cleanup();
+    resume(
+      "on",
+      MICRO.findIndex((q) => q.qId === "01002")
+    );
+    engine();
+    expect(await screen.findByRole("heading", { level: 2, name: title("01002") })).toBeTruthy();
+    expect(screen.getByText("25/61")).toBeTruthy();
+  });
+
+  it("resumes the other half on Survey 2.0's order", async () => {
+    resume("off", 10);
+    engine("test");
+    expect(await screen.findByRole("heading", { level: 2, name: title("01002") })).toBeTruthy();
+    expect(screen.getByText("11/61")).toBeTruthy();
+  });
+
+  it("draws a fresh run's half while the test runs, and keeps it in the draft", async () => {
+    localStorage.clear();
+    engine("test");
+    expect(await screen.findByRole("heading", { level: 2, name: title("10003") })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("loveiq-survey-answers")!)).toMatchObject({
+      orderArm: "survey2",
+      rewardsArm: "on",
+    });
   });
 });

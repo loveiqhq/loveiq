@@ -16,7 +16,7 @@
  * 20261012003000). Devices are recorded from 2026-10-12 on (migration 20261012093000).
  */
 import {
-  askedQuestions,
+  weeklyQuestions,
   DROPOFF_FLOOR,
   shortDate,
   SURVEY_2_WEEK,
@@ -296,7 +296,7 @@ export function buildDropoffRows(
     const days = week.partial ? daysBetween(monday, today) : 7;
     const arm = weekArm(monday);
     const series = arm === SURVEY_2_ARM ? survey2 : tallies;
-    const questions = askedQuestions(60, arm);
+    const questions = weeklyQuestions(60, arm);
     const before = series.slice(Math.max(0, i - 4), i);
     const tally = series.at(i) ?? new Map<Segment, Tally>();
     for (const segment of SEGMENTS) {

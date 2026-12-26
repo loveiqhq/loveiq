@@ -299,10 +299,11 @@ async function readLine(e: Row, now: number, load: LoadOutcomes): Promise<string
   if (!e.axis) {
     return "  No axis is recorded for it, so there are no stamped arms to read; its numbers are whatever was recorded with it.";
   }
-  // Registry #14: a run that stops before the end has no submission to carry a stamp of its half,
-  // so AP-Analytics reads the halves from the runs themselves.
+  // Registry #14, and the last questions and micro-rewards tests after it: a run that stops before
+  // the end has no submission to carry a stamp of its half, so AP-Analytics reads the halves from
+  // the runs themselves, each test in its own section of the Survey page.
   if (e.axis === "survey") {
-    return "  Not readable here: it is decided on finishing, not buying, and a run that stops before the end carries no stamp of the version it was asked. Its readout is on AP-Analytics › Survey, under Survey 2.0 test.";
+    return "  Not readable here: it is decided in the survey, not on buying, and a run that stops before the end carries no stamp of the version it was asked. Its readout is on AP-Analytics › Survey, in the test's own section: Survey 2.0 test, Last questions test or Micro-rewards test.";
   }
   // Registry #1015 (and #11 and #13 before it): the pre-unlock page's halves are decided on what
   // their readers pay there, and the readout here counts only full-report purchases.

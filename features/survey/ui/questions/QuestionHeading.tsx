@@ -1,6 +1,6 @@
 "use client";
 
-import type { FC } from "react";
+import { Fragment, type FC } from "react";
 import type { SurveyQuestion } from "@/data/survey-data";
 import { EXPERT_COPY, EXPERT_QID } from "@features/survey/survey2/expert";
 
@@ -32,7 +32,20 @@ const QuestionHeading: FC<{ question: SurveyQuestion }> = ({ question }) => {
   return (
     <div className="flex flex-col gap-[8.8px]">
       <h2 className="break-words font-serif text-[22.4px] font-medium leading-[1.2] text-[#161021] sm:text-[32px]">
-        {question.question}
+        {/* A "\n" in the title breaks the line as Mark's boards do ("What’s your email? <br>Feel
+            free…"): the space before the break keeps the two sentences apart for a reader that
+            reads the title as one line. */}
+        {question.question.split("\n").map((line, i) => (
+          <Fragment key={i}>
+            {i > 0 && (
+              <>
+                {" "}
+                <br />
+              </>
+            )}
+            {line}
+          </Fragment>
+        ))}
       </h2>
       {(guide || instruction) && (
         <div className="flex flex-col gap-2">
