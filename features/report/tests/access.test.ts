@@ -7,6 +7,7 @@ import {
   isSectionIncludedInEssentials,
   isSectionUnlockedForPlan,
   doesAccessPlanCover,
+  mayReadChapter,
 } from "@features/report/server/access";
 
 const GROWTH_ID = "typical_growth_potentials_for_the_core_archetype";
@@ -119,6 +120,35 @@ describe("isSectionUnlockedForPlan — every plan, on a full_report-tier section
     expect(isSectionUnlockedForPlan({ ...baseArgs, accessPlan: null, isPremium: false })).toBe(
       true
     );
+  });
+});
+
+describe("mayReadChapter: a chapter this reader may read in full", () => {
+  const nothing = { accessPlan: null, archetypeTier: null, initialUnlock: false } as const;
+
+  it("opens a free chapter to everyone and keeps a paid one from a reader who bought nothing", () => {
+    expect(getSection("core_archetype").isPremium).toBe(false);
+    expect(mayReadChapter({ ...nothing, sectionId: "core_archetype" })).toBe(true);
+    expect(mayReadChapter({ ...nothing, sectionId: "summary" })).toBe(false);
+  });
+
+  it("opens a paid one with a plan or a tier that covers it, and no further", () => {
+    expect(mayReadChapter({ ...nothing, sectionId: GROWTH_ID, accessPlan: "all_reports" })).toBe(
+      true
+    );
+    const essentials = { ...nothing, archetypeTier: "essentials" } as const;
+    expect(mayReadChapter({ ...essentials, sectionId: "summary" })).toBe(true);
+    expect(mayReadChapter({ ...essentials, sectionId: GROWTH_ID })).toBe(false);
+  });
+
+  it("opens the Summary, and nothing else, with the initial unlock", () => {
+    const initial = { ...nothing, initialUnlock: true };
+    expect(mayReadChapter({ ...initial, sectionId: "summary" })).toBe(true);
+    expect(mayReadChapter({ ...initial, sectionId: "typical_beliefs" })).toBe(false);
+  });
+
+  it("counts a chapter the catalog doesn't list as paid", () => {
+    expect(mayReadChapter({ ...nothing, sectionId: "challenges_in_partnership" })).toBe(false);
   });
 });
 

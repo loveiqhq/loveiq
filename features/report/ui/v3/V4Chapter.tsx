@@ -2,6 +2,7 @@
 
 import { useCallback, useId, useState, type FC, type ReactNode } from "react";
 import { V4ChapterChevron, V4ChapterTitle, useV4ReadingMinutes } from "./V4ChapterHead";
+import V4Listen from "./V4Listen";
 import { useOnV4OpenChapter } from "./v4OpenChapter";
 
 /**
@@ -118,6 +119,7 @@ const V4Chapter: FC<Props> = ({
             <h3 className={`rv4-chapter__title${archetype ? " has-suffix" : ""}`}>{title}</h3>
           </div>
         ) : null}
+        <V4Listen sectionId={sectionId} />
         {/* A heading-only chapter (Part I's "What Shaped This Report" since the slimmed
          * report) draws no empty body, so it adds no gap under its title. */}
         {children || rating ? (
@@ -149,6 +151,7 @@ const V4Chapter: FC<Props> = ({
         <V4ChapterTitle title={title ?? ""} archetype={archetype} readingMinutes={readingMinutes} />
         <V4ChapterChevron />
       </button>
+      <V4Listen sectionId={sectionId} />
 
       {bare ? (
         <div className="rv4-chapter__body is-bare" id={bodyId} hidden={!isOpen}>

@@ -75,6 +75,8 @@ const nextConfig = {
    */
   outputFileTracingIncludes: {
     "/api/mcp": ["./public/page-shots/**"],
+    // The report's recorded chapters, read off disk so that only this route can hand them out.
+    "/api/report/audio": ["./data/report3-audio/**"],
     // The job-description reader runs unpdf and mammoth in a worker thread (app/api/novutalent/jd).
     "/api/novutalent/jd": packageFiles(["unpdf", "mammoth"]),
   },

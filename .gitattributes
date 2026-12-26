@@ -30,6 +30,7 @@
 *.webp binary
 *.mp4 binary
 *.webm binary
+*.mp3 binary
 *.woff binary
 *.woff2 binary
 *.ttf binary

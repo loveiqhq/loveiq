@@ -22,6 +22,7 @@ One-off Node.js / Python scripts for data generation and database tooling. Not p
 | `convert-report-content.js`            | Convert source report content into generated `data/report-*.ts`                                                |
 | `convert-summary-docx.js`              | Extract report-summary content from the source `.docx`                                                         |
 | `generate-brand-png.js`                | Render brand PNG assets (e.g. apple-touch-icon) from SVG                                                       |
+| `record-report-audio.ts`               | Record the report's chapters at ElevenLabs into `data/report3-audio/` (it costs money: `--dry-run` first)      |
 | `generate-seed-sql.js`                 | Generate seed SQL from source data                                                                             |
 | `check-migrations.ts`                  | Verify migration state/consistency (`npm run check:migrations`)                                                |
 | `check-migration-drift.mjs`            | Detect schema divergence (`npm run check:migration-drift`)                                                     |

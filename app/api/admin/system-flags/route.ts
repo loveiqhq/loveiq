@@ -44,6 +44,8 @@ const ALLOWED_KEYS = new Set([
   "unlock_feedback",
   "report_initial_unlock_gate",
   "initial_unlock_gift_email",
+  // "Listen to your report": changes what every reader sees.
+  "report_listen",
   // The email journeys' switches: each sends email to customers when on.
   "email_i1_v2",
   "email_r1_v2",

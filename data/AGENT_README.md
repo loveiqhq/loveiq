@@ -24,3 +24,4 @@ node scripts/update-scoring-config.js    # scoring-config/*.csv -> scoring-confi
 | `countries.ts`      | Country list for survey forms        | — (hand-maintained)                     |
 | `scoring-config.ts` | Compiled scoring config              | `node scripts/update-scoring-config.js` |
 | `scoring-config/`   | 12 source CSVs for archetype scoring | — (hand-edit, then regenerate)          |
+| `report3-audio/`    | The report's chapters, read aloud    | `scripts/record-report-audio.ts`        |

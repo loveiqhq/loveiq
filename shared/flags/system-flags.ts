@@ -21,6 +21,9 @@
  *                              gate before their report (20261020090000; read default OFF)
  *   initial_unlock_gift_email  — when ON, E07 gifts the Core Archetype on day 1 to 80% of
  *                              the gate's non-payers (20261020090000; read default OFF)
+ *   report_listen              — when ON, a report chapter with a recording can be listened to
+ *                              (read default OFF; its row is needed only to turn it on:
+ *                              features/report/server/chapterAudio.ts)
  *   email_*                    — the email journeys' switches, one per new or redesigned email
  *                              (20261108230000; read default OFF: features/email-journeys)
  *   survey_sheet_*             — the sheets between survey questions, one per sheet (read
@@ -72,6 +75,8 @@ export type SystemFlagKey =
   | "unlock_feedback"
   | "report_initial_unlock_gate"
   | "initial_unlock_gift_email"
+  // "Listen to your report" (25 Dec 2026): recorded chapters, read by an AI voice. Off.
+  | "report_listen"
   // The email journeys (20261108230000): one switch per new or redesigned email, all off.
   | "email_i1_v2"
   | "email_r1_v2"

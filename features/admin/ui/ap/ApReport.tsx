@@ -465,6 +465,8 @@ export default function ApReport() {
                           { label: "Learn more CTR", unit: "pct" },
                           { label: "Exercise CTR", unit: "pct" },
                           { label: "Paywall clicks (readers)", unit: "count" },
+                          { label: "Listened to it (readers)", unit: "count" },
+                          { label: "Listened to the end (readers)", unit: "count" },
                         ],
                         rows: data.chapters.map((c) => ({
                           label: `${c.n} · ${c.name} (${c.id})`,
@@ -481,6 +483,8 @@ export default function ApReport() {
                             c.learnMore,
                             c.exercise,
                             c.paywallReaders,
+                            c.listened?.readers ?? null,
+                            c.listened?.finished ?? null,
                           ],
                         })),
                       },
@@ -1748,6 +1752,11 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
   const gtc =
     "36px minmax(150px,2fr) minmax(104px,1fr) 96px minmax(150px,1.5fr) repeat(4, minmax(112px,0.7fr))";
   const from = reading.from ? rangeLabel(reading.from, reading.from) : null;
+  const heard = data.chapters.flatMap(({ name, listened: l }) =>
+    l?.readers
+      ? `${name} by ${fmt("count", l.readers)} ${l.readers === 1 ? "reader" : "readers"} (${fmt("count", l.finished)} to the end)`
+      : []
+  );
   return (
     <Card id="chapters" labelledBy="h-ch">
       <SectionHead
@@ -1782,6 +1791,14 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
         {reading.recorded
           ? ""
           : " With no reading recorded in this range, Paywall shows the readers who clicked a paywall or lock button in the chapter, as a count."}
+      </p>
+      <p className="m-0 text-[13px] leading-relaxed text-ap-muted">
+        Listen to your report <Info k="report.chapter_listened" label="Listen to your report" />{" "}
+        {data.chapters.some((c) => !c.listened)
+          ? "The chapters listened to could not be read just now. Try again in a minute."
+          : heard.length
+            ? `Heard in this range: ${heard.join(", ")}.`
+            : "Nobody listened to a chapter in this range."}
       </p>
       {filters.choice}
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">

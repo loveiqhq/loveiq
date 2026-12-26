@@ -124,7 +124,7 @@ describe("ReportPage — cross-archetype copy handoff", () => {
   it("gates the browsed chapters on the tier held for THAT archetype", () => {
     // Passing only `accessPlan` is what locked every premium section for `core`
     // buyers: the plan alone does not describe a per-archetype purchase.
-    const gateCalls = ROUTE.match(/isSectionUnlockedForPlan\(\{/g)?.length ?? 0;
+    const gateCalls = ROUTE.match(/(?:isSectionUnlockedForPlan|mayReadChapter)\(\{/g)?.length ?? 0;
     const withTier = ROUTE.match(/archetypeTier: contentArchetypeTier,/g)?.length ?? 0;
     expect(gateCalls, "route should still gate the Report 2.0 chapters").toBeGreaterThan(0);
     expect(withTier, "every gate call must be told which archetype's tier applies").toBe(gateCalls);

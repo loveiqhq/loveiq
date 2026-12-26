@@ -137,6 +137,39 @@ Mark's prototype, tab "Guided tour"; Notion "Add the guided tooltip into the rep
   `tests/ReportPage.test.tsx`, and `e2e/report-guided-tour.spec.ts`. The other report e2e specs
   start as a browser that has seen it (`mockReport` seeds the key).
 
+**Listen to your report (2026-12-25).** A chapter that has a recording carries "Listen · 2 min" at
+its head, read by an AI voice. A tap turns it into a small player in the same spot. The switch is
+`report_listen` in `system_flags`, off until the owner turns it on: off, the payload has no
+`chapterAudio`, the page draws nothing and the route answers 404.
+
+- **The recordings.** `data/report3-audio/<archetype slug>/<section id>.mp3`, made once per
+  archetype by `scripts/record-report-audio.ts`, and `manifest.json` with each file's seconds and
+  the sha256 of the words it speaks. No public address reaches them; `next.config.js` traces them
+  into the Docker image for the route alone.
+- **Today's words only.** `server/chapterAudio.ts` takes a chapter's words from the builder the
+  page uses and compares hashes. An edited chapter loses its button until it is recorded again;
+  the script's `--dry-run` lists what is left to record.
+- **One more chapter.** Give it its lines in `LINES` (`server/chapterAudio.ts`) and record it.
+  Nothing else knows a chapter by name.
+- **Who hears what.** `/api/report/audio` runs the report's own checks: the owner's or a friend's
+  link, the EUR 1.99 gate, and `mayReadChapter` (`server/access.ts`), so only a chapter this reader
+  can read in full. A locked one is 403, and the payload never names it.
+- **Pieces.** iPhones ask for a piece of the file and play nothing without a correct 206 that says
+  how long it is. Next.js drops `Content-Length` from every route's answer, and CloudFront then
+  sends the whole file instead of the piece, so the route puts it back. Keep its test when you
+  change the route or upgrade Next.
+- **Others are near.** The lock screen shows "Your report" and "LoveIQ", never the archetype or the
+  chapter. Nothing plays or loads before a tap, and one recording plays at a time.
+- **Counted.** `report_listen_started`, `_paused`, `_rewound`, `_finished`, `_failed` and `_left`
+  (the page went while it played), each with the chapter, the archetype, the position and the
+  seconds heard so far (each second of the recording once), in PostHog and `analytics_event`. AP's
+  Report page shows who listened, and who to the end, under Chapters. A shared view or a preview
+  leaves no row.
+- **On a laptop.** `SYSTEM_FLAG_report_listen=true npm run dev`, then
+  `/report?preview=1&v4=1&plan=full_report`. A chapter without a recording draws nothing.
+- **Tests.** `tests/chapterAudio.test.ts`, `tests/reportAudioRoute.test.ts`,
+  `tests/V4Listen.test.tsx` and `scripts/__tests__/record-report-audio.test.ts`.
+
 **The EUR 1.99 pre-unlock gate (2026-10-20).** A reader who finished the free survey meets a
 forced EUR 1.99 "Core Archetype" page before their report (Figma Report-3.0 `1604:2328`, the
 page `1604:2374`, its sticky bar `1650:2667`; Notion "RFD > Pre-Unlock"). Runbook:

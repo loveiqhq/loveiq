@@ -8976,6 +8976,126 @@ body:has(.rv3.rv4 [data-invite-modal]) .report-sticky-unlock {
   align-items: flex-start;
 }
 
+/* "Listen · 2 min" under the head of a chapter with a recording, and the small player it turns
+ * into (V4Listen). No frame draws it: the disc is the chapter chevron's, the two lines are the
+ * reading time's sans. The disc and the words keep their places from one to the other, so the
+ * pause lands under the finger that started it and nothing below moves. Each button is 44px;
+ * what's empty around their glyphs hangs out of the column, so the glyphs stand on its edges. */
+.rv3 .rv4-listen {
+  align-items: center;
+  display: flex;
+  font-family: var(--font-sans);
+  margin: 6px -9px 0 -5px;
+  max-width: 375px;
+}
+.rv3 .rv4-listen__play,
+.rv3 .rv4-listen__back {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 22px;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex: none;
+  font: inherit;
+  min-height: 44px;
+  padding: 0;
+  text-align: left;
+  /* A few quick taps on "Back 15 seconds" are no double tap to zoom. */
+  touch-action: manipulation;
+}
+.rv3 .rv4-listen__play:focus-visible,
+.rv3 .rv4-listen__back:focus-visible {
+  outline: 2px solid var(--rv3-violet);
+  outline-offset: 2px;
+}
+.rv3 .rv4-listen__disc {
+  align-items: center;
+  background: rgba(121, 95, 200, 0.1);
+  border-radius: 50%;
+  color: var(--rv3-violet);
+  display: flex;
+  flex: none;
+  height: 34px;
+  justify-content: center;
+  margin: 5px;
+  width: 34px;
+}
+.rv3 .rv4-listen__disc svg {
+  height: 18px;
+  width: 18px;
+}
+.rv3 .rv4-listen__words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 6px 0 4px;
+}
+.rv3 .rv4-listen__line {
+  align-items: center;
+  color: var(--rv3-ink);
+  display: flex;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  gap: 8px;
+  line-height: 16px;
+}
+.rv3 .rv4-listen__note {
+  color: var(--rv3-muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+}
+.rv3 .rv4-listen.is-failed .rv4-listen__note {
+  color: var(--rv3-violet-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rv3 .rv4-listen__track {
+  background: rgba(121, 95, 200, 0.2);
+  border-radius: 2px;
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+}
+/* The position comes about four times a second; the line glides from one to the next. */
+.rv3 .rv4-listen__track > span {
+  background: var(--rv3-violet);
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transition: transform 250ms linear;
+}
+.rv3 .rv4-listen__back {
+  color: var(--rv3-violet-ink);
+  justify-content: center;
+  width: 44px;
+}
+.rv3 .rv4-listen__back svg {
+  height: 26px;
+  width: 26px;
+}
+.rv3 .rv4-listen__back text {
+  font-size: 7.5px;
+  font-weight: 700;
+}
+@media (hover: hover) and (pointer: fine) {
+  .rv3 .rv4-listen__play:hover .rv4-listen__disc,
+  .rv3 .rv4-listen__back:hover {
+    background: rgba(121, 95, 200, 0.18);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rv3 .rv4-listen__track > span {
+    transition: none;
+  }
+}
+
 /* 1686:10029 — a chapter head's text: "Reading time: ~5 min." in its 25px box, then the
  * title, in one column beside the disc, which keeps to the row's top (1686:10028). Plus
  * Jakarta Sans 10/12 in the sun panel's green: "Reading time:" Light in title case, the
