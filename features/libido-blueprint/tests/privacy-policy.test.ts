@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error — plain .mjs helper, no types
 import { legalPageToMarkdown } from "../../../scripts/lib/legal-page-text.mjs";
 import { CONSENT_MAX_AGE_MS } from "@features/libido-blueprint/logic/draft";
+import { ITEMS } from "@features/libido-blueprint/logic/items";
 
 /**
  * The consent links to this page (Mark's draft of 17 Dec 2026, "proposed update for the Libido
@@ -24,6 +25,13 @@ describe("the privacy policy on the Libido Blueprint", () => {
     expect(text).toContain("It gets that answer and whether you have a partner");
     expect(text).toContain(
       "sentences our system picks from your answers and scores, and your gender"
+    );
+  });
+
+  it("says what the answers outside the report are for (Mark, 25 Dec 2026, S12: not at the questions)", () => {
+    expect(ITEMS.filter((i) => i.part === "closing")).toHaveLength(4);
+    expect(text).toMatch(
+      /Your answers in your own words and the last four answers aren(&apos;|')t used for your result or your report\. They help us understand what brings people here and decide what to build next\./
     );
   });
 

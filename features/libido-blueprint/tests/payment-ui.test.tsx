@@ -74,6 +74,7 @@ const tracked = (name: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fetchMock.mockReset(); // clearAllMocks keeps a mockReturnValue: another test's answer would stay
   window.sessionStorage.clear();
   originalLocation = window.location;
   clock.now = 1_000_000;
