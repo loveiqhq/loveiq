@@ -83,6 +83,11 @@ const PREMIUM_DATA_MODULES = [
   // Added 2026-10-16. Each chapter's "Reading time" is counted from its full copy, so the
   // module reads every chapter's paid copy; the page receives the minutes, never the words.
   "@features/report/server/chapterReadingTimes",
+  // Added 2026-12-25. The studies behind the report's claims ("How do you know?"): each
+  // entry's `claim` is the report's own paid copy, and the server module holds every one. A
+  // client component importing either would hand over sentences from behind the wall.
+  "@/data/report3-evidence",
+  "@features/report/server/evidence",
 ];
 
 /**

@@ -41,8 +41,8 @@ import {
 import {
   buildArchetypeContentForUser,
   buildPracticeTendenciesForUser,
-  stripLockedEduBodyFromPayload,
 } from "@features/report/server/contentGating";
+import { payloadForReader } from "@features/report/server/evidence";
 import { getReport2Section } from "@/data/report2";
 import { buildTypicalBeliefs } from "@/data/report3-typical-beliefs";
 import { buildAccelerators } from "@/data/report3-accelerators";
@@ -445,6 +445,9 @@ export async function GET(request: Request) {
     const initialGatePromise = isShareAccess
       ? null
       : isInitialUnlockGateEnabled().catch(() => false);
+    // "How do you know?" (evidence.ts), for a friend's view too. Off on any error.
+    const evidencePromise =
+      isV4Request && isFeatureEnabled("report_evidence", false).catch(() => false);
 
     // Kept from the access lookup for the EUR 1.99 gate below: the report row its stamps
     // live on, and whether the purchases were read at all (an unread one gates nobody).
@@ -1248,7 +1251,7 @@ export async function GET(request: Request) {
     // "Learn:" body paragraphs come off the wire entirely, so the peek→expand
     // control has nothing to reveal to a reader who hasn't bought.
     const response = NextResponse.json(
-      stripLockedEduBodyFromPayload({
+      payloadForReader(await evidencePromise, {
         submissionId: submission.id,
         accessPlan,
         // A recipient never pays, so they get null and every auto-open stays off for them.

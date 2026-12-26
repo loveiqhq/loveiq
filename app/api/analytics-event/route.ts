@@ -108,6 +108,9 @@ const ALLOWED_EVENTS = [
   "email_return",
   // A minute of active reading, which the #report-reactivations post waits for
   "report_active_1min",
+  // "How do you know?": the study behind a claim opened, and its paper followed
+  "report_evidence_opened",
+  "report_evidence_paper_opened",
 ] as const;
 
 type AllowedEvent = (typeof ALLOWED_EVENTS)[number];
@@ -151,6 +154,8 @@ function entityTypeFor(event: AllowedEvent): string {
     case "tour_replayed":
     case "email_return":
     case "report_active_1min":
+    case "report_evidence_opened":
+    case "report_evidence_paper_opened":
       return "report";
     case "paywall_view":
     case "paywall_initiated":

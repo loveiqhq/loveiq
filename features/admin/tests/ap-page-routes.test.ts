@@ -33,6 +33,7 @@ import { GET as paymentGet } from "@/app/api/admin/ap/payment/route";
 import { GET as reportGet } from "@/app/api/admin/ap/report/route";
 import { GET as surveyGet } from "@/app/api/admin/ap/survey/route";
 import { clearFactsCache } from "@features/admin/server/ap/facts";
+import { clearTeamCache } from "@features/admin/server/ap/team";
 import type { PriceTestBlock } from "@features/admin/server/ap/gate-price-test";
 import { GATE_PICKER_COUNT_FROM_AT, GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
 import { reportingDay } from "@shared/time/reporting-day";
@@ -126,6 +127,63 @@ describe("GET /api/admin/ap/report", () => {
   it("shows the tile uncompared when the earlier period's presses can't be read", async () => {
     extrasFails = true;
     expect(await skipped()).toMatchObject({ value: 1 / 4, prev: null });
+  });
+
+  // "How do you know?": the study behind a claim of the report, opened, and its paper followed.
+  it("counts the studies opened in the range, without the team's own, or says they went unread", async () => {
+    const evidence = async () => {
+      const res = await reportGet(
+        new Request(
+          `http://localhost/api/admin/ap/report?period=custom&from=${THIS.from}&to=2026-10-12`
+        )
+      );
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { evidence: unknown }).evidence;
+    };
+    const answer = mockSupabaseFetch.getMockImplementation()!;
+    mockSupabaseFetch.mockImplementation(async (path: string, init) =>
+      path.startsWith("/rest/v1/ap_team_user") ? json([{ id: 7 }]) : answer(path, init)
+    );
+    const event = (type: string, sid: number, user_id: number) => ({
+      event_type: `report_evidence_${type}`,
+      survey_submission_id: sid,
+      survey_submission: { user_id },
+    });
+    mockFetchAllRows.mockImplementation(async (path: string) =>
+      path.startsWith("/rest/v1/analytics_event?")
+        ? [
+            event("opened", 1, 101),
+            event("opened", 1, 101),
+            event("opened", 2, 102),
+            event("paper_opened", 2, 102),
+            event("opened", 3, 7),
+            event("paper_opened", 3, 7),
+          ]
+        : undefined
+    );
+    clearTeamCache();
+    expect(await evidence()).toEqual({
+      opened: { times: 3, readers: 2 },
+      papers: { times: 1, readers: 1 },
+    });
+    const asked = new URL(
+      mockFetchAllRows.mock.calls
+        .map(([path]) => path as string)
+        .find((path) => path.startsWith("/rest/v1/analytics_event?"))!,
+      "https://db"
+    ).searchParams;
+    expect(asked.get("event_type")).toBe(
+      "in.(report_evidence_opened,report_evidence_paper_opened)"
+    );
+    // The range's Berlin days, 6 to 12 October.
+    expect(asked.getAll("event_time")).toEqual([
+      "gte.2026-10-05T22:00:00.000Z",
+      "lt.2026-10-12T22:00:00.000Z",
+    ]);
+
+    mockFetchAllRows.mockImplementation(async () => null);
+    expect(await evidence()).toBeNull();
+    clearTeamCache();
   });
 });
 

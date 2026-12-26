@@ -50,6 +50,9 @@
  *                              (20261215160000, seeded ON; read default ON)
  *   guide_specialists          — when ON, production shows the guide's specialist lead form
  *                              (read default OFF, no row needed; non-prod builds always show it)
+ *   report_evidence            — when ON, a claim in the report that has a study gets "How do you
+ *                              know?" behind it (read default OFF, no row needed until it is
+ *                              turned on: features/report/server/evidence.ts)
  *
  * Add new flags by INSERT into system_flags + listing here so callers get
  * type-checked names.
@@ -113,6 +116,8 @@ export type SystemFlagKey =
   | "survey_2_details"
   // Mark's six micro-rewards in Survey 2.0 (17 Dec 2026): half of new runs see them. On since 25 Dec 2026.
   | "survey_2_micro_rewards"
+  // "How do you know?" behind the report's claims (25 Dec 2026): off until the owner says yes.
+  | "report_evidence"
   // The body confidence guide (2 Dec 2026): its paywall, off until the checkout is built, and
   // its specialist lead form in production, off until leads are cleared.
   | "guide_paywall"

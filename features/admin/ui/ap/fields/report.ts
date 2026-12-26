@@ -484,6 +484,15 @@ const CHAPTER_STATS_T: FieldTable = {
   watch:
     "From 16 Oct 2026, for readers who finished from that day. One row per save, holding only what changed since the save before, so a reader's rows add up.",
 };
+const EVIDENCE_T: FieldTable = {
+  source: "production",
+  table: "analytics_event",
+  columns:
+    "survey_submission_id, event_type (report_evidence_opened, report_evidence_paper_opened), event_time, metadata.evidence_id, metadata.section_id",
+  filters: "Period only (the day of the click): all traffic.",
+  watch:
+    "Written only while the switch report_evidence is on. Each row names the study and the chapter it stands in; a friend reading a shared report leaves none.",
+};
 const PAYMENTS: FieldTable = {
   source: "production",
   table: "payment",
@@ -1772,6 +1781,30 @@ SELECT section_id AS chapter, count(*) FILTER (WHERE feedback = 'up') AS good,
     caveat: "— where nobody did, or the chapter has no exercise.",
     tables: [CHAPTER_STATS_T],
     query: { lang: "SQL", text: CHAPTERS },
+    related: ["report.chapter_learn_more", "report.chapter_reach"],
+  },
+  "report.evidence": {
+    label: "How do you know?",
+    what: "How often readers opened the study behind a claim in their report (its How do you know? button), and how often they went on to the paper.",
+    good: "up",
+    stat: "Count",
+    per: "per click (and how many readers clicked)",
+    formula: { num: "Studies opened / papers followed from them" },
+    caveat:
+      "By the day of the click, whenever the reader finished the survey. All traffic; the team's own readings are left out.",
+    tables: [EVIDENCE_T, SUBS],
+    query: {
+      lang: "SQL",
+      text: `WITH ${RANGE}
+SELECT a.event_type, count(*) AS times, count(DISTINCT a.survey_submission_id) AS readers
+  FROM analytics_event a
+  JOIN survey_submission s ON s.id = a.survey_submission_id
+ CROSS JOIN b
+ WHERE a.event_type IN ('report_evidence_opened', 'report_evidence_paper_opened')
+   AND a.event_time >= b.since_ts AND a.event_time < b.until_ts
+   AND NOT EXISTS (SELECT 1 FROM staff WHERE staff.id = s.user_id)
+ GROUP BY a.event_type;`,
+    },
     related: ["report.chapter_learn_more", "report.chapter_reach"],
   },
 

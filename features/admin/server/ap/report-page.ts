@@ -7,7 +7,7 @@ import { tourSteps, type TourAudience, type TourStepId } from "@features/report/
 import { TOUR_COPY } from "@features/report/ui/v3/guidedTourContent";
 import { WIZARD_DRAWER } from "@features/survey/ui/wizard/wizardContent";
 import { RETIRED_NAMES } from "@features/admin/ui/ap/retired-chapters";
-import { POSTGREST_MAX_ROWS, supabaseFetch } from "@features/admin/server/supabase";
+import { fetchAllRows, POSTGREST_MAX_ROWS, supabaseFetch } from "@features/admin/server/supabase";
 import { EMAIL_NAMES } from "@features/attribution/server/slack-journey";
 import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
@@ -509,6 +509,36 @@ export async function fetchVotes(): Promise<Vote[]> {
     }));
 }
 
+/** "How do you know?": how often studies were opened and their papers followed, and by how many. */
+type EvidenceUse = Record<"opened" | "papers", { times: number; readers: number }>;
+
+/** Its events on the range's Berlin days, whenever the reader finished; the team's own left out. */
+export async function fetchEvidenceUse(from: string, to: string): Promise<EvidenceUse> {
+  const query = new URLSearchParams({
+    select: "event_type,survey_submission_id,survey_submission(user_id)",
+    event_type: "in.(report_evidence_opened,report_evidence_paper_opened)",
+    order: "id.asc",
+  });
+  query.append("event_time", `gte.${reportingDayStart(from).toISOString()}`);
+  query.append("event_time", `lt.${reportingDayStart(addDays(to, 1)).toISOString()}`);
+  const [staff, rows] = await Promise.all([
+    teamUserIds(),
+    fetchAllRows<{
+      event_type: string;
+      survey_submission_id: number;
+      survey_submission: { user_id: number | null } | null;
+    }>(`/rest/v1/analytics_event?${query}`),
+  ]);
+  if (!rows) throw new Error("analytics_event failed");
+  const used = (type: string) => {
+    const done = rows.filter(
+      (r) => r.event_type === type && !staff.has(Number(r.survey_submission?.user_id))
+    );
+    return { times: done.length, readers: new Set(done.map((r) => r.survey_submission_id)).size };
+  };
+  return { opened: used("report_evidence_opened"), papers: used("report_evidence_paper_opened") };
+}
+
 const SLIDES = [
   {
     name: "A note before you explore your report",
@@ -830,6 +860,8 @@ export interface ReportPayload extends PageHead {
   }>;
   /** Per-chapter reading: from when, its readers in this range, and whether it has any days. */
   chapterReading: { from: string | null; readers: number; recorded: boolean };
+  /** "How do you know?" (fetchEvidenceUse), all traffic; null when it could not be read. */
+  evidence: EvidenceUse | null;
   /** Every chapter vote since voting began (all time, all traffic), whatever the filters. */
   feedback: {
     /** Why the votes are missing (they could not be read), or null. */
@@ -1102,6 +1134,8 @@ export function buildReportPage(input: {
   pings?: ReaderReturn[] | null;
   /** Surveys whose report met the pre-unlock page (readGateSeen); null when it could not be read. */
   gateSeen?: ReadonlySet<number> | null;
+  /** The studies opened and papers followed (fetchEvidenceUse); null when they could not be read. */
+  evidence?: EvidenceUse | null;
   filters: ApFilters;
   today: string;
   now: Date;
@@ -2050,6 +2084,7 @@ export function buildReportPage(input: {
         ? "Before 18 Sep 2026 a slide was recorded only for readers who accepted cookies, so for those days the later slides read low and Exit high. Left the wizard (the report never reached) counts everyone."
         : null,
     chapters,
+    evidence: input.evidence ?? null,
     chapterReading: {
       from: readingFrom,
       readers: extras.chapter_readers,

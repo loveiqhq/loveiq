@@ -94,6 +94,17 @@ describe("the short guide's switch", () => {
   });
 });
 
+/** "How do you know?" behind the report's claims: it changes what every reader sees. */
+describe("the report's studies' switch", () => {
+  it("report_evidence can be switched on (and off) by an admin", async () => {
+    const on = await toggle("report_evidence", true);
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ ok: true, flag: { key: "report_evidence" } });
+    const off = await toggle("report_evidence", false);
+    expect(off.status).toBe(200);
+  });
+});
+
 /**
  * The premium survey upsell at question 31 (Mark's card, 9 Dec 2026): it changes what every
  * survey taker sees halfway, so it is turned on and off with an admin session once its row exists
