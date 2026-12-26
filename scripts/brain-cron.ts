@@ -57,6 +57,12 @@ async function main(): Promise<number> {
 
   // The whole model path against real records, with no claim taken and nothing posted.
   if (dryRun) {
+    if (process.env.GITHUB_ACTIONS) {
+      console.error(
+        "--dry-run prints the brief, and this log is public: run it on your own machine."
+      );
+      return 2;
+    }
     const { buildDailyBrief } = await import("@features/brain/server/brief");
     const day =
       new URLSearchParams(query.replace(/^\?/, "")).get("day") ??

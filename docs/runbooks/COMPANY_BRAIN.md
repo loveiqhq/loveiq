@@ -1293,7 +1293,7 @@ watch behave exactly as they did on Vercel.
   posts one line to the brain channel with a link to the run.
   `SLACK_OPS_WEBHOOK_URL` is deliberately absent: it is an app secret in AWS Parameter Store, not a repository secret, so the logger's own mirror to Slack stays off here and nothing is
   reported twice.
-- **Previewing a brief.** Run the workflow by hand with `dry_run` ticked, or locally
+- **Previewing a brief.** On your own machine only, because the workflow's log is public:
   `BRAIN_LLM_CLI=claude npx tsx --env-file=.env.local scripts/brain-cron.ts brain-brief --dry-run "?day=YYYY-MM-DD"`.
   It prints the brief without claiming the day or posting it.
 - **Replaying a lost day.** Run the workflow with `job: brain-brief` and

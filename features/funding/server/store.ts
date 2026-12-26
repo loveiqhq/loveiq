@@ -15,7 +15,9 @@ const MINIMAL = { Prefer: "return=minimal" };
 
 async function must(res: Response, what: string): Promise<Response> {
   if (!res.ok) {
-    throw new Error(`${what}_${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
+    // Never `details`: it quotes the refused row, and the scout's log is public.
+    const { code = "", message = "" } = await res.json().catch(() => ({}));
+    throw new Error(`${what}_${res.status}: ${code} ${message}`.slice(0, 200));
   }
   return res;
 }
