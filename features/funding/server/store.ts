@@ -3,7 +3,7 @@
  * PostgREST with the service role. Every failure throws: a radar that silently loses a write
  * would show Ajna stale deadlines as if they were checked.
  */
-import { supabaseFetch } from "@features/admin/server/supabase";
+import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 
 import type { MailChunk } from "../logic/outcomes";
 import type { OpportunityRow } from "../logic/types";
@@ -11,8 +11,6 @@ import type { OpportunityRow } from "../logic/types";
 const ROWS = "/rest/v1/funding_opportunity";
 const RUNS = "/rest/v1/funding_run";
 const WATCH = "/rest/v1/funding_watch";
-/** PostgREST's row cap; the radar is far below it, and reaching it must be loud. */
-const MAX_ROWS = 1000;
 const MINIMAL = { Prefer: "return=minimal" };
 
 async function must(res: Response, what: string): Promise<Response> {
@@ -22,14 +20,15 @@ async function must(res: Response, what: string): Promise<Response> {
   return res;
 }
 
-export async function loadRows(): Promise<OpportunityRow[]> {
-  const res = await must(
-    await supabaseFetch(`${ROWS}?select=*&order=id.asc&limit=${MAX_ROWS}`),
-    "funding_rows"
-  );
-  const rows = (await res.json()) as OpportunityRow[];
-  if (rows.length >= MAX_ROWS) throw new Error("funding_rows_at_cap");
+/** Every row of a table: PostgREST hands out 1,000 a request and says nothing about the rest. */
+async function all<T>(path: string, what: string): Promise<T[]> {
+  const rows = await fetchAllRows<T>(path);
+  if (!rows) throw new Error(`${what}_unreadable`);
   return rows;
+}
+
+export async function loadRows(): Promise<OpportunityRow[]> {
+  return all(`${ROWS}?select=*&order=id.asc`, "funding_rows");
 }
 
 export async function insertRow(row: Record<string, unknown>): Promise<void> {
@@ -109,11 +108,7 @@ export interface WatchRow {
 }
 
 export async function loadWatch(): Promise<WatchRow[]> {
-  const res = await must(
-    await supabaseFetch(`${WATCH}?select=*&limit=${MAX_ROWS}`),
-    "funding_watch"
-  );
-  return (await res.json()) as WatchRow[];
+  return all(`${WATCH}?select=*&order=url.asc`, "funding_watch");
 }
 
 export async function saveWatch(rows: WatchRow[]): Promise<void> {
@@ -144,11 +139,7 @@ export interface CellRow {
 }
 
 export async function loadCells(): Promise<CellRow[]> {
-  const res = await must(
-    await supabaseFetch(`${CELLS}?select=*&limit=${MAX_ROWS}`),
-    "funding_cells"
-  );
-  return (await res.json()) as CellRow[];
+  return all(`${CELLS}?select=*&order=key.asc`, "funding_cells");
 }
 
 /** New cells (a new line of business) join the grid unsearched; existing ones are left alone. */
@@ -201,11 +192,7 @@ export interface SourceRow {
 }
 
 export async function loadSources(): Promise<SourceRow[]> {
-  const res = await must(
-    await supabaseFetch(`${SOURCES}?select=*&limit=${MAX_ROWS}`),
-    "funding_sources"
-  );
-  return (await res.json()) as SourceRow[];
+  return all(`${SOURCES}?select=*&order=url.asc`, "funding_sources");
 }
 
 export async function patchSource(url: string, patch: Partial<SourceRow>): Promise<void> {
@@ -254,11 +241,7 @@ export interface ManualRow {
 }
 
 export async function loadManual(): Promise<ManualRow[]> {
-  const res = await must(
-    await supabaseFetch(`${MANUAL}?select=url,checked_on,note&limit=${MAX_ROWS}`),
-    "funding_manual"
-  );
-  return (await res.json()) as ManualRow[];
+  return all(`${MANUAL}?select=url,checked_on,note&order=url.asc`, "funding_manual");
 }
 
 export async function saveManual(rows: ManualRow[]): Promise<void> {
