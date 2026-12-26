@@ -17,15 +17,5 @@ export const metadata: Metadata = { ...PRIVATE_PAGE_METADATA };
 
 export default async function LibidoBlueprintPage() {
   if (!libidoBlueprintEnabled()) notFound();
-  const wording = await licensedText();
-  const items = withWording(ITEMS, wording);
-  return (
-    <LibidoBlueprintSurvey
-      items={items}
-      intros={{
-        sesii: wording.get("intro.sesii")?.text ?? "",
-        sdi2: wording.get("intro.sdi2")?.text ?? "",
-      }}
-    />
-  );
+  return <LibidoBlueprintSurvey items={withWording(ITEMS, await licensedText())} />;
 }

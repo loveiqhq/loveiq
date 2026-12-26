@@ -80,7 +80,7 @@ async function readTexts(filter: string): Promise<TextDbRow[]> {
 
 let licensed: { at: number; rows: Map<string, LicensedText> } | null = null;
 
-/** The licensed questions, labels and instructions, by item id or "intro.sesii" / "intro.sdi2". */
+/** The licensed questions with their labels, by item id, and their guide lines (`guideKey`). */
 export async function licensedText(): Promise<Map<string, LicensedText>> {
   if (licensed && Date.now() - licensed.at < TTL_MS) return licensed.rows;
   const rows = await readTexts("key=not.like.report%3A*");

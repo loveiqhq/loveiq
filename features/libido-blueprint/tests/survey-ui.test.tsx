@@ -91,12 +91,7 @@ const AI_ITEMS: Item[] = [
 const next = () => screen.getByRole("button", { name: "Next" });
 
 async function start(user: ReturnType<typeof userEvent.setup>) {
-  render(
-    <LibidoBlueprintSurvey
-      items={ITEMS}
-      intros={{ sesii: "", sdi2: "Think about the past month." }}
-    />
-  );
+  render(<LibidoBlueprintSurvey items={ITEMS} />);
   await user.click(screen.getByRole("button", { name: /start/i }));
   // Mark's short guide comes first (21 Dec, M5); these runs skip it.
   await user.click(screen.getByRole("button", { name: /skip intro/i }));
@@ -149,7 +144,7 @@ const entries = () => (window.history.state?.libidoStep as number | undefined) ?
 
 describe("Libido Blueprint screens", () => {
   it("the first page says the test describes, never that it screens (DPIA §8.9; Mark, 24 Dec, M16)", () => {
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     expect(
       screen.getByText("This test describes how your desire works. It’s not a diagnosis.")
     ).toBeVisible();
@@ -179,11 +174,10 @@ describe("Libido Blueprint screens", () => {
     expect(screen.getByText("Do you have a regular sexual partner?")).toBeInTheDocument();
     await user.click(next());
 
-    expect(screen.getByText("Think about the past month.")).toBeInTheDocument();
-    // A part's opening page is its first screen.
-    expect(vi.mocked(pingFunnelEvent).mock.lastCall![0]).toBe("libido_part_2");
-    await user.click(next());
+    // Straight to the next part's first question: what the questionnaires' instructions say stands,
+    // shortened, in the short guide (Survey Spec v1.5, Flow step 0).
     expect(screen.getAllByRole("radio", { name: /of 9/ })).toHaveLength(9);
+    expect(vi.mocked(pingFunnelEvent).mock.lastCall![0]).toBe("libido_part_2");
     await user.click(screen.getByRole("radio", { name: "1 of 9, Low" }));
     await user.click(next());
 
@@ -260,7 +254,7 @@ describe("Libido Blueprint screens", () => {
     });
     try {
       const user = userEvent.setup();
-      render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
+      render(<LibidoBlueprintSurvey items={[]} />);
       await user.click(screen.getByRole("button", { name: /start/i }));
       await user.click(screen.getByRole("button", { name: /skip intro/i }));
       for (const box of screen.getAllByRole("checkbox")) await user.click(box);
@@ -298,7 +292,7 @@ describe("Libido Blueprint screens", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={AI_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={AI_ITEMS} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
@@ -341,7 +335,7 @@ describe("Libido Blueprint screens", () => {
     });
     posthog.config.capture_heatmaps = true;
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
@@ -377,7 +371,7 @@ describe("Libido Blueprint screens", () => {
     const followUp = { kind: "support", text: "You don’t have to carry this alone." };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ followUp })));
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={AI_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={AI_ITEMS} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
@@ -401,7 +395,7 @@ describe("Libido Blueprint screens", () => {
       (i) => ["INT.G", "INT.S", "INT.P"].includes(i.id) || i.part === "closing"
     );
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={items} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={items} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
@@ -474,7 +468,7 @@ describe("Libido Blueprint screens", () => {
 
   it("counts Mira's follow-up while its AI question is ahead, and drops it after a skip", async () => {
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={AI_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={AI_ITEMS} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
@@ -530,7 +524,7 @@ describe("Libido Blueprint: the State of Desire sheet", () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={C7_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={C7_ITEMS} />);
     await agree(user);
     expect(screen.queryByText("Did you know?")).not.toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Never" }));
@@ -564,7 +558,7 @@ describe("Libido Blueprint: the State of Desire sheet", () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={C7_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={C7_ITEMS} />);
     await agree(user);
     await user.click(screen.getByRole("radio", { name: "Never" }));
     await user.click(next());
@@ -592,7 +586,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
   it("Start opens Mark's short guide: three cards, then the consent, counted under the survey's own name (M5)", async () => {
     vi.mocked(track).mockClear();
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     expect(screen.getByText("Three rules to increase your report quality:")).toBeInTheDocument();
     // The survey's own length, as its intro says.
@@ -637,16 +631,14 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
       "/libido-blueprint?utm_source=google&utm_medium=cpc&utm_campaign=42&utm_term=desire"
     );
     const tags = { utm_source: "google", utm_medium: "cpc", utm_campaign: "42" };
-    const { unmount } = render(
-      <LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />
-    );
+    const { unmount } = render(<LibidoBlueprintSurvey items={ITEMS} />);
     expect(vi.mocked(pingFunnelEvent).mock.calls).toEqual([["libido_view", tags]]);
     unmount();
     await start(userEvent.setup());
     expect(vi.mocked(pingFunnelEvent).mock.calls.at(-1)).toEqual(["libido_start", tags]);
     // An ad click that only Google marked names its source, as LoveIQ's own visits do (proxy.ts).
     window.history.pushState(null, "", "/libido-blueprint?gclid=x");
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     expect(vi.mocked(pingFunnelEvent).mock.calls.at(-1)).toEqual([
       "libido_view",
       { utm_source: "google" },
@@ -662,13 +654,13 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
   ])("an untagged visit from %s counts for %s", (referrer, source) => {
     window.history.pushState(null, "", "/libido-blueprint");
     vi.spyOn(document, "referrer", "get").mockReturnValue(referrer);
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     expect(vi.mocked(pingFunnelEvent).mock.calls.at(-1)![1]!.utm_source).toBe(source);
   });
 
   it("I agree waits for both ticks, and says so when pressed without them", async () => {
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     const agree = screen.getByRole("button", { name: "I agree" });
@@ -689,7 +681,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
   it("Skip intro goes straight to the consent, and says from which card", async () => {
     vi.mocked(track).mockClear();
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     // The site's skip link (app/layout.tsx) lands on the guide and on the consent too.
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
@@ -744,7 +736,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
   it("coming back offers Continue, which asks for consent again, then restores the screen and the answers", async () => {
     keep({ answers: { "T.G": "woman", "INT.A": 30 }, at: "T.P" });
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     expect(await screen.findByText("Your answers so far are kept on this device.")).toBeVisible();
     // On a shared device the next person may not be the one who paused.
     expect(screen.getByText("Not yours? Start over removes them.")).toBeVisible();
@@ -765,7 +757,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     keep({ answers: { "T.G": "woman", "INT.A": 30 }, at: "T.S" });
     vi.mocked(pingFunnelEvent).mockClear();
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     await user.click(await screen.findByRole("button", { name: "Continue" }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
     const counted = () => vi.mocked(pingFunnelEvent).mock.calls.map(([step]) => step);
@@ -779,7 +771,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
   it("Start over drops the draft and begins a new run at the short guide", async () => {
     keep({ answers: { "T.G": "woman" }, at: "INT.A" });
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     await user.click(await screen.findByRole("button", { name: "Start over" }));
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
     expect(screen.getByText("Three rules to increase your report quality:")).toBeInTheDocument();
@@ -793,7 +785,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
 
   it("drops a draft once its consent is 7 days old, as the submit would refuse it", async () => {
     keep({ answers: { "T.G": "woman" }, at: "INT.A" }, 7 * 24 * 60 * 60 * 1000);
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     await vi.waitFor(() => expect(localStorage.getItem(DRAFT_KEY)).toBeNull());
     expect(screen.getByRole("button", { name: /^start$/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
@@ -801,7 +793,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
 
     // Six days on, it is still offered.
     keep({ answers: { "T.G": "woman" }, at: "INT.A" }, 6 * 24 * 60 * 60 * 1000);
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
   });
 
@@ -823,7 +815,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     });
     try {
       const user = userEvent.setup();
-      render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
+      render(<LibidoBlueprintSurvey items={[]} />);
       await user.click(await screen.findByRole("button", { name: "Continue" }));
       for (const box of screen.getAllByRole("checkbox")) await user.click(box);
       await user.click(screen.getByRole("button", { name: "I agree" }));
@@ -851,7 +843,7 @@ describe("Libido Blueprint: LoveIQ's reviews after About you (Mark, 21 Dec, M4)"
     ITEMS[3]!,
   ];
   const run = async (user: ReturnType<typeof userEvent.setup>) => {
-    render(<LibidoBlueprintSurvey items={REVIEW_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={REVIEW_ITEMS} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
@@ -928,7 +920,7 @@ describe("Back goes one screen back, never out of the survey and its answers (re
     vi.stubGlobal("fetch", fetchMock);
     const items = [SURVEY.find((i) => SHEET_AFTER[i.id] === "desire")!, ITEMS[2]!];
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={items} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={items} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
@@ -967,14 +959,14 @@ describe("Back goes one screen back, never out of the survey and its answers (re
     await start(user);
     expect(entries()).toBe(3);
     cleanup();
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     await vi.waitFor(() => expect(entries()).toBe(0));
     expect(screen.getByRole("button", { name: /^start$/i })).toBeInTheDocument();
   });
 
   it("through the guide's cards and the consent page, and from the pause to the question", async () => {
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     const card = () => document.querySelector("main")!.textContent;
     const first = card();
@@ -997,7 +989,7 @@ describe("Back goes one screen back, never out of the survey and its answers (re
   it("from answers that didn’t save to the details, still filled in", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={[]} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
@@ -1034,9 +1026,7 @@ describe("what the reader does while Mira reads ends the wait (code review, 25 D
     let answer = (_: Response) => {};
     const asked = vi.fn(() => new Promise<Response>((done) => (answer = done)));
     vi.stubGlobal("fetch", asked);
-    render(
-      <LibidoBlueprintSurvey items={[ITEMS[0]!, ...AI_ITEMS]} intros={{ sesii: "", sdi2: "" }} />
-    );
+    render(<LibidoBlueprintSurvey items={[ITEMS[0]!, ...AI_ITEMS]} />);
     await agree(user);
     await user.click(screen.getByRole("radio", { name: "Woman" }));
     await user.click(next());
@@ -1140,7 +1130,7 @@ describe("the strips behind a phone browser’s bars (a real iPhone, 25 Dec 2026
       document.querySelector('meta[name="theme-color"]')?.getAttribute("content"),
     ];
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={ITEMS} />);
     expect(strips()).toEqual(["rgb(255, 255, 255)", "#ffffff"]);
     await user.click(screen.getByRole("button", { name: /start/i }));
     expect(strips()).toEqual(["rgb(102, 57, 95)", "#66395f"]);
@@ -1160,7 +1150,7 @@ describe("a survey the server refuses", () => {
   async function refusedWith(error: string) {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error }, { status: 400 })));
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={[]} />);
     await agree(user);
     await fillDetails(user);
   }
@@ -1206,7 +1196,7 @@ describe("answers nobody has sent or kept yet", () => {
     await user.click(screen.getByRole("radio", { name: "Woman" }));
     await user.click(next());
     await user.type(screen.getByRole("textbox", { name: "How old are you?" }), "30");
-    for (let i = 0; i < 3; i++) await user.click(next());
+    for (let i = 0; i < 2; i++) await user.click(next());
     await user.click(screen.getByRole("radio", { name: "1 of 9, Low" }));
     await user.click(next());
     await fillDetails(user);
@@ -1245,9 +1235,7 @@ describe("a phone on its side, or a question longer than the screen (25 Dec 2026
 
   it("the browser doesn't put an old position back as a sheet closes or on Back", () => {
     window.history.scrollRestoration = "auto";
-    const { unmount } = render(
-      <LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />
-    );
+    const { unmount } = render(<LibidoBlueprintSurvey items={[]} />);
     expect(window.history.scrollRestoration).toBe("manual");
     unmount();
     expect(window.history.scrollRestoration).toBe("auto");
@@ -1259,7 +1247,7 @@ describe("the details screen on a phone's keyboard", () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
+    render(<LibidoBlueprintSurvey items={[]} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);

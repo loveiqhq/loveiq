@@ -5,7 +5,7 @@
  *
  * The SESII-W/M and SDI-2 are licensed and their wording is confidential, and this repo is public.
  * So it holds only their ids, order, answer values and reversals. Their questions, answer labels and
- * instructions are kept outside the repo and joined to these items by id.
+ * guide lines are kept outside the repo and joined to these items by id.
  */
 
 /** How long the survey takes, as its intro, the short guide's first card and the retake email say. */
