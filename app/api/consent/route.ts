@@ -2,12 +2,13 @@
  * One answer to the cookie banner, stored in `cookie_consent_log`: our proof of consent
  * (Art. 7(1) GDPR), which CookieYes kept for us until 4 Dec 2026. Sent by
  * shared/consent/browser.ts (logConsent) on loveiq.org and on the Libido Blueprint's pages
- * (appliedpsychometrics.org), and by novutalent.com's own banner.
+ * (appliedpsychometrics.org), and by the banners of that site's static pages and of novutalent.com.
  *
  * Strict gates:
  *   - CSRF (double-submit header) for our own pages. A sister site cannot hold our CSRF cookie,
  *     so its request passes on its exact Origin instead (SISTER_SITES), sent as text/plain so the
- *     browser needs no preflight. Anything else gets the CSRF check.
+ *     browser needs no preflight. The company's static pages don't hold it either: they pass on the
+ *     Origin of the site they were served from. Anything else gets the CSRF check.
  *   - IP rate-limited at 20/min
  *   - Zod, strict: the answer's fields only
  *   - Accept all / Reject all must match the switches the banner showed
@@ -72,7 +73,8 @@ export async function POST(request: Request) {
   if (!parsed.success) return reply(400, { error: "Invalid input." });
   const a = parsed.data;
   // The company's banner asks about analytics alone, so that is all its Accept all covers.
-  const company = !sister && onCompanySite(request.headers.get("host"));
+  const host = request.headers.get("host");
+  const company = !sister && onCompanySite(host);
   const acceptAll = a.choice === "accept_all";
   const beyondAnalytics = acceptAll && !company;
   if (
@@ -84,7 +86,8 @@ export async function POST(request: Request) {
     return reply(400, { error: "Invalid input." });
   }
 
-  if (!sister && !(await verifyCsrfHeaderOrBody(request, a._csrf))) {
+  const companyPage = company && origin === `https://${host}`;
+  if (!sister && !companyPage && !(await verifyCsrfHeaderOrBody(request, a._csrf))) {
     return reply(403, { error: "Invalid request." });
   }
 
