@@ -29,9 +29,16 @@ describe("the privacy policy on the Libido Blueprint", () => {
   });
 
   it("says what the answers outside the report are for (Mark, 25 Dec 2026, S12: not at the questions)", () => {
-    expect(ITEMS.filter((i) => i.part === "closing")).toHaveLength(4);
-    expect(text).toMatch(
-      /Your answers in your own words and the last four answers aren(&apos;|')t used for your result or your report\. They help us understand what brings people here and decide what to build next\./
+    // What the policy names in brackets: the change (END.6, and how much it matters, END.7), the help
+    // (END.1) and the survey itself (END.3). A new closing question needs its words there too.
+    expect(ITEMS.filter((i) => i.part === "closing").map((i) => i.id)).toEqual([
+      "END.6",
+      "END.7",
+      "END.1",
+      "END.3",
+    ]);
+    expect(text.replaceAll("&apos;", "'")).toContain(
+      "Two kinds of answers aren't used for your result or your report: what you write in your own words, and the closing questions (what you'd like to change, which help you'd want, and how you liked the survey). They help us understand what brings people here and decide what to build next."
     );
   });
 
