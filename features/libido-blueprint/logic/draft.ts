@@ -16,7 +16,7 @@ export const CONSENT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface Draft {
   answers: Answers;
-  /** The screen to come back to: its question id, `part:<part>` or `details`. */
+  /** The screen to come back to: its question id or `details`. */
   at: string;
   /** When "I agree" was last pressed (L14): the draft's 7 days run from it. */
   consentAt: string;

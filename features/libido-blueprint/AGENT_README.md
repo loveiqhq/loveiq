@@ -82,7 +82,9 @@ before building on any core file.
   The banner has its own words there (`COMPANY_TEXT`), and the consent screen a "Cookie settings"
   button in place of that site's round one.
 - The SESII-W/M and SDI-2 are licensed and their wording is confidential. This repo is public, so their
-  questions, answer labels and instructions never go in it: only ids, order, answer values and reversals.
+  questions, answer labels, guide lines and instructions never go in it: only ids, order, answer values
+  and reversals. The instructions have no screen of their own: the short guide says it shorter (Survey
+  Spec v1.5, Flow step 0).
 - The report (owned by Eman since 18 Dec): `logic/report.ts` ports Sanjin's Engine · Final, word for
   word on his seven people; its texts are `report:` rows in `libido_blueprint_text`, never in the repo.
   `/libido-blueprint/report/<token>` shows it as stories; before payment `server/reportView.ts` sends

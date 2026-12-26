@@ -35,7 +35,6 @@ import {
   toggleNone,
   type Answers,
   type Item,
-  type Part,
 } from "../logic/items";
 import { DRAFT_KEY, openDraft, type Draft } from "../logic/draft";
 import { PART_STEP, type LibidoStepName } from "../logic/steps";
@@ -74,19 +73,6 @@ import {
 import { GUIDE_CARDS, LibidoConsent, LibidoGuide } from "./LibidoWizard";
 import { useStepHistory } from "./useStepHistory";
 
-const PART_LABEL: Record<Part, string> = {
-  intake: "About you",
-  sesii: "Part 1 of 6 · Turning on and off",
-  sdi2: "Part 2 of 6 · Your desire",
-  ai1: "In your words",
-  desire: "Part 3 of 6 · About your desire",
-  body: "Part 4 of 6 · Body and feelings",
-  lately: "Part 5 of 6 · How you’ve been lately",
-  relationship: "Part 6 of 6 · Your relationship",
-  ai2: "In your words",
-  closing: "Closing questions",
-};
-
 /** The spec writes our own answer labels in lower case ("woman", "medication"); the screen shows sentence case. */
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -98,7 +84,6 @@ const ON_CARDS = new Set(["END.6", "END.1"]);
 
 type AiItem = "AI.1" | "AI.2";
 type Screen =
-  | { kind: "part"; part: "sesii" | "sdi2" }
   | { kind: "item"; item: Item }
   /** Mira asked nothing (an answer about self-harm, abuse or feeling unsafe): her support words. */
   | { kind: "note"; source: AiItem; text: string }
@@ -110,18 +95,14 @@ type OnAnswer = (value: Answers[string] | undefined, advance?: boolean) => void;
 type Notes = Partial<Record<AiItem, string>>;
 
 /**
- * The screens for these answers: every shown question, the two instruments' instructions first, and
- * the details screen last.
+ * The screens for these answers: every shown question, and the details screen last. The two
+ * questionnaires' instructions have none: what they say stands, shortened, in the short guide (Flow
+ * step 0, 17 Dec 2026; Mark had asked for it on 5 Dec).
  */
 function screensFor(items: readonly Item[], a: Answers, notes: Notes): Screen[] {
   const out: Screen[] = [];
-  let prev: Part | null = null;
   for (const item of items) {
     if (!isShown(item, a)) continue;
-    if (item.part !== prev && (item.part === "sesii" || item.part === "sdi2")) {
-      out.push({ kind: "part", part: item.part });
-    }
-    prev = item.part;
     out.push({ kind: "item", item });
     const note = notes[item.id as AiItem];
     if (note && a[item.id] !== undefined)
@@ -132,8 +113,7 @@ function screensFor(items: readonly Item[], a: Answers, notes: Notes): Screen[] 
 }
 
 /** A screen's name in a draft. Mira's words never are one: a draft doesn't keep them. */
-const keyOf = (s: Screen): string =>
-  s.kind === "item" ? s.item.id : s.kind === "part" ? `part:${s.part}` : s.kind;
+const keyOf = (s: Screen): string => (s.kind === "item" ? s.item.id : s.kind);
 
 /** The draft Pause kept on this device, or null. One that can't be used any more is removed. */
 function loadDraft(): Draft | null {
@@ -164,11 +144,10 @@ function dropDraft() {
 
 /**
  * The progress count: the screens this person will see, worked out from their answers (Flow,
- * Counts: 74, 78 or 80 with the details screen). Questions and Mira's words count, the instructions
- * don't, and her follow-up counts while its AI question is still ahead: she may yet ask it.
+ * Counts: 74, 78 or 80 with the details screen). Mira's words count too, and her follow-up counts
+ * while its AI question is still ahead: she may yet ask it.
  */
 function progressOf(screens: readonly Screen[], pos: number): { done: number; total: number } {
-  const counted = (s: Screen) => s.kind !== "part";
   const pending = (["AI.1", "AI.2"] as const).filter((id) => {
     const at = screens.findIndex((s) => s.kind === "item" && s.item.id === id);
     const followed = screens.some(
@@ -177,10 +156,7 @@ function progressOf(screens: readonly Screen[], pos: number): { done: number; to
     );
     return at >= pos && !followed;
   }).length;
-  return {
-    done: screens.slice(0, pos).filter(counted).length,
-    total: screens.filter(counted).length + pending,
-  };
+  return { done: pos, total: screens.length + pending };
 }
 
 /** Mira's two sentences: the warm one, then her question (the beta shows them apart). */
@@ -287,7 +263,6 @@ function Page({ glow = false, children }: { glow?: boolean; children: ReactNode 
 
 interface SurveyProps {
   items: readonly Item[];
-  intros: { sesii: string; sdi2: string };
 }
 
 /**
@@ -313,7 +288,6 @@ const countStep = (step: LibidoStepName) => pingFunnelEvent(step, cameFrom());
 /** The step a screen counts as reached, if it is one (logic/steps.ts). */
 const stepOf = (screen?: Screen): LibidoStepName | undefined => {
   if (screen?.kind === "details") return "libido_details";
-  if (screen?.kind === "part") return PART_STEP[screen.part];
   return screen?.kind === "item" ? PART_STEP[screen.item.part] : undefined;
 };
 
@@ -324,7 +298,7 @@ export default function LibidoBlueprintSurvey(props: SurveyProps) {
   return <Run key={run} {...props} toStart={() => setRun(run + 1)} />;
 }
 
-function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) {
+function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
   const [stage, setStage] = useState<Stage>("intro");
   /** The short guide's card, from 0. */
   const [guideCard, setGuideCard] = useState(0);
@@ -767,13 +741,11 @@ function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) 
     const showHint = blocked && !hasAnswer && !onDetails;
     const label = paused
       ? "Paused"
-      : screen.kind === "part"
-        ? PART_LABEL[screen.part]
-        : screen.kind === "note"
-          ? "Mira"
-          : onDetails
-            ? "Your details"
-            : `Question ${done + 1} of ${total}`;
+      : screen.kind === "note"
+        ? "Mira"
+        : onDetails
+          ? "Your details"
+          : `Question ${done + 1} of ${total}`;
     const meaning = item ? meanings(item) : "";
     const opened = (section: "why" | "meanings", expanded: boolean) =>
       track("libido_blueprint_guidance", { item: item?.id ?? null, section, expanded });
@@ -858,7 +830,7 @@ function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) 
                 </>
               ) : screen.kind === "note" ? (
                 <MiraNote text={screen.text} />
-              ) : screen.kind === "details" ? (
+              ) : (
                 <>
                   <LibidoDetails
                     value={details}
@@ -875,11 +847,6 @@ function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) 
                     </p>
                   )}
                 </>
-              ) : (
-                <PartIntro
-                  part={screen.part}
-                  text={screen.part === "sesii" ? intros.sesii : intros.sdi2}
-                />
               )}
             </div>
             <div
@@ -1040,16 +1007,6 @@ function Run({ items, intros, toStart }: SurveyProps & { toStart: () => void }) 
         )}
       </div>
     </Page>
-  );
-}
-
-/** The instructions before the SESII-W/M and the SDI-2, from their licensed wording. */
-function PartIntro({ part, text }: { part: "sesii" | "sdi2"; text: string }) {
-  return (
-    <>
-      <Heading text={PART_LABEL[part].split(" · ")[1]!} />
-      <p className="mt-3 whitespace-pre-line text-[15px] leading-6 text-[#3f3a4d]">{text}</p>
-    </>
   );
 }
 
