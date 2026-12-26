@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { GET } from "@/app/api/cron/brain-funding/route";
-import { loadRows } from "@features/funding/server/store";
+import { insertRow } from "@features/funding/server/store";
 
 const PLANS = vi.hoisted(() => ({
   summary: "Over the next twelve months we plan to open a tea shop on the moon.",
@@ -35,6 +35,7 @@ vi.mock("@features/brain/server/llm", () => ({
   runClaude: async () => ({ ok: true, text: JSON.stringify(PLANS) }),
 }));
 vi.mock("@features/admin/server/supabase", () => ({
+  fetchAllRows: async () => [],
   supabaseFetch: async (_path: string, init?: { method?: string; body?: string }) => {
     if (db.refuses)
       return Response.json(
@@ -76,7 +77,9 @@ it("the funding scout prints numbers only and keeps the rest in its run's row", 
 
 it("an error from the database never quotes the row it refused", async () => {
   db.refuses = true;
-  await expect(loadRows()).rejects.toThrow(/^funding_rows_400: 23514 breaks a check$/);
+  await expect(insertRow({ name: "Moon tea" })).rejects.toThrow(
+    /^funding_insert_400: 23514 breaks a check$/
+  );
 });
 
 it("brain-cron.ts never prints a brief in GitHub Actions", () => {
