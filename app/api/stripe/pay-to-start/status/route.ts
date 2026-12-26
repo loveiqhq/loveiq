@@ -110,6 +110,11 @@ export async function GET(request: Request) {
       { err: error instanceof Error ? { name: error.name, message: error.message } : error },
       "pay-to-start: status check failed"
     );
-    return NextResponse.json({ error: "Unable to check payment." }, { status: 500 });
+    // An id Stripe doesn't know is the caller's mistake: a 5xx here rings the on-call phone.
+    const unknownId = (error as { code?: string }).code === "resource_missing";
+    return NextResponse.json(
+      { error: "Unable to check payment." },
+      { status: unknownId ? 404 : 500 }
+    );
   }
 }

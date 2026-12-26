@@ -498,7 +498,7 @@ describe("its checkout", () => {
       }),
       reply({ state: "used", reportPath: null }),
       reply({ state: "price_changed", priceCents: 1999 }, 409),
-      reply({ state: "unavailable", message: "Checkout is paused." }, 503),
+      reply({ state: "unavailable", message: "Checkout is paused." }, 409),
     ]) {
       cleanup();
       vi.mocked(analytics.track).mockClear();
@@ -546,7 +546,7 @@ describe("its checkout", () => {
           state: "unavailable",
           message: "Checkout is paused for a moment. Please try again later.",
         },
-        503
+        409
       )
     );
     renderPage();

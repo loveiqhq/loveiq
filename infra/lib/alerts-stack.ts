@@ -17,6 +17,8 @@ import { type StageConfig, wafLogBucket } from "./config";
  */
 export class AlertsStack extends Stack {
   readonly topic: sns.Topic;
+  /** Prod only: for alarms that ring the on-call phone. Subscribed by hand (docs/runbooks/WAKE_ALARMS.md). */
+  readonly wakeTopic?: sns.Topic;
 
   constructor(scope: Construct, id: string, cfg: StageConfig, props?: StackProps) {
     super(scope, id, props);
@@ -31,6 +33,8 @@ export class AlertsStack extends Stack {
         conditions: { StringEquals: { "aws:SourceAccount": this.account } },
       })
     );
+    if (cfg.stage === "prod")
+      this.wakeTopic = new sns.Topic(this, "Wake", { topicName: `loveiq-${cfg.stage}-wake` });
 
     // The firewall's log of the requests it blocks (edge-stack.ts): visitors' addresses, so it
     // stays here in Frankfurt and goes after 30 days. AWS delivers it from us-east-1, where

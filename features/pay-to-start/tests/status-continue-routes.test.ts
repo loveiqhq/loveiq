@@ -176,6 +176,18 @@ describe("GET /api/stripe/pay-to-start/status", () => {
     expect(await (await status(SESSION)).json()).toEqual({ state: "unknown" });
   });
 
+  it.each([
+    [404, "resource_missing"],
+    [500, "api_key_expired"],
+  ])("answers %i when Stripe says %s: a made-up id is no broken checkout", async (code, reason) => {
+    vi.mocked(settlePayToStartSession).mockRejectedValue(
+      Object.assign(new Error("Stripe says no"), { code: reason })
+    );
+    const response = await status(SESSION);
+    expect(response.status).toBe(code);
+    expect(await response.json()).toEqual({ error: "Unable to check payment." });
+  });
+
   it("says unavailable where payments are off", async () => {
     vi.mocked(isStripeCheckoutEnabled).mockReturnValue(false);
     expect(await (await status(SESSION)).json()).toMatchObject({ state: "unavailable" });

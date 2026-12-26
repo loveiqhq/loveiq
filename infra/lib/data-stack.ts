@@ -24,6 +24,7 @@ export class DataStack extends Stack {
     cfg: StageConfig,
     vpc: ec2.IVpc,
     alerts: sns.ITopic,
+    wake: sns.ITopic | undefined,
     props?: StackProps
   ) {
     super(scope, id, props);
@@ -139,6 +140,21 @@ export class DataStack extends Stack {
       lt,
       `under ${lowMemoryShare * 100}% of memory free`
     );
+    if (wake) {
+      // The same line, held for 30 minutes. LowMemory can't ring: it fires after 15, and both dips in
+      // December 2026 passed by themselves after about 20. It mails first, so this one only rings.
+      const lasting = new cloudwatch.Alarm(this, "LowMemoryLasting", {
+        metric: this.db.metricFreeableMemory({ period: Duration.minutes(5) }),
+        threshold: memoryMiB * lowMemoryShare * 1024 ** 2,
+        comparisonOperator: lt,
+        evaluationPeriods: 6,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        alarmDescription: `loveiq ${cfg.stage} database: under ${lowMemoryShare * 100}% of memory free for 30 min`,
+      });
+      const ring = new cwActions.SnsAction(wake);
+      lasting.addAlarmAction(ring);
+      lasting.addOkAction(ring);
+    }
     alarm(
       "CpuHigh",
       this.db.metricCPUUtilization({ period: Duration.minutes(5) }),

@@ -21,7 +21,15 @@ export function buildStage(app: App, cfg: StageConfig) {
 
   const alerts = new AlertsStack(app, name("Alerts"), cfg, common);
   const network = new NetworkStack(app, name("Network"), cfg, common);
-  const data = new DataStack(app, name("Data"), cfg, network.vpc, alerts.topic, common);
+  const data = new DataStack(
+    app,
+    name("Data"),
+    cfg,
+    network.vpc,
+    alerts.topic,
+    alerts.wakeTopic,
+    common
+  );
   const host = new HostStack(
     app,
     name("Host"),
@@ -29,6 +37,7 @@ export function buildStage(app: App, cfg: StageConfig) {
     network.vpc,
     data.dbSecurityGroup,
     alerts.topic,
+    alerts.wakeTopic,
     common
   );
   const edge = new EdgeStack(app, name("Edge"), cfg, {

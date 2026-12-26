@@ -747,6 +747,200 @@ describe("uptime from outside", () => {
   });
 });
 
+describe("waking someone", () => {
+  // A stage's alarms, with the topics (by name) each one tells when it breaks and when it clears.
+  const alarms = (stacks: Record<string, Template>) => {
+    const all = (type: string) =>
+      Object.entries(stacks).flatMap(([stack, t]) =>
+        Object.entries(t.findResources(type)).map(([id, r]) => ({ stack, id, ...r.Properties }))
+      ) as { stack: string; id: string; [property: string]: unknown }[];
+    // An action holds its topic's logical id: as a Ref in the same stack, in an import's name from another.
+    const told = (actions: unknown = []) =>
+      all("AWS::SNS::Topic")
+        .filter((t) => JSON.stringify(actions).includes(t.id))
+        .map((t) => t.TopicName as string);
+    return all("AWS::CloudWatch::Alarm").map((a) => ({
+      name: `${a.stack}/${a.id.slice(0, -8)}`,
+      breaks: told(a.AlarmActions),
+      clears: told(a.OKActions),
+    }));
+  };
+  const rings = (stacks: Record<string, Template>) =>
+    alarms(stacks).filter((a) => /-wake\b/.test([...a.breaks, ...a.clears].join(" ")));
+
+  it("rings for exactly these alarms, when they break and when they are fine again, on prod only", () => {
+    expect(rings(prod)).toEqual([
+      {
+        name: "data/LowMemoryLasting",
+        breaks: ["loveiq-prod-wake"],
+        clears: ["loveiq-prod-wake"],
+      },
+      {
+        name: "host/CheckoutBroken",
+        breaks: ["loveiq-prod-alerts", "loveiq-prod-wake"],
+        clears: ["loveiq-prod-wake"],
+      },
+      {
+        name: "edge/SiteDown",
+        breaks: ["loveiq-prod-edge-alerts", "loveiq-prod-edge-wake"],
+        clears: ["loveiq-prod-edge-wake"],
+      },
+    ]);
+    expect(rings(staging)).toEqual([]);
+  });
+
+  // The rules below run on data points as CloudWatch runs them: one value per period, the newest last,
+  // undefined for a period without data.
+  const alarmIn = (t: Template, name: string) =>
+    Object.entries(t.findResources("AWS::CloudWatch::Alarm")).find(
+      ([id]) => id.slice(0, -8) === name
+    )![1].Properties;
+  const breaches: Record<string, (value: number, line: number) => boolean> = {
+    LessThanThreshold: (value, line) => value < line,
+    GreaterThanOrEqualToThreshold: (value, line) => value >= line,
+  };
+  const inAlarm = (a: ReturnType<typeof alarmIn>, points: (number | undefined)[]) => {
+    const last = Array.from({ length: a.EvaluationPeriods }, (_, i) =>
+      points.at(i - a.EvaluationPeriods)
+    );
+    const bad = last.filter((p) =>
+      p === undefined
+        ? a.TreatMissingData === "breaching"
+        : breaches[a.ComparisonOperator](p, a.Threshold)
+    );
+    return bad.length >= (a.DatapointsToAlarm ?? a.EvaluationPeriods);
+  };
+
+  it("calls the site down after three failed or silent minutes in a row, and up after one good one", () => {
+    const site = alarmIn(prod.edge, "SiteDown");
+    expect(site.Period).toBe(60);
+    expect(inAlarm(site, [1, 0, 0])).toBe(false);
+    expect(inAlarm(site, [1, 0, 0, 0])).toBe(true);
+    expect(inAlarm(site, [1, 0, undefined, undefined])).toBe(true);
+    expect(inAlarm(site, [0, 0, 0, 1])).toBe(false);
+  });
+
+  it("calls the checkout broken at two failed answers in 30 minutes, or after 9 minutes without Stripe", () => {
+    const checkout = alarmIn(prod.host, "CheckoutBroken");
+    const metric = { MetricNamespace: "LoveIQ/prod/app", MetricName: "CheckoutFailures" };
+    expect(checkout).toMatchObject({
+      Namespace: metric.MetricNamespace,
+      MetricName: metric.MetricName,
+      Statistic: "Sum",
+      Period: 30 * 60,
+    });
+    const filters = Object.values(prod.host.findResources("AWS::Logs::MetricFilter")).map(
+      (f) => f.Properties
+    );
+    // Without the zeros a quiet half hour holds no data, and the alarm stays on its last bad one.
+    expect(filters.map((f) => f.MetricTransformations)).toEqual([
+      [{ ...metric, MetricValue: "50", DefaultValue: 0 }],
+      [{ ...metric, MetricValue: "1", DefaultValue: 0 }],
+    ]);
+
+    // What one log line adds, read from the patterns themselves: { term && (term || term) && ... },
+    // each term being ($.path operator value).
+    const matches: Record<string, (found: unknown, value: string) => boolean> = {
+      "=": (found, value) =>
+        new RegExp(`^${value.replace(/"/g, "").replace("*", ".*")}$`).test(String(found)),
+      ">=": (found, value) => Number(found) >= Number(value),
+      ">": (found, value) => Number(found) > Number(value),
+      "IS FALSE": (found) => found === false,
+      "NOT EXISTS": (found) => found === undefined,
+    };
+    const adds = (line: object) =>
+      filters
+        .filter(({ FilterPattern }) =>
+          FilterPattern.slice(2, -2)
+            .split(" && ")
+            .map((group: string) => {
+              const terms = [
+                ...group.matchAll(/\(\$\.([\w.]+) (=|>=|>|IS FALSE|NOT EXISTS) ?("[^"]+"|\d+)?\)/g),
+              ];
+              const read = terms.map(([term]) => term).join(" || ");
+              expect(terms.length > 1 ? `(${read})` : read).toBe(group);
+              return terms.some(([, path, operator, value]) =>
+                matches[operator](
+                  path.split(".").reduce((at: any, key) => at?.[key], line),
+                  value
+                )
+              );
+            })
+            .every(Boolean)
+        )
+        .reduce((sum, f) => sum + Number(f.MetricTransformations[0].MetricValue), 0);
+    const broken = (...lines: object[]) =>
+      inAlarm(checkout, [lines.reduce((sum: number, line) => sum + adds(line), 0)]);
+
+    const answer = (status: number, more = {}) => ({
+      service: "caddy",
+      log: { request: { uri: "/api/stripe/checkout-session" }, status, size: 38, ...more },
+    });
+    expect(broken()).toBe(false);
+    expect(inAlarm(checkout, [undefined])).toBe(false);
+    expect(broken(answer(200), answer(402), answer(429), answer(500))).toBe(false);
+    expect(broken(answer(503), answer(500))).toBe(true);
+    // A route that crashes answers without a body.
+    expect(broken(answer(500, { size: 0 }), answer(500, { size: 0 }))).toBe(true);
+    // An address we don't have is no checkout, however it fails.
+    for (const uri of ["/api/survey", "/api/stripe/", "/api/stripe/made-up"])
+      expect(broken(...Array(9).fill(answer(500, { request: { uri } })))).toBe(false);
+    // Caddy logs an error of its own twice, as an answer and as an error with an id. Its 502 to 504
+    // have no body and don't count: a caller can cause them, and a dead app rings through SiteDown.
+    const caddys = (status: number) => [
+      answer(status, { size: 0 }),
+      answer(status, { size: undefined, err_id: "a1b2c3d4" }),
+    ];
+    for (const status of [502, 503, 504])
+      expect(broken(...Array(9).fill(caddys(status)).flat())).toBe(false);
+    expect(broken(...caddys(500))).toBe(false);
+
+    // Health checks run about 12 times a minute. Production had two single failures in 19 days.
+    const health = (minutes: number, stripeOk: boolean) =>
+      Array(minutes * 12).fill({
+        service: "web_blue",
+        log: { msg: "Health check degraded: made up", kvOk: false, stripeOk },
+      });
+    expect(broken(...health(1, false).slice(0, 2))).toBe(false);
+    expect(broken(...health(8, false))).toBe(false);
+    expect(broken(...health(9, false))).toBe(true);
+    expect(broken(...health(30, true))).toBe(false);
+  });
+
+  it("rings for database memory after 30 minutes, by the same measure that mails after 15", () => {
+    const pair = [alarmIn(prod.data, "LowMemory"), alarmIn(prod.data, "LowMemoryLasting")];
+    const own = { EvaluationPeriods: 0, AlarmDescription: "", AlarmActions: [], OKActions: [] };
+    expect({ ...pair[1], ...own }).toEqual({ ...pair[0], ...own });
+    expect(pair[0].Period).toBe(5 * 60);
+
+    const mailsAndRings = (...freeMB: number[]) =>
+      pair.map((a) =>
+        inAlarm(
+          a,
+          freeMB.map((mb) => mb * 1e6)
+        )
+      );
+    // Both dips of December 2026: about 20 minutes at 85 MB free, then over 430 again.
+    expect(mailsAndRings(430, 85, 85, 86, 86)).toEqual([true, false]);
+    expect(mailsAndRings(430, 85, 85, 86, 86, 86)).toEqual([true, false]);
+    expect(mailsAndRings(430, 85, 85, 86, 86, 86, 86)).toEqual([true, true]);
+    expect(mailsAndRings(85, 85, 86, 86, 86, 86, 430)).toEqual([false, false]);
+  });
+
+  it("takes no email away: every other alarm still tells its own topic", () => {
+    const silent = (stacks: Record<string, Template>) =>
+      alarms(stacks).filter((a) => !a.breaks.some((topic) => topic.endsWith("-alerts")));
+    // LowMemory has mailed 15 minutes before this one rings.
+    expect(silent(prod).map((a) => a.name)).toEqual(["data/LowMemoryLasting"]);
+    expect(silent(staging)).toEqual([]);
+  });
+
+  it("wakes nobody before the phone is subscribed by hand: the code subscribes no one, anywhere", () => {
+    for (const t of [...Object.values(prod), ...Object.values(staging)])
+      expect(json(t)).not.toContain("Subscription");
+  });
+});
+
 describe("ci", () => {
   it("binds each role to one workflow file on main in the stage's environment", () => {
     prod.ci.hasResourceProperties("AWS::IAM::Role", {

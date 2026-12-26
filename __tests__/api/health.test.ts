@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { server } from "../__fixtures__/msw-server";
 
 import logger from "@shared/observability/logger";
@@ -116,6 +117,43 @@ describe("GET /api/health", () => {
     const res = await GET();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
+  });
+
+  // Route 53 takes an answer slower than 2 seconds for "site down", which rings the on-call phone.
+  it("still answers in time, 200, when KV and Stripe both hang", async () => {
+    process.env.KV_REST_API_URL = "https://kv.test.upstash.io";
+    process.env.KV_REST_API_TOKEN = "kv_test";
+    process.env.STRIPE_SECRET_KEY = "sk_test_x";
+    server.use(
+      okSupabase,
+      http.post("https://kv.test.upstash.io/", () => delay("infinite")),
+      http.get("https://api.stripe.com/v1/balance", () => delay("infinite"))
+    );
+
+    const started = performance.now();
+    expect((await GET()).status).toBe(200);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  // The checkout alarm finds this line in the logs by its words, and infra's tests don't run when
+  // only app/ changes: a reworded message would switch that half of the alarm off unnoticed.
+  it("logs an unreachable Stripe in the words the checkout alarm listens for", async () => {
+    const [, words] = /\$\.log\.msg = "([^"*]+)\*"/.exec(
+      readFileSync("infra/lib/host-stack.ts", "utf8")
+    )!;
+    process.env.STRIPE_SECRET_KEY = "sk_test_x";
+    server.use(
+      okSupabase,
+      http.get("https://api.stripe.com/v1/balance", () => HttpResponse.error())
+    );
+    const warn = vi.spyOn(logger, "warn");
+
+    await GET();
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ stripeOk: false }),
+      expect.stringMatching(`^${words}`)
+    );
+    warn.mockRestore();
   });
 
   it("returns 200 when KV is unconfigured (in-memory fallback active)", async () => {

@@ -669,6 +669,31 @@ describe("reportPricing", () => {
     );
   });
 
+  it("reads the winner's quote when two first requests race and the unique index refuses this one", async () => {
+    let winner: Record<string, unknown> | null = null;
+    mockFetchWithTimeout.mockImplementation(
+      async (url: string, options?: { body?: string; method?: string }) => {
+        if (options?.method === "POST") {
+          winner = { id: 91, ...JSON.parse(options.body ?? "{}") };
+          return { ...createJsonResponse({ code: "23505" }, false), status: 409 };
+        }
+        if (url.includes("/rest/v1/survey_submission?id=eq.42")) {
+          return createJsonResponse([{ id: 42, user_id: 7, utm_tracker: null, app_user: null }]);
+        }
+        if (url.includes("/rest/v1/report_price_quote?personal_report_id=eq.9&plan=eq.")) {
+          return createJsonResponse(winner ? [winner] : []);
+        }
+        return createJsonResponse([]);
+      }
+    );
+
+    const quote = await getReportPriceQuoteForContext({
+      plan: "full_report",
+      reportSessionId: "550e8400-e29b-41d4-a716-446655440222",
+    });
+    expect(quote?.id).toBe(91);
+  });
+
   it("never stamps a forced-paywall arm on a fresh quote", async () => {
     // The forced-paywall A/B was removed on 2026-08-31. A fresh quote must leave
     // `forced_paywall_arm` unset entirely — writing "control" would look like a
