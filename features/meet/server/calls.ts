@@ -108,6 +108,87 @@ export function callSummary(
   };
 }
 
+type LogEvent = Record<string, unknown>;
+
+/** What a log event keeps once a guest is on the call: what happened and when, never what was said
+ *  or by whom (24 Dec). A status line keeps its own words: what the page showed, names included,
+ *  comes after a colon or in quotes. */
+export const wordless = (e: LogEvent): LogEvent =>
+  e.type === "meet"
+    ? { ...e, message: String(e.message).split(/[:"]/)[0] }
+    : ["still_there", "end"].includes(String(e.type))
+      ? e
+      : Object.fromEntries(
+          Object.entries(e).filter(
+            ([k, v]) =>
+              ["t", "type", "why", "kind", "reason"].includes(k) ||
+              typeof v === "number" ||
+              typeof v === "boolean"
+          )
+        );
+
+/** A call's log with everything from this moment on left out ("Jarvis, strike that", 24 Dec), or
+ *  cut down to what `keep` returns. */
+export const trimLog = (log: string, from: number, keep?: (e: LogEvent) => LogEvent): string =>
+  log
+    .split("\n")
+    .flatMap((l) => {
+      try {
+        const e = JSON.parse(l) as LogEvent;
+        if (Date.parse(String(e.t)) < from) return [l + "\n"];
+        return keep ? [JSON.stringify(keep(e)) + "\n"] : [];
+      } catch {
+        return [];
+      }
+    })
+    .join("");
+
+/** True when the bot could always count the others in a call and there was never anyone (24 Dec). */
+export const nobodyCame = (events: LogEvent[]): boolean => {
+  const others = events.filter((e) => e.type === "others");
+  return others.length > 0 && others.every((e) => e.count === 0);
+};
+
+/** The chat lines he posted himself: Meet shows one before it names its sender, and it came back as
+ *  someone else's (25 Dec). It goes by letters and figures, as Meet drops some of the marks. */
+export function ownLines() {
+  const posted = new Set<string>();
+  const key = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return {
+    add: (text: string) => void posted.add(key(text)),
+    has: (text: string) => !!key(text) && posted.has(key(text)),
+  };
+}
+
+/** Which button of Meet's "are you still there?" prompt stays in the call; -1 when none does. */
+export const stayButton = (names: string[]): number => {
+  const stays = names.findIndex((n) => /\b(stay|still|keep)\b/i.test(n));
+  return stays >= 0 ? stays : names.findIndex((n) => /^\s*(yes|continue)\b/i.test(n));
+};
+
+/** How many others are in the call, by its tiles (his own is one); null when it can't tell. A shared
+ *  screen has a tile of its own, and nobody behind it. */
+export const othersBy = (tiles: { id: string | null; screen: boolean }[]): number | null => {
+  const people = new Set(tiles.filter((t) => !t.screen).map((t) => t.id));
+  return people.size ? people.size - 1 : null;
+};
+
+/**
+ * Asked every few seconds with how many others are in the call (null: couldn't tell): true once
+ * everyone has gone, for 10 minutes, or for 2 past the planned end. A call nobody came to is kept
+ * until that end (24 Dec: it sat in an empty call until 15 minutes past it).
+ */
+export function emptyCall(endsAt = Infinity) {
+  let met = false;
+  let since: number | null = null;
+  return (others: number | null, now: number): boolean => {
+    met ||= !!others;
+    since = others === 0 ? (since ?? now) : null;
+    const over = now >= endsAt;
+    return since !== null && (met || over) && now - since >= (over ? 2 : 10) * 60_000;
+  };
+}
+
 /** What the bot is doing right now, as AP's Meet bot page shows it (17 Dec). */
 export const MEET_STATES = ["idle", "paused", "joining", "in_call", "stuck"] as const;
 export type MeetStatus = {

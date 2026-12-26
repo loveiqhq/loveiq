@@ -35,6 +35,20 @@ describe("the weather, for small talk (17 Dec)", () => {
     );
   });
 
+  it("asks once more when a city's answer fails (25 Dec: no forecast for Sarajevo in a test call)", async () => {
+    for (const fail of [() => res({}, false), () => Promise.reject(new Error("timeout"))]) {
+      const f = vi.fn(async (_url: string) =>
+        f.mock.calls.length <= 2
+          ? fail()
+          : res({ current: { temperature_2m: -1.4, weather_code: 0 } })
+      );
+      expect(await weatherLine(f as unknown as typeof fetch)).toBe(
+        "Weather, for small talk. Sarajevo: now -1°C, clear sky. Berlin: now -1°C, clear sky."
+      );
+      expect(f).toHaveBeenCalledTimes(4);
+    }
+  });
+
   it("leaves out a city it could not read, and says nothing when it reads none", async () => {
     const half = vi.fn(async (url: string) =>
       url.includes(SARAJEVO)

@@ -32,6 +32,29 @@ export async function buildBrief(
   return parts.join("\n\n");
 }
 
+/** Someone who can't come and what they asked Jarvis to pass on (24 Dec). */
+export type Away = { name: string; note: string };
+
+/** The runner's `--away "<email> <their words>"`, with the name the brain's people list has for the address. */
+export async function sentBy(
+  brain: Pick<BrainClient, "call">,
+  away: string[],
+  today: string
+): Promise<Away[]> {
+  return Promise.all(
+    away.map(async (a) => {
+      const [email = "", ...words] = a.split(" ");
+      const known = await brain
+        .call("person_activity", { person: email, since: today, per_group: 1 })
+        .catch(() => "");
+      return {
+        name: /\btie[sd] to (.+?) \(asked as/.exec(known)?.[1] ?? email.split(/[.@]/)[0]!,
+        note: words.join(" "),
+      };
+    })
+  );
+}
+
 /** One next step someone agreed to in a recorded meeting, from meeting_promises. */
 /** `status` is where it stands: "not on the board", or the board task and its status. */
 export type Commitment = {
@@ -91,6 +114,33 @@ export function openFromLedger(lines: string[], today: string, days = 14): Commi
     });
   }
   return out;
+}
+
+/** A question the records couldn't answer, for the colleague who would know (24 Dec). */
+export interface OpenQuestion {
+  /** The day it came up, YYYY-MM-DD. */
+  day: string;
+  asker: string;
+  who: string;
+  /** The question, complete in itself. */
+  ask: string;
+}
+
+/** The questions still to put, from the file on this Mac: one a line, and again with `asked` once put. */
+export function openQuestions(lines: string[], today: string, days = 60): OpenQuestion[] {
+  const from = new Date(Date.parse(today) - days * 86_400_000).toISOString().slice(0, 10);
+  const open = new Map<string, OpenQuestion>();
+  for (const l of lines) {
+    let q: OpenQuestion & { asked?: boolean };
+    try {
+      q = JSON.parse(l) as OpenQuestion;
+    } catch {
+      continue;
+    }
+    if (q.asked) open.delete(q.ask);
+    else if (q.day >= from) open.set(q.ask, q);
+  }
+  return [...open.values()];
 }
 
 /** meeting_promises' list: "Name (n):" then "- day meeting: text (link) → status"; done ones are skipped. */

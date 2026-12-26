@@ -24,9 +24,11 @@ export interface Flag {
   keys: string[];
   at: number;
   /** A correction of a fact, or a challenge to a proposal (a better option, with evidence). */
-  kind?: "correction" | "challenge" | "reminder";
+  kind?: "correction" | "challenge" | "reminder" | "question";
   /** Turns to wait after the statement; default selfCorrectTurns (a challenge needs one). */
   minTurns?: number;
+  /** Runs once it was said. */
+  said?: () => void;
 }
 
 export type Delivery = { action: "speak" | "chat"; flag: Flag };
@@ -84,6 +86,10 @@ export function createPolicy(options: PolicyOptions) {
         turns++;
       }
       pending.push({ flag: f, turns });
+    },
+    /** Nothing waits to be said any more ("Jarvis, strike that"). */
+    clear() {
+      pending.length = 0;
     },
     /** A finished turn by someone in the call. */
     heard(u: { speaker: string; text: string }) {

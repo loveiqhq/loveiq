@@ -147,6 +147,8 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
   );
   let seat = 0;
 
+  /** Told to forget while an answer was being written: this process ends with that answer. */
+  let stale = false;
   /** The question in hand again, on the next seat; false when there is none. */
   function moveSeat(): boolean {
     if (!current || seat + 1 >= seats.length) return false;
@@ -164,12 +166,26 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
     return true;
   }
 
+  /** The process ends; the next question starts one that knows nothing of what was said before. */
+  function end() {
+    const c = child;
+    child = null;
+    c?.kill("SIGTERM");
+  }
+
+  function dropWaiting() {
+    for (const q of queue.splice(0))
+      q.resolve({ text: "dropped", isError: true, ms: 0, firstTextMs: null });
+  }
+
   function finish(a: Omit<Answer, "ms" | "firstTextMs">) {
     if (!current) return;
     const c = current;
     current = null;
     clearTimeout(c.timer);
     c.resolve({ ...a, ms: Date.now() - c.started, firstTextMs: c.first });
+    if (stale) end();
+    stale = false;
     next();
   }
 
@@ -281,10 +297,16 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
     warm(): void {
       child ??= start();
     },
+    /** "Strike that": what waits is dropped, and once the answer being written is out the next
+     *  question goes to a fresh session (24 Dec). */
+    forget(): void {
+      dropWaiting();
+      if (current) stale = true;
+      else end();
+    },
     close(): void {
-      const c = child;
-      child = null;
-      c?.kill("SIGTERM");
+      dropWaiting();
+      end();
       finish({ text: "the Claude session ended", isError: true });
     },
   };

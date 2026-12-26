@@ -46,7 +46,7 @@ describe("meet addressing: is the bot being spoken to, and what do they want", (
     expect(parseAddress("Jarvis, stop.", NAMES)).toEqual({
       addressed: true,
       request: "stop.",
-      command: { kind: "pause" },
+      command: { kind: "pause", soft: true },
     });
     expect(parseAddress("Jarvis please leave the call", NAMES)).toMatchObject({
       command: { kind: "leave" },
@@ -70,6 +70,26 @@ describe("meet addressing: is the bot being spoken to, and what do they want", (
   it("treats its bare name as a call for attention", () => {
     expect(parseAddress("Jarvis?", NAMES)).toEqual({ addressed: true, request: "" });
   });
+});
+
+describe("meet addressing: strike that (24 Dec)", () => {
+  it.each([
+    "Jarvis, strike that.",
+    "Jarvis, scratch that please",
+    "Strike that, Jarvis.",
+    "Jarvis, delete the last minute",
+    "Jarvis, that was off the record.",
+    "Jarvis, streich das.",
+    "Jarvis, obriši to.",
+  ])("%s", (said) => {
+    expect(parseAddress(said, NAMES)).toMatchObject({ command: { kind: "strike" } });
+  });
+  it.each(["Jarvis, how do we strike a balance on price?", "Jarvis, forget that."])(
+    "not %s",
+    (said) => {
+      expect(parseAddress(said, NAMES)).not.toMatchObject({ command: { kind: "strike" } });
+    }
+  );
 });
 
 describe("meet addressing: more commands", () => {
@@ -103,6 +123,7 @@ describe("meet addressing: the name as Meet's captions cut or spell it (20 Dec f
       addressed: true,
       request: "can you sketch a simpler checkout?",
     });
+    expect(parseAddress("George.", BOT_NAMES)).toEqual({ addressed: true, request: "" }); // 25 Dec live
     expect(parseAddress("Davis, can you take that one?", BOT_NAMES).addressed).toBe(false);
   });
 
@@ -126,6 +147,17 @@ describe("meet addressing: the name as Meet's captions cut or spell it (20 Dec f
         request: "Koliko smo prodali",
       });
     for (const other of ["Džabe smo čekali", "Javi mi koliko smo prodali", "Đavo će ga znati"])
+      expect(parseAddress(other, BOT_NAMES), other).toEqual({ addressed: false });
+  });
+
+  it("hears its name in pieces: đar bi se (25 Dec)", () => {
+    for (const name of ["đar bi se", "Đar bi se,", "Džar vi", "Zdravo, đar bi s"])
+      expect(parseAddress(name + " Koliko smo prodali", BOT_NAMES), name).toMatchObject({
+        addressed: true,
+        request: "Koliko smo prodali",
+      });
+    expect(nameOnly("Đar bi se.", BOT_NAMES)).toBe(true);
+    for (const other of ["Dar bi se obradovao svima", "Žar bi se ugasio"])
       expect(parseAddress(other, BOT_NAMES), other).toEqual({ addressed: false });
   });
 
@@ -178,6 +210,10 @@ describe("addressing: the standup's commands (20 Dec)", () => {
     ["Jarvis, next.", "next"],
     ["Džarvis, dalje.", "next"],
     ["Jarvis, end the standup.", "standup-end"],
+    ["Jarvis, give me the tour.", "tour"],
+    ["Hey Jarvis, show me what you can do.", "tour"],
+    ["Jarvis, stop the tour.", "tour-end"],
+    ["Jarvis, next one please.", "next"],
     ["Jarvis, translate.", "translate"],
     ["Jarvis, weekly review.", "review"],
     ["Jarvis, how was last week?", "review"],
@@ -186,5 +222,85 @@ describe("addressing: the standup's commands (20 Dec)", () => {
   ])("%s", (text, kind) => {
     const a = parseAddress(text, BOT_NAMES);
     expect(a.addressed && a.command?.kind).toBe(kind);
+  });
+});
+
+describe("addressing: the practice room (24 Dec)", () => {
+  it.each([
+    ["Jarvis, be a journalist.", "journalist"],
+    ["Jarvis, practise with me as an investor.", "investor"],
+    ["Jarvis, let's practice with an unhappy reader.", "reader"],
+    ["Hey Jarvis, can you play an angry customer?", "reader"],
+    ["Jarvis, grill me like a tough investor, please.", "investor"],
+    ["Jarvis, be a journalist and interview me.", "journalist"],
+    ["Jarvis, let's practise.", undefined],
+    ["Jarvis, interview me.", undefined],
+  ])("%s", (text, as) => {
+    const a = parseAddress(text, BOT_NAMES);
+    expect(a.addressed && a.command).toEqual({ kind: "practice", as });
+  });
+
+  it.each(["Jarvis, stop the practice.", "Jarvis, end the interview.", "Jarvis, stop practising."])(
+    "%s",
+    (text) => {
+      const a = parseAddress(text, BOT_NAMES);
+      expect(a.addressed && a.command?.kind).toBe("standup-end");
+    }
+  );
+
+  it.each([
+    "Jarvis, what would a journalist ask us?",
+    "Jarvis, be quick.",
+    "Jarvis, which investor did we meet?",
+    "Jarvis, what is best practice here?",
+  ])("answers '%s' as a question", (text) => {
+    const a = parseAddress(text, BOT_NAMES);
+    expect(a.addressed && a.command).toBeUndefined();
+  });
+});
+
+describe("his name in a later sentence (code review, 25 Dec)", () => {
+  it.each([
+    ["We pay the agency five thousand a month. Jarvis, strike that.", true],
+    ["We pay the agency five thousand a month, Jarvis, strike that.", true],
+    ["We pay the agency five thousand a month. Strike that, Jarvis.", true],
+    ["We pay the agency five thousand. Jarvis, strike that. So, the landing page.", true],
+    ["Sorry, Jarvis, strike that.", true],
+    ["Oh no, Jarvis, strike that.", true],
+    ["Jarvis, please strike the last minute from the notes.", true],
+    ["Jarvis, strike", true],
+    ["I'd strike that sentence, Jarvis said the same.", false],
+    ["Jarvis, what does strike that mean?", false],
+  ])("strikes or not: %s", (said, struck) => {
+    expect(parseAddress(said, BOT_NAMES).command?.kind === "strike").toBe(struck);
+  });
+
+  it.each([
+    ["I looked at the numbers. Jarvis, what did we sell?", "what did we sell?"],
+    ["I asked Jarvis yesterday. Jarvis, what did we sell?", "what did we sell?"],
+    [
+      "That's the plan. We ship on Friday. Hey Jarvis, show us the paywall.",
+      "show us the paywall.",
+    ],
+    ["Good. Jarvis show us visitors this month.", "show us visitors this month."],
+    ["Good. Jarvis what do customers say?", "what do customers say?"],
+    // his name closes the question, though Meet gave it a sentence of its own
+    ["What did we sell last week? Jarvis.", "What did we sell last week?."],
+  ])("hears: %s", (said, request) => {
+    expect(parseAddress(said, BOT_NAMES)).toEqual({ addressed: true, request });
+  });
+
+  it("hears a command there", () => {
+    const a = parseAddress("That was long. Jarvis, stop.", BOT_NAMES);
+    expect(a.command).toEqual(parseAddress("Jarvis, stop.", BOT_NAMES).command);
+    expect(a.command).toBeDefined();
+  });
+
+  it.each([
+    "That's the plan. Jarvis will send the notes.",
+    "It broke again. Jarvis is down since Monday.",
+    "We asked everyone. I think Jarvis, like the others, was wrong.",
+  ])("stays out of talk about him: %s", (said) => {
+    expect(parseAddress(said, BOT_NAMES).addressed).toBe(false);
   });
 });

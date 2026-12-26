@@ -43,11 +43,13 @@ import {
   buildBrief,
   ledgerFromFollowUps,
   openFromLedger,
+  openQuestions,
   parseCommitments,
+  sentBy,
 } from "@features/meet/server/brief";
 import { weatherLine } from "@features/meet/server/weather";
 import { occasionFor, type Occasion } from "@features/meet/server/occasions";
-import { callSummary } from "@features/meet/server/calls";
+import { callSummary, emptyCall, nobodyCame, trimLog, wordless } from "@features/meet/server/calls";
 import { createEot } from "@features/meet/server/eot";
 import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
@@ -63,6 +65,7 @@ import {
 } from "@features/meet/server/prompts";
 import { localVoice } from "@features/meet/server/local-voice";
 import { speakable } from "@features/meet/server/speakable";
+import { playUntil } from "@features/meet/server/speech";
 import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
 import { buildFace } from "@features/meet/server/face";
 import {
@@ -92,6 +95,10 @@ const ignored = existsSync(IGNORED)
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 /** The to-dos of its team calls, for the next calls' check-ins (20 Dec). */
 const LEDGER = join(LOG_DIR, "ledger.jsonl");
+/** What the records couldn't answer, for a call with the one who'd know (24 Dec). */
+const QUESTIONS = join(LOG_DIR, "questions.jsonl");
+const linesOf = (path: string) =>
+  existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean) : [];
 const BRAIN_URL = "https://www.loveiq.org/api/mcp";
 /** ElevenLabs "Sarah": American, reassuring and confident; a female voice (Eman, 15 Dec). */
 const VOICE = "EXAVITQu4vr4xnSDxMaL";
@@ -111,31 +118,6 @@ const CACHED = [
 ];
 
 const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
-/**
- * A team call's notes in Slack too, with the Notion link (20 Dec): only when an incoming webhook for
- * the notes channel is in ~/.config/jarvis-meet/slack-notes-webhook (0600). Off until then.
- */
-async function notesToSlack(title: string, notes: string, notionReply: string) {
-  let hook = "";
-  try {
-    hook = readFileSync(join(homedir(), ".config/jarvis-meet/slack-notes-webhook"), "utf8").trim();
-  } catch {
-    return;
-  }
-  if (!/^https:\/\/hooks\.slack\.com\//.test(hook)) return;
-  const link = /https:\/\/(?:www\.)?notion\.so\/\S+/.exec(notionReply)?.[0]?.replace(/[).,]+$/, "");
-  const text = `*${title}*\n${notes.slice(0, 2800)}${link ? `\n<${link}|Notes in Notion>` : ""}`;
-  const r = await fetch(hook, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text }),
-    signal: AbortSignal.timeout(10_000),
-  }).catch(() => null);
-  console.info(
-    JSON.stringify({ type: r?.ok ? "notes_slack" : "notes_slack_failed", status: r?.status })
-  );
-}
-
 /** Every other Claude seat on this Mac (claude-token.*): a session moves on when one is used up (20 Dec). */
 const claudeSeats = () => {
   try {
@@ -286,13 +268,19 @@ async function main() {
       "deep-model": { type: "string", default: "sonnet" },
       say: { type: "string" },
       listen: { type: "string", default: "40" },
+      // a test call's recording: what he says, or what the test speaker hears of him
+      tape: { type: "string" },
       check: { type: "boolean", default: false },
       outsiders: { type: "boolean", default: false },
+      // "<email> <their words>", once per person who can't come and sent Jarvis (24 Dec)
+      away: { type: "string", multiple: true, default: [] },
       "ends-at": { type: "string" },
       "write-back": { type: "boolean", default: false },
       work: { type: "boolean", default: false },
       "no-share": { type: "boolean", default: false },
       "no-drafts": { type: "boolean", default: false },
+      // a tour for this person: three uses for their own job, picked while it joins (24 Dec)
+      tour: { type: "string" },
       // a second or third meeting at once: the runner's copy of the profile (chrome-profile-2 or -3)
       profile: { type: "string" },
       // the self-test only: greet the bot's own account, which its test speaker joins as
@@ -309,6 +297,7 @@ async function main() {
   const mode = values.mode as Mode;
   if (!MODES.includes(mode)) throw new Error("--mode is one of " + MODES.join(", "));
   const tester = values.say !== undefined;
+  if (values.tape && !tester && url !== "new") throw new Error("--tape records test calls only");
   const endsAt = values["ends-at"] ? Date.parse(values["ends-at"]) : undefined;
   let leftOnPurpose = false;
   if (values.admit && url !== "new")
@@ -324,13 +313,19 @@ async function main() {
   );
   /** Every event of this call, for the summary AP shows when it ends. */
   const events: Record<string, unknown>[] = [];
+  /** True from the moment someone from outside came: no words are kept from then on (24 Dec). */
+  let guestCame = !!values.outsiders;
   const log = (e: Record<string, unknown>) => {
     events.push(e);
-    appendFileSync(logFile, JSON.stringify({ t: new Date().toISOString(), ...e }) + "\n");
+    appendFileSync(
+      logFile,
+      JSON.stringify({ t: new Date().toISOString(), ...(guestCame ? wordless(e) : e) }) + "\n"
+    );
   };
   const say = (m: string) => {
-    console.log(m);
-    log({ type: "meet", message: m });
+    const e = { type: "meet", message: m };
+    console.log((guestCame ? wordless(e) : e).message);
+    log(e);
   };
 
   // ElevenLabs: warn at 80% of the month's credits; above 98% answer in the chat only.
@@ -394,6 +389,12 @@ async function main() {
     ),
     headless: values.headless,
     roomNoise: tester,
+    tape: values.tape
+      ? {
+          of: tester ? "ears" : "voice",
+          write: (piece, reel) => appendFileSync(values.tape + (reel ? "." + reel : ""), piece),
+        }
+      : undefined,
     face: face && "code" in face ? face.code : undefined,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),
@@ -413,7 +414,11 @@ async function main() {
     }
   }, 10_000).unref();
   let voiceDown = false;
+  /** Counts the times he was told to stop: a sentence still coming in then isn't finished (25 Dec). */
+  let stops = 0;
   const speak = async (sentence: string, onSound?: () => void) => {
+    const at = stops;
+    const stopped = () => at !== stops;
     // onSound: once, as its first sound is queued (the agent times the gap people hear by it)
     let first = onSound;
     let moved = false;
@@ -428,24 +433,21 @@ async function main() {
       }
     };
     const hit = cache.get(sentence);
-    if (hit) {
-      for (const pcm of hit) await play(pcm);
-      return;
-    }
+    if (hit) return playUntil(stopped, hit, play);
     try {
-      for await (const pcm of speechStream(speakable(sentence, pron, speechLang), {
+      const voice = speechStream(speakable(sentence, pron, speechLang), {
         apiKey,
         voiceId: values.voice,
         languageCode: TTS_LANGUAGE[speechLang],
-      }))
-        await play(pcm);
+      });
+      await playUntil(stopped, voice, play);
     } catch (err) {
       // ElevenLabs failed: the Mac's own voice says it instead.
       log({ type: "voice_fallback", error: String(err) });
       // once a call, where the self-test and AP see it: a day of tests passed on it (22 Dec)
       if (!voiceDown) say("backup voice: " + String(err));
       voiceDown = true;
-      await play(await localVoice(speakable(sentence, pron)));
+      await playUntil(stopped, [await localVoice(speakable(sentence, pron))], play);
     }
   };
 
@@ -461,7 +463,7 @@ async function main() {
     await sleep(3_000);
     // Lines to say, plus test steps in brackets: [present:file.html] [stop-present]
     // [wait:words] (until someone else's caption has them, up to 3 min), [wait-new:words] (only
-    // words said after it starts) [shot:name] [sleep:seconds] [chat:text]
+    // words said after it starts) [shot:name] [sleep:seconds] [chat:text] [break:what] (chaos night)
     for (const line of values
       .say!.split("|")
       .map((s) => s.trim())
@@ -534,7 +536,8 @@ async function main() {
             say(
               self ? "shot: the test speaker is presenting itself" : "shot: nobody is presenting"
             );
-        } else if (kind === "sleep") await sleep(Number(arg) * 1_000);
+        } else if (kind === "break") writeFileSync(join(LOG_DIR, "chaos"), arg);
+        else if (kind === "sleep") await sleep(Number(arg) * 1_000);
         continue;
       }
       say("saying: " + line);
@@ -552,6 +555,13 @@ async function main() {
   const env = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") };
   const today = new Date().toISOString().slice(0, 10);
   const answerer = createClaudeSession({
+    seats: claudeSeats(),
+    systemPrompt: answerSystemPrompt(today),
+    env,
+    model: values.model,
+  });
+  // a guest's questions: a session no company record ever reaches (it starts with the first one)
+  const guestAnswerer = createClaudeSession({
     seats: claudeSeats(),
     systemPrompt: answerSystemPrompt(today),
     env,
@@ -680,7 +690,11 @@ async function main() {
       clearInterval(poll);
       const said = result ?? "That change didn't finish.";
       log({ type: "work_done", result: said.slice(0, 300) });
-      void meet.chat(said).catch(() => {});
+      // up to 20 minutes on: never with a guest there by now (review, 25 Dec)
+      void meet
+        .hasOutsiders()
+        .then((guests) => (guests ? undefined : meet.chat(said)))
+        .catch(() => {});
     }, 10_000);
     poll.unref();
     const child = spawn(join(process.cwd(), "node_modules", ".bin", "tsx"), [worker, job], {
@@ -700,13 +714,13 @@ async function main() {
     io: {
       chat: (t) => meet.chat(t),
       say: speak,
-      stopSpeaking: () => meet.stopAudio(),
+      stopSpeaking: () => {
+        stops++;
+        return meet.stopAudio();
+      },
       speakingFor: () => meet.queuedSeconds(),
       othersVoice: () => meet.othersVoice(),
-      leave: () => {
-        leftOnPurpose = true;
-        return meet.leave();
-      },
+      leave: () => leave(),
       show: (s, c) => meet.show(s, c),
       feel: (n, h) => meet.feel(n, h),
       clearCard: () => meet.clearCard(),
@@ -720,6 +734,11 @@ async function main() {
         return ok;
       },
       board: (html) => meet.board(html),
+      photo: (p) =>
+        meet.photo(
+          p,
+          existsSync(join(DIR, "staging-session")) ? secret("staging-session") : undefined
+        ),
       present: () => meet.present(),
       stopPresenting: () => meet.stopPresenting(),
       raiseHand: (up) => meet.raiseHand(up),
@@ -732,6 +751,7 @@ async function main() {
     },
     brain,
     answerer,
+    guestAnswerer,
     checker,
     translator,
     deep,
@@ -759,7 +779,11 @@ async function main() {
       : undefined,
     mutedKinds: mutedKinds(),
     onFeedback: noteFeedback,
+    // by its exact title: "Sync with Ana" is someone's one-to-one (review, 24 Dec)
+    carries: /^loveiq sync$/i.test((values.topic ?? "").trim()),
+    onStrike: (from) => writeFileSync(logFile, trimLog(readFileSync(logFile, "utf8"), from)),
   });
+  if (values.tour) agent.tour(values.tour);
   // Meet shows the bot's own Google account (teamwork@) as "Jarvis (AI)" ("Admin LoveIQ" before 19 Dec):
   // it never greets itself. The self-test's speaker is that account on a second device: --own-account-as names
   // it, so Jarvis hears and greets a person, not its own name (17 and 19 Dec).
@@ -772,8 +796,10 @@ async function main() {
     );
   onChat = (s, t) => agent.onChat(who(s), t);
 
+  // Meet's "(outside LoveIQ)" stays on until here: a guest called what he is called isn't him (25 Dec)
   onJoined = (n) => {
-    if (values["own-account-as"] || !own(n)) agent.onJoined(who(n), Date.now());
+    if (values["own-account-as"] || !own(n))
+      agent.onJoined(who(n).replace(/ \(outside [^)]+\)$/, ""), Date.now());
   };
 
   // AP's live state (Reports › Meet bot); not for the test calls it starts itself (17 Dec)
@@ -784,6 +810,7 @@ async function main() {
           () => {},
           () => {}
         );
+  const since = new Date().toISOString();
   await status("joining");
   const joined = await meet.join();
   say("join: " + joined + (url === "new" ? " " + meet.url() : ""));
@@ -797,6 +824,7 @@ async function main() {
           : "could not join: " + joined
     );
     answerer.close();
+    guestAnswerer.close();
     checker.close();
     translator.close();
     deep.close();
@@ -825,12 +853,13 @@ async function main() {
         120_000
       )
     : undefined;
-  // a guest at any point of the call means no notes from it (fail closed: an unreadable page counts)
-  let guestsSeen = !!values.outsiders;
   // Meet's dialogs a call shows (recording notices, host prompts…), once each, to see which need handling
   const dialogsSeen = new Set<string>();
   const dialogWatch = setInterval(() => {
     void meet.dialogs().then((titles) => {
+      // an hour alone: Meet's countdown is the title, and only a click keeps the call open (24 Dec)
+      if (titles.some((x) => /^\d:\d\d$/.test(x)))
+        return void meet.stay().then((buttons) => log({ type: "still_there", buttons }));
       for (const title of titles)
         if (!dialogsSeen.has(title)) {
           dialogsSeen.add(title);
@@ -838,16 +867,28 @@ async function main() {
         }
     });
   }, 15_000);
-  const guestWatch = setInterval(() => {
-    void meet.hasOutsiders().then(
-      (g) => {
-        if (g) guestsSeen = true;
-      },
-      () => {
-        guestsSeen = true;
-      }
-    );
-  }, 15_000);
+  let clearAt = Date.now();
+  /** What was logged since the last look without a guest keeps no words: they may be theirs. */
+  const cutLog = () =>
+    writeFileSync(logFile, trimLog(readFileSync(logFile, "utf8"), clearAt, wordless));
+  /** Looks for guests; false once he is out of the call, where the page shows nobody (review, 24 Dec). */
+  const look = async () => {
+    const at = Date.now();
+    const guests = await meet.hasOutsiders();
+    if (!(await meet.inCall())) return false;
+    if (!guests) clearAt = at;
+    else if (!guestCame) {
+      guestCame = true;
+      cutLog();
+    }
+    return true;
+  };
+  /** Out on purpose, so he doesn't rejoin, after a last look. */
+  const leave = async () => {
+    leftOnPurpose = true;
+    await look();
+    await meet.leave();
+  };
   // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
   await meet.openChat().catch(() => {});
   // Meet keeps the caption language for the account from call to call, so every call sets its own:
@@ -875,15 +916,12 @@ async function main() {
     .then(parseCommitments)
     .catch(() => [])
     // and the to-dos Jarvis noted in its own team calls: its ledger on this Mac (20 Dec)
-    .then((c) => [
-      ...c,
-      ...openFromLedger(
-        existsSync(LEDGER) ? readFileSync(LEDGER, "utf8").split("\n").filter(Boolean) : [],
-        new Date().toISOString().slice(0, 10)
-      ),
-    ]);
-  void Promise.all([brief, open])
-    .then(([b, c]) => agent.prime(b, c))
+    .then((c) => [...c, ...openFromLedger(linesOf(LEDGER), new Date().toISOString().slice(0, 10))]);
+  void Promise.all([brief, open, sentBy(brain, values.away, today)])
+    .then(([b, c, a]) => {
+      const kept = values["write-back"] ? openQuestions(linesOf(QUESTIONS), today) : [];
+      return agent.prime(b, c, a, kept);
+    })
     .catch(() => {});
   const startedAt = new Date().toISOString();
   log({
@@ -896,25 +934,53 @@ async function main() {
     test: url === "new",
   });
 
+  // AP's "Leave now" and its off switch reach a call that is on, too: out first, then the notes (24 Dec:
+  // only "Jarvis, leave the call" did, so whoever wasn't in it couldn't take it out)
+  const apWatch =
+    url === "new"
+      ? undefined
+      : setInterval(
+          () =>
+            void brain
+              .call("meet_bot_switch", { since })
+              .then(async (answer) => {
+                agent.sales(Number(/sales since then: (\d+)/.exec(answer)?.[1] ?? 0));
+                if (!/^(LEAVE|OFF)/.test(answer)) return;
+                await leave();
+                await stop("asked to leave in AP");
+              })
+              .catch((err: unknown) => {
+                // a brain too old to know `since` is asked once
+                if (/no argument named/.test(String(err))) clearInterval(apWatch);
+              }),
+          10_000
+        );
   let stopping = false;
   const stop = async (why: string) => {
     if (stopping) return;
     stopping = true;
+    clearInterval(apWatch);
     clearInterval(ticker);
     clearInterval(watcher);
     clearInterval(beat);
-    clearInterval(guestWatch);
     clearInterval(languageWatch);
     clearInterval(dialogWatch);
+    // still in the call (its time is up, everyone has gone): he finishes, looks a last time and goes.
+    // Out of it, a way back in still under way ends (review, 25 Dec)
+    if (await meet.inCall()) await agent.idle();
+    await leave();
+    // what came after his last look for guests may be theirs: work on it ends, nothing of it is kept
+    agent.forgetSince(clearAt);
+    await status("idle", "left: " + why);
     await agent.idle();
+    cutLog();
     // its own notes of the call first, below "Jarvis call notes" in Notion (20 Dec): team calls only
     // (write-back on), never a test call, never with a guest seen at any point, never off the record. A
     // fresh session writes them: the call's own sessions have heard what was said in a pause (review).
-    const team =
-      url !== "new" &&
-      values["write-back"] &&
-      !guestsSeen &&
-      !(await meet.hasOutsiders().catch(() => true));
+    const team = url !== "new" && values["write-back"] && !guestCame;
+    if (team)
+      for (const q of agent.toAsk())
+        appendFileSync(QUESTIONS, JSON.stringify(q) + "\n", { mode: 0o600 });
     const noter = createClaudeSession({
       seats: claudeSeats(),
       systemPrompt: reviewerSystemPrompt(),
@@ -926,8 +992,8 @@ async function main() {
       ? await agent.notes(values.topic ?? "Team call", noter).catch(() => null)
       : null;
     // follow-up drafts (who agreed to what, a short message each), never sent: with the notes in
-    // Notion, else for Eman on this Mac (a guest's call, a test call)
-    const followUps = await agent.followUps(noter).catch(() => null);
+    // Notion, else for Eman on this Mac (a test call); none from a call with a guest
+    const followUps = guestCame ? null : await agent.followUps(noter).catch(() => null);
     noter.close();
     if (notes) {
       const day = new Date(startedAt).toLocaleDateString("en-GB", {
@@ -949,10 +1015,7 @@ async function main() {
         : notes;
       await brain
         .call("write_to_notion", { parent: NOTES_PAGE, title, content })
-        .then(async (r) => {
-          log({ type: "notes_filed", reply: String(r).slice(0, 160) });
-          await notesToSlack(title, notes, String(r));
-        })
+        .then((r) => log({ type: "notes_filed", reply: String(r).slice(0, 160) }))
         .catch((err: unknown) => log({ type: "notes_failed", error: String(err).slice(0, 200) }));
     } else if (followUps) {
       const dir = join(LOG_DIR, "followups");
@@ -962,7 +1025,8 @@ async function main() {
       say("follow-up drafts: " + draft);
     }
     // The call's counts for AP's Meet bot page (nothing anyone said); never the test calls it starts
-    // itself, which had filled that page (all 21 "ad hoc" calls of 19 Dec were tests).
+    // itself, which had filled that page (all 21 "ad hoc" calls of 19 Dec were tests), nor one
+    // nobody came to.
     const version = (() => {
       try {
         return readFileSync(join(process.cwd(), "VERSION"), "utf8").trim();
@@ -970,18 +1034,17 @@ async function main() {
         return undefined;
       }
     })();
-    if (url !== "new")
+    if (url !== "new" && !nobodyCame(events))
       await brain
         .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))
         .catch((err: unknown) => log({ type: "record_call_failed", error: String(err) }));
-    await status("idle", "left: " + why);
     answerer.close();
+    guestAnswerer.close();
     checker.close();
     translator.close();
     deep.close();
     thinker.close();
     drafter.close();
-    await meet.leave();
     await meet.close();
     // counts for the Monday meeting-health report (scripts/jarvis-meet-health.ts), nothing said
     log({ type: "talk", ...agent.talk() });
@@ -1004,13 +1067,23 @@ async function main() {
   // Out of the call without being asked to leave: rejoin up to 3 times while it is still on.
   let checkingCall = false;
   let rejoins = 0;
+  const empty = emptyCall(endsAt);
+  let othersThere: number | null | undefined;
   const watcher = setInterval(() => {
     if (checkingCall || stopping) return;
     checkingCall = true;
     void (async () => {
       if (endsAt !== undefined && Date.now() > endsAt + 15 * 60_000)
         return void stop("15 minutes past the scheduled end");
-      if (await meet.inCall()) return;
+      if (await look()) {
+        const others = await meet.others();
+        if (others !== othersThere) log({ type: "others", count: (othersThere = others) });
+        if (empty(others, Date.now())) return void stop("everyone has gone");
+        // he hears through them, and nothing turned them on again once they were off (25 Dec)
+        if (!(await meet.captionsShown()))
+          log({ type: "captions_were_off", on: await meet.captionsOn() });
+        return;
+      }
       const why = await meet.whyOut();
       const timeLeft = endsAt === undefined || Date.now() < endsAt - 60_000;
       if (!leftOnPurpose && why === "dropped" && timeLeft && rejoins < 3) {
@@ -1023,7 +1096,9 @@ async function main() {
       // left or closed at its own window: someone wants it out, so it stays out (22 Dec)
       if (why === "left") return void stop("its window was closed by hand");
       void stop(why === "dropped" ? "the bot left or dropped out" : "the call: " + why);
-    })().finally(() => (checkingCall = false));
+    })()
+      .catch(() => {})
+      .finally(() => (checkingCall = false));
   }, 5_000);
   process.on("SIGINT", () => void stop("stopped by hand").then(() => process.exit(0)));
   process.on("SIGTERM", () => void stop("stopped by the service").then(() => process.exit(0)));

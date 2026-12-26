@@ -61,21 +61,43 @@ function nowTile(live: MeetBotPayload["live"]) {
   };
 }
 
-/** AP's off switch for the bot: it asks before joining a call, so a flip takes effect within a minute. */
-function Switch({ on, onChange }: { on: boolean | null; onChange: (next: boolean) => void }) {
+/** How long he takes to go: a call looks at the switch every 10 seconds. */
+const LEAVE_MS = 20_000;
+/**
+ * AP's off switch for the bot, and "Leave now" while it is in a call (in two at once: both). It asks
+ * before joining a call and every few seconds in one, so off takes it out, too.
+ */
+function Switch({
+  on,
+  inCall,
+  onChange,
+  onLeft,
+}: {
+  on: boolean | null;
+  inCall: boolean;
+  onChange: (next: boolean) => void;
+  onLeft: () => void;
+}) {
   const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const flip = async () => {
+  /** On or off; with neither, the switch stays as it is and he leaves his calls. */
+  const send = async (next?: boolean) => {
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/admin/system-flags", {
         method: "PATCH",
         headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() ?? "" },
-        body: JSON.stringify({ key: "meet_bot", enabled: !on }),
+        body: JSON.stringify({ key: "meet_bot", enabled: next }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      onChange(!on);
+      if (next !== undefined) return onChange(next);
+      setLeaving(true);
+      setTimeout(() => {
+        setLeaving(false);
+        onLeft();
+      }, LEAVE_MS);
     } catch {
       setError("Could not change it. Try again.");
     } finally {
@@ -83,14 +105,24 @@ function Switch({ on, onChange }: { on: boolean | null; onChange: (next: boolean
     }
   };
   return (
-    <div className="flex items-center gap-3">
+    <div aria-live="polite" className="flex flex-wrap items-center gap-3">
+      {inCall && (
+        <button
+          type="button"
+          disabled={busy || leaving}
+          onClick={() => void send()}
+          className="min-h-11 cursor-pointer rounded-full border border-ap-line bg-white px-4 text-sm font-semibold text-ap-ink disabled:cursor-default disabled:text-ap-muted"
+        >
+          {leaving ? "Leaving…" : "Leave now"}
+        </button>
+      )}
       <span className="text-sm text-ap-muted">Joins calls</span>
       <button
         type="button"
         aria-pressed={on === true}
         disabled={busy || on === null}
-        onClick={() => void flip()}
-        className={`rounded-full px-4 py-1.5 text-sm font-semibold ${on ? "bg-ap-good/10 text-ap-good-ink" : "bg-ap-track text-ap-label"}`}
+        onClick={() => void send(!on)}
+        className={`min-h-11 rounded-full px-4 text-sm font-semibold ${on ? "bg-ap-good/10 text-ap-good-ink" : "bg-ap-track text-ap-label"}`}
       >
         {on === null ? "Unknown" : on ? "On" : "Off"}
       </button>
@@ -107,13 +139,14 @@ export default function ApMeetBot() {
     return <Failed message={error ?? "Unable to load the Meet bot page."} onRetry={refetch} />;
   const k = data.kpis;
   const on = switchOn === undefined ? data.switchOn : switchOn;
+  const inCall = !!data.live && !data.live.stale && /^(joining|in_call)$/.test(data.live.state);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         crumbs={["Reports", "Meet bot"]}
         title="Meet bot"
         description="The AI that joins our Google Meet calls when teamwork@ is invited: what it was asked, how much it answered, how fast, and the remarks it made unasked. Counts only, never anything anyone said."
-        actions={<Switch on={on} onChange={setSwitchOn} />}
+        actions={<Switch on={on} inCall={inCall} onChange={setSwitchOn} onLeft={refetch} />}
       />
       <TileGrid>
         <Tile label="Right now" {...nowTile(data.live)} />

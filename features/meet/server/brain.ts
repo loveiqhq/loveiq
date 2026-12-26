@@ -81,6 +81,7 @@ export function createBrainClient(o: {
   const fetchImpl = o.fetchImpl ?? fetch;
   let id = 0;
   async function call(name: string, args: Record<string, unknown>): Promise<string> {
+    if (name === "fetch_document" && o.ignore?.includes(String(args.id).split("#")[0]!)) return "";
     const res = await fetchImpl(o.url, {
       method: "POST",
       headers: {

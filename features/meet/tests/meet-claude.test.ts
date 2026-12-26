@@ -220,6 +220,40 @@ describe("meet claude: an answer nobody waits for any more (22 Dec)", () => {
   });
 });
 
+describe('meet claude: told to forget ("Jarvis, strike that", 24 Dec)', () => {
+  it("asks the next question in a fresh session", async () => {
+    const children = [fakeCli([(q) => [result("A:" + q)]]), fakeCli([(q) => [result("B:" + q)]])];
+    const old = children[0]!;
+    spawn.mockImplementation(() => children.shift());
+    const session = createClaudeSession({ systemPrompt: "x", env: {} });
+    await session.ask("one");
+    session.forget();
+    expect(old.kill).toHaveBeenCalled();
+    expect((await session.ask("two")).text).toBe("B:two");
+    session.close();
+  });
+
+  it("finishes the answer being written, drops what waited, and only then starts afresh", async () => {
+    const children = [
+      fakeCli([(q) => [result("A:" + q)]], { delays: [20] }),
+      fakeCli([(q) => [result("B:" + q)]]),
+    ];
+    const old = children[0]!;
+    spawn.mockImplementation(() => children.shift());
+    const session = createClaudeSession({ systemPrompt: "x", env: {} });
+    const first = session.ask("one");
+    const waiting = session.ask("two");
+    session.forget();
+    const next = session.ask("three");
+    expect(await waiting).toMatchObject({ text: "dropped", isError: true });
+    expect(old.kill).not.toHaveBeenCalled();
+    expect((await first).text).toBe("A:one");
+    expect((await next).text).toBe("B:three");
+    expect(old.kill).toHaveBeenCalled();
+    session.close();
+  });
+});
+
 describe("meet claude: a picture with the question", () => {
   it("sends a shared-screen picture before the text, as base64 JPEG", () => {
     const line = JSON.parse(userMessage("Is the number on this slide right?", ["AAAA"])) as {

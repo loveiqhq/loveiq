@@ -14,8 +14,11 @@
  * draft, a change to it, and stopping; then a chart on its screen, the weather, a question typed in
  * the chat, and talking over Jarvis, which must stop. Each step is checked from the
  * test speaker's side: what it heard in the captions and what it saw on Jarvis's shared screen.
+ *
+ * `--suite chaos` (Sundays at 05:00, LaunchAgent org.loveiq.jarvis-meet.chaos): his records, his
+ * voice, the captions and the call itself fail in turn, and each time he must get over it.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
@@ -32,8 +35,15 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { claimCall, releaseCall } from "@features/meet/server/busy";
+import { compareSound } from "@features/meet/server/listen";
+import { chaosChecks } from "@features/meet/server/runner";
+import { afterTest, copyVersion, versionOf } from "@features/meet/server/versions";
 
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
+const HISTORY = join(LOG_DIR, "selftest-history.jsonl");
+/** The code this run tests, and the one that last passed the full test (24 Dec). */
+const VER = versionOf(process.cwd());
+const LAST_GOOD = join(LOG_DIR, "last-good");
 const QUESTION = "Jarvis, how many reports did we sell last month?";
 /** The daily run: its hello by name, a reply to it without the name, a question, a follow-up without the name. */
 const QUICK = [
@@ -46,8 +56,34 @@ const QUICK = [
   "And the month before?",
 ].join("|");
 const BOT_NAMES = /^(Admin LoveIQ|Jarvis)/i;
-const FULL =
-  process.argv.includes("--suite") && process.argv[process.argv.indexOf("--suite") + 1] === "full";
+const SUITE = process.argv[process.argv.indexOf("--suite") + 1];
+const FULL = SUITE === "full";
+const CHAOS = SUITE === "chaos";
+/** Each failure, then its end and the next question: chaosChecks in runner.ts reads how he took it. */
+const SABOTAGE = [
+  "[wait:Sam]",
+  "[sleep:3]",
+  "[break:brain]",
+  QUESTION,
+  "[sleep:20]",
+  "[break:]",
+  "Jarvis, how many reports did we sell in October?",
+  "[sleep:20]",
+  "[break:voice]",
+  "Jarvis, how are you today?",
+  "[sleep:12]",
+  "[break:]",
+  "Jarvis, tell us a joke.",
+  "[sleep:15]",
+  "[break:captions]",
+  "[sleep:12]",
+  "Jarvis, how many surveys were finished last week?",
+  "[sleep:20]",
+  "[break:call]",
+  "[sleep:40]",
+  "Jarvis, did you miss me?",
+  "[sleep:12]",
+].join("|");
 /** A landing page with a carousel, shared by the test speaker for Jarvis to look at. */
 const SLIDE = `<!doctype html><html><head><title>Test Slide</title><style>
 body{margin:0;font-family:Helvetica,Arial,sans-serif;background:#fff;color:#1a1523}
@@ -139,6 +175,35 @@ function backupProfile() {
   }
 }
 
+/** What he sent and what the test speaker's device heard of it, kept until the next nightly test. */
+const TAPES = {
+  said: join(LOG_DIR, "selftest-said.webm"),
+  heard: join(LOG_DIR, "selftest-heard.webm"),
+};
+/** A recording as 8 kHz samples, with the silences Chrome leaves out; none when there is no recording. */
+const samples = (file: string) => {
+  const { stdout: b } = spawnSync(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-i",
+      file,
+      "-af",
+      "aresample=async=1:first_pts=0",
+      "-ar",
+      "8000",
+      "-ac",
+      "1",
+      "-f",
+      "s16le",
+      "-",
+    ],
+    { maxBuffer: 1e9 }
+  );
+  return b ? new Int16Array(b.buffer, b.byteOffset, b.length >> 1) : new Int16Array();
+};
+
 /** The full suite's test speaker: a different accent each night, for Meet's captions of other voices (20 Dec). */
 const TESTER_VOICES = [
   ["JBFqnCBsd6RMkjVDRZzb", "George, British"],
@@ -157,17 +222,23 @@ const PROBE_MINUTES = process.argv.includes("--minutes")
   ? Number(process.argv[process.argv.indexOf("--minutes") + 1]) || undefined
   : undefined;
 
+/** `--bot "--tour|Ana Test"`: more options for the bot in a probe (24 Dec). */
+const BOT_OPTIONS = process.argv.includes("--bot")
+  ? (process.argv[process.argv.indexOf("--bot") + 1] ?? "").split("|")
+  : [];
+
 const log = (m: string) => {
   mkdirSync(LOG_DIR, { recursive: true });
   appendFileSync(join(LOG_DIR, "selftest.log"), new Date().toISOString() + " " + m + "\n");
   console.log(m);
 };
 type Child = { proc: ChildProcess; out: string[]; done: Promise<void> };
-const start = (args: string[], name: string): Child => {
+const start = (args: string[], name: string, env: Record<string, string> = {}): Child => {
   const proc = spawn(
     join(process.cwd(), "node_modules", ".bin", "tsx"),
     ["scripts/jarvis-meet.ts", ...args],
     {
+      env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
       // its own process group, so stopping it also stops its Chrome
       detached: true,
@@ -254,6 +325,9 @@ async function main() {
     filter: (src) =>
       !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton|RunningChromeVersion)/.test(src),
   });
+  if (CHAOS) rmSync(join(LOG_DIR, "chaos"), { force: true });
+  const taped = FULL || !!PROBE;
+  if (taped) for (const f of Object.values(TAPES)) rmSync(f, { force: true });
   const bot = start(
     [
       "new",
@@ -266,8 +340,13 @@ async function main() {
       ...(FULL ? ["--topic", "LoveIQ Sync"] : []),
       // a meeting that "ends" 9 minutes in, so the 5-minute check against the agenda runs (20 Dec)
       ...(FULL ? ["--ends-at", new Date(Date.now() + 9 * 60_000).toISOString()] : []),
+      ...(taped ? ["--tape", TAPES.said] : []),
+      ...BOT_OPTIONS,
     ],
-    "bot"
+    "bot",
+    CHAOS
+      ? { NODE_OPTIONS: "--import=" + join(process.cwd(), "scripts/jarvis-meet-chaos.mjs") }
+      : {}
   );
   let tester: Child | null = null;
   let result = "fail: the bot did not start a meeting";
@@ -286,15 +365,16 @@ async function main() {
           "--name",
           "Sam",
           "--say",
-          PROBE ?? (FULL ? fullScript(slide) : QUICK),
+          PROBE ?? (FULL ? fullScript(slide) : CHAOS ? SABOTAGE : QUICK),
           "--listen",
           "45",
+          ...(taped ? ["--tape", TAPES.heard] : []),
           // the full suite's speaker has another accent each night (the quick one alerts the team)
           ...(FULL ? ["--voice", TESTER_VOICE[0]] : []),
         ],
         "speaker"
       );
-      await ended(tester, (PROBE_MINUTES ?? (FULL ? 16 : 6)) * 60_000);
+      await ended(tester, (PROBE_MINUTES ?? (FULL ? 16 : CHAOS ? 8 : 6)) * 60_000);
       const text = tester.out.join("\n");
       const seen = text.split("CAPTIONS SEEN:")[1]?.split("\n").filter(Boolean) ?? [];
       // what it did, from its own log of the call; that it was heard, from the captions (Meet merges
@@ -315,6 +395,12 @@ async function main() {
             re.test(String(e.request ?? "")) &&
             e.lang === lang &&
             words.test(String(e.text ?? ""))
+        );
+      const sound = compareSound(samples(TAPES.said), samples(TAPES.heard));
+      if (taped)
+        log(
+          `people heard ${(sound.arrived * 100).toFixed(1)}% of his ${sound.seconds.toFixed(0)} s of speech, ` +
+            `at ${sound.loudness.toFixed(0)} dB`
         );
       const both: [string, boolean][] = [
         // its own and the test speaker's: a day of tests passed on the backup voice (22 Dec)
@@ -387,6 +473,7 @@ async function main() {
           ["it parked a topic", events.some((e) => e.type === "parked")],
           ["it answered what did I miss", events.some((e) => e.type === "catch_up")],
           ["it went off the record", events.some((e) => e.type === "off_record")],
+          ["people heard all he said", sound.arrived > 0.95 && sound.loudness > -32],
         ];
         log("full suite bot said: " + botLines.join(" ").slice(0, 1500));
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
@@ -398,6 +485,11 @@ async function main() {
               .map(([n]) => n)
               .join("; ") +
             ")";
+      } else if (CHAOS) {
+        const checks = chaosChecks(events);
+        for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
+        const failed = checks.flatMap(([name, ok]) => (ok ? [] : [name]));
+        result = failed.length ? "fail: " + failed.join("; ") : "pass: he got over every failure";
       } else {
         const heard = seen
           .filter((l) => BOT_NAMES.test(l))
@@ -460,23 +552,43 @@ async function main() {
     releaseCall("selftest");
     process.exit(0);
   }
-  log(result);
-  // the runner shows the last results in AP, and a failed daily test as "stuck" (19 Dec)
-  appendFileSync(
-    join(LOG_DIR, "selftest-history.jsonl"),
+  const run = () =>
     JSON.stringify({
       at: new Date().toISOString(),
-      suite: FULL ? "full" : "daily",
+      suite: FULL ? "full" : CHAOS ? "chaos" : "daily",
+      ver: VER || undefined,
       pass: result.startsWith("pass"),
       result,
-    }) + "\n"
-  );
+    });
+  // only tested versions (24 Dec); a run the code changed under says nothing about either version
+  const past = existsSync(HISTORY) ? readFileSync(HISTORY, "utf8").split("\n") : [];
+  const next =
+    FULL && VER && versionOf(process.cwd()) === VER
+      ? afterTest([...past, run()], VER, versionOf(LAST_GOOD))
+      : "";
+  if (next === "keep") copyVersion(process.cwd(), LAST_GOOD);
+  // never under a running call: the next night decides again
+  if (next === "back" && claimCall("selftest")) {
+    copyVersion(LAST_GOOD, process.cwd());
+    result = result.replace("full suite", "full suite, back to " + versionOf(LAST_GOOD));
+    // the runner has the newer rules in memory and gives calls options the older script doesn't know
+    spawnSync("launchctl", ["kickstart", "-k", `gui/${process.getuid!()}/org.loveiq.jarvis-meet`]);
+    releaseCall("selftest");
+  }
+  log(result);
+  // the runner shows the last results in AP, and a failed daily test as "stuck" (19 Dec)
+  appendFileSync(HISTORY, run() + "\n");
   if (result.startsWith("pass")) backupProfile();
   if (!result.startsWith("pass")) {
     log("bot said: " + bot.out.slice(-12).join(" | ").slice(-1500));
     if (tester) log("test speaker said: " + tester.out.slice(-12).join(" | ").slice(-1500));
   }
   await ping(result.startsWith("pass"), result);
+  if (next === "again") {
+    log(VER + " is new and failed: once more before it counts");
+    const args = [...process.execArgv, ...process.argv.slice(1)];
+    spawnSync(process.argv[0]!, args, { stdio: "inherit" });
+  }
   process.exit(result.startsWith("pass") ? 0 : 1);
 }
 
