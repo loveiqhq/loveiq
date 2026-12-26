@@ -1080,7 +1080,7 @@ the account (ON DELETE CASCADE).
 
 ## 8. The Libido Blueprint survey (staging, before launch)
 
-Drafted 2026-12-19 from the code, updated 2026-12-25, before launch. The DPO's opinion is in 8.9.
+Drafted 2026-12-19 from the code, updated 2026-12-26, before launch. The DPO's opinion is in 8.9.
 How it works:
 [`features/libido-blueprint/AGENT_README.md`](../../features/libido-blueprint/AGENT_README.md).
 Nothing runs on production yet: its pages and routes answer 404 unless `LIBIDO_BLUEPRINT_ENABLED` is
@@ -1424,8 +1424,8 @@ payment that failed. #payments and #ops never get a name, an email or a report l
    optional tick; the details screen has room for one and the consent screen stays as it is.
 5. **Purposes past the report**: the two free-text answers, Mira's follow-up on them and the closing
    questions; the tick names the report only. Mark keeps the closing questions without a note
-   (2026-12-25), so the privacy policy says what these answers are for (3.7). **Before launch** the
-   DPO says whether that is enough (8.9, condition 2).
+   (2026-12-25), so the privacy policy says what these answers are for (3.7). The DPO accepts that
+   (2026-12-26; 8.9, condition 2).
 6. **Analytics**: the working report link stays in PostHog, Google Analytics and Clarity as the main
    report's (Eman, 19 Dec 2026). The follow-up's outcome no longer goes to Google (2026-12-22), and
    Clarity gets no question, no answer and none of the report's words (2026-12-23, 8.3). The policy
@@ -1461,8 +1461,8 @@ payment that failed. #payments and #ops never get a name, an email or a report l
     describes how your desire works. It's not a diagnosis."
 14. **PostHog's own copies of a purchase**: apart from what our server sends (8.3), PostHog reads our
     Stripe account directly and copies `payment_webhook_event` from production. Both hold the buyer's
-    details, whatever the buyer chose. **Before launch** both stop in PostHog's settings, or the
-    policy says so.
+    details, whatever the buyer chose. **Before launch** both stop in PostHog's settings (Eman,
+    2026-12-26).
 
 ### 8.8 Review
 
@@ -1494,13 +1494,13 @@ Eman Čičkušić, data protection officer:
 Date: 2026-12-23
 
 Where the conditions stand: 1 is met since 2026-12-23 (8.3; LB3), 3 since 2026-12-24 (8.7, item 13).
-2 asks for a note at the questions; Mark wants them without one (2026-12-25), and the privacy policy
-says it instead (3.7). It holds the launch until the DPO accepts that or asks for the note again. 4
-holds the first research use.
+2 asked for a note at the questions; Mark wants them without one (2026-12-25), the privacy policy says
+it instead (3.7), and the DPO accepted that on 2026-12-26. 4 holds the first research use.
 
 Changed since the opinion, on 2026-12-25, each lowering a risk above: the survey's address is the
 company's own site, the analytics tools wait there for the visitor's yes, and PostHog no longer gets
-the spot of a tapped answer (8.3; LB3).
+the spot of a tapped answer (8.3; LB3). The DPO agreed to all three on 2026-12-26, with the privacy
+policy's lines on them (3.7, 7.4, 7.5).
 
 ## 9. Sign-off
 
