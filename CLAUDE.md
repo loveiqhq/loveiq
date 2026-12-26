@@ -495,6 +495,7 @@ The middleware (`proxy.ts`) relaxes CSP in dev mode:
 - `visual-regression.yml` — Visual regression testing (Playwright screenshots)
 - `container-image.yml` — Builds the arm64 container image (AWS hosting) and smoke-tests it
 - `brain-daily.yml` — The company brain's daily brief and decision miner, run through `claude -p` on the Team subscription (`CLAUDE_CODE_OAUTH_TOKEN`), not on the app host; started on time by the host's cron (`/api/cron/start-github-jobs`)
+- `decision-guard.yml`: Warns on a pull request that goes against a decision recorded in the company brain, and never blocks it. The warning gives only the decision's id and date, because this repository is public: ask Jarvis for the id (`docs/runbooks/COMPANY_BRAIN.md`, "The decision guard")
 
 Runs on push/PR to `main`.
 
