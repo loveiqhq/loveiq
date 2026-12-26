@@ -521,6 +521,8 @@ export default function PrivacyPolicyPage() {
                 We count some things ourselves, whatever you choose: visits to the start page,
                 surveys started, how far people get in the survey and in the free report, the ad or
                 website that brought you, and presses on the guide&apos;s button in your report.
+                After a yes, a cookie of ours with a random ID links your visits for up to a year.
+                We remove it when you take that yes back.
               </p>
 
               <h3 className="text-gray-900 font-medium mb-2">7.5 Advertising and attribution</h3>
