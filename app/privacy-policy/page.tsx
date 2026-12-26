@@ -235,9 +235,10 @@ export default function PrivacyPolicyPage() {
                 <li>Which report came before, if you took it before with the same email address</li>
               </ul>
               <p className="mb-4">
-                Your answers in your own words and the last four answers aren&apos;t used for your
-                result or your report. They help us understand what brings people here and decide
-                what to build next.
+                Two kinds of answers aren&apos;t used for your result or your report: what you write
+                in your own words, and the closing questions (what you&apos;d like to change, which
+                help you&apos;d want, and how you liked the survey). They help us understand what
+                brings people here and decide what to build next.
               </p>
               <p className="mb-4">
                 If you ask us for a therapist, a few people on our team look for one who fits you
