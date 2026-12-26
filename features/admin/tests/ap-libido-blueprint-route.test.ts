@@ -36,6 +36,7 @@ beforeEach(() => {
   mockCheckRateLimit.mockResolvedValue({ allowed: true });
   mockFetchAllRows.mockResolvedValue([]);
   mockCountRows.mockResolvedValue(0);
+  mockSupabaseFetch.mockResolvedValue({ ok: true, status: 200, json: async () => [] });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -72,6 +73,27 @@ describe("GET /api/admin/ap/libido-blueprint", () => {
     const body = (await res.json()) as { tiles: unknown[]; compare: { from: string } | null };
     expect(body.tiles).toHaveLength(12);
     expect(body.compare).toMatchObject({ from: "2026-12-01" });
+  });
+
+  it("reads the cookie banner's answers for the range alone, and shows the company site's", async () => {
+    const day = { day: "2026-12-09", acceptAll: 1, rejectAll: 1, custom: 1, changes: 2 };
+    mockSupabaseFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => [
+        { ...day, site: "appliedpsychometrics.org", first: 3, analytics: 2, advertisement: 0 },
+        { ...day, site: "loveiq.org", first: 900, analytics: 900, advertisement: 900 },
+      ],
+    });
+    const body = await (await GET(new Request(url(RANGE)))).json();
+    expect(mockSupabaseFetch).toHaveBeenCalledTimes(1);
+    expect(mockSupabaseFetch).toHaveBeenCalledWith(
+      "/rest/v1/rpc/ap_cookie_consent",
+      expect.objectContaining({
+        body: JSON.stringify({ p_from: "2026-12-08", p_to: "2026-12-14" }),
+      })
+    );
+    expect(body.cookies.rows[0]).toEqual({ label: "Answers", values: [3, null] });
   });
 
   it("reads only the range while it runs into today, and compares nothing", async () => {

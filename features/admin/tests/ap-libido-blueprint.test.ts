@@ -10,6 +10,7 @@ vi.mock("@features/admin/server/supabase", () => ({
   POSTGREST_MAX_ROWS: 1000,
 }));
 
+import type { CookieDay } from "@features/admin/server/ap/cookie-consent";
 import { parseFilters } from "@features/admin/server/ap/filters";
 import {
   buildLibidoBlueprintPage,
@@ -428,8 +429,30 @@ const READS: LibidoReads = {
   ],
 };
 
-const build = (reads: LibidoReads | null = READS, f = filters()) =>
-  buildLibidoBlueprintPage({ reads, filters: f, today: TODAY, now: NOW });
+/** One site's day of answers to its cookie banner. */
+const answers = (site: string, over: Partial<CookieDay> = {}): CookieDay => ({
+  day: "2026-12-09",
+  site,
+  first: 0,
+  changes: 0,
+  acceptAll: 0,
+  rejectAll: 0,
+  custom: 0,
+  analytics: 0,
+  advertisement: 0,
+  ...over,
+});
+const COOKIES = [
+  answers("appliedpsychometrics.org", { first: 6, acceptAll: 3, rejectAll: 2, custom: 1 }),
+  answers("appliedpsychometrics.org", { first: 2, acceptAll: 1, analytics: 4, changes: 5 }),
+  answers("loveiq.org", { first: 90, acceptAll: 90, analytics: 90, changes: 90 }),
+];
+
+const build = (
+  reads: LibidoReads | null = READS,
+  f = filters(),
+  cookies: CookieDay[] | null = COOKIES
+) => buildLibidoBlueprintPage({ reads, cookies, filters: f, today: TODAY, now: NOW });
 
 describe("buildLibidoBlueprintPage", () => {
   it("counts each tile over the range, against the period before", () => {
@@ -552,6 +575,23 @@ describe("buildLibidoBlueprintPage", () => {
     ]);
   });
 
+  it("tables the company site's cookie answers, with their share of the first ones", () => {
+    expect(build().cookies.rows.map((r) => [r.label, ...r.values])).toEqual([
+      ["Answers", 8, null],
+      ["Accept all", 4, 0.5],
+      ["Reject all", 2, 0.25],
+      ["Own choice", 1, 0.125],
+      ["Analytics allowed", 4, 0.5],
+      ["Later answers", 5, null],
+    ]);
+  });
+
+  it("leaves the cookie answers blank when they couldn't be read, never zero", () => {
+    expect(build(READS, filters(), null).cookies.rows.flatMap((r) => r.values)).toEqual(
+      Array(12).fill(null)
+    );
+  });
+
   it("compares nothing while the range runs into today", () => {
     const page = build(
       READS,
@@ -564,19 +604,15 @@ describe("buildLibidoBlueprintPage", () => {
   it("says why there is nothing, on a database without the tables", () => {
     const page = build(null);
     expect(page).toMatchObject({ missing: MISSING, compare: null, tiles: [] });
-    expect([page.reach, page.sources, page.prices, page.requests].map((t) => t.rows)).toEqual([
-      [],
-      [],
-      [],
-      [],
-    ]);
+    const tables = [page.reach, page.sources, page.prices, page.requests, page.cookies];
+    expect(tables.flatMap((t) => t.rows)).toEqual([]);
   });
 
   it("gives every figure its info card", () => {
     const page = build();
     const keys = [
       ...page.tiles.map((t) => `libido.${t.key}`),
-      ...[page.reach, page.sources, page.prices, page.requests].flatMap((t) =>
+      ...[page.reach, page.sources, page.prices, page.requests, page.cookies].flatMap((t) =>
         t.columns.flatMap((c) => (c.info ? [c.info] : []))
       ),
     ];
