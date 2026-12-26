@@ -12,7 +12,12 @@ import { BACKUP_EXPIRY_DAYS, BACKUP_LOCK_DAYS } from "../lib/backup-stack";
 import { repositoryName, stageConfig } from "../lib/config";
 import { viewerRequestSource } from "../lib/edge-function";
 import { HOST_AMI, POSTHOG_EU_EGRESS } from "../lib/host-stack";
-import { COMPANY_SITES, siteRequestSource, type StaticSite } from "../lib/sites-stack";
+import {
+  COMPANY_SITES,
+  companySites,
+  siteRequestSource,
+  type StaticSite,
+} from "../lib/sites-stack";
 
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
@@ -1111,7 +1116,6 @@ describe("company sites (moved off Vercel, 6 Dec 2026)", () => {
         }),
       });
     }
-    expect(staging.sites).toBeUndefined();
   });
 
   it("lets only each repository's main branch deploy, to its own bucket and distribution", () => {
@@ -1299,5 +1303,66 @@ describe("the Libido Blueprint on appliedpsychometrics.org (the LoveIQ app, on t
       .map((m) => m[1]);
     expect(called.length).toBeGreaterThan(3);
     expect(called.filter((path) => !answers(path))).toEqual([]);
+  });
+});
+
+describe("the staging copy of appliedpsychometrics.org", () => {
+  const only = (t: Template, type: string) => {
+    const all = Object.values(t.findResources(type));
+    expect(all).toHaveLength(1);
+    return all[0].Properties;
+  };
+  const live = COMPANY_SITES.find((s) => s.domain === "appliedpsychometrics.org")!;
+  const copy = staging.sites;
+  const { DistributionConfig: config } = only(copy, "AWS::CloudFront::Distribution");
+  const { DistributionConfig: liveConfig } = Object.values(
+    prod.sites.findResources("AWS::CloudFront::Distribution")
+  ).find((d) => d.Properties.DistributionConfig.Aliases.includes(live.domain))!.Properties;
+
+  it("answers on its one name, from staging's app and never prod's", () => {
+    expect(companySites("prod")).toBe(COMPANY_SITES);
+    expect(config.Aliases).toEqual(["staging.appliedpsychometrics.org"]);
+    const certificate = only(copy, "AWS::CertificateManager::Certificate");
+    expect(certificate.DomainName).toBe("staging.appliedpsychometrics.org");
+    expect(certificate.SubjectAlternativeNames).toBeUndefined();
+    expect(json(copy)).toContain("origin.aws-staging.loveiq.org");
+    expect(json(copy)).not.toContain("origin.aws.loveiq.org");
+    expect(json(copy)).not.toMatch(/www\.(staging\.)?appliedpsychometrics/);
+  });
+
+  it("serves what the live site serves, plus the password page staging's app stands behind", () => {
+    const paths = (c: typeof config) =>
+      c.CacheBehaviors.map((b: { PathPattern: string }) => b.PathPattern);
+    const added = paths(config).filter((p: string) => !paths(liveConfig).includes(p));
+    expect(added).toEqual(["/login", "/api/staging-login", "/images/loveiq-mark.svg"]);
+    expect(paths(liveConfig).filter((p: string) => !paths(config).includes(p))).toEqual([]);
+    const headers = only(copy, "AWS::CloudFront::ResponseHeadersPolicy");
+    expect(
+      headers.ResponseHeadersPolicyConfig.SecurityHeadersConfig.ContentSecurityPolicy
+        .ContentSecurityPolicy
+    ).toBe(live.csp);
+  });
+
+  it("asks search engines to stay away, which the live sites must never do", () => {
+    const noindex = { Header: "X-Robots-Tag", Value: "noindex", Override: true };
+    const { ResponseHeadersPolicyConfig: headers } = only(
+      copy,
+      "AWS::CloudFront::ResponseHeadersPolicy"
+    );
+    expect(headers.CustomHeadersConfig.Items).toContainEqual(noindex);
+    expect(json(prod.sites)).not.toContain("X-Robots-Tag");
+  });
+
+  it("takes its files from the website repository's staging branch alone, into its own bucket", () => {
+    const role = only(copy, "AWS::IAM::Role");
+    expect(role.RoleName).toBe("loveiq-site-deploy-staging-appliedpsychometrics-org");
+    expect(role.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals).toEqual({
+      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+      "token.actions.githubusercontent.com:sub":
+        "repo:loveiqhq@250740810/appliedpsychometrics-website@1396336448:ref:refs/heads/staging:job_workflow_ref:loveiqhq/appliedpsychometrics-website/.github/workflows/deploy.yml@refs/heads/staging",
+    });
+    expect(only(copy, "AWS::S3::Bucket").BucketName).toBe(
+      "loveiq-site-staging-appliedpsychometrics-org-222222222222"
+    );
   });
 });

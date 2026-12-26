@@ -30,7 +30,7 @@ When the limit rises, staging moves to its own account and prod stays where it i
 | `LoveIQ-<stage>-Host`    | eu-central-1 | The EC2 host (Docker Compose, see `infra/host/`), Elastic IP, recover and reboot alarms, image registry, static-files bucket, host role (its own parameters only), host watch alarms, Route 53 sub-zone for the origin name. |
 | `LoveIQ-<stage>-Edge`    | us-east-1    | CloudFront, WAF, the viewer-request function, certificates, and (prod) the alias-domain redirects.                                                                                                                           |
 | `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub role `deploy` (deploy.yml). No GitHub role deploys infrastructure.                                                                                                                                            |
-| `LoveIQ-prod-Sites`      | us-east-1    | Prod account only: appliedpsychometrics.org and novutalent.com (S3, CloudFront, vercel.json's headers and redirects, a GitHub deploy role per site repository). The first's Libido Blueprint paths go to the app.            |
+| `LoveIQ-<stage>-Sites`   | us-east-1    | Prod: appliedpsychometrics.org and novutalent.com (S3, CloudFront, vercel.json's headers and redirects, a GitHub deploy role per site repository). The first's Libido Blueprint paths go to the app. Staging: a copy of it.  |
 | `LoveIQ-backup`          | eu-central-1 | Management account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                                            |
 
 Logs: Vector on each host ships every container's output to CloudWatch Logs, group
@@ -47,6 +47,20 @@ straight to PostHog EU.
 (`LoveIQ-prod-Sites`): the same origin, cache rules and WAF, from `infra/lib/app-behaviors.ts`. Only
 the paths in `appPaths` (`infra/lib/sites-stack.ts`) reach the app there; a new API route the Libido
 Blueprint calls has to be added to it (a test reads the feature's code and fails) and deployed by hand.
+
+`staging.appliedpsychometrics.org` (`LoveIQ-staging-Sites`) is a copy of that site for looking at a
+change before it goes live: the website repository's `staging` branch deploys to it, its Libido
+Blueprint is staging's app behind the staging password, and it asks search engines to stay away. Its
+other pages have no password: they are in a public repository anyway. To set it up:
+
+1. Deploy the stack: `npx cdk deploy LoveIQ-staging-Sites -c stage=staging -c account=<12-digit id>`.
+   It waits for the certificate, so add the CNAME that ACM lists at united-domains meanwhile.
+2. At united-domains, point `staging.appliedpsychometrics.org` (CNAME) at the stack's
+   `AppliedPsychometricsDomainName` output.
+3. Add the name to staging's `HOST_SITE_HOSTS` (`infra/host/README.md`) and deploy staging's app.
+4. In the website repository, set the variables `STAGING_AWS_DEPLOY_ROLE_ARN`,
+   `STAGING_AWS_SITE_BUCKET`, `STAGING_AWS_DISTRIBUTION_ID` and `STAGING_SITE_ORIGIN` from the
+   stack's outputs, then push its `staging` branch.
 
 ## Commands
 

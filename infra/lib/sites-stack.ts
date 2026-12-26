@@ -7,7 +7,7 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import { Construct } from "constructs";
 
 import { appBehaviors } from "./app-behaviors";
-import type { StageConfig } from "./config";
+import type { StageConfig, StageName } from "./config";
 import { viewerRequestSource } from "./edge-function";
 
 /**
@@ -87,6 +87,30 @@ export const COMPANY_SITES: readonly StaticSite[] = [
     },
   },
 ];
+
+/**
+ * What a stage serves: prod the live sites; staging a copy of appliedpsychometrics.org, to look at
+ * a change before it goes live. The copy's files come from the website repository's `staging`
+ * branch, its Libido Blueprint from staging's app, whose password page has to answer there too, with
+ * its logo.
+ */
+export function companySites(stage: StageName): readonly StaticSite[] {
+  if (stage === "prod") return COMPANY_SITES;
+  const live = COMPANY_SITES[0];
+  return [
+    {
+      ...live,
+      domain: `staging.${live.domain}`,
+      githubSubject: live.githubSubject.replaceAll("refs/heads/main", "refs/heads/staging"),
+      appPaths: [
+        ...(live.appPaths ?? []),
+        "/login",
+        "/api/staging-login",
+        "/images/loveiq-mark.svg",
+      ],
+    },
+  ];
+}
 
 /**
  * The viewer-request function: www -> apex, vercel.json's redirects, cleanUrls (`/x.html` and
@@ -171,7 +195,9 @@ export class SitesStack extends Stack {
       cookieBehavior: cloudfront.CacheCookieBehavior.none(),
     });
 
-    for (const site of COMPANY_SITES) {
+    const live = cfg.stage === "prod";
+    for (const site of companySites(cfg.stage)) {
+      const www = live ? [`www.${site.domain}`] : [];
       const bucket = new s3.Bucket(this, `${site.id}Files`, {
         bucketName: `loveiq-site-${site.domain.replace(/\./g, "-")}-${this.account}`,
         blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -209,6 +235,7 @@ export class SitesStack extends Stack {
         customHeadersBehavior: {
           customHeaders: [
             { header: "Permissions-Policy", value: PERMISSIONS_POLICY, override: true },
+            ...(live ? [] : [{ header: "X-Robots-Tag", value: "noindex", override: true }]),
           ],
         },
       });
@@ -225,7 +252,7 @@ export class SitesStack extends Stack {
               viewerRequestSource({
                 canonical: site.domain,
                 serve: [site.domain],
-                redirect: [`www.${site.domain}`],
+                redirect: www,
               })
             ),
           })
@@ -234,10 +261,10 @@ export class SitesStack extends Stack {
       const site404 = { responseHttpStatus: 404, responsePagePath: "/404.html" };
       const distribution = new cloudfront.Distribution(this, `${site.id}Site`, {
         comment: `${site.domain} (static site)`,
-        domainNames: [site.domain, `www.${site.domain}`],
+        domainNames: [site.domain, ...www],
         certificate: new acm.Certificate(this, `${site.id}Cert`, {
           domainName: site.domain,
-          subjectAlternativeNames: [`www.${site.domain}`],
+          subjectAlternativeNames: live ? www : undefined, // AWS refuses an empty list
           // The zone stays at united-domains: the first deploy waits for the validation CNAMEs.
           validation: acm.CertificateValidation.fromDns(),
         }),
@@ -275,7 +302,7 @@ export class SitesStack extends Stack {
       // The site's own GitHub workflow on main: replace the files, then clear the edge copies.
       const deployer = new iam.Role(this, `${site.id}Deployer`, {
         roleName: `loveiq-site-deploy-${site.domain.replace(/\./g, "-")}`,
-        description: `GitHub ${site.domain} repository, main: upload public/ and invalidate`,
+        description: `GitHub ${site.domain} repository, ${live ? "main" : "staging"}: upload public/ and invalidate`,
         assumedBy: new iam.WebIdentityPrincipal(github.openIdConnectProviderArn, {
           StringEquals: {
             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
@@ -307,6 +334,6 @@ export class SitesStack extends Stack {
       new CfnOutput(this, `${site.id}DomainName`, { value: distribution.distributionDomainName });
       new CfnOutput(this, `${site.id}DeployRoleArn`, { value: deployer.roleArn });
     }
-    Tags.of(this).add("stage", "prod");
+    Tags.of(this).add("stage", cfg.stage);
   }
 }
