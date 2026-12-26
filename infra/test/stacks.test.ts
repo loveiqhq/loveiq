@@ -1334,7 +1334,7 @@ describe("the staging copy of appliedpsychometrics.org", () => {
     const paths = (c: typeof config) =>
       c.CacheBehaviors.map((b: { PathPattern: string }) => b.PathPattern);
     const added = paths(config).filter((p: string) => !paths(liveConfig).includes(p));
-    expect(added).toEqual(["/login", "/api/staging-login"]);
+    expect(added).toEqual(["/login", "/api/staging-login", "/images/loveiq-mark.svg"]);
     expect(paths(liveConfig).filter((p: string) => !paths(config).includes(p))).toEqual([]);
     const headers = only(copy, "AWS::CloudFront::ResponseHeadersPolicy");
     expect(

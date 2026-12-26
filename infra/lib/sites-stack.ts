@@ -91,7 +91,8 @@ export const COMPANY_SITES: readonly StaticSite[] = [
 /**
  * What a stage serves: prod the live sites; staging a copy of appliedpsychometrics.org, to look at
  * a change before it goes live. The copy's files come from the website repository's `staging`
- * branch, its Libido Blueprint from staging's app, whose password page has to answer there too.
+ * branch, its Libido Blueprint from staging's app, whose password page has to answer there too, with
+ * its logo.
  */
 export function companySites(stage: StageName): readonly StaticSite[] {
   if (stage === "prod") return COMPANY_SITES;
@@ -101,7 +102,12 @@ export function companySites(stage: StageName): readonly StaticSite[] {
       ...live,
       domain: `staging.${live.domain}`,
       githubSubject: live.githubSubject.replaceAll("refs/heads/main", "refs/heads/staging"),
-      appPaths: [...(live.appPaths ?? []), "/login", "/api/staging-login"],
+      appPaths: [
+        ...(live.appPaths ?? []),
+        "/login",
+        "/api/staging-login",
+        "/images/loveiq-mark.svg",
+      ],
     },
   ];
 }
