@@ -197,6 +197,18 @@ describe("POST /api/stripe/guide", () => {
     expect(setCookie(response).toLowerCase()).toContain("httponly");
   });
 
+  it("sells whatever odd tracking text a browser sends, without what would throw", async () => {
+    const odd = "a\0😀\ud83d"; // Postgres refuses a NUL, Stripe's library half an emoji.
+    const tracking = { gaClientId: odd, gaSessionId: odd, posthogDistinctId: odd };
+    await post({ ...VALID, ...tracking, utmTracker: odd });
+    expect(vi.mocked(createPendingPurchase).mock.calls[0]?.[0].utmTracker).toBe("a😀");
+    expect(sessionsCreate.mock.calls[0]?.[0].metadata).toMatchObject({
+      gaClientId: "a😀",
+      gaSessionId: "a😀",
+      posthogDistinctId: "a😀",
+    });
+  });
+
   it("builds Stripe's return address from the visitor's host behind AWS, not 0.0.0.0", async () => {
     const response = await POST(
       new Request("https://0.0.0.0:3000/api/stripe/guide", {
@@ -341,6 +353,18 @@ describe("GET /api/stripe/guide/status", () => {
       firstFlip: false,
     } as Awaited<ReturnType<typeof confirmGuideSession>>);
     expect(await (await status("cs_test_abcdefghij")).json()).toEqual({ state: "unknown" });
+  });
+
+  it.each([
+    [404, "resource_missing"],
+    [500, "api_key_expired"],
+  ])("answers %i when Stripe says %s: a made-up id is no broken checkout", async (code, reason) => {
+    vi.mocked(confirmGuideSession).mockRejectedValue(
+      Object.assign(new Error("Stripe says no"), { code: reason })
+    );
+    const response = await status("cs_test_abcdefghij");
+    expect(response.status).toBe(code);
+    expect(await response.json()).toEqual({ error: "Unable to check payment." });
   });
 });
 

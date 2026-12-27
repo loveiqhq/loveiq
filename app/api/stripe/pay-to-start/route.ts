@@ -23,6 +23,7 @@ import {
 import {
   PAY_TO_START_LANDING_VARIANT,
   buildPayToStartSessionParams,
+  cleanTrackingText,
   payToStartSessionExpiresAt,
 } from "@features/pay-to-start/server/checkout";
 import {
@@ -76,7 +77,7 @@ const bodySchema = z.object({
   /** The browser's anonymous PostHog id, joined to the buyer by the purchase event. */
   posthogDistinctId: z.string().max(200).nullable().optional(),
   /** The page's attribution snapshot (shared/url/utm.ts); over 1,000 characters is dropped. */
-  utmTracker: z.string().nullable().optional(),
+  utmTracker: z.string().transform(cleanTrackingText).nullable().optional(),
 });
 
 function reply(body: PayToStartCheckoutResponse, status = 200) {
@@ -124,13 +125,14 @@ export async function POST(request: Request) {
   if (!isStripeCheckoutEnabled()) {
     return reply({ state: "unavailable", message: STRIPE_CHECKOUT_DISABLED_MESSAGE });
   }
+  // Off on purpose is no failure: a 5xx here rings the on-call phone.
   if (!(await isFeatureEnabled("pay_to_start_checkout"))) {
     return reply(
       {
         state: "unavailable",
         message: PAY_TO_START_PAUSED_MESSAGE,
       },
-      503
+      409
     );
   }
   // Never sell a survey that cannot be submitted.
