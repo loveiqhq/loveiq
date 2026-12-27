@@ -382,7 +382,7 @@ describe("the banner on the company's site", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getAllByRole("switch")).toHaveLength(1);
     expect(screen.getByRole("switch")).toHaveAccessibleDescription(
-      /the answers you tap and your report, .*sex life and mood, and links them to the email address you give us\. The recordings don't show the words you type\. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included\.$/
+      /the answers you tap and your report, .*sex life and mood, and links them to the email address you give us\. The recordings don't show the words you type, but they do show the reply you get\. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included\.$/
     );
   });
 
