@@ -72,8 +72,8 @@ describe("GET /api/cron/brain-health", () => {
     );
   });
 
-  it("writes nothing and fails the run when the usage log could not be read", async () => {
-    mockReport.mockResolvedValue({ until: "2026-09-28", now: null });
+  it("writes nothing and fails the run, saying why, when the usage log could not be read", async () => {
+    mockReport.mockResolvedValue({ until: "2026-09-28", now: null, unread: "timed out" });
     const res = await call();
     expect(res.status).toBe(502);
     expect(mockNotice).not.toHaveBeenCalled();
@@ -81,7 +81,7 @@ describe("GET /api/cron/brain-health", () => {
       "brain-health",
       expect.any(Number),
       "error",
-      "the usage log could not be read, so no report was written"
+      "the usage log could not be read (timed out), so no report was written"
     );
   });
 
