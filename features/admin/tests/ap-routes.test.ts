@@ -74,6 +74,13 @@ const SCHEMA = {
         created_date_time: { format: "timestamp with time zone" },
       },
     },
+    report_section_feedback: {
+      properties: {
+        id: { type: "integer", format: "bigint", description: "<pk/>" },
+        comment: { type: "string", format: "text" },
+        created_at: { format: "timestamp with time zone" },
+      },
+    },
     // Its only date is someone's birthday.
     user_profile: {
       properties: {
@@ -238,6 +245,30 @@ describe("GET /api/admin/ap/explorer", () => {
     ).json()) as { masked: boolean; rows: Array<{ email: string }> };
     expect(body.masked).toBe(true);
     expect(body.rows[0]?.email).toMatch(/^masked-/);
+  });
+
+  it("keeps the words typed for a comment out of the export's log", async () => {
+    database([]);
+    vi.mocked(fetchAllRows).mockResolvedValue([]);
+    const res = await explorerGet(
+      new Request(
+        explorerUrl({
+          table: "report_section_feedback",
+          date: "created_at",
+          cols: "id,comment",
+          format: "csv",
+          filters: '[["comment","eq","Ana from Berlin"]]',
+        })
+      )
+    );
+    expect(res.status).toBe(200);
+    expect(mockLogAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          filters: [{ column: "comment", op: "eq", value: "[masked]" }],
+        }),
+      })
+    );
   });
 
   it("names the table its rows are from", async () => {

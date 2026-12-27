@@ -1357,8 +1357,8 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   remain. Everyone signs in with the one team password, as an admin: they can unlock one table for
   15 minutes with a written reason, or export up to 10,000 rows. Both are logged under that shared
   account, so the log doesn't say which of us it was. An export's log names the fields it was
-  filtered by, but not what was typed for a personal one, since the team export (R3.8) and Jarvis
-  take in that log.
+  filtered by, but not what was typed for a personal field or a comment, since the team export
+  (R3.8) and Jarvis take in that log.
 - PostHog's recorder and Clarity run on the admin too. These rows stay out of both, and out of
   PostHog's clicks (`ph-no-capture`, `data-clarity-mask`), because the policy says that recordings
   don't show the words a person types (§7.4). So do the filters and the query on the page. Both
@@ -1366,10 +1366,11 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   id or a country doesn't. Checked on 2026-12-27 with both tools' own scripts, the uploads caught on
   our side: none of the 1,005 words shown in these rows was in them, nor anything of a person looked
   up by their email with the table unlocked, nor after a change of table on the page.
-- The tick names only the report, so a look at one person's answers is for their own request or for a
-  fault in their report, never for research before the balancing (8.7, 4). These tables have no switch
-  for someone who restricts processing (Art. 18): that is done by hand. While a LoveIQ reader has one
-  set, the whole explorer is closed.
+- The tick names only the report, so a look at one person's answers is for their own request or for
+  a fault in their report, never for research before the balancing (8.7, 4). These tables have no
+  switch for someone who restricts processing (Art. 18). While a LoveIQ reader has theirs set, the
+  whole explorer is closed, these tables included. For someone who took only this test it is done by
+  hand: the GDPR tool's export, kept closed, then its erasure here (recital 67).
 - Jarvis's live-data tool refuses the answers, the details, the requests and the licensed wording,
   and the team export (R3.8) leaves them out (`LIBIDO_PRIVATE_TABLES`, 8.7). Both keep the payments:
   Stripe ids, price and status, never a name or an email.
