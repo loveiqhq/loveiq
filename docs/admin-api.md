@@ -87,8 +87,13 @@ session and role, then the rate limit.
 The raw data explorer masks every row as the team's data copy does
 ([`team-export.ts`](../features/admin/server/team-export.ts) `maskRow`). An admin can unlock
 one table for 15 minutes with a reason, written to `admin_audit_log` before the unlock is
-issued; unmasked rows then include full email addresses. Every explorer CSV export is
-logged too.
+issued; unmasked rows then include full email addresses. A filter on a personal field ends
+with the unlock and stays out of the page's address, which PostHog, Clarity and Google read.
+Every explorer CSV export is logged too, with its filters, but not what was typed for a
+personal field. The Libido Blueprint's answers, details, requests and steps are listed as
+well, though the data copy leaves them out; its licensed questionnaire wording never is
+(`isListed` in [`catalog.ts`](../features/admin/server/ap/catalog.ts)). Their rows, filters
+and query stay out of PostHog's and Clarity's recordings of the admin.
 
 Google Analytics' and Google Ads' tables come two ways: `sessions_daily` and `campaign_daily`
 are the company brain's 15-minute copies, and the rest are read live from Google for the

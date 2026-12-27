@@ -3,9 +3,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { buildCatalog } from "@features/admin/server/ap/catalog";
+import { buildCatalog, isListed } from "@features/admin/server/ap/catalog";
 import { visitSource } from "@features/admin/server/ap/facts";
-import { isExported } from "@features/admin/server/team-export";
 import { fillRange } from "@features/admin/ui/ap/field-info";
 import { FIELDS } from "@features/admin/ui/ap/fields";
 import { fields as PTS_FIELDS } from "@features/admin/ui/ap/fields/pay-to-start";
@@ -79,25 +78,18 @@ describe("the field info cards", () => {
   });
 
   // Round 4, 13 Dec 2026: the survey's "Sheets in the survey" card named system_flags, which the
-  // team copy (and so the catalog) leaves out; its links opened other tables without a word. A
+  // catalog leaves out; its links opened other tables without a word. A
   // production table a card names is one the catalog lists, or the card says it isn't.
   it("name only production tables the catalog lists, or say a table isn't there", () => {
     const unlisted = Object.entries(FIELDS).flatMap(([k, d]) =>
       d.tables
-        .filter((t) => t.source === "production" && !isExported(t.table) && !t.unlisted)
+        .filter((t) => t.source === "production" && !isListed(t.table) && !t.unlisted)
         .map((t) => `${k}: ${t.table}`)
     );
     expect(unlisted).toEqual([]);
-    // The switches are the one table the team's copy leaves out: a card may say only it isn't there.
+    // The switches are the one table the catalog leaves out: a card may say only it isn't there.
     const said = Object.values(FIELDS).flatMap((d) => d.tables.filter((t) => t.unlisted));
-    // The switches, and the Libido Blueprint's private tables (LIBIDO_PRIVATE_TABLES).
-    expect([...new Set(said.map((t) => t.table))].sort()).toEqual([
-      "libido_blueprint_contact",
-      "libido_blueprint_request",
-      "libido_blueprint_response",
-      "libido_blueprint_step",
-      "system_flags",
-    ]);
+    expect([...new Set(said.map((t) => t.table))]).toEqual(["system_flags"]);
   });
 
   it("name each table once", () => {

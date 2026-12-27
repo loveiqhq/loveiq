@@ -334,8 +334,8 @@ Eman's decision (22 Nov 2026): the admin signs in with one password for the whol
   `shared/auth/supabase-middleware.ts` and `features/admin/server/supabase-server.ts`; the SDK's own
   default leaves them readable by page scripts, and nothing in the browser reads them).
 - **What it costs.** Everyone signed in is the same admin: the audit log, saved filters and the
-  explorer's unlocks no longer say who. Whoever has the password can read raw survey answers and
-  send emails to customers. The password is in Notion and indexed by the brain (his choice), so
+  explorer's unlocks no longer say who. Whoever has the password can read raw survey answers (the
+  Libido Blueprint's too, since 2026-12-27) and send emails to customers. The password is in Notion and indexed by the brain (his choice), so
   anyone with Notion or Jarvis access has it.
 - **Where it lives.** The row "AP-Analytics admin (loveiq.org/admin)" in Notion's Company Accounts
   Directory (Operations & Admin), where the team keeps its log-ins; the brain indexes that

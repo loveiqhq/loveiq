@@ -162,6 +162,29 @@ describe("data catalog", () => {
     ]);
   });
 
+  // Eman, 27 Dec 2026, as data protection officer: the team reads the Libido Blueprint's answers as
+  // it reads LoveIQ's. The team's copy and Jarvis still leave them out.
+  it("lists the Libido Blueprint's tables together, the licensed questionnaire wording never", () => {
+    const tables = buildCatalog(
+      schemaOf(
+        Object.fromEntries(
+          ["response", "contact", "request", "step", "payment", "text"].map((t) => [
+            `libido_blueprint_${t}`,
+            { properties: { id: { format: "uuid" } } },
+          ])
+        )
+      ),
+      []
+    ).filter((t) => t.source === "production");
+    expect(tables.map((t) => `${t.group}: ${t.name}`)).toEqual([
+      "Libido Blueprint: libido_blueprint_contact",
+      "Libido Blueprint: libido_blueprint_payment",
+      "Libido Blueprint: libido_blueprint_request",
+      "Libido Blueprint: libido_blueprint_response",
+      "Libido Blueprint: libido_blueprint_step",
+    ]);
+  });
+
   it("groups tables and picks the date a range filters on", () => {
     expect(groupOf("report_price_quote")).toBe("Revenue");
     expect(groupOf("report_session")).toBe("Report");
@@ -303,6 +326,43 @@ describe("data catalog", () => {
     // Resend is named only as what came before SES.
     const texts = Object.values(DRAFTS).flatMap((d) => [d.table ?? "", ...Object.values(d.fields)]);
     for (const text of texts.filter((x) => x.includes("Resend"))) expect(text).toContain("SES");
+  });
+
+  it("says what the Libido Blueprint's fields hold where the database doesn't", () => {
+    // The fields without a comment in the database (staging, 27 Dec 2026).
+    const bare = {
+      libido_blueprint_response:
+        "id created_at spec_version consent_version answers result utm_medium utm_campaign",
+      libido_blueprint_contact:
+        "response_id created_at email name country newsletter_optin optin_terms_version",
+      libido_blueprint_request: "response_id kind created_at updated_at cancelled_at",
+      libido_blueprint_step: "event_type first_seen utm_source utm_medium utm_campaign",
+      libido_blueprint_payment:
+        "id response_id created_at stripe_session_id currency status paid_at",
+    };
+    const tables = buildCatalog(
+      schemaOf(
+        Object.fromEntries(
+          Object.entries(bare).map(([t, fields]) => [
+            t,
+            {
+              properties: Object.fromEntries(fields.split(" ").map((x) => [x, { format: "text" }])),
+            },
+          ])
+        )
+      ),
+      []
+    ).filter((t) => t.source === "production");
+    expect(tables).toHaveLength(5);
+    expect(
+      tables.flatMap((t) =>
+        t.fields.filter((x) => !x.description).map((x) => `${t.name}.${x.name}`)
+      )
+    ).toEqual([]);
+    // Typed words stay as typed, a name in them too: tagged as LoveIQ's comments are.
+    expect(tables.flatMap((t) => t.fields.filter((x) => x.freeText).map((x) => x.name))).toEqual([
+      "answers",
+    ]);
   });
 
   it("writes ended tests and retired features in the past, and a €0 payment as no sale", () => {
@@ -726,6 +786,25 @@ describe("explorer columns, as the design shows them", () => {
     expect(defaultColumns(wide)).toEqual(wide.fields.slice(0, 9).map((f) => f.name));
   });
 
+  it("opens the Libido Blueprint's answers on the answers, not on versions and hashes", () => {
+    // The table's own order (staging, 27 Dec 2026).
+    const order =
+      "id created_at spec_version consent_version answers result consent_at report_token_hash report_version unlocked_at previous_response_id ai utm_source utm_medium utm_campaign";
+    const response = {
+      name: "libido_blueprint_response",
+      fields: order.split(" ").map((name) => ({ name, type: "text" })),
+    };
+    expect(defaultColumns(response)).toEqual([
+      "id",
+      "created_at",
+      "answers",
+      "result",
+      "ai",
+      "unlocked_at",
+      "utm_source",
+    ]);
+  });
+
   it("puts a filter in the header of the words and yes-or-no columns only, not on ids", () => {
     expect(
       facts.fields.filter((f) => DESIGN.includes(f.name) && headerFilters(f)).map((f) => f.name)
@@ -845,6 +924,74 @@ describe("explorer masking", () => {
       { id: 2, answer_text: "Sometimes" },
     ]);
     expect(r).toMatchObject({ total: 2, masked: true, columns: ["id", "answer_text"] });
+  });
+
+  it("shows what someone answered in the Libido Blueprint, and masks who they are", async () => {
+    const libido = buildCatalog(
+      schemaOf({
+        libido_blueprint_response: {
+          properties: {
+            id: { format: "uuid", description: "<pk/>" },
+            created_at: { format: "timestamp with time zone" },
+            answers: { format: "jsonb" },
+            report_token_hash: { format: "text" },
+          },
+        },
+        libido_blueprint_contact: {
+          properties: {
+            response_id: { format: "uuid", description: "<pk/>" },
+            created_at: { format: "timestamp with time zone" },
+            email: { format: "text" },
+            name: { format: "text" },
+            country: { format: "text" },
+          },
+        },
+      }),
+      []
+    );
+    const read = async (name: string, columns: string[], row: Record<string, unknown>) => {
+      mockSupabaseFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-range": "0-0/1" }),
+        json: async () => [row],
+      });
+      const t = libido.find((x) => x.name === name)!;
+      return (await productionRows(t, q({ dateField: "created_at", columns }), true, new Date()))
+        .rows[0];
+    };
+    const answers = {
+      "A1.1": 4,
+      "PHQ-2.1": 0,
+      C6: ["medication", "illness_pain"],
+      "AI.1": "Work, and my mother moved in",
+      "AI.1.M_question": "What changed first?",
+      "INT.G": "woman",
+    };
+    expect(
+      await read("libido_blueprint_response", ["id", "answers", "report_token_hash"], {
+        id: "r1",
+        answers: { ...answers, "AI.2": "Write to ana@example.com" },
+        report_token_hash: "9f86d081",
+      })
+    ).toEqual({
+      id: "r1",
+      answers: { ...answers, "AI.2": expect.stringMatching(/^Write to masked-[0-9a-f]{12}$/) },
+      report_token_hash: MASKED,
+    });
+    expect(
+      await read("libido_blueprint_contact", ["response_id", "email", "name", "country"], {
+        response_id: "r1",
+        email: "ana@example.com",
+        name: "Ana",
+        country: "BA",
+      })
+    ).toEqual({
+      response_id: "r1",
+      email: expect.stringMatching(/^masked-[0-9a-f]{12}$/),
+      name: MASKED,
+      country: "BA",
+    });
   });
 
   /** An answers page, then the personal questions the database has. */

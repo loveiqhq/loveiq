@@ -98,6 +98,13 @@ before building on any core file.
   and the name, which the form says is "Only used in our emails": a new column of
   `libido_blueprint_contact` needs its own grant to `posthog_readonly`
   (`tests/privacy-policy.test.ts` holds the policy to all of this).
+- What one person answered: AP's raw data explorer lists the answers, details, requests and steps,
+  masked as LoveIQ's rows are (Eman, as data protection officer, 27 Dec 2026), and never the licensed
+  wording (`isListed`, `features/admin/server/ap/catalog.ts`). The team's Drive copy and Jarvis leave
+  them all out (`LIBIDO_PRIVATE_TABLES`). The explorer keeps these rows, their filters and the query
+  out of PostHog's and Clarity's recordings of the admin (`ph-no-capture`, `data-clarity-mask`),
+  because the policy says recordings show no typed word. A new column that names someone goes in
+  `PERSONAL_IN` (`features/admin/server/team-export.ts`).
 - The SESII-W/M and SDI-2 are licensed and their wording is confidential. This repo is public, so their
   questions, answer labels, guide lines and instructions never go in it: only ids, order, answer values
   and reversals. The instructions have no screen of their own: the short guide says it shorter (Survey

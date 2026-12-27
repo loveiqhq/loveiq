@@ -144,6 +144,10 @@ const PERSONAL_IN: Record<string, string[]> = {
   short_link: ["meta"],
   // A guide buyer's bearer token (gde_…), the key to their paid guide.
   guide_purchase: ["token"],
+  // Only AP's explorer reads these two (LIBIDO_PRIVATE_TABLES): the reader's name, and the hash of
+  // the link that opens their report.
+  libido_blueprint_contact: ["name"],
+  libido_blueprint_response: ["report_token_hash"],
 };
 /**
  * Keys inside JSON values that hold a credential, an address, a name or an answer, written

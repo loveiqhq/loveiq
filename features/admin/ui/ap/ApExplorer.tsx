@@ -350,6 +350,22 @@ function Unlock({
   );
 }
 
+/** A value too long for its cell: it unfolds, and enters the page (and the recordings) only then. */
+function LongCell({ value, text }: { value: unknown; text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      {/* The tap area takes in the cell's own padding. */}
+      <summary className="-my-2.5 cursor-pointer truncate py-2.5">{`${text.slice(0, 120)}…`}</summary>
+      {open && (
+        <pre className="m-0 mt-2 whitespace-pre-wrap break-words font-mono text-xs">
+          {typeof value === "object" ? JSON.stringify(value, null, 2) : String(value)}
+        </pre>
+      )}
+    </details>
+  );
+}
+
 export default function ApExplorer() {
   const router = useRouter();
   const pathname = usePathname();
@@ -395,13 +411,25 @@ export default function ApExplorer() {
   const [preset, setPreset] = useState<{ at: string; column: string; n: number } | null>(null);
   const presetHere = preset?.at === at ? preset : null;
 
+  // The unlock lives in memory only: a reload or a shared link is masked again. So do the filters
+  // on personal fields it allows: PostHog, Clarity and Google read the address.
+  const [unlock, setUnlock] = useState<{
+    table: string;
+    token: string;
+    until: string;
+    filters: Filter[];
+  } | null>(null);
+  const dropPersonalFilters = () => setUnlock((u) => u && { ...u, filters: [] });
+
   const set = useCallback(
     (patch: Partial<Record<(typeof KEYS)[number], string | null>>) => {
       const next = new URLSearchParams(params.toString());
       for (const [k, v] of Object.entries(patch)) {
-        if (v) next.set(k, v);
+        // An empty date is a choice: no date range.
+        if (typeof v === "string") next.set(k, v);
         else next.delete(k);
       }
+      if ("filters" in patch) dropPersonalFilters();
       // A new query starts on its first page.
       if (!("page" in patch) && !("cursor" in patch)) {
         next.delete("page");
@@ -413,7 +441,7 @@ export default function ApExplorer() {
     [params, pathname, router]
   );
 
-  const filters: Filter[] = useMemo(() => {
+  const openFilters: Filter[] = useMemo(() => {
     try {
       const f = JSON.parse(params.get("filters") ?? "[]") as Filter[];
       return Array.isArray(f) ? f : [];
@@ -443,11 +471,11 @@ export default function ApExplorer() {
   // PostHog pages by time: the cursors of the pages before, for Previous.
   const cursor = params.get("cursor") ?? "";
   const posthog = source === "posthog";
+  // PostHog and Clarity record the admin too. The Libido Blueprint's rows, filters and query stay out
+  // of both: the privacy policy (7.4) keeps typed words and the name from PostHog's recordings, and
+  // every answer from Clarity.
+  const libido = table?.name.startsWith("libido_blueprint_");
 
-  // The unlock lives in memory only: a reload or a shared link is masked again.
-  const [unlock, setUnlock] = useState<{ table: string; token: string; until: string } | null>(
-    null
-  );
   const unlockToken =
     unlock &&
     table &&
@@ -461,6 +489,16 @@ export default function ApExplorer() {
     const t = setTimeout(() => setUnlock(null), Math.max(0, ms));
     return () => clearTimeout(t);
   }, [unlock]);
+  const filters = useMemo(
+    () => (unlock && unlockToken ? [...openFilters, ...unlock.filters] : openFilters),
+    [openFilters, unlock, unlockToken]
+  );
+  const setFilters = (next: Filter[]) => {
+    const personal = (f: Filter) => Boolean(table?.fields.find((x) => x.name === f[0])?.privacy);
+    const open = next.filter((f) => !personal(f));
+    set({ filters: open.length ? JSON.stringify(open) : null });
+    if (unlock && unlockToken) setUnlock({ ...unlock, filters: next.filter(personal) });
+  };
 
   const query = useMemo(() => {
     if (!table) return null;
@@ -496,7 +534,7 @@ export default function ApExplorer() {
     cursor,
   ]);
 
-  const result = useAdminFetch<ExplorerResult>(
+  const result = useAdminFetch<ExplorerResult & { table: string }>(
     "/api/admin/ap/explorer",
     query ?? undefined,
     Boolean(query)
@@ -520,6 +558,8 @@ export default function ApExplorer() {
       v.source = table.source;
       v.table = table.name;
     }
+    // The server refuses a view that filters on a personal field, and says so.
+    if (filters.length) v.filters = JSON.stringify(filters);
     return v;
   };
 
@@ -612,7 +652,9 @@ export default function ApExplorer() {
     exportCsv,
   ]);
 
-  const data = result.data;
+  // Rows stay up while the next ones load, but never under another table's name: the Libido
+  // Blueprint's would lose the marks that keep them out of the recordings.
+  const data = result.data?.table === at ? result.data : null;
   const total = data?.total ?? null;
   const first = (page - 1) * size + 1;
   const last = data ? first + data.rows.length - 1 : first;
@@ -822,7 +864,8 @@ export default function ApExplorer() {
               {filters.map((f, i) => (
                 <span
                   key={`${f.join("|")}-${i}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-ap-purple/10 pl-3 text-[13px] font-semibold text-ap-violet"
+                  data-clarity-mask={libido || undefined}
+                  className={`inline-flex items-center gap-1 rounded-full bg-ap-purple/10 pl-3 text-[13px] font-semibold text-ap-violet ${libido ? "ph-no-capture" : ""}`}
                 >
                   <span className="font-mono text-xs">
                     {f[0]} {OP_LABELS[f[1]]} {f[1] === "null" || f[1] === "notnull" ? "" : f[2]}
@@ -830,10 +873,7 @@ export default function ApExplorer() {
                   <button
                     type="button"
                     aria-label={`Remove filter ${f[0]} ${OP_LABELS[f[1]]} ${f[2]}`}
-                    onClick={() => {
-                      const next = filters.filter((_, j) => j !== i);
-                      set({ filters: next.length ? JSON.stringify(next) : null });
-                    }}
+                    onClick={() => setFilters(filters.filter((_, j) => j !== i))}
                     className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-ap-violet"
                   >
                     <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
@@ -852,7 +892,7 @@ export default function ApExplorer() {
                 table={table}
                 masked={(source === "production" || source === "posthog") && !unlockToken}
                 preset={presetHere?.column}
-                onAdd={(f) => set({ filters: JSON.stringify([...filters, f]) })}
+                onAdd={(f) => setFilters([...filters, f])}
               />
               {dateField && (
                 <QuickRanges today={today} onPick={(f, t) => set({ from: f, to: t })} />
@@ -928,6 +968,7 @@ export default function ApExplorer() {
                       const next = new URLSearchParams();
                       for (const [k, val] of Object.entries(v.filters))
                         if ((KEYS as readonly string[]).includes(k)) next.set(k, val);
+                      dropPersonalFilters();
                       router.replace(`${pathname}?${next.toString()}`, { scroll: false });
                     }}
                     className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent px-3.5 font-sans text-[13px] font-semibold text-ap-ink"
@@ -1024,7 +1065,7 @@ export default function ApExplorer() {
                 table={table}
                 denied={adminDenied}
                 onUnlocked={(token, until) =>
-                  setUnlock({ table: `${table.source}.${table.name}`, token, until })
+                  setUnlock({ table: `${table.source}.${table.name}`, token, until, filters: [] })
                 }
               />
             )}
@@ -1034,7 +1075,8 @@ export default function ApExplorer() {
               // takes the old rows for the answer to the new query.
               <div
                 aria-busy={result.loading}
-                className={`overflow-x-auto rounded-[14px] border border-ap-line transition-opacity ${result.loading ? "opacity-50" : ""}`}
+                data-clarity-mask={libido || undefined}
+                className={`overflow-x-auto rounded-[14px] border border-ap-line transition-opacity ${result.loading ? "opacity-50" : ""} ${libido ? "ph-no-capture" : ""}`}
               >
                 <table className="w-full border-collapse text-[13px] tabular-nums">
                   <thead className="bg-ap-ground">
@@ -1105,6 +1147,7 @@ export default function ApExplorer() {
                           const empty = r[c] === null || r[c] === undefined;
                           const raw = cellText(r[c]);
                           const text = shownText(r[c], type, c);
+                          const long = text.length > 120;
                           const tone =
                             text === "[masked]"
                               ? "text-ap-pii"
@@ -1116,13 +1159,14 @@ export default function ApExplorer() {
                           return (
                             <td
                               key={c}
-                              // The stored value, where the cell shortens or rewrites it.
+                              // The stored value, where the cell rewrites it or cuts it off. A
+                              // longer one unfolds.
                               title={
-                                !empty && (raw !== text || raw.length > 80)
-                                  ? raw.slice(0, 1000)
+                                !empty && !long && (raw !== text || raw.length > 80)
+                                  ? raw
                                   : undefined
                               }
-                              className={`max-w-[320px] truncate px-3 py-2.5 ${tone} ${amounts.has(c) ? "text-right" : ""} ${keys.has(c) ? "font-mono text-xs" : ""}`}
+                              className={`max-w-[320px] truncate px-3 py-2.5 align-baseline ${tone} ${amounts.has(c) ? "text-right" : ""} ${keys.has(c) ? "font-mono text-xs" : ""}`}
                             >
                               {c === "status" && !empty && text !== "[masked]" ? (
                                 <span
@@ -1130,8 +1174,9 @@ export default function ApExplorer() {
                                 >
                                   {text}
                                 </span>
-                              ) : text.length > 120 ? (
-                                `${text.slice(0, 120)}…`
+                              ) : long ? (
+                                // Keyed by its value: another page's starts folded.
+                                <LongCell key={raw} value={r[c]} text={text} />
                               ) : (
                                 text
                               )}
@@ -1205,7 +1250,10 @@ export default function ApExplorer() {
             {data && (
               <details className="text-xs text-ap-muted">
                 <summary className="cursor-pointer font-semibold">The query</summary>
-                <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-xl bg-ap-ground p-3 font-mono text-xs text-ap-body">
+                <pre
+                  data-clarity-mask={libido || undefined}
+                  className={`mt-2 overflow-x-auto whitespace-pre-wrap rounded-xl bg-ap-ground p-3 font-mono text-xs text-ap-body ${libido ? "ph-no-capture" : ""}`}
+                >
                   {data.sql}
                 </pre>
               </details>

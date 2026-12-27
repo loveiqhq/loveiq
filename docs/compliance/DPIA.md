@@ -1350,6 +1350,26 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 - AP-Analytics' Libido Blueprint page (`features/admin/server/ap/libido-blueprint.ts`, behind the
   admin sign-in) shows counts by day. It reads the email only to leave the team's runs out, and
   never a name or an answer.
+- AP's raw data explorer and data catalog list the answers with their scores and AI texts, the
+  details, the requests and the steps since 2026-12-27, as they list LoveIQ's rows (Eman; 8.9), and
+  never the licensed wording. Masked, an email reads as a code that is new every day, and the name
+  and the report link's hash as `[masked]`. Typed answers keep their words, so a name in them can
+  remain. Everyone signs in with the one team password, as an admin: they can unlock one table for
+  15 minutes with a written reason, or export up to 10,000 rows. Both are logged under that shared
+  account, so the log doesn't say which of us it was. An export's log names the fields it was
+  filtered by, but not what was typed for a personal one, since the team export (R3.8) and Jarvis
+  take in that log.
+- PostHog's recorder and Clarity run on the admin too. These rows stay out of both, and out of
+  PostHog's clicks (`ph-no-capture`, `data-clarity-mask`), because the policy says that recordings
+  don't show the words a person types (§7.4). So do the filters and the query on the page. Both
+  tools and Google read the page's address: a filter on a personal field stays out of it, one on an
+  id or a country doesn't. Checked on 2026-12-27 with both tools' own scripts, the uploads caught on
+  our side: none of the 1,005 words shown in these rows was in them, nor anything of a person looked
+  up by their email with the table unlocked, nor after a change of table on the page.
+- The tick names only the report, so a look at one person's answers is for their own request or for a
+  fault in their report, never for research before the balancing (8.7, 4). These tables have no switch
+  for someone who restricts processing (Art. 18): that is done by hand. While a LoveIQ reader has one
+  set, the whole explorer is closed.
 - Jarvis's live-data tool refuses the answers, the details, the requests and the licensed wording,
   and the team export (R3.8) leaves them out (`LIBIDO_PRIVATE_TABLES`, 8.7). Both keep the payments:
   Stripe ids, price and status, never a name or an email.
@@ -1406,11 +1426,13 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 - **LB1, a breach or a staff read of the answers (HIGH before, MEDIUM after)**: RLS on every table,
   no grants to `anon` or `authenticated`; only our server reads them, with the service role, and
   PostHog's role, which gets neither the licensed wording nor the name; the details sit apart from
-  the answers; AP shows counts. Jarvis's live-data tool and the team export leave them out.
-  Residual: the server's own access; the payments, which both of those keep (8.3); and since
-  2026-12-27 PostHog, where the answers of everyone who takes the survey sit next to the email
-  address, for everyone who can open it or ask Jarvis. The DPO accepted that for visitors who allow
-  cookies (8.9); for the others it waits for the balancing (8.7, 15).
+  the answers; Jarvis's live-data tool and the team export leave them out. AP's explorer shows them
+  with the person masked, until someone unlocks a table with a reason, which is logged (8.3).
+  Residual: the server's own access; the payments, which the first two keep (8.3); since 2026-12-27
+  the shared team password, which opens the explorer; and since the same day PostHog, where the
+  answers of everyone who takes the survey sit next to the email address, for everyone who can open
+  it or ask Jarvis. The DPO accepted that for visitors who allow cookies (8.9); for the others it
+  waits for the balancing (8.7, 15).
 - **LB2, a report link in the wrong hands (MEDIUM)**: the link is the only key, with no expiry and
   no revocation. The email isn't verified, so a mistyped address gets the link and can read the
   report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
@@ -1520,7 +1542,8 @@ payment that failed. #payments and #ops never get a name, an email or a report l
    organization (§7.7, items 4 and 5; §7.9, point 1). The DPO's view: 8.9, condition 5.
 8. **Staff access (done 19 Dec 2026)**: the answers, details, requests, steps and licensed wording
    (`LIBIDO_PRIVATE_TABLES`) are left out of the team export and refused by Jarvis's live-data tool;
-   the payments stay in both. PostHog is the way around it since 2026-12-27 (8.3, Staff access).
+   the payments stay in both. Since 2026-12-27 two ways lead around it: the admin's explorer, which
+   lists all but the wording, masked, and PostHog (8.3, Staff access).
 9. **The privacy policy**: written on 2026-12-22 from Mark's draft of 2026-12-17, with what the draft
    had wrong put right (the model does get sentences built from answers and scores). Mark said yes on
    2026-12-23. Mark's other answers of that day changed the research basis (4) and the therapist
@@ -1612,6 +1635,11 @@ out. As DPO he agreed the same day to the words of the banner, the settings and 
 and then to the sentences rewritten once that line was gone: the banner's and the settings' on a no,
 and the policy's on the ground, on objecting and on the copies. The balancing isn't signed (8.7, 15),
 and nothing goes live before it is.
+
+Changed once more on 2026-12-27, raising LB1: the admin's raw data explorer lists the answers, the
+details, the requests and the steps, masked as LoveIQ's rows are (8.3, Staff access). Eman decided it
+as the controller and agreed to it as DPO the same day. Condition 1 still holds: Clarity gets none of
+it on the admin either.
 
 ## 9. Sign-off
 
