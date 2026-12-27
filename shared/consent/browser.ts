@@ -27,6 +27,7 @@ import {
   clarityConsent,
   consentCookieValue,
   googleConsent,
+  readCompanyConsent,
   readConsent,
 } from "./consent";
 
@@ -41,17 +42,9 @@ const win = () => window as ConsentWindow;
 /** Fired on window after every answer, with the new categories as its detail. */
 export const CONSENT_CHANGE_EVENT = "liq:consent-change";
 
-/**
- * The answer as it stands, given in whatever tab. On the company's site it is about analytics alone, all
- * that site asks about, and only an answer counts: CookieYes could store a yes before anyone gave one
- * (`action:no`), and its "Accept all" allowed ads and reviews too.
- */
-export function storedConsent(): ConsentState {
-  const stored = readConsent(document.cookie);
-  if (!onCompanySite(location.hostname)) return stored;
-  const analytics = stored.decided && stored.categories.analytics;
-  return { ...stored, categories: categoriesFor("custom", { analytics }) };
-}
+/** The answer as it stands, given in whatever tab. */
+export const storedConsent = (): ConsentState =>
+  (onCompanySite(location.hostname) ? readCompanyConsent : readConsent)(document.cookie);
 
 /** Whether analytics may run now. */
 export const analyticsAllowed = (): boolean =>
@@ -126,7 +119,8 @@ export function newConsentId(): string {
 export function writeConsentCookie(consentId: string, categories: ConsentCategories): void {
   const expires = new Date(Date.now() + COOKIE_DAYS * 864e5).toUTCString();
   const secure = location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${CONSENT_COOKIE}=${consentCookieValue(consentId, categories)}; expires=${expires}; path=/; SameSite=Strict${secure}`;
+  const answers = onCompanySite(location.hostname) && categories.analytics ? ",answers:yes" : "";
+  document.cookie = `${CONSENT_COOKIE}=${consentCookieValue(consentId, categories)}${answers}; expires=${expires}; path=/; SameSite=Strict${secure}`;
 }
 
 /** Google Consent Mode's update, pushed exactly as gtag() pushes a command. */

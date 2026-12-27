@@ -3,8 +3,7 @@
  * can render its Saw-Q1 row (its visitors are proxy.ts's own count). These
  * events fire BEFORE any survey_submission exists, which is why they can't live in analytics_event
  * (NOT NULL FK to survey_submission). The Libido Blueprint's steps go to a table of their own,
- * `libido_blueprint_step`: PostHog copies funnel_event from production, and the privacy policy
- * promises that none of the tools gets how far people get in that test (§7.4).
+ * `libido_blueprint_step`, so LoveIQ's numbers stay LoveIQ's.
  *
  * Strict gates:
  *   - CSRF token required (double-submit cookie; body fallback for beacon)

@@ -114,8 +114,18 @@ function startPostHog(token: string): void {
      * Safe to flip back by deleting this line if PostHog Surveys is ever adopted.
      */
     disable_surveys: true,
-    // Off already when a Libido Blueprint reader says yes to cookies between two questions.
-    capture_heatmaps: posthog.config?.capture_heatmaps,
+    // PostHog's own defaults. Here, they win over the project's settings, because the privacy policy
+    // says that typed words stay out of the Libido Blueprint's recordings (§7.4): neither a field nor
+    // a request to our own server shows them.
+    session_recording: { maskAllInputs: true, recordBody: false },
+    ...(onCompanySite(location.hostname) && {
+      // The company's own pages start PostHog themselves, in this project, with a cookie for their one
+      // address (analytics.js in its repo). The same here, so a visitor keeps one id from page to test.
+      cross_subdomain_cookie: false,
+      // We use none, and before_send can't stop these requests once the yes is taken back: they'd go on
+      // every five minutes, with the visitor's id and email.
+      advanced_disable_feature_flags: true,
+    }),
     /**
      * `deploy_env` as a super property, so it rides on every subsequent event.
      *

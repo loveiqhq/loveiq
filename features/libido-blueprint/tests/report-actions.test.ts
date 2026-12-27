@@ -40,7 +40,8 @@ const sent = () => JSON.parse(String((fetchMock.mock.calls[0] as [string, Reques
 describe("the report's last-page buttons", () => {
   it("the Body Confidence card's press is an event; its checkout is the guide's own hook (M1)", () => {
     void nextStepAction({ kind: "guide", guide: "BC", cents: 399 });
-    expect(track).toHaveBeenCalledWith("libido_next_step_guide", {
+    // Offered for one reason only, so Google hears of the press and not of the guide.
+    expect(track).toHaveBeenCalledWith("libido_next_step_guide", undefined, {
       guide: "BC",
       amount_cents: 399,
     });

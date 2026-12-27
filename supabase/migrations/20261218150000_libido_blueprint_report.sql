@@ -90,15 +90,14 @@ ALTER TABLE public.libido_blueprint_payment ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.libido_blueprint_contact FROM anon, authenticated;
 REVOKE ALL ON public.libido_blueprint_payment FROM anon, authenticated;
 
--- Production's default privileges give posthog_readonly SELECT on every new table, and PostHog's
--- data warehouse syncs what it can read. These four hold the licensed wording, answers about a
--- person's sex life and mood, their email and their payments: none of it goes to PostHog (as with
--- the newsletter's tables). The role exists on production only, hence the guard.
+-- The default privileges give posthog_readonly SELECT on every new table, and PostHog's data
+-- warehouse syncs the ones switched on there: the Libido Blueprint's too, as LoveIQ's (Eman,
+-- 27 Dec 2026). Not the questionnaires' licensed wording, which isn't ours to pass on. A database
+-- without the role skips this.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'posthog_readonly') THEN
-    REVOKE ALL ON public.libido_blueprint_text, public.libido_blueprint_response,
-      public.libido_blueprint_contact, public.libido_blueprint_payment FROM posthog_readonly;
+    REVOKE ALL ON public.libido_blueprint_text FROM posthog_readonly;
   END IF;
 END
 $$;

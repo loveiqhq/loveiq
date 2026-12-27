@@ -28,13 +28,4 @@ COMMENT ON COLUMN public.libido_blueprint_request.price IS
 ALTER TABLE public.libido_blueprint_request ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.libido_blueprint_request FROM anon, authenticated;
 
--- As with the other Libido tables: nothing about a reader goes to PostHog's data warehouse.
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'posthog_readonly') THEN
-    REVOKE ALL ON public.libido_blueprint_request FROM posthog_readonly;
-  END IF;
-END
-$$;
-
 COMMIT;

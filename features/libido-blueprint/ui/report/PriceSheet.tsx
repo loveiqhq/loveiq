@@ -15,7 +15,6 @@
  * (`begin_checkout`), the checkout begun, a failure and why, and how the sheet closed. Its opening
  * is ReportStories'.
  */
-import posthog from "posthog-js";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FC } from "react";
 
 import { getGaMeasurementContext, track } from "@features/analytics/client";
@@ -100,20 +99,6 @@ function failureOf(status: number): { message: string; reason: string } {
   if (status === 403) return { message: PRICE_SHEET_COPY.errors.expired, reason: "csrf" };
   if (status === 404) return { message: PRICE_SHEET_COPY.errors.missing, reason: "not_found" };
   return { message: PRICE_SHEET_COPY.errors.failed, reason: status === 400 ? "invalid" : "http" };
-}
-
-/**
- * The visitor's anonymous PostHog id, so the server's purchase event joins this visit (the guide's
- * rule). Only while anonymous: an identified browser's id is an email, which has no place at Stripe.
- */
-function anonymousPosthogId(): string | null {
-  try {
-    if (posthog.get_property("$user_state") !== "anonymous") return null;
-    const id = posthog.get_distinct_id();
-    return typeof id === "string" && id.length > 0 && id.length <= 200 ? id : null;
-  } catch {
-    return null;
-  }
 }
 
 /** This tab's way back from Stripe: its report, at the story it is on (both already checked). */
@@ -275,7 +260,6 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
           gaClientId: ga.clientId,
           gaSessionId: ga.sessionId,
           gaConsent: ga.consent,
-          posthogDistinctId: anonymousPosthogId(),
         }),
       });
       const body = (await response.json().catch(() => null)) as unknown;

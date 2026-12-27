@@ -23,6 +23,8 @@ export function windowQuery(from: number, to: number): string {
     `WHERE timestamp > now() - INTERVAL ${from} DAY`,
     `  AND timestamp <= now() - INTERVAL ${to} DAY`,
     "  AND properties.deploy_env = 'production'",
+    // Not the Libido Blueprint's visits, on the company's site.
+    "  AND properties.$host = 'www.loveiq.org'",
     `  AND event IN (${events})`,
     // HogQL reads `x != ''` as true when x is NULL; notEmpty() does not.
     "  AND notEmpty(toString($session_id))",

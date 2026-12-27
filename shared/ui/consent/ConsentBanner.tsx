@@ -49,7 +49,7 @@ const COMPANY_TEXT: typeof CATEGORY_TEXT = [
   {
     key: "analytics",
     title: "Analytics",
-    text: "Google Analytics, PostHog and Microsoft Clarity show us how people use this site, our test and its report. Your answers to the questions are left out.",
+    text: "Google Analytics, PostHog and Microsoft Clarity show us how people use this site, our test and its report. In the test, PostHog also records the questions, the answers you tap and your report, including what they say about your sex life and mood, and links them to the email address you give us. The recordings don't show the words you type. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included.",
   },
 ];
 
@@ -158,8 +158,9 @@ export default function ConsentBanner({
     trackConsentBannerShown();
   }, [showBanner]);
 
-  // The banner's height, for everything pinned to the same edge. Capped at 60% of the screen: past
-  // that, moving a button up would push it off the top instead of into view.
+  // The banner's height, for everything pinned to the same edge. LoveIQ's is capped at 60% of the
+  // screen: past that, moving a button up would push it off the top instead of into view. The
+  // company's leaves 48px free at any height, and a button behind it couldn't be pressed.
   useLayoutEffect(() => {
     const root = document.documentElement;
     const banner = bannerRef.current;
@@ -170,7 +171,7 @@ export default function ConsentBanner({
     const publish = () => {
       const height = Math.min(
         Math.ceil(banner.getBoundingClientRect().height),
-        Math.floor(window.innerHeight * 0.6)
+        companySite ? Infinity : Math.floor(window.innerHeight * 0.6)
       );
       root.style.setProperty("--liq-consent-h", `${height}px`);
     };
@@ -183,7 +184,7 @@ export default function ConsentBanner({
       window.removeEventListener("resize", publish);
       root.style.removeProperty("--liq-consent-h");
     };
-  }, [showBanner]);
+  }, [companySite, showBanner]);
 
   const answer = (choice: ConsentChoice, picked?: Partial<Toggles>) => {
     const categories =
@@ -228,14 +229,14 @@ export default function ConsentBanner({
           data-consent-banner=""
           role="region"
           aria-label="Cookie choices"
-          className={`liq-consent fixed inset-x-0 bottom-0 z-[9999999] max-h-[60vh] ${companySite ? "flex" : "overflow-y-auto"} bg-[#1b1523] px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-5 text-white shadow-[0_-12px_32px_rgba(22,16,33,0.16)] print:hidden sm:px-8 sm:pb-[max(24px,env(safe-area-inset-bottom))] sm:pt-6`}
+          className={`liq-consent fixed inset-x-0 bottom-0 z-[9999999] ${companySite ? "flex max-h-[clamp(60vh,340px,100dvh_-_48px)]" : "max-h-[60vh] overflow-y-auto"} bg-[#1b1523] px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-5 text-white shadow-[0_-12px_32px_rgba(22,16,33,0.16)] print:hidden sm:px-8 sm:pb-[max(24px,env(safe-area-inset-bottom))] sm:pt-6`}
         >
           <div className="mx-auto flex max-w-[1200px] flex-1 flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
             <div className={`flex flex-col gap-2 ${companySite ? "-m-1 overflow-y-auto p-1" : ""}`}>
               <p className="m-0 font-serif text-[22px] leading-tight">Can we use cookies?</p>
               <p className="m-0 text-[15px] leading-relaxed text-white/80">
                 {companySite
-                  ? "With your yes, Google Analytics, PostHog and Microsoft Clarity show us how people use this site. Without it, none of them loads. Choose in "
+                  ? "Only with your yes do Google Analytics, PostHog and Microsoft Clarity show us how people use this site. In our libido test, PostHog also records your report and the answers you tap, including those about your sex life and mood. It links them to your email address. See "
                   : "We use cookies to understand how people use LoveIQ and to measure our ads. Choose which ones you allow in "}
                 <button
                   type="button"
@@ -246,7 +247,7 @@ export default function ConsentBanner({
                 >
                   Settings
                 </button>
-                , or read our{" "}
+                {companySite ? " or our " : ", or read our "}
                 {companySite ? (
                   <a
                     href="/privacy#cookies"

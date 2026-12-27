@@ -19,4 +19,18 @@ COMMENT ON COLUMN public.libido_blueprint_contact.state_of_desire_opt_in_at IS
 COMMENT ON COLUMN public.libido_blueprint_contact.state_of_desire_opt_in_version IS
   'The version of the box''s words the tick was given under (DESIRE_SHEET_COPY_VERSION).';
 
+-- PostHog's copy of the database gets the details without the name: the screen says of it "Only used
+-- in our emails", and the privacy policy says it stays out (§7.4). Here, not in PostHog's settings
+-- alone: with a column missing, a copy of the whole table fails. A database without the role skips this.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'posthog_readonly') THEN
+    REVOKE ALL ON public.libido_blueprint_contact FROM posthog_readonly;
+    GRANT SELECT (response_id, created_at, email, country, newsletter_optin, optin_terms_version,
+        state_of_desire_opt_in_at, state_of_desire_opt_in_version)
+      ON public.libido_blueprint_contact TO posthog_readonly;
+  END IF;
+END
+$$;
+
 COMMIT;

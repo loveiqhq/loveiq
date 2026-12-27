@@ -34,9 +34,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the PostHog read", () => {
-  it("asks for production only, the signals' events only, and states its limit", () => {
+  it("asks for production's loveiq.org only, the signals' events only, and states its limit", () => {
     const q = windowQuery(7, 0);
     expect(q).toContain("properties.deploy_env = 'production'");
+    // The Libido Blueprint, on the company's site, sends some of the same events.
+    expect(q).toContain("properties.$host = 'www.loveiq.org'");
     for (const e of SIGNAL_EVENTS) expect(q).toContain(`'${e}'`);
     for (const p of SIGNAL_PROPS) expect(q).toContain(`properties.${p}`);
     expect(q).toMatch(new RegExp(`LIMIT ${ROW_CAP}$`));

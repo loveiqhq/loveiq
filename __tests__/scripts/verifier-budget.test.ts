@@ -31,6 +31,16 @@ const SRC = RAW.replace(/\/\*[\s\S]*?\*\//g, "")
   // survives a JS-comment strip and could satisfy these on prose alone.
   .replace(/^\s*--.*$/gm, "");
 
+describe("whose visits it reads", () => {
+  it.each(["OWN_EVENT_FINDINGS", "EXCEPTION_FINDINGS"])(
+    "%s: loveiq.org's own. The Libido Blueprint's share the project, and it would open their pages there",
+    (name) => {
+      const query = new RegExp(`${name} = await posthog\\(\`([^\`]+)\``).exec(SRC)?.[1];
+      expect(query).toContain("AND properties.$host = 'www.loveiq.org'");
+    }
+  );
+});
+
 describe("the verifier's per-run budget", () => {
   it("fetches more findings than it will probe, so the query is not the bound", () => {
     // The query's LIMIT is the named constant now, so read that. Kept as a

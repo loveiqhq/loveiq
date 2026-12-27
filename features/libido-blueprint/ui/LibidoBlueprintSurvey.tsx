@@ -285,6 +285,16 @@ const cameFrom = () => {
 /** How far people get, for AP-Analytics: our own count, cookies or not, with what brought them. */
 const countStep = (step: LibidoStepName) => pingFunnelEvent(step, cameFrom());
 
+/**
+ * Whoever comes next may be someone else, a partner on the same device: PostHog starts a new visitor,
+ * so nobody's answers go under another person's email. The label on every event goes with `reset`.
+ */
+function newVisitor() {
+  const deploy_env = posthog.get_property("deploy_env");
+  posthog.reset();
+  posthog.register({ deploy_env });
+}
+
 /** The step a screen counts as reached, if it is one (logic/steps.ts). */
 const stepOf = (screen?: Screen): LibidoStepName | undefined => {
   if (screen?.kind === "details") return "libido_details";
@@ -440,19 +450,6 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
     };
   }, [unsent]);
 
-  // PostHog's recordings hide the question, but not the pointer's trail over it, which ends on the
-  // answer: the card's pointer moves stop at the window, before its recorder on the document.
-  useEffect(() => {
-    const hide = (e: Event) => {
-      if (cardRef.current?.contains(e.target as Node)) e.stopPropagation();
-    };
-    const moves = ["mousemove", "pointermove", "touchmove"];
-    for (const type of moves) window.addEventListener(type, hide, true);
-    return () => {
-      for (const type of moves) window.removeEventListener(type, hide, true);
-    };
-  }, []);
-
   /** Nothing moves on by itself any more: not Auto-advance, nor Mira's follow-up. */
   const stopWaiting = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -489,6 +486,10 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
       if (!body.reportUrl) throw new Error("no report");
       dropDraft();
       track("libido_blueprint_finish");
+      // As LoveIQ's survey does (useSubmitSurvey), and as confirm.ts names the buyer. Not the name:
+      // the form says it's only used in our emails.
+      const email = asContact(details).email.toLowerCase();
+      posthog.identify(email, { email });
       // The report takes the survey's place, so Back from it leaves: an iPhone brought back "Working
       // out your results…", which then never ended.
       await steps.unwind();
@@ -525,12 +526,15 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
       if (cur.item.id === "INT.A" && typeof v === "number" && v < 18) {
         // Under 18 keeps nothing (L1), on this device either. The run ends here.
         dropDraft();
+        newVisitor();
         setAnswers({});
         setStage("adults");
         return;
       }
+      // Which questions someone gets depends on their answers, so its number goes to PostHog only,
+      // never to Google (track's third slot): here, on a skip, a pause, a return and a guide line.
       if (v !== undefined)
-        track("libido_blueprint_answer", { item: cur.item.id, part: cur.item.part });
+        track("libido_blueprint_answer", undefined, { item: cur.item.id, part: cur.item.part });
       const asked = FOLLOW_UP_QUESTION[cur.item.id];
       const source = cur.item.id as AiItem;
       if (asked && typeof v === "string" && v.trim() && !a[asked] && !notes[source]) {
@@ -547,8 +551,11 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
           nextNotes = { ...notes, [source]: got.text };
           setNotes(nextNotes);
         }
-        // How it ended says something about what they wrote ("support": self-harm or feeling unsafe).
-        track("libido_blueprint_follow_up", { item: source }, { outcome: got?.kind ?? "none" });
+        // Not that she met it with support words: they follow self-harm, abuse or feeling unsafe.
+        track("libido_blueprint_follow_up", undefined, {
+          item: source,
+          asked: got?.kind === "question",
+        });
       }
       const opens = SHEET_AFTER[cur.item.id];
       // The review opens only where the main survey's would: Trustpilot on, and its numbers set.
@@ -624,7 +631,7 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
     stopWaiting();
     const pruned = withAnswer(item, undefined);
     setAnswers(pruned);
-    track("libido_blueprint_skip", { item: item.id });
+    track("libido_blueprint_skip", undefined, { item: item.id });
     void goNext(pruned);
   }
 
@@ -647,7 +654,11 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
     setKeepDraft(true);
     steps.forward();
     setStage("paused");
-    track("libido_blueprint_pause", { item: screen ? keyOf(screen) : null, done, total });
+    track("libido_blueprint_pause", undefined, {
+      item: screen ? keyOf(screen) : null,
+      done,
+      total,
+    });
   }
 
   /** "Continue" on a draft kept on this device, once its reader agreed again: its answers and screen. */
@@ -667,7 +678,7 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
     setKeepDraft(true);
     setDraft(null);
     setStage("survey");
-    track("libido_blueprint_resume", { via: "draft", item: d.at });
+    track("libido_blueprint_resume", { via: "draft" }, { item: d.at });
   }
 
   /** A new run begins at the short guide, whichever button began it. */
@@ -685,6 +696,7 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
   /** "Start over" on a kept draft: it goes, and a new run begins at the short guide. */
   function startOver() {
     dropDraft();
+    newVisitor();
     setDraft(null);
     toGuide();
     track("libido_blueprint_start_over");
@@ -711,10 +723,12 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
     return (
       <LibidoConsent
         onAgree={() => {
-          // Before the first question: Clarity and PostHog's heatmap would see which answer is
-          // tapped, masked or not. Until the next full page load, both.
+          // Before the first question: Clarity would see which answer is tapped, masked or not.
+          // Until the next full page load.
           stopClarity();
-          posthog.set_config({ capture_heatmaps: false });
+          // PostHog knows this browser by the email of whoever finished here last. The email at the
+          // end brings the visit to its own person either way.
+          if (posthog.get_property("$user_state") === "identified") newVisitor();
           setConsentAt(new Date().toISOString());
           steps.forward();
           if (resumeFrom) {
@@ -748,7 +762,7 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
           : `Question ${done + 1} of ${total}`;
     const meaning = item ? meanings(item) : "";
     const opened = (section: "why" | "meanings", expanded: boolean) =>
-      track("libido_blueprint_guidance", { item: item?.id ?? null, section, expanded });
+      track("libido_blueprint_guidance", { section, expanded }, { item: item?.id ?? null });
     return (
       <Page>
         {/* On a phone the card is the screen, from 640px a 720px card with a border. */}
@@ -762,8 +776,7 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
             data-clarity-mask="true"
             className="relative flex flex-1 flex-col bg-white sm:rounded-[22px] sm:border sm:border-[rgba(22,16,33,0.09)]"
           >
-            {/* PostHog leaves this copy of the question out too: END.7's names the END.6 answer. */}
-            <p className="ph-no-capture sr-only" aria-live="polite">
+            <p className="sr-only" aria-live="polite">
               {item && !paused ? `${label}: ${titleOf(item, answers)}` : label}
             </p>
             <TopRow
@@ -775,7 +788,7 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
             <div
               key={paused ? "paused" : pos}
               ref={bodyRef}
-              className={`ph-no-capture flex flex-1 flex-col px-5 motion-safe:animate-[survey-fade-up_0.4s_cubic-bezier(0.16,1,0.3,1)_backwards] sm:px-[35px] ${
+              className={`flex flex-1 flex-col px-5 motion-safe:animate-[survey-fade-up_0.4s_cubic-bezier(0.16,1,0.3,1)_backwards] sm:px-[35px] ${
                 paused
                   ? "items-center justify-center gap-3 text-center sm:py-16"
                   : `sm:pt-[33px] ${atTop ? "pb-6 pt-7" : "pb-9 pt-4"}`
@@ -1183,7 +1196,8 @@ function MiraAsks({ wrote, text }: { wrote: string; text: string }) {
   return (
     <>
       {wrote && (
-        <div className="mb-6 flex flex-col items-end gap-1.5">
+        // PostHog hides what is typed in a field by itself, but not where it is shown back.
+        <div className="ph-no-capture mb-6 flex flex-col items-end gap-1.5">
           <span className="text-[12px] font-semibold leading-4 text-[#6b6678]">You wrote</span>
           <p className="box-content max-w-[82%] whitespace-pre-line break-words rounded-[18px_18px_4px_18px] bg-[#f5f6f8] px-3.5 py-2.5 text-[14px] leading-[21px] text-[#3f3a4d]">
             {wrote}
@@ -1201,10 +1215,13 @@ function MiraAsks({ wrote, text }: { wrote: string; text: string }) {
   );
 }
 
-/** Mira asked nothing: her answer was about self-harm, abuse or feeling unsafe (AI Prompt §10). */
+/**
+ * Mira asked nothing: the answer was about self-harm, abuse or feeling unsafe (AI Prompt §10). The one
+ * screen kept out of PostHog's recordings, because these words alone say so.
+ */
 function MiraNote({ text }: { text: string }) {
   return (
-    <div className="flex flex-col gap-3.5" role="note">
+    <div className="ph-no-capture flex flex-col gap-3.5" role="note">
       <MiraBadge />
       <p className="text-[16px] leading-[25px] text-[#161021]">{text}</p>
     </div>

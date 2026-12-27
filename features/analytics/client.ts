@@ -1980,7 +1980,10 @@ export const trackRageClick = (params: {
   /** Set when the tap was inside a locked paywall surface (`data-paywall-locked`). */
   paywall_locked?: string;
 }) => {
-  track("rage_click", params);
+  // Every recording with a `rage_click` is watched by an AI reviewer, a Google model
+  // (features/ux-review/server/scanners.ts). The Libido Blueprint's recordings show its answers,
+  // so there the click has a name of its own.
+  track(onCompanySite(location.hostname) ? "libido_blueprint_rage_click" : "rage_click", params);
   persistAnalyticsEvent("rage_click", params);
 };
 

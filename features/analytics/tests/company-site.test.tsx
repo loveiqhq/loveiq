@@ -18,7 +18,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ph = vi.hoisted(() => ({
-  config: {} as { capture_heatmaps?: boolean },
   init: vi.fn(),
   register: vi.fn(),
   capture: vi.fn(),
@@ -27,8 +26,9 @@ const ph = vi.hoisted(() => ({
 vi.mock("posthog-js", () => ({ default: ph }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/libido-blueprint" }));
 
-import { hasConsent, trackReportPurchase } from "@features/analytics/client";
+import { hasConsent, trackRageClick, trackReportPurchase } from "@features/analytics/client";
 import { useGuideCheckout } from "@features/guide-purchase/ui/useGuideCheckout";
+import { UX_SCANNERS } from "@features/ux-review/server/scanners";
 import {
   CONSENT_CHANGE_EVENT,
   clearDeclinedCookies,
@@ -42,7 +42,7 @@ import { CONSENT_VERSION, categoriesFor, readConsent } from "@shared/consent/con
 import { testPayload } from "@features/libido-blueprint/tests/reportFixture";
 import { LibidoConsent } from "@features/libido-blueprint/ui/LibidoWizard";
 import LibidoReportStories from "@features/libido-blueprint/ui/report/ReportStories";
-import ConsentBanner, { OPEN_SETTINGS_EVENT } from "@shared/ui/consent/ConsentBanner";
+import ConsentBanner from "@shared/ui/consent/ConsentBanner";
 import UtmCapture from "@shared/ui/UtmCapture";
 
 type Win = Window & {
@@ -54,7 +54,7 @@ type Win = Window & {
 const win = window as Win;
 
 const answer = (analytics: "yes" | "no", advertisement = "no") => {
-  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:${advertisement},other:no; path=/`;
+  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:${advertisement},other:no${analytics === "yes" ? ",answers:yes" : ""}; path=/`;
   window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT));
 };
 const scripts = () => [...document.head.querySelectorAll("script")].map((s) => s.src);
@@ -68,7 +68,6 @@ beforeEach(() => {
   delete win.gtag;
   delete win.clarity;
   delete win.google_tag_manager;
-  ph.config = {};
   ph.init.mockClear();
   ph.set_config.mockClear();
   sent = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
@@ -123,9 +122,25 @@ describe("nothing measures before the visitor's yes", () => {
     ]);
   });
 
-  it("nor do they on a yes nobody gave, which CookieYes could store before the answer", async () => {
-    document.cookie =
-      "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:no,action:no,necessary:yes,functional:yes,analytics:yes; path=/";
+  it("knows a visitor by the id the site's own pages gave: PostHog's cookie is this address's alone", async () => {
+    // As `cross_subdomain_cookie: false` in the website's analytics.js: with two cookies of one name,
+    // PostHog reads the older and loses who the visitor is.
+    answer("yes");
+    await import("@/instrumentation-client");
+    expect(ph.init.mock.calls[0]![1]).toMatchObject({ cross_subdomain_cookie: false });
+    // On loveiq.org it stays PostHog's own choice.
+    vi.resetModules();
+    vi.stubGlobal("location", { ...window.location, hostname: "www.loveiq.org" });
+    await import("@/instrumentation-client");
+    expect(ph.init).toHaveBeenCalledTimes(2);
+    expect(ph.init.mock.calls[1]![1]).not.toHaveProperty("cross_subdomain_cookie");
+  });
+
+  it.each([
+    ["nobody gave, which CookieYes could store before the answer", "no"],
+    ["given to CookieYes, whose banner never said that PostHog records the answers", "yes"],
+  ])("nor do they on a yes %s: ours asks, once", async (_, action) => {
+    document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:yes,action:${action},necessary:yes,functional:yes,analytics:yes,performance:yes,advertisement:yes,other:yes; path=/`;
     document.cookie = "_ga=x; path=/";
     await import("@/instrumentation-client");
     render(<ConsentBanner offerReviews companySite />);
@@ -133,6 +148,12 @@ describe("nothing measures before the visitor's yes", () => {
     expect(scripts()).toEqual([]);
     expect(hasConsent("analytics")).toBe(false);
     await waitFor(() => expect(document.cookie).not.toContain("_ga="));
+    const banner = () => screen.queryByRole("region", { name: "Cookie choices" });
+    fireEvent.click(banner()!.querySelector(".liq-consent-accept")!);
+    expect(banner()).toBeNull();
+    expect(ph.init).toHaveBeenCalledTimes(1);
+    // The visitor's record goes on under the ID it had.
+    expect(JSON.parse(sent.mock.calls[0]![1].body).consentId).toBe("abcdefghijklmnopqrst");
   });
 
   it("the ad's tags in the address are kept on the device only after the yes", () => {
@@ -142,25 +163,58 @@ describe("nothing measures before the visitor's yes", () => {
     expect(localStorage.getItem("loveiq-utm")).toContain("google");
   });
 
-  it("a yes in the middle of the questions starts nothing that sees which answer is tapped", async () => {
+  it("a yes in the middle of the questions starts PostHog, which hides typed words, but not Clarity", async () => {
     await import("@/instrumentation-client");
     // What "I agree" does, before the first question.
     stopClarity();
-    ph.config.capture_heatmaps = false;
     // Still on its way: Clarity's tag puts its own start before what waits in this queue.
     expect((win.clarity as { q: unknown[] }).q).toEqual([["stop"]]);
     answer("yes");
     expect(scripts()).toEqual(["https://www.googletagmanager.com/gtag/js?id=G-QTYY69L46N"]);
-    expect(ph.init.mock.calls[0]![1]).toMatchObject({ capture_heatmaps: false });
+    // Ours wins over PostHog's own setting: the policy says typed words stay hidden (§7.4).
+    // Nor what is sent to our own server, where the email and the typed answers are.
+    expect(ph.init.mock.calls[0]![1]).toMatchObject({
+      session_recording: { maskAllInputs: true, recordBody: false },
+    });
+  });
+
+  it("an angry click is kept under a name that no AI reviewer of the recordings watches for", () => {
+    ph.capture.mockClear();
+    const click = {
+      pathname: "/libido-blueprint",
+      target_selector: "button.flex",
+      click_count: 4,
+      window_ms: 900,
+    };
+    trackRageClick(click);
+    expect(ph.capture.mock.calls).toEqual([["libido_blueprint_rage_click", click]]);
+    const watched = UX_SCANNERS.map((s) => s.triggerEvent);
+    expect(watched).toContain("rage_click");
+    expect(watched).not.toContain("libido_blueprint_rage_click");
+    // LoveIQ's own keep theirs.
+    vi.stubGlobal("location", { hostname: "www.loveiq.org" });
+    trackRageClick(click);
+    expect(ph.capture).toHaveBeenLastCalledWith("rage_click", click);
   });
 });
 
 /** The website's own tab: the cookie changes, and this tab gets no event. */
 const answerElsewhere = (analytics: "yes" | "no") => {
-  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:no,other:no; path=/`;
+  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:no,other:no${analytics === "yes" ? ",answers:yes" : ""}; path=/`;
 };
 
 describe("a yes taken back in another tab", () => {
+  it("leaves PostHog no requests before_send can't stop: it asks for no feature flags", async () => {
+    // With the visitor's id, and the email once known, every five minutes. The site uses none.
+    answer("yes");
+    await import("@/instrumentation-client");
+    expect(ph.init.mock.calls[0]![1]).toMatchObject({ advanced_disable_feature_flags: true });
+    vi.resetModules();
+    vi.stubGlobal("location", { ...window.location, hostname: "www.loveiq.org" });
+    await import("@/instrumentation-client");
+    expect(ph.init.mock.calls[1]![1]).not.toHaveProperty("advanced_disable_feature_flags");
+  });
+
   it.each([
     [
       "back in this tab",
@@ -316,6 +370,10 @@ describe("the banner on the company's site", () => {
     const banner = screen.getByRole("region", { name: "Cookie choices" });
     for (const tool of ["Google Analytics", "PostHog", "Microsoft Clarity"])
       expect(banner).toHaveTextContent(tool);
+    // What the yes is for, before it is given: Art. 9 GDPR asks for these words.
+    expect(banner).toHaveTextContent(
+      "PostHog also records your report and the answers you tap, including those about your sex life and mood. It links them to your email address."
+    );
     expect(document.body.textContent).not.toMatch(/LoveIQ|\bads?\b|advertis|Trustpilot/i);
     for (const link of document.querySelectorAll("a")) {
       expect(["/privacy#cookies", "/cookie-settings"]).toContain(link.getAttribute("href"));
@@ -323,6 +381,24 @@ describe("the banner on the company's site", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getAllByRole("switch")).toHaveLength(1);
+    expect(screen.getByRole("switch")).toHaveAccessibleDescription(
+      /the answers you tap and your report, .*sex life and mood, and links them to the email address you give us\. The recordings don't show the words you type\. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included\.$/
+    );
+  });
+
+  it("tells the pages its real height, on a short screen too: a button under it couldn't be pressed", () => {
+    const height = () => document.documentElement.style.getPropertyValue("--liq-consent-h");
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      height: 311,
+    } as DOMRect);
+    vi.stubGlobal("innerHeight", 375);
+    render(<ConsentBanner offerReviews companySite />);
+    expect(height()).toBe("311px");
+    cleanup();
+    // LoveIQ's own is never taller than 60% of the screen.
+    render(<ConsentBanner offerReviews />);
+    expect(height()).toBe("225px");
+    vi.restoreAllMocks();
   });
 
   it("Accept all allows what it names, and the log keeps this banner's own version", () => {
@@ -338,18 +414,11 @@ describe("the banner on the company's site", () => {
     expect(body.version).not.toBe(CONSENT_VERSION);
   });
 
-  it("keeps an old Accept all of CookieYes's for analytics alone, all this site asks about", () => {
+  it("doesn't ask again after a no given to CookieYes", () => {
     document.cookie =
-      "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:yes,action:yes,necessary:yes,functional:yes,analytics:yes,performance:yes,advertisement:yes,other:yes; path=/";
+      "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:no,action:yes,necessary:yes,functional:no,analytics:no,performance:no,advertisement:no,other:no; path=/";
     render(<ConsentBanner offerReviews companySite />);
-    act(() => void window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT)));
-    fireEvent.click(screen.getByRole("button", { name: "Save choices" }));
-    expect(JSON.parse(sent.mock.calls[0]![1].body)).toMatchObject({
-      choice: "custom",
-      functional: false,
-      analytics: true,
-      advertisement: false,
-    });
+    expect(screen.queryByRole("region", { name: "Cookie choices" })).toBeNull();
   });
 
   it("an answer given in the settings' own tab counts here too, and nothing here still asks for one", async () => {
@@ -382,6 +451,7 @@ describe("the banner on the company's site", () => {
     fireEvent.click(screen.getByRole("switch", { name: /Analytics/ }));
     save();
     expect(readConsent(document.cookie).categories.analytics).toBe(false);
+    expect(document.cookie).not.toContain("answers:yes");
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });

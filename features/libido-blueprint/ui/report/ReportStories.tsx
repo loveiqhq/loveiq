@@ -110,7 +110,7 @@ const LibidoReportStories: FC<{
       if (payload.unlocked) {
         if (paywall >= 0 && (start ?? 0) <= paywall) start = Math.min(paywall + 1, n - 1);
         setPaidStory(start ?? 0);
-        track("libido_report_paid_return", { index: (start ?? 0) + 1, of: n });
+        track("libido_report_paid_return", undefined, { index: (start ?? 0) + 1, of: n });
       }
     }
     if (start !== null) setI(past(start));
@@ -135,7 +135,8 @@ const LibidoReportStories: FC<{
     if (window.location.hash !== hash)
       window.history[turned.current ? "pushState" : "replaceState"](null, "", hash);
     if (scroller.current) scroller.current.scrollTop = 0;
-    track("libido_report_screen", { screen: sc.key, index: i + 1, of: n, locked: sc.locked });
+    // Which pages a report has, and how many, tells what it found: PostHog only, never Google.
+    track("libido_report_screen", { locked: sc.locked }, { screen: sc.key, index: i + 1, of: n });
   }, [i, n, screens]);
 
   // Back (a phone's, the browser's) turns to the story read before instead of leaving the report.
@@ -202,7 +203,7 @@ const LibidoReportStories: FC<{
 
   // The paywall's button: the price sheet.
   const onUnlock = useCallback(() => {
-    track("libido_price_sheet_opened", { from: screens[i]!.key, index: i + 1 });
+    track("libido_price_sheet_opened", undefined, { from: screens[i]!.key, index: i + 1 });
     count("libido_prices");
     setSheetOpen(true);
   }, [count, i, screens]);

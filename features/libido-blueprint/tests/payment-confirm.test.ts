@@ -19,6 +19,7 @@ vi.mock("@features/analytics/server/posthog", () => ({ sendPosthogPurchaseEvent:
 vi.mock("@features/libido-blueprint/server/unlockedEmail", () => ({
   sendLibidoUnlockedEmail: vi.fn(),
 }));
+vi.mock("@features/libido-blueprint/server/store", () => ({ contactFor: vi.fn() }));
 vi.mock("@features/libido-blueprint/server/payment", () => ({
   findPaymentById: vi.fn(),
   findPaymentByIntent: vi.fn(),
@@ -54,6 +55,7 @@ import {
   voidPaymentByIntent,
   type LibidoPayment,
 } from "@features/libido-blueprint/server/payment";
+import { contactFor } from "@features/libido-blueprint/server/store";
 import { sendLibidoUnlockedEmail } from "@features/libido-blueprint/server/unlockedEmail";
 import { __resetStaffEmailRegexForTests } from "@shared/env/staff-email";
 import { flushAfterResponse } from "@shared/http/after-response";
@@ -102,7 +104,6 @@ function checkoutSession(overrides: Record<string, unknown> = {}): Stripe.Checko
       gaClientId: "123.456",
       gaSessionId: "789",
       gaAnalyticsConsent: "1",
-      posthogDistinctId: "anon-1",
     },
     payment_intent: {
       id: "pi_test_1",
@@ -154,6 +155,7 @@ beforeEach(() => {
     })
   );
   vi.mocked(setPaymentSession).mockResolvedValue(true);
+  vi.mocked(contactFor).mockResolvedValue({ email: "mia@example.com", name: "Mia" });
   vi.mocked(unlockResponse).mockResolvedValue(undefined);
   vi.mocked(paidPaymentOf).mockResolvedValue(null);
   vi.mocked(relockUnlessPaid).mockResolvedValue(true);
@@ -226,14 +228,32 @@ describe("confirmLibidoSession: paid", () => {
     );
     expect(sendPosthogPurchaseEvent).toHaveBeenCalledWith(
       expect.objectContaining({
-        email: "reader@example.com",
-        anonDistinctId: "anon-1",
+        email: "mia@example.com",
         transactionId: "cs_test_paid",
         value: 6.99,
         plan: "libido_blueprint",
         params: expect.objectContaining({ payment_id: PAYMENT_ID }),
       })
     );
+  });
+
+  it("puts the purchase on the survey's person in PostHog and ties no one else to it: a partner may pay", async () => {
+    await confirm(checkoutSession());
+    expect(contactFor).toHaveBeenCalledWith(RESPONSE_ID);
+    const sent = vi.mocked(sendPosthogPurchaseEvent).mock.calls[0]![0];
+    expect(sent.email).toBe("mia@example.com");
+    expect(JSON.stringify(sent)).not.toMatch(/reader|"Mia"/i);
+    // The paying browser's own id would merge its visits into the reader's person.
+    expect(sent).not.toHaveProperty("anonDistinctId");
+
+    // Without the survey's address (erased meanwhile, say) nobody else's takes its place.
+    vi.mocked(sendPosthogPurchaseEvent).mockClear();
+    vi.mocked(contactFor).mockResolvedValueOnce(null);
+    await confirm(checkoutSession());
+    vi.mocked(contactFor).mockRejectedValueOnce(new Error("down"));
+    await confirm(checkoutSession());
+    expect(sendPosthogPurchaseEvent).not.toHaveBeenCalled();
+    expect(sendGa4PurchaseEvent).toHaveBeenCalledTimes(3);
   });
 
   it("tells Google and PostHog of a purchase only with the buyer's yes to analytics", async () => {

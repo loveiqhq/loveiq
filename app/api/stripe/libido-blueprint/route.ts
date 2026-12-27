@@ -74,7 +74,6 @@ const bodySchema = z.object({
   gaClientId: z.string().max(64).nullable().optional(),
   gaSessionId: z.string().max(64).nullable().optional(),
   gaConsent: z.boolean().nullable().optional(),
-  posthogDistinctId: z.string().max(200).nullable().optional(),
 });
 
 function reply(body: LibidoCheckoutResponse, status = 200) {
@@ -199,7 +198,6 @@ export async function POST(request: Request) {
       gaClientId: parsed.data.gaClientId ?? null,
       gaSessionId: parsed.data.gaSessionId ?? null,
       gaConsent: parsed.data.gaConsent === true,
-      posthogDistinctId: parsed.data.posthogDistinctId ?? null,
     });
     // One row per checkout, so a retry of this request (and only that) gets the same session.
     const idempotencyKey = createHash("sha256")

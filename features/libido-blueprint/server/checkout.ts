@@ -38,8 +38,6 @@ export interface LibidoSessionInput {
   gaClientId: string | null;
   gaSessionId: string | null;
   gaConsent: boolean;
-  /** The browser's anonymous PostHog id, never an identified one (that is an email). */
-  posthogDistinctId: string | null;
 }
 
 export function buildLibidoSessionParams(
@@ -82,7 +80,6 @@ export function buildLibidoSessionParams(
       gaClientId: toMetadataValue(input.gaClientId),
       gaSessionId: toMetadataValue(input.gaSessionId),
       gaAnalyticsConsent: input.gaConsent ? "1" : "0",
-      posthogDistinctId: toMetadataValue(input.posthogDistinctId),
     },
     // The same labels on the PaymentIntent, so a refund or dispute in Stripe's dashboard shows
     // what was sold.

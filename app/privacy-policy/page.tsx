@@ -248,7 +248,7 @@ export default function PrivacyPolicyPage() {
               <p>
                 If you press Pause, your answers stay in that browser, so you can continue within 7
                 days. &quot;Start over&quot; removes them. The survey is only for adults: if you
-                enter an age under 18, it ends and we keep nothing.
+                enter an age under 18, it ends and your answers don&apos;t reach our database.
               </p>
             </section>
 
@@ -269,10 +269,7 @@ export default function PrivacyPolicyPage() {
                 <li>Fraud prevention and platform security</li>
                 <li>Customer support</li>
                 <li>Legal and accounting compliance</li>
-                <li>
-                  Scientific and statistical improvement of our platform (using pseudonymized or
-                  anonymized data)
-                </li>
+                <li>Scientific and statistical improvement of our platform</li>
               </ul>
             </section>
 
@@ -472,17 +469,29 @@ export default function PrivacyPolicyPage() {
               <p className="mb-4">
                 We also record how our own pages are used - which sections were opened, how long a
                 report was read, where a visit stopped - in our own database on our own
-                infrastructure. This is first-party measurement: it sets no cookie, reads nothing
-                stored on your device and is not shared with any of the recipients above. If you
-                decline cookies, the steps of one visit are linked only by a random number that
-                exists while the page is open. Google Analytics and Google Ads also receive our
-                measurement events on every visit. If you decline cookies, Google receives them
-                without cookies or identifiers (Google&apos;s consent mode), only to count and
-                estimate visits and purchases. Your cookie choice decides whether Google may set
-                cookies and use identifiers. This measurement is carried out on the basis of our
-                legitimate interest in understanding and improving the service (Art. 6(1)(f) GDPR)
-                and therefore does not depend on your cookie choice. You may object to this
-                processing at any time under Art. 21 GDPR using the contact details in section 1.
+                infrastructure. This is first-party measurement: it sets no cookie and reads nothing
+                stored on your device. If you decline cookies, the steps of one visit are linked
+                only by a random number that exists while the page is open. Google Analytics and
+                Google Ads also receive our measurement events on every visit. If you decline
+                cookies, Google receives them without cookies or identifiers (Google&apos;s consent
+                mode), only to count and estimate visits and purchases. Your cookie choice decides
+                whether Google may set cookies and use identifiers. This measurement is carried out
+                on the basis of our legitimate interest in understanding and improving the service
+                (Art. 6(1)(f) GDPR) and therefore does not depend on your cookie choice. You may
+                object to this processing at any time under Art. 21 GDPR using the contact details
+                in section 1.
+              </p>
+              <p className="mb-4">
+                PostHog also keeps two copies for us: of part of our database, and of our payment
+                records at Stripe. They hold your answers and results, your name and email address,
+                what you ask us for, your payments and how you use our pages. The name you give in
+                the Libido Blueprint&apos;s survey stays out of them. We use these copies for
+                statistics on how our services work, so we can improve them. PostHog gets them
+                whatever you choose in the cookie banner. It stores them in the EU (Frankfurt) and
+                may use them only for us. Our legal bases are our legitimate interest in improving
+                our services (Art. 6(1)(f) GDPR) and, for answers about your sex life or your
+                health, Art. 9(2)(j) GDPR with § 27 BDSG. You may object at any time under Art. 21
+                GDPR, using the contact details in section 1.
               </p>
               <p className="mb-4">
                 These tools also run on the pages of Mira, our AI coach. There, PostHog and
@@ -494,9 +503,10 @@ export default function PrivacyPolicyPage() {
               <p className="mb-4">
                 The Libido Blueprint&apos;s pages are on appliedpsychometrics.org. There, Google
                 Analytics, PostHog and Microsoft Clarity load only after you say yes to analytics in
-                the cookie banner. The legal basis is your consent (Art. 6(1)(a) GDPR). You can take
-                that yes back at any time. Use &quot;Cookie settings&quot; before the first
-                question, on the last page of your report, or at{" "}
+                the cookie banner. The legal basis is your consent (Art. 6(1)(a) and, for your
+                answers, Art. 9(2)(a) GDPR). You can take that yes back at any time. Use
+                &quot;Cookie settings&quot; before the first question, on the last page of your
+                report, or at{" "}
                 <a
                   href="https://appliedpsychometrics.org/cookie-settings"
                   className="text-[#C2410C] underline hover:text-[#fe6839] transition-colors"
@@ -511,11 +521,20 @@ export default function PrivacyPolicyPage() {
                 also keeps what it needs to pick that up again.
               </p>
               <p className="mb-4">
-                The recordings leave out the questions, your answers, your name and your email
-                address. PostHog also records your report as it appears on the page. Microsoft
-                Clarity records the layout of your report and where you tap and scroll, but not its
-                words. If you buy the full report or a guide there after that yes, our server tells
-                Google Analytics and PostHog, and PostHog gets the email address you paid with.
+                After that yes, PostHog records what you see and tap there: the questions, the
+                answers you tap, Mira&apos;s follow-up questions and your report. That includes what
+                they say about your sex life and your mood. The recordings don&apos;t show the words
+                you type, but Mira&apos;s follow-up question may repeat some of them. When you
+                finish the survey, PostHog links your visits in that browser to your email address.
+                It deletes the recordings after 30 days. Its list of what you tapped stays until you
+                ask us to delete your data.
+              </p>
+              <p className="mb-4">
+                Google Analytics and Microsoft Clarity don&apos;t get your answers. Clarity records
+                the layout of your report, the shapes of its charts included, and where you tap and
+                scroll, but not its words. If you buy the full report or a guide there after that
+                yes, our server tells Google Analytics and PostHog, and PostHog gets your email
+                address with it.
               </p>
               <p className="mb-4">
                 We count some things ourselves, whatever you choose: visits to the start page,
@@ -666,9 +685,9 @@ export default function PrivacyPolicyPage() {
               </p>
               <p className="mb-4">
                 The Libido Blueprint: we keep what section 3.7 lists until you ask us to delete it.
-                When you do, we also delete your State of Desire and therapist requests in Slack. We
-                then keep only your payment records, for as long as tax law requires, and when you
-                gave your consent.
+                When you do, we also delete what PostHog holds about you, and your State of Desire
+                and therapist requests in Slack. We then keep only your payment records, for as long
+                as tax law requires, and when you gave your consent.
               </p>
               <p className="mb-4">
                 Mira: without an account, your chat stays in your browser and, once you agree to it,

@@ -38,6 +38,7 @@ import {
   voidPaymentByIntent,
   type LibidoPayment,
 } from "./payment";
+import { contactFor } from "./store";
 import { sendLibidoUnlockedEmail } from "./unlockedEmail";
 
 export interface LibidoConfirmResult {
@@ -309,10 +310,13 @@ export async function runLibidoFirstPaymentEffects({
         params,
       })
     );
-    await step("posthog", () =>
-      sendPosthogPurchaseEvent({
-        email,
-        anonDistinctId: metadata.posthogDistinctId || null,
+    await step("posthog", async () => {
+      // The survey's address, by which PostHog knows the reader. A partner may have paid: neither
+      // their address nor their browser's id is tied to it, and without it nothing is sent.
+      const contact = await contactFor(payment.response_id);
+      if (!contact) return;
+      await sendPosthogPurchaseEvent({
+        email: contact.email,
         transactionId: session.id,
         value: amountCents / 100,
         currency,
@@ -320,8 +324,8 @@ export async function runLibidoFirstPaymentEffects({
         itemName: LIBIDO_PRODUCT_NAME,
         isTest,
         params: { ...params, payment_id: payment.id },
-      })
-    );
+      });
+    });
   }
 
   const riskLevel = charge?.outcome?.risk_level ?? null;

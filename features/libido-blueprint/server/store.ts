@@ -16,11 +16,11 @@ import type { EvidenceRow, RarityRow, ReportTexts, TextRow } from "../logic/repo
 import type { LibidoResult } from "../logic/score";
 
 /**
- * The tables whose rows may not leave the product: answers about people's sex lives and mood,
- * their contacts and requests, and the licensed questionnaire wording. The consent names only the
- * person's own report (DPIA §8), so the team's Drive copy and Jarvis leave them out. And how far
- * people get, which the privacy policy keeps with us (§7.4). The sales, `libido_blueprint_payment`,
- * hold none of that.
+ * The tables the team's Drive copy and Jarvis leave out: answers about people's sex lives and mood,
+ * their contacts and requests, how far they got, and the licensed questionnaire wording. The consent
+ * names only the person's own report (DPIA §8). PostHog's copy of the database gets all but the
+ * wording and the name (Eman, 27 Dec 2026; privacy policy §7.4). The sales,
+ * `libido_blueprint_payment`, hold none of that.
  */
 export const LIBIDO_PRIVATE_TABLES: ReadonlySet<string> = new Set([
   "libido_blueprint_response",

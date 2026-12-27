@@ -89,6 +89,8 @@ const AI_ITEMS: Item[] = [
 ];
 
 const next = () => screen.getByRole("button", { name: "Next" });
+/** What PostHog's recorder and autocapture leave out, or show as stars. */
+const PH_HIDDEN = '[class*="ph-no-capture"], [class*="ph-mask"], [class*="ph-sensitive"]';
 
 async function start(user: ReturnType<typeof userEvent.setup>) {
   render(<LibidoBlueprintSurvey items={ITEMS} />);
@@ -115,10 +117,10 @@ beforeAll(() => {
 });
 
 /** The details screen, the survey's last: an email, then Next sends. */
-async function fillDetails(user: ReturnType<typeof userEvent.setup>) {
+async function fillDetails(user: ReturnType<typeof userEvent.setup>, email = "mia@example.com") {
   await user.type(
     screen.getByRole("textbox", { name: "What’s your email? Feel free to use an anonymous one." }),
-    "mia@example.com"
+    email
   );
   await user.click(next());
 }
@@ -164,6 +166,10 @@ describe("Libido Blueprint screens", () => {
     await user.click(screen.getByRole("radio", { name: "Woman" }));
     expect(screen.queryByText("Answer this question to continue.")).not.toBeInTheDocument();
     await user.click(next());
+    expect(track).toHaveBeenCalledWith("libido_blueprint_answer", undefined, {
+      item: "T.G",
+      part: "intake",
+    });
 
     await user.type(screen.getByRole("textbox", { name: "How old are you?" }), "30");
     await user.click(next());
@@ -218,6 +224,12 @@ describe("Libido Blueprint screens", () => {
       true
     );
     expect(await screen.findByText("Your answers didn’t save")).toBeInTheDocument();
+    // Some questions come only after certain answers, so its number goes to PostHog alone (track's
+    // third slot), whatever the event.
+    for (const [name, google] of vi.mocked(track).mock.calls)
+      expect(Object.keys(google ?? {}), name).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(/^(item|part|total)$/)])
+      );
   });
 
   it("counts each part of the real survey every reader gets, once its first screen shows", () => {
@@ -245,8 +257,12 @@ describe("Libido Blueprint screens", () => {
       })
     );
     vi.stubGlobal("fetch", fetchMock);
+    const identify = vi.spyOn(posthog, "identify");
     // Back from the report leaves it: neither "Working out your results…" nor a question lies behind it.
-    const replace = vi.fn(() => expect(entries()).toBe(0));
+    const replace = vi.fn(() => {
+      expect(entries()).toBe(0);
+      expect(identify).toHaveBeenCalledOnce();
+    });
     const original = window.location;
     Object.defineProperty(window, "location", {
       value: { ...original, replace },
@@ -261,11 +277,15 @@ describe("Libido Blueprint screens", () => {
       await user.click(screen.getByRole("button", { name: "I agree" }));
       await screen.findByRole("button", { name: "Next" }, { timeout: 2000 });
       expect(entries()).toBe(3);
-      await fillDetails(user);
+      await user.type(screen.getByRole("textbox", { name: /What should we call you/ }), "Mia");
+      await fillDetails(user, " Mia@Example.com ");
       await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/libido-blueprint/report/abc"));
       await new Promise((done) => setTimeout(done, 700));
       expect(replace).toHaveBeenCalledOnce();
+      // The person in PostHog, as on LoveIQ's survey. Never the name: "Only used in our emails."
+      expect(identify).toHaveBeenCalledWith("mia@example.com", { email: "mia@example.com" });
     } finally {
+      identify.mockRestore();
       Object.defineProperty(window, "location", { value: original, configurable: true });
     }
   });
@@ -307,12 +327,13 @@ describe("Libido Blueprint screens", () => {
     expect(await screen.findByText("You wrote")).toBeInTheDocument();
     expect(hidden(screen.getByText("We barely touch."))).toBe(true);
     expect(hidden(screen.getByText("That sounds heavy to carry."))).toBe(true);
-    // How it ended says something about what they wrote: PostHog only, never Google (track's third slot).
-    expect(track).toHaveBeenCalledWith(
-      "libido_blueprint_follow_up",
-      { item: "AI.1" },
-      { outcome: "question" }
-    );
+    // PostHog hides what is typed by itself, but not where it is shown back. Mira's words it may see.
+    expect(screen.getByText("We barely touch.").closest(PH_HIDDEN)).not.toBeNull();
+    expect(screen.getByText("That sounds heavy to carry.").closest(PH_HIDDEN)).toBeNull();
+    expect(track).toHaveBeenCalledWith("libido_blueprint_follow_up", undefined, {
+      item: "AI.1",
+      asked: true,
+    });
     expect(
       screen.getByRole("heading", { name: "If nothing changes, where do you worry this leads?" })
     ).toBeInTheDocument();
@@ -327,20 +348,19 @@ describe("Libido Blueprint screens", () => {
     expect(screen.getByText("Why we ask this")).toBeInTheDocument();
   });
 
-  it("Clarity stops before the first question, with a mask behind it, and PostHog blocks the question (DPIA §8.3)", async () => {
+  it("Clarity stops before the first question, with a mask behind it; PostHog sees it all, as on LoveIQ's survey (DPIA §8.3)", async () => {
     const calls: unknown[] = [];
     vi.stubGlobal("clarity", (call: string) => {
       calls.push([call, screen.queryAllByRole("radio").length]);
       throw new Error("Clarity's script changed");
     });
-    posthog.config.capture_heatmaps = true;
+    const settings = vi.spyOn(posthog, "set_config");
     const user = userEvent.setup();
-    render(<LibidoBlueprintSurvey items={ITEMS} />);
+    const { container } = render(<LibidoBlueprintSurvey items={ITEMS} />);
     await user.click(screen.getByRole("button", { name: /start/i }));
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
     expect(calls).toEqual([]);
-    expect(posthog.config.capture_heatmaps).toBe(true);
     await user.click(screen.getByRole("button", { name: "I agree" }));
     // The heading, the line a screen reader hears, an option and the counter.
     const shown = [
@@ -351,12 +371,10 @@ describe("Libido Blueprint screens", () => {
     expect(shown).toHaveLength(4);
     for (const el of shown) expect(el.closest('[data-clarity-mask="true"]')).not.toBeNull();
     expect(calls).toEqual([["stop", 0]]);
-    // PostHog's recordings leave out every copy of the question, the screen reader's line included.
-    for (const el of screen.getAllByText(/How do you describe your gender\?/))
-      expect(el.closest(".ph-no-capture")).not.toBeNull();
-    // A hidden question still has its places: neither PostHog's heatmap nor the pointer's trail in
-    // its recordings, both heard on the document, may show which answer is tapped.
-    expect(posthog.config.capture_heatmaps).toBe(false);
+    // Eman, 27 Dec 2026: everything goes to PostHog as LoveIQ's survey does, the questions, the
+    // tapped answers, the heatmap and the pointer included.
+    expect(container.querySelector(PH_HIDDEN)).toBeNull();
+    expect(settings).not.toHaveBeenCalled();
     const heard: string[] = [];
     const hear = (e: Event) => heard.push(e.type);
     const types = ["mousemove", "pointermove", "touchmove", "click"];
@@ -364,10 +382,33 @@ describe("Libido Blueprint screens", () => {
     const answer = screen.getByRole("radio", { name: "Woman" });
     for (const type of types) fireEvent(answer, new Event(type, { bubbles: true }));
     for (const type of types) document.removeEventListener(type, hear, true);
-    expect(heard).toEqual(["click"]);
+    expect(heard).toEqual(types);
+    settings.mockRestore();
   });
 
-  it("an answer Mira meets with support words shows them, and only PostHog hears of it", async () => {
+  it("someone else on the same device is a new visitor in PostHog: no answer goes under the last email", async () => {
+    const kept: Record<string, unknown> = { $user_state: "identified", deploy_env: "staging" };
+    const calls: unknown[] = [];
+    const spies = [
+      vi.spyOn(posthog, "get_property").mockImplementation((name) => kept[name]),
+      vi.spyOn(posthog, "reset").mockImplementation(() => void calls.push("reset")),
+      vi.spyOn(posthog, "register").mockImplementation((given) => void calls.push(given)),
+    ];
+    const user = userEvent.setup();
+    await start(user);
+    // `reset` drops the label every event carries, so it comes back.
+    expect(calls).toEqual(["reset", { deploy_env: "staging" }]);
+    expect(track).toHaveBeenCalledWith("libido_blueprint_start");
+    // Nobody finished here before: the visit stays one, from the landing page on.
+    cleanup();
+    calls.length = 0;
+    kept.$user_state = "anonymous";
+    await start(user);
+    expect(calls).toEqual([]);
+    for (const spy of spies) spy.mockRestore();
+  });
+
+  it("an answer Mira meets with support words shows them, and no tool learns of it", async () => {
     const followUp = { kind: "support", text: "You don’t have to carry this alone." };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ followUp })));
     const user = userEvent.setup();
@@ -381,11 +422,13 @@ describe("Libido Blueprint screens", () => {
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent(followUp.text);
     expect(note.closest('[data-clarity-mask="true"]')).not.toBeNull();
-    expect(track).toHaveBeenCalledWith(
-      "libido_blueprint_follow_up",
-      { item: "AI.1" },
-      { outcome: "support" }
-    );
+    // Only an answer about self-harm, abuse or feeling unsafe gets these words. In PostHog she asked
+    // nothing, as when the model is down.
+    expect(note.closest(PH_HIDDEN)).not.toBeNull();
+    expect(track).toHaveBeenCalledWith("libido_blueprint_follow_up", undefined, {
+      item: "AI.1",
+      asked: false,
+    });
   });
 
   it("the closing questions: the partner option, men's words, END.7 naming the change and its skip", async () => {
@@ -480,14 +523,18 @@ describe("Libido Blueprint screens", () => {
     expect(screen.getByRole("region", { name: "Question 2 of 3" })).toBeInTheDocument();
   });
 
-  it("ends at the age question for anyone under 18", async () => {
+  it("ends at the age question for anyone under 18, who isn't whoever finishes here next", async () => {
+    const reset = vi.spyOn(posthog, "reset");
     const user = userEvent.setup();
     await start(user);
     await user.click(screen.getByRole("radio", { name: "Woman" }));
     await user.click(next());
     await user.type(screen.getByRole("textbox", { name: "How old are you?" }), "17");
+    expect(reset).not.toHaveBeenCalled();
     await user.click(next());
     expect(screen.getByText("This one is for adults")).toBeInTheDocument();
+    expect(reset).toHaveBeenCalledOnce();
+    reset.mockRestore();
   });
 });
 
@@ -707,7 +754,7 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     expect(resume).toHaveLength(2);
     expect(resume[1]).toHaveFocus();
     expect(next()).toBeDisabled();
-    expect(track).toHaveBeenCalledWith("libido_blueprint_pause", {
+    expect(track).toHaveBeenCalledWith("libido_blueprint_pause", undefined, {
       item: "INT.A",
       done: 1,
       total: 5,
@@ -748,7 +795,11 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     await user.click(screen.getByRole("button", { name: "I agree" }));
     expect(await screen.findByText("Do you have a regular sexual partner?")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Question 3 of 5" })).toBeInTheDocument();
-    expect(track).toHaveBeenCalledWith("libido_blueprint_resume", { via: "draft", item: "T.P" });
+    expect(track).toHaveBeenCalledWith(
+      "libido_blueprint_resume",
+      { via: "draft" },
+      { item: "T.P" }
+    );
     await user.click(screen.getByRole("button", { name: "Previous" }));
     expect(screen.getByRole("textbox", { name: "How old are you?" })).toHaveValue("30");
   });
@@ -770,10 +821,14 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
 
   it("Start over drops the draft and begins a new run at the short guide", async () => {
     keep({ answers: { "T.G": "woman" }, at: "INT.A" });
+    const reset = vi.spyOn(posthog, "reset");
     const user = userEvent.setup();
     render(<LibidoBlueprintSurvey items={ITEMS} />);
     await user.click(await screen.findByRole("button", { name: "Start over" }));
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    // "Not yours?": the answers left here never go under the email of whoever finishes next.
+    expect(reset).toHaveBeenCalledOnce();
+    reset.mockRestore();
     expect(screen.getByText("Three rules to increase your report quality:")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /skip intro/i }));
     expect(screen.getByRole("button", { name: "I agree" })).toBeInTheDocument();

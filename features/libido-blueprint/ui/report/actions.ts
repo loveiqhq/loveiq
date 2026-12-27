@@ -45,8 +45,9 @@ export async function nextStepAction(a: NextStepAction): Promise<boolean> {
   if (a.kind === "guide") {
     // Its card opens the checkout. The price is the guide's own; the reader's identity never goes
     // with the event. PostHog keeps one type per property name: `price` and `card` are numbers
-    // there, so a text sent under either reads as empty.
-    track("libido_next_step_guide", { guide: a.guide, amount_cents: a.cents });
+    // there, so a text sent under either reads as empty. The guide follows from a reason the report
+    // found, so Google doesn't get it.
+    track("libido_next_step_guide", undefined, { guide: a.guide, amount_cents: a.cents });
   } else if (a.kind === "soon") {
     const kind = SOON_REQUEST[a.key];
     // Which card it was follows from the report (the therapist's, say), so Google doesn't get it.
