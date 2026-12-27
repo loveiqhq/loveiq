@@ -14,7 +14,7 @@ coverage
 playwright-report
 test-results
 e2e
-__tests__
+**/__tests__
 load-tests
 docs
 *.md
