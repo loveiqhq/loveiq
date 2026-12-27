@@ -1734,6 +1734,21 @@ function isUnwantedPackage(f: DriveFile): boolean {
 }
 
 /**
+ * What DRIVE_EXCLUDE names: an owner's address, a whole domain of owners, or one file's id. For
+ * somebody else's work that is only shared with a colleague. Configuration, not code: this
+ * repository is public.
+ */
+function isLeftOutByName(f: DriveFile): boolean {
+  const owner = (f.owners?.[0]?.emailAddress ?? "").toLowerCase();
+  return (process.env.DRIVE_EXCLUDE ?? "")
+    .toLowerCase()
+    .split(",")
+    .map((name) => name.trim().replace(/^@/, ""))
+    .filter(Boolean)
+    .some((name) => name === owner || owner.endsWith(`@${name}`) || name === f.id?.toLowerCase());
+}
+
+/**
  * Files the walk indexes nothing from, judged on what the listing says about them.
  * Shared with `ingestFreshMeetingNotes`, so a note it writes is one the walk keeps.
  */
@@ -1745,7 +1760,8 @@ function excludedByListing(f: DriveFile, teamExport: ReadonlySet<string>): boole
     isVendorBilling(f.name, f.mimeType) ||
     isJobApplication(f.name) ||
     isLegalInstrument(f.name) ||
-    isUnwantedPackage(f)
+    isUnwantedPackage(f) ||
+    isLeftOutByName(f)
   );
 }
 
