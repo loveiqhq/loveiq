@@ -256,12 +256,12 @@ describe("confirmLibidoSession: paid", () => {
     expect(sendGa4PurchaseEvent).toHaveBeenCalledTimes(3);
   });
 
-  it("tells Google and PostHog of a purchase only with the buyer's yes to analytics", async () => {
+  it("tells Google of a purchase only with the buyer's yes to cookies, PostHog always, as the test's consent says", async () => {
     const session = checkoutSession();
     session.metadata!.gaAnalyticsConsent = "0";
     await confirm(session);
     expect(sendGa4PurchaseEvent).not.toHaveBeenCalled();
-    expect(sendPosthogPurchaseEvent).not.toHaveBeenCalled();
+    expect(sendPosthogPurchaseEvent).toHaveBeenCalledTimes(1);
     // What is ours doesn't depend on it: the row, the email, #payments.
     expect(markPaymentPaid).toHaveBeenCalledTimes(1);
     expect(sendLibidoUnlockedEmail).toHaveBeenCalledTimes(1);

@@ -107,7 +107,7 @@ export default function ApLibidoBlueprint() {
                   id="h-cookies"
                   title="Cookie banner"
                   info="libido.cookies"
-                  description="What visitors to appliedpsychometrics.org answer to its cookie banner, on the test's pages and the site's others. Without a yes, no analytics tool runs there."
+                  description="What visitors to appliedpsychometrics.org answer to its cookie banner, on the test's pages and the site's others. Without a yes only PostHog runs there, from the test's 'I agree' on."
                 />
                 <DataTable table={data.cookies} />
               </Card>

@@ -25,7 +25,7 @@ export const CONSENT_COOKIE = "cookieyes-consent";
  */
 export const CONSENT_VERSION = "2026-12-04.2";
 /** The same for the company's site, whose banner has its own words (shared/env/company-site.ts). */
-export const COMPANY_CONSENT_VERSION = "2026-12-27.ap";
+export const COMPANY_CONSENT_VERSION = "2026-12-27.2.ap";
 
 export const CONSENT_CATEGORIES = [
   "functional",

@@ -102,6 +102,12 @@ async function start(user: ReturnType<typeof userEvent.setup>) {
   expect(
     screen.getByText(/including answers about my sex life and my mood, worry and stress/)
   ).toBeInTheDocument();
+  // PostHog's recording of the test, for everyone, with no tick of its own (Eman, 27 Dec 2026).
+  expect(
+    screen.getByText(
+      /I also agree that PostHog, its analytics tool, gets my answers and records how I use the test and my report, whatever I choose on cookies\. This is linked to my email address and used to improve the test\./
+    )
+  ).toBeInTheDocument();
   expect(screen.getAllByRole("checkbox")).toHaveLength(2);
   expect(screen.queryByText(/research|statistics/)).not.toBeInTheDocument();
   const agree = screen.getByRole("button", { name: "I agree" });
@@ -257,12 +263,26 @@ describe("Libido Blueprint screens", () => {
       })
     );
     vi.stubGlobal("fetch", fetchMock);
-    const identify = vi.spyOn(posthog, "identify");
-    // Back from the report leaves it: neither "Working out your results…" nor a question lies behind it.
-    const replace = vi.fn(() => {
-      expect(entries()).toBe(0);
-      expect(identify).toHaveBeenCalledOnce();
+    const told: unknown[] = [];
+    // The real one, as after a yes to cookies: it keeps its visitor on the device. Nothing leaves here.
+    posthog.init("phc_test", {
+      api_host: "https://posthog.example",
+      persistence: "localStorage",
+      advanced_disable_flags: true,
+      autocapture: false,
+      capture_pageview: false,
+      disable_session_recording: true,
+      before_send: (sent) => {
+        told.push([
+          sent!.event,
+          sent!.properties.distinct_id,
+          sent!.properties.alias ?? sent!.$set,
+        ]);
+        return null;
+      },
     });
+    // Back from the report leaves it: neither "Working out your results…" nor a question lies behind it.
+    const replace = vi.fn(() => void told.push(["left", entries()]));
     const original = window.location;
     Object.defineProperty(window, "location", {
       value: { ...original, replace },
@@ -282,10 +302,18 @@ describe("Libido Blueprint screens", () => {
       await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/libido-blueprint/report/abc"));
       await new Promise((done) => setTimeout(done, 700));
       expect(replace).toHaveBeenCalledOnce();
-      // The person in PostHog, as on LoveIQ's survey. Never the name: "Only used in our emails."
-      expect(identify).toHaveBeenCalledWith("mia@example.com", { email: "mia@example.com" });
+      // The person in PostHog, as on LoveIQ's survey. Never the name: "Only used in our emails." And
+      // the report as theirs, by the name PostHog gives its reader where the device keeps none.
+      expect(told).toEqual([
+        ["$identify", "mia@example.com", { email: "mia@example.com" }],
+        ["$create_alias", "mia@example.com", "report-abc"],
+        ["left", 0],
+      ]);
+      // Whoever has the report's link may be someone else, so that name never stays on a device.
+      const kept = localStorage.getItem("ph_phc_test_posthog");
+      expect(kept).toContain("mia@example.com");
+      expect(kept).not.toContain("report-abc");
     } finally {
-      identify.mockRestore();
       Object.defineProperty(window, "location", { value: original, configurable: true });
     }
   });

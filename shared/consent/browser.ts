@@ -39,40 +39,74 @@ type ConsentWindow = Omit<Window, "dataLayer" | "gtag"> & {
 };
 const win = () => window as ConsentWindow;
 
-/** Fired on window after every answer, with the new categories as its detail. */
+/** Fired on window after every answer and at the Libido Blueprint's "I agree", with the categories as its detail. */
 export const CONSENT_CHANGE_EVENT = "liq:consent-change";
 
 /** The answer as it stands, given in whatever tab. */
 export const storedConsent = (): ConsentState =>
   (onCompanySite(location.hostname) ? readCompanyConsent : readConsent)(document.cookie);
 
+/** Tells this page of what its own banner didn't: an answer in another tab, or "I agree". */
+const announce = () =>
+  window.dispatchEvent(
+    new CustomEvent(CONSENT_CHANGE_EVENT, { detail: storedConsent().categories })
+  );
+
 /** Whether analytics may run now. */
 export const analyticsAllowed = (): boolean =>
   !onCompanySite(location.hostname) || storedConsent().categories.analytics;
 
+/** The Libido Blueprint's own yes to PostHog holds on this page (agreeToRecording). */
+let agreed = false;
+
+/**
+ * Whether PostHog may record now. On the company's site it waits for the cookies' yes too, except in
+ * the Libido Blueprint's test: from "I agree" on, which names it, it records the test and the report
+ * whatever the visitor answered on cookies (Eman, 27 Dec 2026).
+ */
+export const recordingAllowed = (): boolean => analyticsAllowed() || agreed;
+
+/**
+ * PostHog's name for the reader of a report, where it keeps nothing on the device: the first letters
+ * of the report's link, too few to open it. The test's end ties it to the email. This file is on every
+ * page, so it types the path and the key of features/libido-blueprint/logic/payment.ts itself.
+ */
+export function reportReader(link = location.pathname): string | undefined {
+  try {
+    // Back from Stripe: the report this tab kept (LIBIDO_RETURN_KEY).
+    if (link.endsWith("/checkout")) link = sessionStorage.getItem("libido-blueprint-return") ?? "";
+  } catch {
+    // Storage blocked: nothing was kept there.
+  }
+  const token = link.split("/libido-blueprint/report/")[1];
+  return token && `report-${token.slice(0, 8)}`;
+}
+
+/**
+ * The Libido Blueprint's "I agree" (LibidoConsent), which its report and checkout pages say again as
+ * they open, or (`false`) its end: whoever takes the test next hasn't agreed.
+ */
+export function agreeToRecording(yes = true): void {
+  agreed = yes;
+  announce();
+}
+
 /**
  * Runs `start`, which measures or stores something: at once on loveiq.org, where that doesn't wait
- * for the banner (owner decision, app/layout.tsx). On the company's site only once the visitor
- * allows analytics, now or on an earlier visit, as that site's privacy policy promises. Returns what
- * ends the wait.
+ * for the banner (owner decision, app/layout.tsx). On the company's site only once it is `allowed`,
+ * by default by the visitor's yes to analytics, now or on an earlier visit, as that site's privacy
+ * policy promises. Returns what ends the wait.
  */
-export function whenAnalyticsAllowed(start: () => void): () => void {
+export function whenAnalyticsAllowed(start: () => void, allowed = analyticsAllowed): () => void {
   const stop = () => window.removeEventListener(CONSENT_CHANGE_EVENT, check);
   function check() {
-    if (!analyticsAllowed()) return;
+    if (!allowed()) return;
     stop();
     start();
   }
   window.addEventListener(CONSENT_CHANGE_EVENT, check);
   check();
   return stop;
-}
-
-/** Runs `end` whenever an answer on the company's site leaves analytics off. */
-export function whenAnalyticsWithdrawn(end: () => void): void {
-  window.addEventListener(CONSENT_CHANGE_EVENT, () => {
-    if (!analyticsAllowed()) end();
-  });
 }
 
 /**
@@ -87,10 +121,9 @@ export function followOtherTabs(): void {
   const recheck = () => {
     if (stored() === seen) return;
     seen = stored();
-    const { categories } = storedConsent();
-    window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT, { detail: categories }));
+    announce();
     // The other tab can't empty this one's sessionStorage.
-    clearDeclinedCookies(categories);
+    clearDeclinedCookies(storedConsent().categories);
   };
   window.cookieStore?.addEventListener("change", recheck);
   for (const type of ["pageshow", "visibilitychange", "focus"])
@@ -168,7 +201,9 @@ export function startCompanyTrackers(): void {
     configurable: true,
     get: () => !analyticsAllowed(),
   });
-  whenAnalyticsWithdrawn(stopClarity);
+  window.addEventListener(CONSENT_CHANGE_EVENT, () => {
+    if (!analyticsAllowed()) stopClarity();
+  });
   addScript(`https://www.googletagmanager.com/gtag/js?id=${GOOGLE_TAG_IDS[0]}`);
   // Already there: stopClarity's stand-in, the visitor's yes came after the first question.
   if (!page.clarity) addScript("/clarity-init.js", () => tellClarity(storedConsent().categories));

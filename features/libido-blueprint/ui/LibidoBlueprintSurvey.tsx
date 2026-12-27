@@ -18,7 +18,7 @@ import { pingFunnelEvent, track } from "@features/analytics/client";
 import { useCloseOnBack } from "@features/report/ui/hooks/useCloseOnBack";
 import { useAutoAdvance } from "@features/survey/ui/hooks/useAutoAdvance";
 import AlertCircleIcon from "@features/survey/ui/questions/AlertCircleIcon";
-import { stopClarity } from "@shared/consent/browser";
+import { agreeToRecording, reportReader, stopClarity } from "@shared/consent/browser";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { CLICK_ID_KEYS } from "@shared/url/utm";
 
@@ -287,9 +287,11 @@ const countStep = (step: LibidoStepName) => pingFunnelEvent(step, cameFrom());
 
 /**
  * Whoever comes next may be someone else, a partner on the same device: PostHog starts a new visitor,
- * so nobody's answers go under another person's email. The label on every event goes with `reset`.
+ * so nobody's answers go under another person's email, and their own "I agree" has to come first. The
+ * label on every event goes with `reset`.
  */
 function newVisitor() {
+  agreeToRecording(false);
   const deploy_env = posthog.get_property("deploy_env");
   posthog.reset();
   posthog.register({ deploy_env });
@@ -305,10 +307,10 @@ const stepOf = (screen?: Screen): LibidoStepName | undefined => {
 export default function LibidoBlueprintSurvey(props: SurveyProps) {
   const [run, setRun] = useState(0);
   useEffect(() => countStep("libido_view"), []);
-  return <Run key={run} {...props} toStart={() => setRun(run + 1)} />;
+  return <Run key={run} {...props} newRun={() => setRun(run + 1)} />;
 }
 
-function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
+function Run({ items, newRun }: SurveyProps & { newRun: () => void }) {
   const [stage, setStage] = useState<Stage>("intro");
   /** The short guide's card, from 0. */
   const [guideCard, setGuideCard] = useState(0);
@@ -490,6 +492,9 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
       // the form says it's only used in our emails.
       const email = asContact(details).email.toLowerCase();
       posthog.identify(email, { email });
+      // The report is theirs too, also where PostHog has only its link to go by. Not posthog.alias(),
+      // which would keep that name on the device.
+      posthog.capture("$create_alias", { alias: reportReader(body.reportUrl) });
       // The report takes the survey's place, so Back from it leaves: an iPhone brought back "Working
       // out your results…", which then never ended.
       await steps.unwind();
@@ -524,9 +529,11 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
         return;
       }
       if (cur.item.id === "INT.A" && typeof v === "number" && v < 18) {
-        // Under 18 keeps nothing (L1), on this device either. The run ends here.
+        // Under 18 keeps nothing (L1), on this device either, and their yes doesn't count. PostHog has
+        // what was tapped until here, under no name. The run ends.
         dropDraft();
         newVisitor();
+        setConsentAt(null);
         setAnswers({});
         setStage("adults");
         return;
@@ -588,8 +595,11 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
     if (stage === "paused") track("libido_blueprint_resume", { via: "pause" });
     if (stage === "paused" || stage === "error") setStage("survey");
     else if (stage === "survey" && pos > 0) setPos(pos - 1);
-    else if (stage === "survey") setStage("consent");
-    else if (stage === "consent" && !resumeFrom) setStage("guide");
+    else if (stage === "survey") {
+      // Whoever reads the consent now hasn't agreed to it yet.
+      agreeToRecording(false);
+      setStage("consent");
+    } else if (stage === "consent" && !resumeFrom) setStage("guide");
     else if (stage === "guide" && guideCard > 0) setGuideCard(guideCard - 1);
     else toStart();
   }
@@ -681,6 +691,12 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
     track("libido_blueprint_resume", { via: "draft" }, { item: d.at });
   }
 
+  /** The start page. Once someone agreed in this run, the next to begin there is a new visitor. */
+  function toStart() {
+    if (consentAt) newVisitor();
+    newRun();
+  }
+
   /** A new run begins at the short guide, whichever button began it. */
   function toGuide() {
     steps.forward();
@@ -729,6 +745,7 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
           // PostHog knows this browser by the email of whoever finished here last. The email at the
           // end brings the visit to its own person either way.
           if (posthog.get_property("$user_state") === "identified") newVisitor();
+          agreeToRecording();
           setConsentAt(new Date().toISOString());
           steps.forward();
           if (resumeFrom) {

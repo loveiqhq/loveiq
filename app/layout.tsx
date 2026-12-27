@@ -103,8 +103,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   }
   const headersList = await headers();
   const nonce = headersList.get("x-nonce") || "";
-  // The Libido Blueprint's pages on appliedpsychometrics.org: nothing that measures loads there
-  // before the visitor's yes (instrumentation-client.ts), and no advertising tag at all.
+  // The Libido Blueprint's pages on appliedpsychometrics.org: nothing that measures loads with them
+  // (instrumentation-client.ts starts it once it may), and no advertising tag at all.
   const companySite = onCompanySite(headersList.get("host"));
 
   // Consent-independent daily unique-visit count. Middleware flags the first

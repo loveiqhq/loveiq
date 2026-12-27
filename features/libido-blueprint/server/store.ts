@@ -18,8 +18,8 @@ import type { LibidoResult } from "../logic/score";
 /**
  * The tables the team's Drive copy and Jarvis leave out: answers about people's sex lives and mood,
  * their contacts and requests, how far they got, and the licensed questionnaire wording. The consent
- * names only the person's own report (DPIA §8). PostHog's copy of the database gets all but the
- * wording and the name (Eman, 27 Dec 2026; privacy policy §7.4). The sales,
+ * names the person's own report and PostHog, not these two (DPIA §8). PostHog's copy of the database
+ * gets all but the wording and the name (Eman, 27 Dec 2026; privacy policy §7.4). The sales,
  * `libido_blueprint_payment`, hold none of that.
  */
 export const LIBIDO_PRIVATE_TABLES: ReadonlySet<string> = new Set([
@@ -38,11 +38,11 @@ export const libidoBlueprintEnabled = (): boolean =>
 export const SPEC_VERSION = "1.5";
 /**
  * The consent screen's wording, stored as `consent_version` with the time it was given (L14). Bump
- * when the words change: "Applied Psychometrics processes my answers, including answers about my
- * sex life and my mood, worry and stress, to create my report. I can withdraw my consent at any
- * time." Since 23 Dec 2026 (Mark, M13) no line about research follows it: the privacy policy has it.
+ * when the words change (LibidoConsent): the answers for the report, and since 27 Dec 2026 PostHog's
+ * recording of the test and the report. No line about research (Mark, 23 Dec 2026, M13): the privacy
+ * policy has it.
  */
-export const CONSENT_VERSION = "libido-consent-2026-12-23";
+export const CONSENT_VERSION = "libido-consent-2026-12-27";
 /** The newsletter switch's wording (DET.OPTIN, Applied Psychometrics since 16 Dec 2026), kept with a yes. */
 export const OPTIN_TERMS_VERSION = "libido-optin-2026-12-16";
 

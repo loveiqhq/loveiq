@@ -284,7 +284,7 @@ const Tick: FC<{
   children: ReactNode;
 }> = ({ checked, onChange, className, children }) => (
   <label
-    className={`flex cursor-pointer gap-4 rounded-[20px] border border-white/[0.12] bg-white/5 p-4 text-[15px] leading-[23px] hover:bg-white/[0.08] sm:text-[16px] sm:leading-6 ${className}`}
+    className={`flex cursor-pointer gap-4 rounded-[20px] border border-white/[0.12] bg-white/5 p-4 text-[15px] leading-[23px] hover:bg-white/[0.06] sm:text-[16px] sm:leading-6 ${className}`}
   >
     <span className="relative mt-px h-[22px] w-[22px] flex-none">
       <input
@@ -309,7 +309,8 @@ const Tick: FC<{
 /**
  * The consent: 18+ and the use of the answers as two ticks, the terms in the line under the buttons
  * (Survey Spec v1.5, Flow step 1; Mark, 23 Dec 2026, M13: mood, worry and stress named, research
- * only in the policy). New words need a new CONSENT_VERSION (server/store.ts).
+ * only in the policy; Eman, 27 Dec 2026: PostHog records everyone, with no tick of its own). New
+ * words need a new CONSENT_VERSION (server/store.ts).
  */
 export const LibidoConsent: FC<{ onAgree: () => void; onReturn: () => void }> = ({
   onAgree,
@@ -353,8 +354,10 @@ export const LibidoConsent: FC<{ onAgree: () => void; onReturn: () => void }> = 
         </Tick>
         <Tick checked={data} onChange={setData} className="mt-3">
           I agree that Applied Psychometrics processes my answers, including answers about my sex
-          life and my mood, worry and stress, to create my report. I can withdraw my consent at any
-          time.{" "}
+          life and my mood, worry and stress, to create my report. I also agree that PostHog, its
+          analytics tool, gets my answers and records how I use the test and my report, whatever I
+          choose on cookies. This is linked to my email address and used to improve the test. I can
+          withdraw my consent at any time.{" "}
           {/* One shade darker than the board's: beside a white sentence, colour alone has to tell it apart. */}
           <Legal href="/privacy-policy" className="whitespace-nowrap text-[#a07cf5]">
             Privacy Policy

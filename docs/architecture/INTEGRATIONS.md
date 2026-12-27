@@ -47,7 +47,7 @@
   - Code: `shared/ui/consent/` (banner, footer "Cookie settings" button), `shared/consent/` (cookie parser, what an answer does)
   - Proof of consent: `POST /api/consent` writes `cookie_consent_log` (no IP, no user agent)
   - CSP: no cookie banner host is allowed in `proxy.ts`
-  - Decides: GA4 and Google Ads follow the banner. Clarity and PostHog run on all visits, except on the company's site, where all but Ads wait for a yes and Ads never loads (see "Measuring" in [`ARCHITECTURE.md`](ARCHITECTURE.md))
+  - Decides: GA4 and Google Ads follow the banner. Clarity and PostHog run on all visits, except on the company's site, where all but Ads wait for a yes (PostHog not in the Libido Blueprint's survey and report, whose own consent names it) and Ads never loads (see "Measuring" in [`ARCHITECTURE.md`](ARCHITECTURE.md))
 
 ## Data Storage
 

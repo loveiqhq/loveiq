@@ -4,7 +4,8 @@
  *
  * The Libido Blueprint's pages on the company's own site (shared/env/company-site.ts). Its privacy
  * policy promises that nothing which measures loads, and nothing is stored, before the visitor says
- * yes, and that it never uses advertising tools. On loveiq.org neither holds (app/layout.tsx).
+ * yes, and that it never uses advertising tools. PostHog alone records the test from its own "I agree"
+ * on, and still stores nothing. On loveiq.org none of this holds (app/layout.tsx).
  */
 import {
   act,
@@ -22,6 +23,8 @@ const ph = vi.hoisted(() => ({
   register: vi.fn(),
   capture: vi.fn(),
   set_config: vi.fn(),
+  get_property: vi.fn(),
+  reset: vi.fn(),
 }));
 vi.mock("posthog-js", () => ({ default: ph }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/libido-blueprint" }));
@@ -39,6 +42,8 @@ import {
   whenAnalyticsAllowed,
 } from "@shared/consent/browser";
 import { CONSENT_VERSION, categoriesFor, readConsent } from "@shared/consent/consent";
+import { ITEMS } from "@features/libido-blueprint/logic/items";
+import { LIBIDO_RETURN_KEY } from "@features/libido-blueprint/logic/payment";
 import { testPayload } from "@features/libido-blueprint/tests/reportFixture";
 import { LibidoConsent } from "@features/libido-blueprint/ui/LibidoWizard";
 import LibidoReportStories from "@features/libido-blueprint/ui/report/ReportStories";
@@ -60,16 +65,18 @@ const answer = (analytics: "yes" | "no", advertisement = "no") => {
 const scripts = () => [...document.head.querySelectorAll("script")].map((s) => s.src);
 
 let sent: ReturnType<typeof vi.fn>;
+let listening: { mock: { calls: Parameters<typeof window.addEventListener>[] } };
 beforeEach(() => {
+  listening = vi.spyOn(window, "addEventListener");
   document.cookie = "cookieyes-consent=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
   localStorage.clear();
+  sessionStorage.clear();
   document.head.innerHTML = "";
   delete win.dataLayer;
   delete win.gtag;
   delete win.clarity;
   delete win.google_tag_manager;
-  ph.init.mockClear();
-  ph.set_config.mockClear();
+  for (const call of Object.values(ph)) call.mockReset();
   sent = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", sent);
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", "phc_test");
@@ -86,6 +93,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // A page's listeners go with it: the last test's must not start its tools in the next one.
+  for (const heard of listening.mock.calls) window.removeEventListener(...heard);
+  window.history.replaceState(null, "", "/libido-blueprint?utm_source=google");
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.resetModules();
@@ -179,7 +189,6 @@ describe("nothing measures before the visitor's yes", () => {
   });
 
   it("an angry click is kept under a name that no AI reviewer of the recordings watches for", () => {
-    ph.capture.mockClear();
     const click = {
       pathname: "/libido-blueprint",
       target_selector: "button.flex",
@@ -195,6 +204,261 @@ describe("nothing measures before the visitor's yes", () => {
     vi.stubGlobal("location", { hostname: "www.loveiq.org" });
     trackRageClick(click);
     expect(ph.capture).toHaveBeenLastCalledWith("rage_click", click);
+  });
+});
+
+/**
+ * Eman, 27 Dec 2026: PostHog records the test whatever the visitor answers on cookies, with no extra
+ * click. The consent before the first question names it (LibidoConsent), so it starts there.
+ */
+describe("PostHog's recording of the test after a no, or no answer, on cookies", () => {
+  /** A page of the test, freshly loaded, and what its "I agree" calls. */
+  const load = async () => {
+    await import("@/instrumentation-client");
+    return import("@shared/consent/browser");
+  };
+
+  it.each([
+    ["a no", () => answer("no")],
+    ["no answer yet", () => {}],
+  ])('starts at "I agree" after %s, alone, and keeps nothing on the device', async (_, say) => {
+    say();
+    const { agreeToRecording } = await load();
+    expect(ph.init).not.toHaveBeenCalled();
+    agreeToRecording();
+    expect(ph.init).toHaveBeenCalledTimes(1);
+    const config = ph.init.mock.calls[0]![1];
+    expect(config).toMatchObject({ disable_persistence: true });
+    const event = { event: "$snapshot", properties: { a: 1 } };
+    expect(config.before_send(event)).toBe(event);
+    expect(scripts()).toEqual([]);
+    expect(win.dataLayer).toBeUndefined();
+  });
+
+  const LINK = "/libido-blueprint/report/Zk3x-QpL7vT0aB9cD2eF5gH8iJ1kM4nO";
+  const PAID = "/libido-blueprint/checkout?session_id=cs_test_a1B2c3D4e5";
+  const openPage = (address: string) => window.history.replaceState(null, "", address);
+  const report = async () => {
+    const { default: Report } = await import("@features/libido-blueprint/ui/report/ReportStories");
+    render(<Report payload={testPayload("Mia")} />);
+  };
+  const checkout = async () => {
+    const { LibidoCheckoutStatus } =
+      await import("@features/libido-blueprint/ui/LibidoCheckoutStatus");
+    render(<LibidoCheckoutStatus />);
+  };
+
+  it.each([
+    ["the report", `${LINK}?paid=1#6`, report],
+    ["its checkout, back from Stripe", PAID, checkout],
+  ])("goes on in %s, under a name made of the link's first letters", async (_, address, page) => {
+    answer("no");
+    sessionStorage.setItem(LIBIDO_RETURN_KEY, `${LINK}#6`);
+    openPage(address);
+    await load();
+    // Not by its address alone: the link of an erased report opens a page that says it isn't there.
+    expect(ph.init).not.toHaveBeenCalled();
+    await page();
+    // Before the page's own first event.
+    expect(ph.capture.mock.invocationCallOrder[0]).toBeGreaterThan(
+      ph.init.mock.invocationCallOrder[0]!
+    );
+    // Marked as known, so whoever takes the test here next is a new visitor (LibidoBlueprintSurvey).
+    expect(ph.init.mock.calls[0]![1]).toMatchObject({
+      disable_persistence: true,
+      bootstrap: { distinctID: "report-Zk3x-QpL", isIdentifiedID: true },
+    });
+    const event = { event: "$pageview", properties: {} };
+    expect(ph.init.mock.calls[0]![1].before_send(event)).toBe(event);
+    expect(scripts()).toEqual([]);
+  });
+
+  it("never leaves that name on the device: whoever opened the link may be someone else", async () => {
+    openPage(LINK);
+    await load();
+    await report();
+    act(() => answer("yes"));
+    // The yes counts from the next page on, which starts with an id of this browser's own.
+    expect(ph.set_config).toHaveBeenLastCalledWith({
+      disable_persistence: true,
+      disable_session_recording: false,
+    });
+  });
+
+  it("gives no name of its own after a yes, where the device keeps the visitor's, nor to a checkout without a report", async () => {
+    answer("yes");
+    openPage(LINK);
+    await load();
+    expect(ph.init.mock.calls[0]![1]).not.toHaveProperty("bootstrap");
+    // The settings saved again with the same yes: the entry stays.
+    answer("yes");
+    expect(ph.set_config).toHaveBeenLastCalledWith({
+      disable_persistence: false,
+      disable_session_recording: false,
+    });
+    vi.resetModules();
+    answer("no");
+    openPage(PAID);
+    await load();
+    await checkout();
+    expect(ph.init.mock.calls[1]![1].bootstrap?.distinctID).toBeUndefined();
+  });
+
+  it("begins with nothing of an earlier visit: the yes that kept it has run out, or been taken back", async () => {
+    // Safari ends the banner's cookie a week after the answer, PostHog's a week after the last visit.
+    const ENTRY = "ph_phc_test_posthog";
+    localStorage.setItem(ENTRY, '{"distinct_id":"partner@example.com"}');
+    document.cookie = `${ENTRY}=x; path=/`;
+    let left: unknown;
+    ph.init.mockImplementation(() => (left = [localStorage.getItem(ENTRY), document.cookie]));
+    openPage(LINK);
+    await load();
+    await report();
+    expect(left).toEqual([null, expect.not.stringContaining(ENTRY)]);
+  });
+
+  it("waits on the checkout page when nobody comes back from a checkout", async () => {
+    openPage("/libido-blueprint/checkout");
+    await load();
+    await checkout();
+    expect(ph.init).not.toHaveBeenCalled();
+  });
+
+  it.each(["/libido-blueprint", "/libido-blueprint/nothing-here"])(
+    "waits on %s, where nobody has agreed yet",
+    async (address) => {
+      sessionStorage.setItem(LIBIDO_RETURN_KEY, `${LINK}#6`);
+      openPage(address);
+      const { agreeToRecording } = await load();
+      expect(ph.init).not.toHaveBeenCalled();
+      agreeToRecording();
+      // Not the reader of the report this tab came from: the next test may be someone else's.
+      expect(ph.init.mock.calls[0]![1].bootstrap?.distinctID).toBeUndefined();
+    }
+  );
+
+  it("takes from a cookie answer given meanwhile only whether the device keeps something", async () => {
+    const { agreeToRecording } = await load();
+    agreeToRecording();
+    const { before_send: beforeSend } = ph.init.mock.calls[0]![1];
+    const event = { event: "$autocapture", properties: {} };
+    for (const [given, disable_persistence] of [
+      ["yes", false],
+      ["no", true],
+    ] as const) {
+      answer(given);
+      expect(ph.set_config).toHaveBeenLastCalledWith({
+        disable_persistence,
+        disable_session_recording: false,
+      });
+      expect(beforeSend(event)).toBe(event);
+    }
+    expect(ph.init).toHaveBeenCalledTimes(1);
+  });
+
+  /** Up to the first question, an age. */
+  const takeTheTest = async () => {
+    const { default: Survey } = await import("@features/libido-blueprint/ui/LibidoBlueprintSurvey");
+    render(<Survey items={ITEMS.filter((item) => item.id === "INT.A")} />);
+    const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+    press(/^start$/i);
+    press(/skip intro/i);
+    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    expect(ph.capture).not.toHaveBeenCalledWith("libido_blueprint_start", expect.anything());
+    press(/^i agree$/i);
+    const age = await screen.findByRole("textbox", { name: /old/ }, { timeout: 2000 });
+    const { before_send: beforeSend } = ph.init.mock.calls[0]![1];
+    const event = { event: "$snapshot", properties: {} };
+    return { age, press, recorded: () => beforeSend(event) === event };
+  };
+
+  it('begins with the test\'s own "I agree"', async () => {
+    await load();
+    const { recorded } = await takeTheTest();
+    expect(recorded()).toBe(true);
+    expect(ph.reset).not.toHaveBeenCalled();
+    // The start itself is on it.
+    const [start] = ph.capture.mock.calls.flatMap(([name], i) =>
+      name === "libido_blueprint_start" ? ph.capture.mock.invocationCallOrder[i]! : []
+    );
+    expect(start).toBeGreaterThan(ph.init.mock.invocationCallOrder[0]!);
+  });
+
+  it.each([
+    ["that stands", () => {}],
+    ["they have taken back since", () => answer("no")],
+  ])(
+    "begins as a new visitor where PostHog knows who finished here last, by a yes %s",
+    async (_, since) => {
+      answer("yes");
+      ph.get_property.mockImplementation((name) =>
+        name === "$user_state" ? "identified" : undefined
+      );
+      await load();
+      since();
+      const { recorded } = await takeTheTest();
+      expect(recorded()).toBe(true);
+      expect(ph.reset).toHaveBeenCalledOnce();
+    }
+  );
+
+  it('ends on the way back to the consent, for whoever reads it now, and goes on with their "I agree"', async () => {
+    await load();
+    const { press, recorded } = await takeTheTest();
+    press(/^previous$/i);
+    await screen.findByRole("heading", { name: "Before we begin" });
+    expect(recorded()).toBe(false);
+    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    press(/^i agree$/i);
+    expect(recorded()).toBe(true);
+    // Most often the same person: their visit goes on.
+    expect(ph.reset).not.toHaveBeenCalled();
+  });
+
+  it("begins a new visitor on the start page, as the survey begins a new run there", async () => {
+    await load();
+    const { press, recorded } = await takeTheTest();
+    press(/^previous$/i);
+    await screen.findByRole("heading", { name: "Before we begin" });
+    press(/^return to site$/i);
+    await screen.findByRole("button", { name: /^start$/i });
+    expect(recorded()).toBe(false);
+    expect(ph.reset).toHaveBeenCalledOnce();
+  });
+
+  it("ends with an age under 18: whoever takes the test here next hasn't agreed", async () => {
+    await load();
+    const { age, press, recorded } = await takeTheTest();
+    fireEvent.change(age, { target: { value: "17" } });
+    expect(recorded()).toBe(true);
+    press(/^next$/i);
+    expect(screen.getByText("This one is for adults")).toBeInTheDocument();
+    expect(recorded()).toBe(false);
+    press(/^back to start$/i);
+    // One new visitor, not a second one for the way back.
+    expect(ph.reset).toHaveBeenCalledOnce();
+  });
+
+  it("ends when the agreement is taken back, and starts anew with the next one", async () => {
+    const { agreeToRecording } = await load();
+    agreeToRecording();
+    const { before_send: beforeSend } = ph.init.mock.calls[0]![1];
+    const event = { event: "$snapshot", properties: {} };
+    agreeToRecording(false);
+    expect(beforeSend(event)).toBeNull();
+    // Stopped, not only held back: a recorder that ran on would lack the whole page the next
+    // recording has to begin with, and that one couldn't be played.
+    expect(ph.set_config).toHaveBeenLastCalledWith({
+      disable_persistence: true,
+      disable_session_recording: true,
+    });
+    agreeToRecording();
+    expect(beforeSend(event)).toBe(event);
+    expect(ph.set_config).toHaveBeenLastCalledWith({
+      disable_persistence: true,
+      disable_session_recording: false,
+    });
+    expect(ph.init).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -234,6 +498,7 @@ describe("a yes taken back in another tab", () => {
       const clarity = vi.fn();
       win.clarity = clarity;
       const event = { event: "$snapshot", properties: { a: 1 } };
+      const ended = { disable_persistence: true, disable_session_recording: true };
       back();
       expect(beforeSend(event)).toBe(event);
       expect(off()).toBe(false);
@@ -244,11 +509,11 @@ describe("a yes taken back in another tab", () => {
       expect(beforeSend(event)).toBeNull();
       expect(off()).toBe(true);
       expect(clarity).not.toHaveBeenCalled();
-      expect(ph.set_config).not.toHaveBeenCalled();
+      expect(ph.set_config).not.toHaveBeenCalledWith(ended);
       back();
       expect(clarity).toHaveBeenCalledWith("stop");
-      // PostHog wrote its entry again, after the other tab had removed it.
-      expect(ph.set_config).toHaveBeenCalledWith({ disable_persistence: true });
+      // PostHog wrote its entry again, after the other tab had removed it. And its recorder stops.
+      expect(ph.set_config).toHaveBeenCalledWith(ended);
       // Each tab's own storage, which the other one can't empty.
       expect(sessionStorage).toHaveLength(0);
     }
@@ -370,9 +635,10 @@ describe("the banner on the company's site", () => {
     const banner = screen.getByRole("region", { name: "Cookie choices" });
     for (const tool of ["Google Analytics", "PostHog", "Microsoft Clarity"])
       expect(banner).toHaveTextContent(tool);
-    // What the yes is for, before it is given: Art. 9 GDPR asks for these words.
+    // What the yes is for, before it is given: Art. 9 GDPR asks for these words. And what a no doesn't
+    // end: the test's own "I agree" (LibidoConsent).
     expect(banner).toHaveTextContent(
-      "PostHog also records your report and the answers you tap, including those about your sex life and mood. It links them to your email address."
+      "PostHog also records the answers you tap, even about your sex life and mood, with your email address. Our libido test asks for that itself, so a no here doesn't stop it."
     );
     expect(document.body.textContent).not.toMatch(/LoveIQ|\bads?\b|advertis|Trustpilot/i);
     for (const link of document.querySelectorAll("a")) {
@@ -382,7 +648,7 @@ describe("the banner on the company's site", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getAllByRole("switch")).toHaveLength(1);
     expect(screen.getByRole("switch")).toHaveAccessibleDescription(
-      /the answers you tap and your report, .*sex life and mood, and links them to the email address you give us\. The recordings don't show the words you type, but they do show the reply you get\. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included\.$/
+      /the answers you tap and your report, .*sex life and mood, and links them to the email address you give us\. The recordings don't show the words you type, but they do show the reply you get\. The test asks you about PostHog separately\. So even with this switch off, PostHog records the test and every visit to a report\. It then keeps nothing on your device\. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included\.$/
     );
   });
 
