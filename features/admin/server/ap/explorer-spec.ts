@@ -59,7 +59,8 @@ export const headerFilters = (f: FieldLike) =>
  * The columns a table opens with: the "Raw data explorer" design's nine, each a real field
  * of the submission facts (survey_submission joined to its score, profile, report and
  * payment), and on survey_submission the ones it holds itself (utm_source sits inside
- * utm_tracker). Any other table opens with its first nine fields, as the design shows.
+ * utm_tracker). The Libido Blueprint's surveys open on the answers, which sit behind versions in
+ * the table. Any other table opens with its first nine fields, as the design shows.
  */
 const DEFAULT_COLUMNS: Record<string, string[]> = {
   admin_submission_facts: [
@@ -74,6 +75,15 @@ const DEFAULT_COLUMNS: Record<string, string[]> = {
     "has_payment",
   ],
   survey_submission: ["id", "created_date_time", "status", "duration_ms", "utm_tracker"],
+  libido_blueprint_response: [
+    "id",
+    "created_at",
+    "answers",
+    "result",
+    "ai",
+    "unlocked_at",
+    "utm_source",
+  ],
 };
 
 export function defaultColumns(table: { name: string; fields: FieldLike[] }): string[] {

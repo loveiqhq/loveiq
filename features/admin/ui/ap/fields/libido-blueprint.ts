@@ -53,53 +53,38 @@ const PROD = (table: string, columns: string, filters: string, watch?: string): 
   filters,
   ...(watch ? { watch } : {}),
 });
-/** The team's copy leaves these out (`LIBIDO_PRIVATE_TABLES`), so the cards link to neither. */
-const PRIVATE =
-  "Not in the catalog or the raw data explorer: the team's copy of the data leaves the Libido Blueprint's answers, details, requests and steps out.";
-const T_RESPONSE: FieldTable = {
-  ...PROD(
-    "libido_blueprint_response",
-    "id, created_at, unlocked_at, previous_response_id, utm_source, utm_campaign",
-    "Period: by the Berlin day each survey was finished (created_at). No other filter reaches it: the Libido Blueprint is a product of its own.",
-    "One row per finished survey; a retake is a row of its own. unlocked_at is set by the first payment and cleared by a full refund or an opened dispute."
-  ),
-  unlisted: PRIVATE,
-};
-const T_CONTACT: FieldTable = {
-  ...PROD(
-    "libido_blueprint_contact",
-    "response_id, email, newsletter_optin, state_of_desire_opt_in_at",
-    "The details screen of each survey. The email is read only to leave the team out, and never shown.",
-    "One row per survey, kept apart from the answers."
-  ),
-  unlisted: PRIVATE,
-};
+const T_RESPONSE = PROD(
+  "libido_blueprint_response",
+  "id, created_at, unlocked_at, previous_response_id, utm_source, utm_campaign",
+  "Period: by the Berlin day each survey was finished (created_at). No other filter reaches it: the Libido Blueprint is a product of its own.",
+  "One row per finished survey; a retake is a row of its own. unlocked_at is set by the first payment and cleared by a full refund or an opened dispute."
+);
+const T_CONTACT = PROD(
+  "libido_blueprint_contact",
+  "response_id, email, newsletter_optin, state_of_desire_opt_in_at",
+  "The details screen of each survey. This page reads the email only to leave the team out, and never shows it.",
+  "One row per survey, kept apart from the answers."
+);
 const T_PAYMENT = PROD(
   "libido_blueprint_payment",
   "response_id, created_at, paid_at, status, price_option, amount_paid_cents, is_test",
   "Period: a checkout by the Berlin day it started (created_at), a payment by the day it was paid (paid_at). A test payment (is_test) leaves its whole run out.",
   "One row per Stripe checkout: a press at a new price opens a new one. status is pending, paid, expired, failed or refunded."
 );
-const T_REQUEST: FieldTable = {
-  ...PROD(
-    "libido_blueprint_request",
-    "response_id, kind, cancelled_at",
-    "The requests of the range's finished surveys that are still on (cancelled_at empty).",
-    "One row per report and kind. Turning one off stamps cancelled_at; turning it on again clears it."
-  ),
-  unlisted: PRIVATE,
-};
+const T_REQUEST = PROD(
+  "libido_blueprint_request",
+  "response_id, kind, cancelled_at",
+  "The requests of the range's finished surveys that are still on (cancelled_at empty).",
+  "One row per report and kind. Turning one off stamps cancelled_at; turning it on again clears it."
+);
 
 /** How far people get (features/libido-blueprint/logic/steps.ts). */
-const T_STEPS: FieldTable = {
-  ...PROD(
-    "libido_blueprint_step",
-    "visitor_id, day, event_type, utm_source, utm_campaign",
-    "Period (day). libido_view is the start page and libido_start the consent; the others are the survey's parts and the free report's pages.",
-    "One row per visitor, Berlin day and step: someone back on another day counts again. A report has one row per step, on the day its survey was finished."
-  ),
-  unlisted: PRIVATE,
-};
+const T_STEPS = PROD(
+  "libido_blueprint_step",
+  "visitor_id, day, event_type, utm_source, utm_campaign",
+  "Period (day). libido_view is the start page and libido_start the consent; the others are the survey's parts and the free report's pages.",
+  "One row per visitor, Berlin day and step: someone back on another day counts again. A report has one row per step, on the day its survey was finished."
+);
 const STEPS_CAVEAT =
   "The browser sends it for every visitor, cookies or not. Without a yes to cookies nothing on the device tells a visitor apart, so loading the page again counts again. The team's own visits are in it: the rows name nobody. Our site checks are left out.";
 

@@ -18,8 +18,9 @@ import type { LibidoResult } from "../logic/score";
 /**
  * The tables the team's Drive copy and Jarvis leave out: answers about people's sex lives and mood,
  * their contacts and requests, how far they got, and the licensed questionnaire wording. The consent
- * names only the person's own report (DPIA §8). PostHog's copy of the database gets all but the
- * wording and the name (Eman, 27 Dec 2026; privacy policy §7.4). The sales,
+ * names only the person's own report (DPIA §8). AP's raw data explorer lists all but the wording,
+ * masked (Eman, as data protection officer, 27 Dec 2026). PostHog's copy of the database gets all but
+ * the wording and the name (Eman, 27 Dec 2026; privacy policy §7.4). The sales,
  * `libido_blueprint_payment`, hold none of that.
  */
 export const LIBIDO_PRIVATE_TABLES: ReadonlySet<string> = new Set([

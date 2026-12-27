@@ -240,11 +240,20 @@ describe("GET /api/admin/ap/explorer", () => {
     expect(body.rows[0]?.email).toMatch(/^masked-/);
   });
 
+  it("names the table its rows are from", async () => {
+    database([{ id: 1, email: "ana@example.com" }]);
+    const res = await explorerGet(new Request(explorerUrl()));
+    expect(await res.json()).toMatchObject({ table: "production.app_user" });
+  });
+
   it("makes an unmasked file only once its audit row is written", async () => {
     const token = signUnlock("mb@loveiq.org", "production.app_user", Date.now() + 60_000);
     database([{ id: 1, email: "ana@example.com" }]);
     vi.mocked(fetchAllRows).mockResolvedValue([{ id: 1, email: "ana@example.com" }]);
-    const ok = await explorerGet(new Request(explorerUrl({ format: "csv", unlock: token })));
+    const filters = '[["email","contains","ana@"],["id","gt","0"]]';
+    const ok = await explorerGet(
+      new Request(explorerUrl({ format: "csv", unlock: token, filters }))
+    );
     expect(ok.status).toBe(200);
     expect(ok.headers.get("content-disposition")).toContain("-unmasked.csv");
     expect(await ok.text()).toContain("ana@example.com");
@@ -253,6 +262,14 @@ describe("GET /api/admin/ap/explorer", () => {
     );
     expect(JSON.parse((audit![1] as { body: string }).body)).toMatchObject({
       action: "ap_explorer_export_unmasked",
+      // The log is in the team's copy and in Jarvis's reach: what was typed for a personal field
+      // stays out of it.
+      metadata: {
+        filters: [
+          { column: "email", op: "contains", value: "[masked]" },
+          { column: "id", op: "gt", value: "0" },
+        ],
+      },
     });
     expect(mockLogAdminAction).not.toHaveBeenCalled();
 

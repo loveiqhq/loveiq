@@ -24,7 +24,7 @@ import {
 } from "@features/admin/server/ap/explorer";
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { supabaseFetch } from "@features/admin/server/supabase";
-import { toCsv } from "@features/admin/server/team-export";
+import { MASKED, toCsv } from "@features/admin/server/team-export";
 import { getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
 
@@ -134,6 +134,14 @@ export async function GET(request: Request) {
 
     const now = new Date();
     if (csv) {
+      // The log is in the team's data copy and in Jarvis's reach: what was typed for a personal
+      // field stays out of it.
+      const log = {
+        ...p,
+        filters: p.filters.map((f) =>
+          table.fields.find((x) => x.name === f.column)?.privacy ? { ...f, value: MASKED } : f
+        ),
+      };
       if (p.source !== "production") {
         // PostHog is capped: export what one large page holds. The Google tables hold a row
         // per channel or campaign per day, so they can pass 1,000: export them like production.
@@ -147,7 +155,7 @@ export async function GET(request: Request) {
           `${p.source}-${p.table}-${p.from}-${p.to}`,
           admin.email,
           request,
-          p,
+          log,
           personal && !masked
         );
       }
@@ -158,7 +166,7 @@ export async function GET(request: Request) {
         `${p.table}-${p.from}-${p.to}`,
         admin.email,
         request,
-        p,
+        log,
         !masked
       );
     }
@@ -169,7 +177,7 @@ export async function GET(request: Request) {
         : p.source === "posthog"
           ? await posthogRows(table, q, masked, now)
           : await dailyRows(table, q);
-    return NextResponse.json(result, { headers: NO_STORE });
+    return NextResponse.json({ ...result, table: `${p.source}.${p.table}` }, { headers: NO_STORE });
   } catch (err) {
     if (err instanceof Refused) return NextResponse.json({ error: err.message }, { status: 400 });
     logger.error({ err }, "AP explorer failed");

@@ -486,4 +486,63 @@ export const DRAFTS: Record<string, TableDraft> = {
     table: "Who may sign in to the admin pages, AP-Analytics included, by email and role.",
     fields: {},
   },
+  libido_blueprint_response: {
+    table:
+      "One row per finished Libido Blueprint test: the answers, how we scored them and the report's AI texts. A test left before the end isn't here (libido_blueprint_step counts how far people get). Whose row it is stands in libido_blueprint_contact, under the same response_id.",
+    fields: {
+      id: "The test: response_id in the other Libido Blueprint tables.",
+      created_at: "When the finished test reached us.",
+      spec_version: "The version of the questions and rules (Sanjin's Survey Spec).",
+      consent_version: "The version of the consent screen the person agreed to.",
+      answers:
+        "Every answer, by question id: a number is the point picked on its scale, a word the option. INT: gender (G), age (A), in a relationship (S), for how long (R), a regular partner (P). A1 to A3: what turns desire on (their own mind, who the partner is, something new). B1 to B3: what turns it off (pressure in the head, being out of sync, needing to feel safe). C.1 to C.13: how strong it is. A, B and C are licensed questionnaires, so their wording is never shown here. D.1: how much their level bothers them. C1, C2: too low, right or too high, and since when. DS1, DS2: how desire starts. C6: what affects it now. C7: body worries. G1 to G3: guilt, shame and growing up. PHQ-2, GAD-2, PSS: mood, worry and stress. R1 to R6: the relationship. AI.1, AI.2: typed, with Mira's question (.M_question) and the answer to it (.M). END: the closing questions.",
+      result:
+        "How we scored the answers, against people of the same gender and age. acc, brk: how easily desire is switched on and held back. sources: A1 to B3, each with its score. lines: how strong desire is with a partner (P), for others (O) and alone (S). topOn and topOff: the strongest on each side. mix, rarity: how common that mix is. desireStyle: how desire starts. context: mood, worry, stress and what else weighs on it.",
+      utm_medium: "The same link's utm_medium tag.",
+      utm_campaign: "The same link's utm_campaign tag.",
+    },
+  },
+  libido_blueprint_contact: {
+    table:
+      "Who took the test, one row each, kept apart from the answers. To find someone's answers, take the response_id beside their email: it's the id in libido_blueprint_response.",
+    fields: {
+      response_id: "The test, in libido_blueprint_response.",
+      created_at: "When the finished test reached us.",
+      email: "The address the report belongs to.",
+      name: "The name the person gave. It's optional.",
+      country: "No longer asked: empty on newer rows.",
+      newsletter_optin: "Said yes to our newsletter on the last screen.",
+      optin_terms_version: "The version of the words that yes was given under.",
+    },
+  },
+  libido_blueprint_request: {
+    fields: {
+      response_id: "The test whose report the request came from, in libido_blueprint_response.",
+      kind: "retake_reminder (a reminder to take the test again), therapist (help finding one), stress_guide or novelty_guide (a note when that guide is ready).",
+      created_at: "When it was first asked for.",
+      updated_at: "Last change to the row.",
+      cancelled_at: "When the person turned it off. Empty while it's on.",
+    },
+  },
+  libido_blueprint_step: {
+    fields: {
+      event_type:
+        "libido_view (the start page), libido_start (pressed I agree), libido_part_1 to libido_part_5, libido_closing and libido_details (the parts of the test), then libido_report, libido_paywall and libido_prices (a report not paid for yet).",
+      first_seen: "First time that day.",
+      utm_source: "The visit link's utm_source tag.",
+      utm_medium: "The visit link's utm_medium tag.",
+      utm_campaign: "The visit link's utm_campaign tag.",
+    },
+  },
+  libido_blueprint_payment: {
+    fields: {
+      id: "Payment id.",
+      response_id: "The test whose report it opens, in libido_blueprint_response.",
+      created_at: "When checkout started.",
+      stripe_session_id: "Stripe's checkout id.",
+      currency: "Always EUR.",
+      status: "pending, paid, expired (left unpaid), failed or refunded.",
+      paid_at: "When it was paid.",
+    },
+  },
 };
