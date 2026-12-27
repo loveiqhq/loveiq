@@ -93,8 +93,8 @@ import {
  * Jarvis in a meeting: hears the captions, answers when its name is said, and in correct
  * or suggest mode reviews what people say against the brain.
  *
- * Answers: the brain search (plus the dashboard numbers for a number question) starts while
- * the person is still talking; if the answer is slow, it says "One sec." like a person
+ * Answers: the brain search (plus the dashboard numbers for a number question) starts as soon
+ * as the question looks whole; if the answer is slow, it says "One sec." like a person
  * would; Claude's answer is spoken sentence by sentence as it streams, and a copy with the
  * sources goes to the chat.
  *
@@ -287,6 +287,9 @@ const OPEN_LOOK_EVERY_MS = 10 * 60_000;
 const OPEN_LOOK_LINES = 12;
 const MAX_OPEN_LOOKS = 6;
 const PREFETCH_FRESH_MS = 20_000;
+/** Meet changes a caption about every 0.35 s while someone speaks. */
+const LOOK_AHEAD_STILL_MS = 450;
+const LOOK_AHEAD_QUIET_MS = 300;
 const AWAIT_FOLLOW_UP_MS = 8_000;
 /** A save is offered this long: only its asker's yes in that time saves it (20 Dec). */
 const WRITEBACK_YES_MS = 60_000;
@@ -977,14 +980,10 @@ export function createAgent(given: AgentOptions) {
   let translatedAt = 0;
   let queuedAt = 0;
   let gathered = false;
-  /** The search started while someone is still asking; "earlier" holds the last one that came back. */
-  type Prefetch = {
-    at: number;
-    request: string;
-    sources: Promise<BrainSource[]>;
-    done?: BrainSource[];
-  };
+  /** The search started while someone may still be asking, and the words it waits for. */
+  type Prefetch = { at: number; request: string; sources: Promise<BrainSource[]> };
   const prefetched = new Map<string, Prefetch>();
+  const beingAsked = new Map<string, { request: string; at: number }>();
   /** Others' open captions as it began to speak: only words after those are talking over it. */
   let onScreen: Map<string, string> | null = null;
   let begunAt = 0;
@@ -1333,6 +1332,23 @@ export function createAgent(given: AgentOptions) {
 
   async function search(q: string): Promise<BrainSource[]> {
     return o.brain.search(q).catch((err: unknown) => unreachable("LoveIQ's records", err));
+  }
+
+  /** Starts the brain search before the turn has ended, once it looks whole: a question mark, no voice
+   *  any more (the captions trail it), or words that stand still. A search for every new word asked the
+   *  brain for more than its 120 calls a minute (27 Dec). */
+  function lookAhead(t: number, quietMs: number) {
+    if (paused || guestNow) return beingAsked.clear();
+    for (const [speaker, { request, at }] of beingAsked) {
+      if (!/\?$/.test(request) && quietMs < LOOK_AHEAD_QUIET_MS && t - at < LOOK_AHEAD_STILL_MS)
+        continue;
+      beingAsked.delete(speaker);
+      const pre = prefetched.get(speaker);
+      if (pre && sameWords(pre.request, request)) continue;
+      const sources = gather(withContext(request));
+      sources.catch(() => {});
+      prefetched.set(speaker, { at: t, request, sources });
+    }
   }
 
   /** A question the dashboard answers. */
@@ -4011,7 +4027,6 @@ export function createAgent(given: AgentOptions) {
         lastHumanAt = at;
         firstHumanAt ??= at;
         if (paused || guestNow) continue;
-        // Start the brain search while they are still talking.
         const addr = parseAddress(b.text, o.names);
         if (
           addr.addressed &&
@@ -4021,17 +4036,7 @@ export function createAgent(given: AgentOptions) {
           addr.request.split(/\s+/).length <= 40 &&
           !isSmallTalk(addr.request)
         ) {
-          const pre = prefetched.get(b.speaker);
-          // again on each new word, at most every 0.3 s, so the last one is usually the whole question
-          if (!pre || (!sameWords(pre.request, addr.request) && at - pre.at >= 300)) {
-            const entry: Prefetch = {
-              at,
-              request: addr.request,
-              sources: gather(withContext(addr.request)),
-            };
-            void entry.sources.then((s) => (entry.done = s)).catch(() => {});
-            prefetched.set(b.speaker, entry);
-          }
+          beingAsked.set(b.speaker, { request: addr.request, at });
         }
       }
     },
@@ -4251,6 +4256,7 @@ export function createAgent(given: AgentOptions) {
               });
           }
         }
+        lookAhead(t, voice?.quietMs ?? 0);
         for (const u of transcript.tick(t, voice?.quietMs)) handle(u, voice);
         if (standup?.practice) standup.practice.span[1] = t;
         if (standup && !paused) standupTick(t);

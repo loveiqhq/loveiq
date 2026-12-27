@@ -1110,6 +1110,50 @@ describe("meet agent: searches the whole question", () => {
     expect(queries.at(-1)).toContain("last month");
     expect(h.answerer.ask).toHaveBeenCalledTimes(1);
   });
+
+  /** What the brain was asked, without the search of a source the question names. */
+  const asked = (h: ReturnType<typeof harness>) =>
+    h.brain.search.mock.calls.filter((c: unknown[]) => !c[1]).map((c: unknown[]) => String(c[0]));
+
+  it("searches once the question looks whole, not at every new word (27 Dec)", async () => {
+    const h = harness();
+    let words = "Jarvis, what do we know about";
+    for (const w of ["desire", "in", "long", "relationships", "after"]) {
+      h.caption("b1", "Mark", (words += " " + w));
+      await h.tickOnly(250);
+    }
+    expect(asked(h)).toEqual([]);
+    await h.tickOnly(250);
+    expect(asked(h)).toEqual(["what do we know about desire in long relationships after"]);
+    h.caption("b1", "Mark", words + ".");
+    await h.tickOnly(500);
+    expect(asked(h)).toHaveLength(1);
+    h.caption("b1", "Mark", words + " ten years?");
+    await h.tickOnly(250);
+    expect(asked(h)).toHaveLength(2);
+    // and the answer uses that search
+    await h.advance(2_000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    expect(asked(h)).toHaveLength(2);
+    expect(asked(h)[1]).toMatch(/after ten years\?$/);
+  });
+
+  it("searches the last words at once when nobody is heard any more", async () => {
+    const h = harness();
+    Object.assign(h.io, { othersVoice: async () => ({ quietMs: 400, speakingMs: 0, peak: 0 }) });
+    h.caption("b1", "Mark", "Jarvis, what do we know about desire in long relationships");
+    await h.tickOnly(250);
+    expect(asked(h)).toHaveLength(1);
+  });
+
+  it("never searches words said after he was told to stop listening", async () => {
+    const h = harness();
+    h.caption("b2", "Ana", "Jarvis, stop listening.");
+    await h.tickOnly(750);
+    h.caption("b1", "Mark", "Jarvis, what do we know about the new offer");
+    await h.tickOnly(2_000);
+    expect(asked(h)).toEqual([]);
+  });
 });
 
 describe("meet agent: client-safe with guests on the call", () => {
@@ -5662,7 +5706,7 @@ describe("meet agent: the code review of 25 Dec", () => {
     let words = "Jarvis, what did we sell in November?";
     for (let i = 0; i < 60; i++) {
       h.caption("a", "Mark", (words += " word" + i));
-      await h.tickOnly(250);
+      await h.tickOnly(500);
     }
     const searched = h.brain.search.mock.calls.map(([q]) => String(q).split(" ").length);
     expect(searched.length).toBeGreaterThan(5);

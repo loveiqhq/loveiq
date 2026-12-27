@@ -191,7 +191,9 @@ a JSON-lines log to `~/.local/share/jarvis-meet/`.
 15 Dec 2026, a replay with the real brain, Claude (Haiku 5.5, teamwork@) and ElevenLabs:
 the first sound came 2.7 to 4.3 s after the question's last word. Claude's first words came
 after about 0.5 s and the voice after 0.2 to 0.3 s. The brain search (1.5 to 3 s) starts
-while the question is still being said.
+while the question is still being said. Since 27 Dec 2026 it starts once the question looks whole: a
+question mark, no voice any more, or words that stand still for 0.45 s. A search for every new word was
+about 11 a question, and the brain takes 120 calls a minute.
 
 19 Dec 2026, live self-test on the Studio (`turnGapMs` in each answer's log): from the end of
 the captions to the first sound, 0.92 s for a data question (a filler first), 1.31 s for small talk
