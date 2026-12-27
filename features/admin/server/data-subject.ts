@@ -397,7 +397,7 @@ async function exportLibido(emailNorm: string, result: DsrResult): Promise<void>
 async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void> {
   const surveys = await libidoSurveys(emailNorm, result);
   if (!surveys?.length) return;
-  // After a yes to cookies PostHog has the visit under this address, tapped answers included. Its
+  // PostHog has the survey and the report under this address, tapped answers included. Its
   // copies of these tables are made anew each time, unless someone sets one to add new rows only.
   result.warnings.push(
     "PostHog: delete this address's person by hand, if there is one, with the events and recordings. Its copies of these tables follow by themselves only if they are set to full refresh: an incremental one keeps the answers"

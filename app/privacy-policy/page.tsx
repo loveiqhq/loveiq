@@ -249,6 +249,8 @@ export default function PrivacyPolicyPage() {
                 If you press Pause, your answers stay in that browser, so you can continue within 7
                 days. &quot;Start over&quot; removes them. The survey is only for adults: if you
                 enter an age under 18, it ends and your answers don&apos;t reach our database.
+                PostHog has what you tapped until then, without your name or email address (section
+                7.4).
               </p>
             </section>
 
@@ -491,7 +493,9 @@ export default function PrivacyPolicyPage() {
                 may use them only for us. Our legal bases are our legitimate interest in improving
                 our services (Art. 6(1)(f) GDPR) and, for answers about your sex life or your
                 health, Art. 9(2)(j) GDPR with § 27 BDSG. You may object at any time under Art. 21
-                GDPR, using the contact details in section 1.
+                GDPR, using the contact details in section 1. For your Libido Blueprint answers, our
+                legal basis is the consent you give before the first question (Art. 6(1)(a) and Art.
+                9(2)(a) GDPR).
               </p>
               <p className="mb-4">
                 These tools also run on the pages of Mira, our AI coach. There, PostHog and
@@ -503,39 +507,59 @@ export default function PrivacyPolicyPage() {
               <p className="mb-4">
                 The Libido Blueprint&apos;s pages are on appliedpsychometrics.org. There, Google
                 Analytics, PostHog and Microsoft Clarity load only after you say yes to analytics in
-                the cookie banner. The legal basis is your consent (Art. 6(1)(a) and, for your
-                answers, Art. 9(2)(a) GDPR). You can take that yes back at any time. Use
-                &quot;Cookie settings&quot; before the first question, on the last page of your
-                report, or at{" "}
+                the cookie banner. The survey, your report and the page after the payment are the
+                exception: PostHog records them whatever you chose in the banner, because you agree
+                to that before the first question. The legal basis is your consent (Art. 6(1)(a)
+                and, for your answers, Art. 9(2)(a) GDPR).
+              </p>
+              <p className="mb-4">
+                If someone sends you the link to their report, PostHog records your visit too, with
+                that report. Our legal basis is our legitimate interest in seeing how the report is
+                used (Art. 6(1)(f) GDPR). You may object at any time under Art. 21 GDPR, using the
+                contact details in section 1.
+              </p>
+              <p className="mb-4">
+                You can take back your yes to cookies at any time. Use &quot;Cookie settings&quot;
+                before the first question, on the last page of your report, or at{" "}
                 <a
                   href="https://appliedpsychometrics.org/cookie-settings"
                   className="text-[#C2410C] underline hover:text-[#fe6839] transition-colors"
                 >
                   appliedpsychometrics.org/cookie-settings
                 </a>
-                . The tools then stop, and we remove what they kept in your browser.
+                . The tools then stop, apart from PostHog in the survey and your report, and we
+                remove what they kept in your browser. To withdraw your consent to PostHog&apos;s
+                recording, write to us (section 10). We then delete your answers, your report and
+                what PostHog holds about you.
               </p>
               <p className="mb-4">
-                Before that yes, these pages keep only two cookies: one with your choice and one
-                that protects our forms. If you pause the survey or start a purchase, your browser
-                also keeps what it needs to pick that up again.
+                Without a yes to cookies, these pages keep only two cookies: one with your choice
+                and one that protects our forms. PostHog then keeps nothing on your device. If you
+                pause the survey or start a purchase, your browser also keeps what it needs to pick
+                that up again.
               </p>
               <p className="mb-4">
-                After that yes, PostHog records what you see and tap there: the questions, the
-                answers you tap, Mira&apos;s follow-up questions and your report. That includes what
-                they say about your sex life and your mood. The recordings don&apos;t show the words
-                you type, but Mira&apos;s follow-up question may repeat some of them. If you write
-                about self-harm, abuse or feeling unsafe, Mira shows you support lines instead, and
-                PostHog records that too. When you finish the survey, PostHog links your visits in
-                that browser to your email address. It deletes the recordings after 30 days. Its
-                list of what you tapped and saw stays until you ask us to delete your data.
+                PostHog records what you see and tap in the survey and your report: the questions,
+                the answers you tap, Mira&apos;s follow-up questions and your report. That includes
+                what they say about your sex life and your mood. The recordings don&apos;t show the
+                words you type, but Mira&apos;s follow-up question may repeat some of them. If you
+                write about self-harm, abuse or feeling unsafe, Mira shows you support lines
+                instead, and PostHog records that too. When you finish the survey, PostHog links the
+                recording to your email address. It can link later visits to your report to that
+                address too, even if someone else opens its link. After a yes to cookies it also
+                records the pages before the first question, and links your visits in that browser.
+                It deletes the recordings after 30 days. Its list of what you tapped and saw stays
+                until you ask us to delete your data. If you stopped before giving your email
+                address, that list doesn&apos;t show who you are, so we can&apos;t find it for you.
+                We use all this to see where people get stuck and to improve the survey and the
+                report.
               </p>
               <p className="mb-4">
                 Google Analytics and Microsoft Clarity don&apos;t get your answers. Clarity records
                 the layout of your report, the shapes of its charts included, and where you tap and
-                scroll, but not its words. If you buy the full report or a guide there after that
-                yes, our server tells Google Analytics and PostHog, and PostHog gets your email
-                address with it.
+                scroll, but not its words. If you buy the full report, our server tells PostHog, and
+                after a yes to cookies Google Analytics too. If you buy a guide there, it tells both
+                only after that yes. PostHog gets your email address with it.
               </p>
               <p className="mb-4">
                 We count some things ourselves, whatever you choose: visits to the start page,

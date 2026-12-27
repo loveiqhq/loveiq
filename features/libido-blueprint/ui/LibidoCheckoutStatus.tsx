@@ -15,10 +15,11 @@
  * opens the full report. The session id leaves the address bar once read and is kept for this tab,
  * so a reload still works.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { gtagQueueSettled, track, trackReportPurchase } from "@features/analytics/client";
 import { CHECKOUT_SESSION_ID_REGEX } from "@features/pay-to-start/logic/journey";
+import { agreeToRecording } from "@shared/consent/browser";
 
 import {
   LIBIDO_JOURNEY,
@@ -116,6 +117,11 @@ export function LibidoCheckoutStatus() {
   const reported = useRef<string | null>(null);
   const backTo = linkTo(kept, false);
   const paidTo = linkTo(kept, true);
+
+  // As in the report this comes from (ReportStories): only for whoever comes back from a checkout.
+  useLayoutEffect(() => {
+    if (arrival) agreeToRecording();
+  }, [arrival]);
 
   // Back from a cancelled checkout: to the report, at the story the reader left.
   useEffect(() => {

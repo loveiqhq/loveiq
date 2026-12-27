@@ -217,7 +217,7 @@ export async function confirmLibidoSession({
 
 /**
  * Once per payment, on the flip to paid: the confirmation email's hook, the #payments line, the
- * server-side purchase events (with the buyer's yes), and the Radar, promotion and double-payment
+ * server-side purchase events (Google's with the buyer's yes), and the Radar, promotion and double-payment
  * lines the guide sends. Each is independent; one failing never stops the others. No name, email or
  * report link goes to Slack: the product is about the reader's sex life.
  */
@@ -293,9 +293,8 @@ export async function runLibidoFirstPaymentEffects({
     coupon_percent_off: promotion?.couponPercentOff ?? undefined,
     discount_amount: promotion?.discountAmount ?? undefined,
   };
-  // Only with the buyer's yes to analytics: the company's site promises that without it these tools
-  // hear nothing, and PostHog's event carries an email. AP-Analytics counts every payment from our
-  // own row.
+  // Google hears of it only with the buyer's yes to analytics, as the company's site promises.
+  // AP-Analytics counts every payment from our own row.
   if (metadata.gaAnalyticsConsent === "1") {
     await step("ga4", () =>
       sendGa4PurchaseEvent({
@@ -310,23 +309,24 @@ export async function runLibidoFirstPaymentEffects({
         params,
       })
     );
-    await step("posthog", async () => {
-      // The survey's address, by which PostHog knows the reader. A partner may have paid: neither
-      // their address nor their browser's id is tied to it, and without it nothing is sent.
-      const contact = await contactFor(payment.response_id);
-      if (!contact) return;
-      await sendPosthogPurchaseEvent({
-        email: contact.email,
-        transactionId: session.id,
-        value: amountCents / 100,
-        currency,
-        plan: LIBIDO_JOURNEY,
-        itemName: LIBIDO_PRODUCT_NAME,
-        isTest,
-        params: { ...params, payment_id: payment.id },
-      });
-    });
   }
+  // PostHog always: the test's own consent names it (LibidoConsent).
+  await step("posthog", async () => {
+    // The survey's address, by which PostHog knows the reader. A partner may have paid: neither
+    // their address nor their browser's id is tied to it, and without it nothing is sent.
+    const contact = await contactFor(payment.response_id);
+    if (!contact) return;
+    await sendPosthogPurchaseEvent({
+      email: contact.email,
+      transactionId: session.id,
+      value: amountCents / 100,
+      currency,
+      plan: LIBIDO_JOURNEY,
+      itemName: LIBIDO_PRODUCT_NAME,
+      isTest,
+      params: { ...params, payment_id: payment.id },
+    });
+  });
 
   const riskLevel = charge?.outcome?.risk_level ?? null;
   if (riskLevel === "elevated" || riskLevel === "highest") {

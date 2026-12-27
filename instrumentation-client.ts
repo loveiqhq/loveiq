@@ -1,11 +1,15 @@
 import posthog from "posthog-js";
 import { config as zodConfig } from "zod";
 import {
+  CONSENT_CHANGE_EVENT,
   analyticsAllowed,
+  clearDeclinedCookies,
   followOtherTabs,
+  recordingAllowed,
+  reportReader,
   startCompanyTrackers,
+  storedConsent,
   whenAnalyticsAllowed,
-  whenAnalyticsWithdrawn,
 } from "@shared/consent/browser";
 import { onCompanySite } from "@shared/env/company-site";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
@@ -69,17 +73,22 @@ if (!projectToken || !host) {
   // One of our own probes (scripts/probes/staging-cookie.mjs), not a visitor: it stays out
   // of every PostHog count and replay. track() still runs, and posthog.capture is a no-op.
 } else {
-  whenAnalyticsAllowed(() => startPostHog(projectToken));
+  whenAnalyticsAllowed(() => startPostHog(projectToken), recordingAllowed);
 }
 
 followOtherTabs();
 
-// On the company's site Google Analytics and Clarity wait for the visitor's yes too. On loveiq.org
-// app/layout.tsx loads them with the page.
+// On the company's site Google Analytics and Clarity wait for the visitor's yes to cookies. On
+// loveiq.org app/layout.tsx loads them with the page.
 if (onCompanySite(location.hostname) && isProductionSite())
   whenAnalyticsAllowed(startCompanyTrackers);
 
 function startPostHog(token: string): void {
+  // Recorded without a yes to cookies (recordingAllowed), PostHog keeps nothing on the device.
+  const keep = analyticsAllowed();
+  const reader = keep ? undefined : reportReader();
+  // An entry whose yes has run out would make its visitor and this report's reader one person.
+  if (!keep) clearDeclinedCookies(storedConsent().categories);
   posthog.init(token, {
     /**
      * Our own origin, not PostHog's. `next.config.js` rewrites it straight through.
@@ -125,6 +134,10 @@ function startPostHog(token: string): void {
       // We use none, and before_send can't stop these requests once the yes is taken back: they'd go on
       // every five minutes, with the visitor's id and email.
       advanced_disable_feature_flags: true,
+      ...(!keep && {
+        disable_persistence: true,
+        bootstrap: { distinctID: reader, isIdentifiedID: true },
+      }),
     }),
     /**
      * `deploy_env` as a super property, so it rides on every subsequent event.
@@ -154,10 +167,11 @@ function startPostHog(token: string): void {
      * whether we had frozen the page, the reader was zoomed in, or at the end.
      * Wrapped so a failure to describe the page can never drop the event itself.
      *
-     * And on the company's site nothing leaves once the yes is taken back, in any tab.
+     * And on the company's site nothing leaves without a yes, the banner's or the test's own, however
+     * late it is taken back and in whichever tab.
      */
     before_send: (event) => {
-      if (!analyticsAllowed()) return null;
+      if (!recordingAllowed()) return null;
       if (event?.event === "$dead_swipe") {
         try {
           Object.assign(event.properties, scrollState());
@@ -168,6 +182,14 @@ function startPostHog(token: string): void {
       return event;
     },
   });
-  // Nor does this tab keep PostHog's entry on the device, or write it again after another removed it.
-  whenAnalyticsWithdrawn(() => posthog.set_config({ disable_persistence: true }));
+  if (onCompanySite(location.hostname))
+    window.addEventListener(CONSENT_CHANGE_EVENT, () =>
+      posthog.set_config({
+        // Without a yes nothing is stored. A report's `reader` never is: someone else may have opened
+        // the link.
+        disable_persistence: !analyticsAllowed() || Boolean(reader),
+        // Stopped, not only held back: the next recording has to begin with the whole page.
+        disable_session_recording: !recordingAllowed(),
+      })
+    );
 }

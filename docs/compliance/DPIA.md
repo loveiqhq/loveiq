@@ -1131,15 +1131,17 @@ and its emails carry the Applied Psychometrics name.
    on a report not paid for yet, that it was opened and its paywall and prices reached
    (`libido_blueprint_step`). The survey's steps carry what brought the visit: the link's
    `utm_source`, `utm_medium` and `utm_campaign`, or without a source the hostname of the site the
-   link was on. The report's
-   carry its survey's day and an id made from the report's link
+   link was on. The report's carry its survey's day and an id made from the report's link
    (`reportCounter`, `server/store.ts`): we don't keep the link, so our own tables can't lead from
    such a row to the answers, but someone who has the link could, so it is pseudonymous, not
-   anonymous. And the analytics tools in 8.3, which on the company's site wait for the visitor's yes;
-   PostHog gets the answers too, and copies of our tables and of Stripe whatever the visitor chose.
+   anonymous. And the analytics tools in 8.3. On the company's site Google Analytics and Clarity
+   wait for the visitor's yes in the cookie banner; PostHog records the survey and the report
+   without it, because the tick before the first question names it. It gets the answers too, and
+   copies of our tables and of Stripe.
 
-**Data subjects**: adults (18+) who take the survey and give an email, and those who pay for the
-full report. An age under 18 ends the survey and nothing is kept, on the device either.
+**Data subjects**: adults (18+) who take the survey and give an email, those who pay for the full
+report, and whoever opens a report by its link (8.3). An age under 18 ends the survey: our database
+and the device keep nothing, PostHog what was tapped before it, under no name (LB7).
 
 **Personal data**
 
@@ -1156,7 +1158,7 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 - Derived (Art. 9): the result the server computes (`result`: the desire profile, the mood, worry
   and stress scores with their flags, and more), the report built from it, and after payment the
   reason paragraphs (`ai`, with the model and the time).
-- With the answers: the consent wording's version (`consent_version`, `libido-consent-2026-12-23`)
+- With the answers: the consent wording's version (`consent_version`, `libido-consent-2026-12-27`)
   and when "I agree" was pressed (`consent_at`); a sha256 of the report link's token, never the
   token; the report's rules version; `unlocked_at`; what brought the visit that finished the survey
   (`utm_source`, `utm_medium`, `utm_campaign`, as in purpose 9), so the team sees which ad's surveys
@@ -1175,7 +1177,7 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 - On the device: Pause's draft, and during checkout the report's address in the tab (Flow below);
   the answer to the cookie banner (`cookieyes-consent`, which the company's site shares) and
   `__Host-csrf`, a day's protection against forged requests. Anything an analytics tool stores
-  waits for the yes.
+  waits for the yes to cookies, PostHog's in the survey and the report too.
 - Rate-limit keys in our own Redis: the IP address, and a hash of the email's mailbox for the email
   cap. They expire within a minute to a day.
 
@@ -1220,7 +1222,7 @@ full report. An age under 18 ends the survey and nothing is kept, on the device 
 | Anthropic                                                    | Processor (as §7.3)                                 | during the survey, each answer to AI.1 and AI.2 with whether the person has a partner; after payment, per reason page, a card of our own sentences picked by the answers, with "a woman", "a man" or "a person" (on a new try also the model's last version and the rules it broke); never a name or an email | as §7.3: stored in the USA, routed globally; SCCs    |
 | Stripe                                                       | Processor                                           | what the buyer types on Stripe's page, the amount, the product name "Libido Blueprint: your full report", and the metadata below                                                                                                                                                                              | USA: SCCs (its DPA)                                  |
 | Slack                                                        | Processor                                           | the #payments and #ops lines below, the email address of a person who ticked State of Desire, and the name and email of one who asks for a therapist                                                                                                                                                          | USA: SCCs (its DPA)                                  |
-| PostHog Inc.                                                 | Processor                                           | after a yes: events, autocapture with the answers tapped, recordings; whatever the choice: its copies of our tables, without the licensed wording and the name, and of our Stripe account (below)                                                                                                             | EU (Frankfurt); PostHog Inc. is in the DPF           |
+| PostHog Inc.                                                 | Processor                                           | events, autocapture with the answers tapped, recordings: of the survey and the report for everyone, of the other pages after a yes to cookies; always: its copies of our tables, without the licensed wording and the name, and of our Stripe account (below)                                                 | EU (Frankfurt); PostHog Inc. is in the DPF           |
 | Google Ireland Ltd. (Analytics and Ads, on production only)  | Processor (Analytics); independent controller (Ads) | after a yes: the named events, the page's path (a report's holds its token), and the purchase with the product's name. Ads gets nothing from the company's site                                                                                                                                               | USA: DPF                                             |
 | Microsoft Ireland Operations Ltd. (Clarity, production only) | Independent controller                              | after a yes: recordings and heatmaps of the pages before the first question and the report with its words masked, never a question or an answer (below)                                                                                                                                                       | USA: DPF                                             |
 
@@ -1247,14 +1249,27 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 **Analytics**
 
 - On the company's site none of these tools loads before the visitor says yes to analytics in the
-  cookie banner, and taking the yes back reloads the page without them (`whenAnalyticsAllowed`,
-  `shared/consent/browser.ts`, since 2026-12-25). Taken back in another tab, it also ends what an
-  open page sends. That site's own privacy policy promises it, and one answer holds for both. The
-  Google Ads tag and the tag manager never load there. A purchase begun there, LoveIQ's guide
-  included, reaches Google Analytics and PostHog only with the buyer's yes (`server/confirm.ts` here
-  and in `features/guide-purchase`); PostHog's copies hold it either way (below). Without that yes
+  cookie banner, with one exception (next point), and taking the yes back reloads the page without
+  them (`whenAnalyticsAllowed`, `shared/consent/browser.ts`, since 2026-12-25). Taken back in
+  another tab, it also ends what an open page sends. That site's own privacy policy says so, and one
+  answer holds for both. The Google Ads tag and the tag manager never load there. The full report's
+  purchase reaches Google Analytics only with the buyer's yes, and PostHog always
+  (`server/confirm.ts`); LoveIQ's guide, bought there, reaches either only with that yes
+  (`features/guide-purchase`). PostHog's copies hold both sales either way (below). Without that yes
   the guide's return page on LoveIQ sends no `purchase` either (`measured`); the page itself is
   measured as LoveIQ's pages are. Our own counts (8.2, 9) don't depend on it.
+- The exception (Eman, 2026-12-27): PostHog records the survey from "I agree" on, and on every visit
+  a report that opens and the page a buyer comes back to from the checkout, whatever the visitor
+  answered on cookies (`agreeToRecording`). An erased report's link and a wrong one record nobody.
+  The tick before the first question names it. Without a yes to cookies it keeps nothing on the
+  device (`disable_persistence`; what an earlier yes left there goes first), so each page load starts
+  as a visitor of its own. The survey's becomes the email address at its end; the report's goes by
+  the first eight letters of its link (`reportReader`), which the survey's end ties to the same
+  address (`$create_alias`). So whoever opens the link is recorded under its owner, a partner too,
+  who ticked nothing (8.4). That name is never stored: after a yes given on the report, PostHog's
+  storing starts with the next page, under an id of that browser's own. The company site's own pages,
+  the start page and the short guide still wait for the yes to cookies. The way back to the consent
+  screen, an age under 18 and "Start over" end the recording until the next "I agree".
 - Before the yes these pages keep the banner's answer and the form protection's cookie on the
   device, nothing else; a paused survey, a purchase begun and the auto-advance switch keep what they
   need. A no after a yes removes the tools' cookies and storage, our visitor id and the visit's tags
@@ -1273,25 +1288,26 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   the rest (Eman, 2026-12-27): its recordings show them, and the follow-up's event says `support`.
   Google Analytics and Clarity get neither (LB6). The policy says so (7.4), and the cookie settings
   say that the reply to typed words is recorded.
-- After a yes PostHog gets the survey as it gets LoveIQ's (Eman, 2026-12-27; until then the question
-  area, the taps and the heatmap were kept from it): its recordings show the questions, the answers
-  tapped, Mira's words and the report (the free part, and all of it once paid), and its events carry
-  the text of each tapped answer. The banner and its settings say so in both places, and only a yes
-  given to those words counts: one given to CookieYes on the company's site is asked for again
-  (`readCompanyConsent`). What is typed stays out of the recordings: fields are masked
-  (`maskAllInputs`, set in our code too), and "You wrote", which shows an answer back, carries
-  `ph-no-capture`. An own price shows on the pay button, and Mira's follow-up question can repeat
-  the person's words. Checked on 2026-12-27 with PostHog's own recorder in Chromium, WebKit and
-  Firefox, its uploads caught on our side: all 82 questions and the 76 answers tapped were in them,
-  and none of the words, the age, the name or the email address typed.
+- PostHog gets the survey as it gets LoveIQ's (Eman, 2026-12-27; until then the question area, the
+  taps and the heatmap were kept from it): its recordings show the questions, the answers tapped,
+  Mira's words and the report (the free part, and all of it once paid), and its events carry the
+  text of each tapped answer. The tick says so, and the banner and its settings in both places. A
+  yes to cookies counts only when given to those words: one given to CookieYes on the company's site
+  is asked for again (`readCompanyConsent`). What is typed stays out of the recordings: fields are
+  masked (`maskAllInputs`, set in our code too), and "You wrote", which shows an answer back,
+  carries `ph-no-capture`. An own price shows on the pay button, and Mira's follow-up question can
+  repeat the person's words. Checked on 2026-12-27 with PostHog's own recorder in Chromium, WebKit
+  and Firefox, its uploads caught on our side: all 82 questions and the 76 answers tapped were in
+  them, and none of the words, the age, the name or the email address typed.
 - When the survey is sent, PostHog gets the email address as the visitor's id (`posthog.identify`),
   so the visit's events and recording sit under it. On a shared device the next person is a new
   visitor (`newVisitor`, `ui/LibidoBlueprintSurvey.tsx`): from "I agree" and from the landing page's
-  sample question once PostHog knows the browser by an address, and from "Start over" and the stop
-  for an age under 18 always. Three limits: what the next person reads before that sits with the last
-  one's visits, since most often it is the same person coming back; a survey left without Pause looks
-  like the same person starting again, so its taps join whoever finishes there next; and the
-  banner's answer is the browser's, not the person's.
+  sample question once PostHog knows the browser by an address, and from "Start over", the way back
+  to the start page and the stop for an age under 18 always. Three limits: what the next person reads
+  before that sits with the last one's visits, since most often it is the same person coming back;
+  after a yes to cookies, a survey left by closing the page looks like the same person starting
+  again, so its taps join whoever finishes there next; and the banner's answer is the browser's, not
+  the person's.
 - PostHog's feature flags are off on the company's site (`advanced_disable_feature_flags`). We use
   none, and their requests carry the visitor's id and email every few minutes, past what stops an open
   page once the yes is taken back in another tab.
@@ -1319,10 +1335,11 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 - The report's address carries its token, so every PostHog event on a report page holds a working
   link, and on production so do Google Analytics' page path (`app/layout.tsx`) and Clarity's
   recordings (8.7).
-- On a first payment, with the buyer's yes, the server sends PostHog a `purchase` under the survey's
-  address, with `last_plan_purchased` set to `libido_blueprint` (`features/analytics/server/posthog.ts`).
-  A partner may pay, so neither the address paid with nor the paying browser's id goes with it (since
-  2026-12-27); without the survey's address nothing is sent.
+- On a first payment the server sends PostHog a `purchase` under the survey's address, whatever the
+  buyer chose on cookies (since 2026-12-27), with `last_plan_purchased` set to `libido_blueprint`
+  (`features/analytics/server/posthog.ts`). A partner may pay, so neither the address paid with nor
+  the paying browser's id goes with it (since 2026-12-27); without the survey's address nothing is
+  sent.
 - Our own per-email record (`email_message_event`) skips these emails: they carry no `stage` tag.
 - Pressing the Body Confidence guide's buy button on the report is counted with the guide's other
   events in `mira_event` (`place: libido-report`), under the browser's random Mira id, or the Mira
@@ -1345,12 +1362,25 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 - **Lawful basis**: [LAWFUL_BASIS.md](LAWFUL_BASIS.md) A28. The answers and the report rest on
   explicit consent (Art. 6(1)(a), 9(2)(a)): before the first question, two ticks, "I’m 18 years of
   age or older." and "I agree that Applied Psychometrics processes my answers, including answers
-  about my sex life and my mood, worry and stress, to create my report. I can withdraw my consent
-  at any time.", and the terms by continuing. The payment, its emails and the paid report: contract
-  (Art. 6(1)(b)).
-- **Purpose limitation**: the tick names one purpose, the report. Three uses reach past it: the two
-  free-text answers and the closing questions, which the report never reads; Mira's follow-up on
-  those answers; and research, which rests on § 27 BDSG, not on the consent (8.7).
+  about my sex life and my mood, worry and stress, to create my report. I also agree that PostHog,
+  its analytics tool, gets my answers and records how I use the test and my report, whatever I
+  choose on cookies. This is linked to my email address and used to improve the test. I can withdraw
+  my consent at any time.", and the terms by continuing. The payment, its emails and the paid
+  report: contract (Art. 6(1)(b)).
+- **Whoever only opens a report's link** ticked nothing, and nobody asks them: PostHog records their
+  visit on our legitimate interest in seeing how the report is used (Art. 6(1)(f); privacy policy
+  §7.4). What it shows is the owner's report, on the owner's consent; of the reader it holds what
+  they tap and their browser's details. Nothing is stored on their device. Two weak points: a
+  supervisory authority may ask for consent all the same, since the script reads those details
+  (§ 25 TDDDG), and an objection can only be met by deleting the visit once they name the report.
+- **Freely given (Art. 7(4))**: PostHog's part has no tick of its own (Eman, 2026-12-27: no extra
+  click), so nobody takes the survey without it, though the report doesn't need it. A supervisory
+  authority may call that part of the yes not freely given. A separate, optional tick would answer
+  that.
+- **Purpose limitation**: the tick names two purposes, the report and improving the test with
+  PostHog. Three uses reach past them: the two free-text answers and the closing questions, which
+  the report never reads; Mira's follow-up on those answers; and research, which rests on § 27 BDSG,
+  not on the consent (8.7).
 - **Data minimisation**: an email is the only detail required, and the screen says an anonymous one
   will do; the name is optional, and the country is no longer asked. The details sit apart from the
   answers, and only the token's hash is stored. Answers to questions a person didn't see are
@@ -1358,7 +1388,9 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   carry none of the person's own words. Stripe gets no token, name or email from us; Slack gets the
   email of a person who ticked State of Desire, the name and email of one who asks for a
   therapist, and no other.
-- **Storage limitation**: until the person asks; no fixed period (8.6).
+- **Storage limitation**: until the person asks; no fixed period (8.6). PostHog's events of someone
+  who stopped before giving an email carry no name, so nobody can find them on request (Art. 11); the
+  policy says so.
 - **Accuracy**: a retake is linked by an email nobody verified, so it can sit next to someone else's
   earlier report. Nothing shows the earlier report to the new reader.
 - **Transparency**: the consent links the privacy policy, whose Libido Blueprint parts (§3.7, §5,
@@ -1372,11 +1404,12 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 
 - **LB1, a breach or a staff read of the answers (HIGH before, MEDIUM after)**: RLS on every table,
   no grants to `anon` or `authenticated`; only our server reads them, with the service role, and
-  PostHog's role, which gets neither the licensed wording nor the name; the details sit apart from the
-  answers; AP shows counts. Jarvis's live-data tool and the team export leave them out. Residual: the
-  server's own access; the payments, which both of those keep (8.3); and since 2026-12-27 PostHog,
-  where the answers sit next to the email address, for everyone who can open it or ask Jarvis. The
-  DPO accepted that (8.9).
+  PostHog's role, which gets neither the licensed wording nor the name; the details sit apart from
+  the answers; AP shows counts. Jarvis's live-data tool and the team export leave them out.
+  Residual: the server's own access; the payments, which both of those keep (8.3); and since
+  2026-12-27 PostHog, where the answers of everyone who takes the survey sit next to the email
+  address, for everyone who can open it or ask Jarvis. The DPO accepted that for visitors who allow
+  cookies (8.9).
 - **LB2, a report link in the wrong hands (MEDIUM)**: the link is the only key, with no expiry and
   no revocation. The email isn't verified, so a mistyped address gets the link and can read the
   report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
@@ -1385,16 +1418,17 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   subject ("Your report is ready", "You asked us to remind you"). Residual: medium, and LB3.
 - **LB3, analytics see the answers, the report and a working link (HIGH before, MEDIUM after; Eman,
   19 Dec 2026: the link stays as the main report's; the DPO accepted the answers in PostHog, 8.9)**:
-  PostHog records the survey and the report pages, and every event on a report page carries the token; on
-  production Google Analytics' page path and Clarity carry it too, and Microsoft is an independent
-  controller in the USA. In place: since 2026-12-23 Clarity stops before
-  the first question and gets none of the report's words (8.3; the DPO's condition 1, 8.9); since
-  2026-12-25 all three wait for the visitor's yes on the company's site; since 2026-12-27 that yes
-  names the answers and the email address, and PostHog, a processor in the EU, is the only tool that
-  gets them. Residual:
-  whoever can open a recording can open the report by its link, and a masked chart's shape can still
-  tell something to a person who knows the report. What would lower it further: keeping the token out
-  of the page's address (8.7).
+  PostHog records the survey and the report pages, and every event on a report page carries the
+  token; on production Google Analytics' page path and Clarity carry it too, and Microsoft is an
+  independent controller in the USA. In place: since 2026-12-23 Clarity stops before the first
+  question and gets none of the report's words (8.3; the DPO's condition 1, 8.9); since 2026-12-25
+  all three wait for the visitor's yes on the company's site; since 2026-12-27 that yes names the
+  answers and the email address, and PostHog, a processor in the EU, is the only tool that gets
+  them. The same day PostHog stopped waiting for it in the survey and the report, where the tick
+  before the first question names it (8.3; 8.4, Freely given). Residual: whoever can open a
+  recording can open the report by its link, and a masked chart's shape can still tell something to
+  a person who knows the report. What would lower it further: keeping the token out of the page's
+  address (8.7).
 - **LB4, the person's own words go to a language model (MEDIUM)**: the free-text answers can hold
   anything about a person's sex life, and they go to Anthropic in the USA during the survey. In
   place: self-harm words never reach the model; one answer at a time, with no name; a fixed prompt;
@@ -1407,13 +1441,14 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   agree". Residual: a draft 7 days old stays in the browser until the survey opens again or the
   site's data is cleared.
 - **LB6, crisis words (MEDIUM)**: an answer about self-harm or suicide gets fixed support words and
-  a support line without a model call; no person follows up. After a yes to analytics PostHog is told
-  too (Eman, 2026-12-27; 8.3): its recording shows the words for 30 days, and its event stays, next to
-  the email address once the survey is sent. Residual: everyone who can open PostHog or ask Jarvis can
-  see who got them; the typed answer itself is in our database and in PostHog's copy.
+  a support line without a model call; no person follows up. PostHog is told too, whatever the
+  person chose on cookies (Eman, 2026-12-27; 8.3): its recording shows the words for 30 days, and
+  its event stays, next to the email address once the survey is sent. Residual: everyone who can
+  open PostHog or ask Jarvis can see who got them; the typed answer itself is in our database and in
+  PostHog's copy.
 - **LB7, minors (MEDIUM)**: the 18+ tick and the age question; an age under 18 ends the survey,
-  keeps nothing in our database, and the server refuses it. After a yes PostHog has what was tapped
-  before it, under no address. Age is self-declared.
+  keeps nothing in our database, and the server refuses it. PostHog has what was tapped before it,
+  under no address. Age is self-declared.
 - **LB8, a purchase that tells (LOW)**: Stripe's page and receipt, PostHog and Google name the
   product; PostHog keeps it under the survey's address; `payment_webhook_event` keeps Stripe's objects
   with the buyer's details, outside the staff data-subject tool by design (ROPA activity 7), and
@@ -1455,7 +1490,8 @@ payment that failed. #payments and #ops never get a name, an email or a report l
    PostHog's copies of the tables follow with their next full refresh (14).
 2. **Withdrawal**: the tick says "I can withdraw my consent at any time", and there's no page for
    it. A person writes to us and staff run the erasure (1); the privacy policy says so (§5, §10),
-   with Mark's yes (2026-12-23).
+   with Mark's yes (2026-12-23). The same holds for PostHog's part of the tick: whoever takes it
+   back has the survey erased, and their person in PostHog with it.
 3. **Retention**: the policy says "until you ask us to delete it" (8.6), with Mark's yes
    (2026-12-23). No fixed period at launch; the DPO sets one at the review (8.9, condition 6).
 4. **The research use (doesn't hold the launch; holds the first use)**: Mark keeps the consent screen
@@ -1469,16 +1505,17 @@ payment that failed. #payments and #ops never get a name, an email or a report l
    the smallest group a published number may describe. If the balancing fails, research needs an
    optional tick; the details screen has room for one and the consent screen stays as it is.
 5. **Purposes past the report**: the two free-text answers, Mira's follow-up on them and the closing
-   questions; the tick names the report only. Mark keeps the closing questions without a note
-   (2026-12-25), so the privacy policy says what these answers are for (3.7). The DPO accepts that
-   (2026-12-26; 8.9, condition 2).
+   questions; the tick names the report and PostHog, not these. Mark keeps the closing questions
+   without a note (2026-12-25), so the privacy policy says what these answers are for (3.7). The DPO
+   accepts that (2026-12-26; 8.9, condition 2).
 6. **Analytics**: the working report link stays in PostHog, Google Analytics and Clarity as the main
    report's (Eman, 19 Dec 2026). How the follow-up ended goes to PostHog only (2026-12-27), and
    Clarity gets no question, no answer and none of the report's words (2026-12-23, 8.3). The policy
    names what PostHog and Clarity see (Mark's yes, 2026-12-23, given before Clarity's part shrank).
-   On the company's site all three wait for the visitor's yes (2026-12-25, 8.3), so only those who
-   agree are in their numbers. PostHog gets the questions and the answers tapped, like the main
-   survey's, which stays unmasked by the owner decision of 2026-08-10 (§6; Eman, 2026-12-27).
+   On the company's site Google Analytics and Clarity wait for the visitor's yes (2026-12-25, 8.3),
+   so only those who agree are in their numbers; PostHog has everyone from "I agree" on
+   (2026-12-27). It gets the questions and the answers tapped, like the main survey's, which stays
+   unmasked by the owner decision of 2026-08-10 (§6; Eman, 2026-12-27).
 7. **Anthropic**: its DPA lists no special categories, and the key is Mira's, on Eman's own
    organization (§7.7, items 4 and 5; §7.9, point 1). The DPO's view: 8.9, condition 5.
 8. **Staff access (done 19 Dec 2026)**: the answers, details, requests, steps and licensed wording
@@ -1505,14 +1542,13 @@ payment that failed. #payments and #ops never get a name, an email or a report l
 13. **Medical device question**: the survey uses the PHQ-2 and GAD-2, so §7.16's question applies
     here too. Since 24 Dec 2026 its intro says only what it describes (8.9, condition 3): "This test
     describes how your desire works. It's not a diagnosis."
-14. **PostHog's copies of our database and of Stripe**: they stay on, and the Libido Blueprint's tables
-    join them (Eman, 2026-12-27; on 2026-12-26 both were to stop before launch). The policy says so
-    (§7.4), on Art. 6(1)(f) and, for the answers, Art. 9(2)(j) with § 27 BDSG, because the consent
-    names only the report. So the answers' table isn't switched on in PostHog before the DPO has
-    signed the balancing of item 4. When someone switches the tables on: as full refreshes, so an
-    erased person leaves the copy as well (LoveIQ's tables add rows only, so there a deleted row
-    stays until a full refresh), and the details with their columns picked by hand, because the
-    database refuses the name.
+14. **PostHog's copies of our database and of Stripe**: they stay on, and the Libido Blueprint's
+    tables join them (Eman, 2026-12-27; on 2026-12-26 both were to stop before launch). The policy
+    says so (§7.4), and the tick names PostHog as one who gets the answers, so those rest on the
+    consent (Art. 6(1)(a), 9(2)(a)) and their table needs no balancing under § 27 BDSG (item 4).
+    When someone switches the tables on: as full refreshes, so an erased person leaves the copy as
+    well (LoveIQ's tables add rows only, so there a deleted row stays until a full refresh), and the
+    details with their columns picked by hand, because the database refuses the name.
 
 ### 8.8 Review
 
@@ -1561,6 +1597,13 @@ the support words and on what a person saw (7.4), and the cookie settings' line 
 later that day; the DPO agreed to them too. Lowering LB3 the same day: Google no longer gets the
 question ids, the report's pages or the guide offered, and a payer's browser is no longer tied to the
 reader's address.
+
+Changed again on 2026-12-27, raising LB1, LB3, LB6 and LB7: PostHog records the survey and the
+report whatever the visitor answered on cookies, and the tick before the first question names it
+(8.3; 8.4, Freely given). That tick also covers PostHog's copy of the answers, so their table no
+longer waits for the balancing of 8.7, 4. Whoever only opens a report's link is recorded without a
+tick (8.4). Eman decided the recording as the controller. The new words (the tick, the banner, the
+settings and the policy's 3.7 and 7.4) still need the DPO's yes, and nothing goes live before it.
 
 ## 9. Sign-off
 
