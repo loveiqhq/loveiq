@@ -1554,7 +1554,8 @@ payment that failed. #payments and #ops never get a name, an email or a report l
     on production, the DPO signs that our interest substantially outweighs theirs (§ 27(1) BDSG), for
     the recording and for the copy of the answers (14), or it waits for a yes. What would strengthen
     it, none of it built: PostHog knowing people by a random number instead of the email address, an
-    end date for the taps, a switch that stops the recording of one report.
+    end date for the taps, a switch that stops the recording of one report. Eman was offered the first
+    two and keeps both as on loveiq.org: the email address, and no end date (2026-12-27).
 
 ### 8.8 Review
 
@@ -1607,10 +1608,10 @@ reader's address.
 Changed again on 2026-12-27, raising LB1, LB3, LB6 and LB7: PostHog records the survey and the
 report whatever the visitor answered on cookies (8.3), without a consent of its own (8.4). Eman
 decided both as the controller; a line naming PostHog in the tick had been written, and he took it
-out. As DPO he agreed the same day to the words of the banner, the settings and the policy (3.7, 7.4).
-The sentences that had leaned on that line were rewritten afterwards and need his yes again: the
-banner's and the settings' on a no, and the policy's on the ground, on objecting and on the copies.
-The balancing isn't signed either (8.7, 15). Nothing goes live before both.
+out. As DPO he agreed the same day to the words of the banner, the settings and the policy (3.7, 7.4),
+and then to the sentences rewritten once that line was gone: the banner's and the settings' on a no,
+and the policy's on the ground, on objecting and on the copies. The balancing isn't signed (8.7, 15),
+and nothing goes live before it is.
 
 ## 9. Sign-off
 
