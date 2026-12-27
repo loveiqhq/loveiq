@@ -301,6 +301,14 @@ export async function POST(request: Request) {
     const sanitized =
       error instanceof Error ? { name: error.name, message: error.message } : { name: "Unknown" };
     logger.error({ err: sanitized }, "initial-unlock: Stripe session creation failed");
+    // The survey takes a few addresses Stripe refuses. No failure of ours: a 5xx here rings the
+    // on-call phone. The page shows a 4xx's text, so this is the sentence it has for a 5xx.
+    if ((error as { code?: string }).code === "email_invalid") {
+      return NextResponse.json(
+        { error: "We couldn't prepare secure checkout right now. Please try again." },
+        { status: 400 }
+      );
+    }
     return NextResponse.json({ error: "Unable to process request." }, { status: 500 });
   }
 }

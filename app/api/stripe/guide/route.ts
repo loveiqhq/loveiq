@@ -32,6 +32,7 @@ import {
   type GuidePurchase,
 } from "@features/guide-purchase/server/purchase";
 import { onCompanySite } from "@shared/env/company-site";
+import { cleanTrackingText } from "@features/pay-to-start/server/checkout";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { publicUrl } from "@shared/http/public-url";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
@@ -67,7 +68,7 @@ const bodySchema = z.object({
   /** The browser's anonymous PostHog id, joined to the buyer by the purchase event. */
   posthogDistinctId: z.string().max(200).nullable().optional(),
   /** The page's attribution snapshot (shared/url/utm.ts); over 1,000 characters is dropped. */
-  utmTracker: z.string().nullable().optional(),
+  utmTracker: z.string().transform(cleanTrackingText).nullable().optional(),
 });
 
 function reply(body: GuideCheckoutResponse, status = 200) {
