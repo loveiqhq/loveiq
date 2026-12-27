@@ -28,6 +28,7 @@ One-off Node.js / Python scripts for data generation and database tooling. Not p
 | `check-docs-truth.mjs`                 | Documentation truth gate (`npm run docs:truth`)                                                                |
 | `check-docs-impact.sh`                 | Blocking docs-impact PR gate (see CONTRIBUTING.md)                                                             |
 | `ap-push-check.mjs`                    | Claude Code hook before `git push`: holds a push of product changes once for the AP-Analytics check            |
+| `decision-guard.mjs`                   | Warns on a pull request that goes against a recorded decision; `decision-guard.yml` runs it; never blocks      |
 | `rescore-submissions.ts`               | Recompute scores for existing submissions                                                                      |
 | `delete-short-duration-submissions.ts` | Clean up abnormally short/test submissions                                                                     |
 | `sync-stripe-promo-codes.js`           | Sync promo codes between Stripe and the database                                                               |
