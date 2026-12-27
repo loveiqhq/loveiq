@@ -99,15 +99,14 @@ async function start(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: /skip intro/i }));
   // The consent screen: two ticks, then "I agree". Research is in the privacy policy only, not the
   // spec's line under the ticks (Mark, 23 Dec 2026, M13).
-  expect(
-    screen.getByText(/including answers about my sex life and my mood, worry and stress/)
-  ).toBeInTheDocument();
-  // PostHog's recording of the test, for everyone, with no tick of its own (Eman, 27 Dec 2026).
+  // The report only, as LoveIQ's own survey does it: that PostHog records the test is said in the cookie
+  // banner and the privacy policy, not here (Eman, 27 Dec 2026).
   expect(
     screen.getByText(
-      /I also agree that PostHog, its analytics tool, gets my answers and records how I use the test and my report, whatever I choose on cookies\. This is linked to my email address and used to improve the test\./
+      /^I agree that Applied Psychometrics processes my answers, including answers about my sex life and my mood, worry and stress, to create my report\. I can withdraw my consent at any time\.$/
     )
   ).toBeInTheDocument();
+  expect(screen.queryByText(/PostHog/)).not.toBeInTheDocument();
   expect(screen.getAllByRole("checkbox")).toHaveLength(2);
   expect(screen.queryByText(/research|statistics/)).not.toBeInTheDocument();
   const agree = screen.getByRole("button", { name: "I agree" });

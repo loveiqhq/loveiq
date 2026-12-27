@@ -15,6 +15,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -59,7 +60,7 @@ type Win = Window & {
 const win = window as Win;
 
 const answer = (analytics: "yes" | "no", advertisement = "no") => {
-  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:${advertisement},other:no${analytics === "yes" ? ",answers:yes" : ""}; path=/`;
+  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:${advertisement},other:no,answers:${analytics}; path=/`;
   window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT));
 };
 const scripts = () => [...document.head.querySelectorAll("script")].map((s) => s.src);
@@ -209,7 +210,7 @@ describe("nothing measures before the visitor's yes", () => {
 
 /**
  * Eman, 27 Dec 2026: PostHog records the test whatever the visitor answers on cookies, with no extra
- * click. The consent before the first question names it (LibidoConsent), so it starts there.
+ * click. It starts with the first question, at the consent's "I agree".
  */
 describe("PostHog's recording of the test after a no, or no answer, on cookies", () => {
   /** A page of the test, freshly loaded, and what its "I agree" calls. */
@@ -223,9 +224,9 @@ describe("PostHog's recording of the test after a no, or no answer, on cookies",
     ["no answer yet", () => {}],
   ])('starts at "I agree" after %s, alone, and keeps nothing on the device', async (_, say) => {
     say();
-    const { agreeToRecording } = await load();
+    const { recordTest } = await load();
     expect(ph.init).not.toHaveBeenCalled();
-    agreeToRecording();
+    recordTest();
     expect(ph.init).toHaveBeenCalledTimes(1);
     const config = ph.init.mock.calls[0]![1];
     expect(config).toMatchObject({ disable_persistence: true });
@@ -329,17 +330,17 @@ describe("PostHog's recording of the test after a no, or no answer, on cookies",
     async (address) => {
       sessionStorage.setItem(LIBIDO_RETURN_KEY, `${LINK}#6`);
       openPage(address);
-      const { agreeToRecording } = await load();
+      const { recordTest } = await load();
       expect(ph.init).not.toHaveBeenCalled();
-      agreeToRecording();
+      recordTest();
       // Not the reader of the report this tab came from: the next test may be someone else's.
       expect(ph.init.mock.calls[0]![1].bootstrap?.distinctID).toBeUndefined();
     }
   );
 
   it("takes from a cookie answer given meanwhile only whether the device keeps something", async () => {
-    const { agreeToRecording } = await load();
-    agreeToRecording();
+    const { recordTest } = await load();
+    recordTest();
     const { before_send: beforeSend } = ph.init.mock.calls[0]![1];
     const event = { event: "$autocapture", properties: {} };
     for (const [given, disable_persistence] of [
@@ -439,12 +440,12 @@ describe("PostHog's recording of the test after a no, or no answer, on cookies",
     expect(ph.reset).toHaveBeenCalledOnce();
   });
 
-  it("ends when the agreement is taken back, and starts anew with the next one", async () => {
-    const { agreeToRecording } = await load();
-    agreeToRecording();
+  it("ends when it is switched off, and starts anew when it is switched on", async () => {
+    const { recordTest } = await load();
+    recordTest();
     const { before_send: beforeSend } = ph.init.mock.calls[0]![1];
     const event = { event: "$snapshot", properties: {} };
-    agreeToRecording(false);
+    recordTest(false);
     expect(beforeSend(event)).toBeNull();
     // Stopped, not only held back: a recorder that ran on would lack the whole page the next
     // recording has to begin with, and that one couldn't be played.
@@ -452,7 +453,7 @@ describe("PostHog's recording of the test after a no, or no answer, on cookies",
       disable_persistence: true,
       disable_session_recording: true,
     });
-    agreeToRecording();
+    recordTest();
     expect(beforeSend(event)).toBe(event);
     expect(ph.set_config).toHaveBeenLastCalledWith({
       disable_persistence: true,
@@ -464,7 +465,7 @@ describe("PostHog's recording of the test after a no, or no answer, on cookies",
 
 /** The website's own tab: the cookie changes, and this tab gets no event. */
 const answerElsewhere = (analytics: "yes" | "no") => {
-  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:no,other:no${analytics === "yes" ? ",answers:yes" : ""}; path=/`;
+  document.cookie = `cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:${analytics},action:yes,necessary:yes,functional:no,analytics:${analytics},performance:no,advertisement:no,other:no,answers:${analytics}; path=/`;
 };
 
 describe("a yes taken back in another tab", () => {
@@ -636,9 +637,9 @@ describe("the banner on the company's site", () => {
     for (const tool of ["Google Analytics", "PostHog", "Microsoft Clarity"])
       expect(banner).toHaveTextContent(tool);
     // What the yes is for, before it is given: Art. 9 GDPR asks for these words. And what a no doesn't
-    // end: the test's own "I agree" (LibidoConsent).
+    // end, which nothing before the first question says again (Eman, 27 Dec 2026).
     expect(banner).toHaveTextContent(
-      "PostHog also records the answers you tap, even about your sex life and mood, with your email address. Our libido test asks for that itself, so a no here doesn't stop it."
+      "PostHog also records the answers you tap, even about your sex life and mood, with your email address. In our libido test and its report, a no here doesn't stop it."
     );
     expect(document.body.textContent).not.toMatch(/LoveIQ|\bads?\b|advertis|Trustpilot/i);
     for (const link of document.querySelectorAll("a")) {
@@ -648,7 +649,7 @@ describe("the banner on the company's site", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getAllByRole("switch")).toHaveLength(1);
     expect(screen.getByRole("switch")).toHaveAccessibleDescription(
-      /the answers you tap and your report, .*sex life and mood, and links them to the email address you give us\. The recordings don't show the words you type, but they do show the reply you get\. The test asks you about PostHog separately\. So even with this switch off, PostHog records the test and every visit to a report\. It then keeps nothing on your device\. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included\.$/
+      /the answers you tap and your report, .*sex life and mood, and links them to the email address you give us\. The recordings don't show the words you type, but they do show the reply you get\. Even with this switch off, PostHog records the test and every visit to a report\. It then keeps nothing on your device\. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included\.$/
     );
   });
 
@@ -680,11 +681,19 @@ describe("the banner on the company's site", () => {
     expect(body.version).not.toBe(CONSENT_VERSION);
   });
 
-  it("doesn't ask again after a no given to CookieYes", () => {
+  it("asks once more after a no given to CookieYes, whose banner never said what a no leaves running", () => {
     document.cookie =
       "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:no,action:yes,necessary:yes,functional:no,analytics:no,performance:no,advertisement:no,other:no; path=/";
+    const banner = () => screen.queryByRole("region", { name: "Cookie choices" });
     render(<ConsentBanner offerReviews companySite />);
-    expect(screen.queryByRole("region", { name: "Cookie choices" })).toBeNull();
+    fireEvent.click(within(banner()!).getByRole("button", { name: "Reject all" }));
+    expect(banner()).toBeNull();
+    cleanup();
+    render(<ConsentBanner offerReviews companySite />);
+    expect(banner()).toBeNull();
+    // On the same visitor's id, and still a no.
+    expect(document.cookie).toContain("consentid:abcdefghijklmnopqrst,");
+    expect(document.cookie).toContain(",analytics:no,");
   });
 
   it("an answer given in the settings' own tab counts here too, and nothing here still asks for one", async () => {

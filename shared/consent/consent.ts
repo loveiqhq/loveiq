@@ -3,15 +3,15 @@
  *
  * Our own banner (shared/ui/consent/ConsentBanner.tsx) replaced CookieYes on 4 Dec 2026. The cookie
  * keeps CookieYes's name and format on purpose: everyone who answered CookieYes keeps their answer
- * (but for a yes on the company's site, readCompanyConsent), and every reader here that gates tracking
- * reads one parser, this one. The company's site, which the Libido Blueprint's pages share, reads and
+ * (but on the company's site, readCompanyConsent), and every reader here that gates tracking reads
+ * one parser, this one. The company's site, which the Libido Blueprint's pages share, reads and
  * writes the same cookie on its static pages (public/consent.js in the appliedpsychometrics-website
  * repo): change the format only in both.
  *
  *   consentid:<id>,consent:yes|no,action:yes,necessary:yes,functional:yes|no,analytics:yes|no,
  *   performance:yes|no,advertisement:yes|no,other:yes|no
  *
- * and on the company's site, after a yes, `answers:yes` (readCompanyConsent).
+ * and on the company's site `answers:yes|no` (readCompanyConsent).
  *
  * `action:yes` means the visitor answered. Works on a Cookie header and on document.cookie, in the
  * browser, on the server and in the proxy.
@@ -25,7 +25,7 @@ export const CONSENT_COOKIE = "cookieyes-consent";
  */
 export const CONSENT_VERSION = "2026-12-04.2";
 /** The same for the company's site, whose banner has its own words (shared/env/company-site.ts). */
-export const COMPANY_CONSENT_VERSION = "2026-12-27.2.ap";
+export const COMPANY_CONSENT_VERSION = "2026-12-27.3.ap";
 
 export const CONSENT_CATEGORIES = [
   "functional",
@@ -84,19 +84,20 @@ export function readConsent(cookieHeader: string | null | undefined): ConsentSta
 }
 
 /**
- * The same on the company's site, which asks about analytics alone. There a yes counts only with
- * `answers:yes`, which both our banners add: they say that PostHog records the test's answers.
- * CookieYes's never did, and it could store a yes before anyone gave one (`action:no`), so after a
- * yes to it the visitor is asked once more. A no stays a no.
+ * The same on the company's site, which asks about analytics alone. There an answer counts only with
+ * `answers:yes` or `answers:no`, which both our banners add: they say that PostHog records the test's
+ * answers, after a no too. CookieYes's said neither, and it could store a yes before anyone gave one
+ * (`action:no`), so whoever answered it is asked once more.
  */
 export function readCompanyConsent(cookieHeader: string | null | undefined): ConsentState {
   const stored = readConsent(cookieHeader);
-  const said = stored.categories.analytics;
-  const analytics = said && /,answers:yes(,|$)/.test(cookieValue(cookieHeader) ?? "");
+  const ours = /,answers:(yes|no)(,|$)/.exec(cookieValue(cookieHeader) ?? "")?.[1];
   return {
     ...stored,
-    decided: stored.decided && analytics === said,
-    categories: categoriesFor("custom", { analytics }),
+    decided: stored.decided && ours !== undefined,
+    categories: categoriesFor("custom", {
+      analytics: stored.categories.analytics && ours === "yes",
+    }),
   };
 }
 

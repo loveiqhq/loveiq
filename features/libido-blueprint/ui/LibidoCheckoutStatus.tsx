@@ -19,7 +19,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 
 import { gtagQueueSettled, track, trackReportPurchase } from "@features/analytics/client";
 import { CHECKOUT_SESSION_ID_REGEX } from "@features/pay-to-start/logic/journey";
-import { agreeToRecording } from "@shared/consent/browser";
+import { recordTest } from "@shared/consent/browser";
 
 import {
   LIBIDO_JOURNEY,
@@ -120,7 +120,7 @@ export function LibidoCheckoutStatus() {
 
   // As in the report this comes from (ReportStories): only for whoever comes back from a checkout.
   useLayoutEffect(() => {
-    if (arrival) agreeToRecording();
+    if (arrival) recordTest();
   }, [arrival]);
 
   // Back from a cancelled checkout: to the report, at the story the reader left.

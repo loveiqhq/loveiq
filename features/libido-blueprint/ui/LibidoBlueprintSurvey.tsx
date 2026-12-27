@@ -18,7 +18,7 @@ import { pingFunnelEvent, track } from "@features/analytics/client";
 import { useCloseOnBack } from "@features/report/ui/hooks/useCloseOnBack";
 import { useAutoAdvance } from "@features/survey/ui/hooks/useAutoAdvance";
 import AlertCircleIcon from "@features/survey/ui/questions/AlertCircleIcon";
-import { agreeToRecording, reportReader, stopClarity } from "@shared/consent/browser";
+import { recordTest, reportReader, stopClarity } from "@shared/consent/browser";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { CLICK_ID_KEYS } from "@shared/url/utm";
 
@@ -291,7 +291,7 @@ const countStep = (step: LibidoStepName) => pingFunnelEvent(step, cameFrom());
  * label on every event goes with `reset`.
  */
 function newVisitor() {
-  agreeToRecording(false);
+  recordTest(false);
   const deploy_env = posthog.get_property("deploy_env");
   posthog.reset();
   posthog.register({ deploy_env });
@@ -597,7 +597,7 @@ function Run({ items, newRun }: SurveyProps & { newRun: () => void }) {
     else if (stage === "survey" && pos > 0) setPos(pos - 1);
     else if (stage === "survey") {
       // Whoever reads the consent now hasn't agreed to it yet.
-      agreeToRecording(false);
+      recordTest(false);
       setStage("consent");
     } else if (stage === "consent" && !resumeFrom) setStage("guide");
     else if (stage === "guide" && guideCard > 0) setGuideCard(guideCard - 1);
@@ -745,7 +745,7 @@ function Run({ items, newRun }: SurveyProps & { newRun: () => void }) {
           // PostHog knows this browser by the email of whoever finished here last. The email at the
           // end brings the visit to its own person either way.
           if (posthog.get_property("$user_state") === "identified") newVisitor();
-          agreeToRecording();
+          recordTest();
           setConsentAt(new Date().toISOString());
           steps.forward();
           if (resumeFrom) {

@@ -229,8 +229,8 @@ Consequences to expect:
   analytics tool loads before the visitor accepts. So for its host (`onCompanySite`,
   `shared/env/company-site.ts`) `app/layout.tsx` emits none of the tags, PostHog, GA4 and Clarity
   start from `whenAnalyticsAllowed` (`shared/consent/browser.ts`), and Google Ads never loads.
-  PostHog alone also starts at the survey's "I agree", whose tick names it, and on the report,
-  whatever the banner's answer; without a yes there it keeps nothing on the device.
+  PostHog alone also starts at the survey's "I agree" and on the report, whatever the banner's
+  answer (Eman, 27 Dec 2026); without a yes there it keeps nothing on the device.
 - `sendGa4PurchaseEvent` refuses to send off production too. It runs in the Stripe
   webhook rather than a browser, and staging shares the production database, so a
   sandbox test purchase would otherwise arrive in real GA4 as revenue.

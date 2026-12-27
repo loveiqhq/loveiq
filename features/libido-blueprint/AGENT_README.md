@@ -74,26 +74,28 @@ before building on any core file.
   wait (`whenAnalyticsAllowed`), Google Ads and the tag manager never load, taking the yes back
   reloads the page (taken back in another tab, it ends what this one sends: `analyticsAllowed`), and
   a purchase reaches GA4 only with the buyer's yes, the guide's PostHog too. The exception is the
-  next rule. A yes counts there only with `answers:yes` in the cookie, which both banners write
-  (`readCompanyConsent`). Our own counts take everyone, for AP-Analytics › Libido Blueprint: how far
-  people get (`logic/steps.ts`, in `libido_blueprint_step`), and the ad, email or site that brought
-  each finished survey, on its own row, from where the #payments line takes it. A new step needs the
-  table's CHECK changed first. The banner has its own words there (`COMPANY_TEXT`), and the consent
-  screen a "Cookie settings" button in place of that site's round one.
+  next rule. An answer counts there only with `answers:yes` or `answers:no` in the cookie, which
+  both banners write (`readCompanyConsent`). Our own counts take everyone, for AP-Analytics › Libido
+  Blueprint: how far people get (`logic/steps.ts`, in `libido_blueprint_step`), and the ad, email or
+  site that brought each finished survey, on its own row, from where the #payments line takes it. A
+  new step needs the table's CHECK changed first. The banner has its own words there
+  (`COMPANY_TEXT`), and the consent screen a "Cookie settings" button in place of that site's round
+  one.
 - PostHog gets this survey as it gets LoveIQ's (Eman, 27 Dec 2026): the questions, the tapped
   answers and the report, under the email once it's sent, whatever the visitor answered on cookies.
-  The consent's second tick names it: it starts at "I agree" (`agreeToRecording`), which a report and
-  the page after its checkout say again as they open, and ends on the way back to the consent. A full
-  report's purchase always goes to it. Without a
-  yes to cookies it keeps nothing on the device, so a report's reader is `report-` and the first
-  eight letters of the link (`reportReader`), which the survey's end ties to the email. The device
-  never gets that name: after a yes given there, storing starts with the next page. Typed words stay
-  out of its recordings (`maskAllInputs`; whatever shows them back carries `ph-no-capture`); Mira's
-  support text is in them, by Eman's decision. The next person on a shared device is a new visitor
-  (`newVisitor`), and a purchase carries only the survey's address: a partner may pay. It copies
-  production's tables too, whatever the visitor chose: a new Libido table is switched on in PostHog
-  by hand, as a full refresh, so that an erased person leaves the copy. The database refuses it the
-  licensed wording and the name, which the form says is "Only used in our emails": a new column of
+  The banner, its settings and the privacy policy say so, the tick before the first question
+  doesn't, and the DPO signs the balancing before launch (DPIA §8.7, 15). It starts at "I agree"
+  (`recordTest`), on a report and on the page after its checkout as they open, and ends on the way
+  back to the consent. A full report's purchase always goes to it. Without a yes to cookies it keeps
+  nothing on the device, so a report's reader is `report-` and the first eight letters of the link
+  (`reportReader`), which the survey's end ties to the email. The device never gets that name: after
+  a yes given there, storing starts with the next page. Typed words stay out of its recordings
+  (`maskAllInputs`; whatever shows them back carries `ph-no-capture`); Mira's support text is in
+  them, by Eman's decision. The next person on a shared device is a new visitor (`newVisitor`), and
+  a purchase carries only the survey's address: a partner may pay. It copies production's tables
+  too, whatever the visitor chose: a new Libido table is switched on in PostHog by hand, as a full
+  refresh, so that an erased person leaves the copy. The database refuses it the licensed wording
+  and the name, which the form says is "Only used in our emails": a new column of
   `libido_blueprint_contact` needs its own grant to `posthog_readonly`
   (`tests/privacy-policy.test.ts` holds the policy to all of this).
 - The SESII-W/M and SDI-2 are licensed and their wording is confidential. This repo is public, so their
@@ -125,8 +127,8 @@ before building on any core file.
   choice and is skipped after "Nothing, I’m just curious" (L17); END.6's partner option needs a
   partner, and men read "Have more sex drive" (L18). END.2, END.4 (with its phone number) and END.5
   are gone. Scoring never needs them.
-- The consent names mood, worry and stress next to sex life, and PostHog (`CONSENT_VERSION`
-  libido-consent-2026-12-27), and says nothing about research: Mark wants that in the privacy policy
+- The consent names mood, worry and stress next to sex life (`CONSENT_VERSION`
+  libido-consent-2026-12-23) and says nothing about research: Mark wants that in the privacy policy
   only (23 Dec 2026, M13), so it rests on § 27 BDSG, not on consent, and no answer is used for it
   before the DPO signs the balancing (DPIA §8.7, 4). The privacy policy describes the survey
   (`app/privacy-policy`, from Mark's draft on the canvas, with Mark's yes since 23 Dec 2026): it

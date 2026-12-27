@@ -24,7 +24,7 @@ import {
 } from "react";
 
 import { pingFunnelEvent, track } from "@features/analytics/client";
-import { agreeToRecording } from "@shared/consent/browser";
+import { recordTest } from "@shared/consent/browser";
 import { onCompanySite } from "@shared/env/company-site";
 import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
@@ -107,9 +107,10 @@ const LibidoReportStories: FC<{
   /** The reader turned a page: from then on each story gets its own history entry. */
   const turned = useRef(false);
 
-  // The test's "I agree" covers the report (shared/consent/browser.ts). Said here, not told from the
-  // address: an erased report's link opens a page that says it isn't there. Before the first event.
-  useLayoutEffect(() => agreeToRecording(), []);
+  // PostHog records the report as it does the test (shared/consent/browser.ts). Said here, not told
+  // from the address: an erased report's link opens a page that says it isn't there. Before the first
+  // event.
+  useLayoutEffect(() => recordTest(), []);
 
   // A link may open a given story: #k. Back from paying, the report opens past the paywall (or on
   // the locked story the reader paid from), and ?paid=1 leaves the address.
