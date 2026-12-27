@@ -536,6 +536,8 @@ describe("Libido Blueprint screens", () => {
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Skip this question" }));
     expect(screen.getByRole("region", { name: "Question 2 of 3" })).toBeInTheDocument();
+    // Which one is PostHog's alone.
+    expect(track).toHaveBeenCalledWith("libido_blueprint_skip", undefined, { item: "AI.1" });
   });
 
   it("ends at the age question for anyone under 18, who isn't whoever finishes here next", async () => {

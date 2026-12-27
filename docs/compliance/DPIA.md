@@ -1287,9 +1287,10 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   so the visit's events and recording sit under it. On a shared device the next person is a new
   visitor (`newVisitor`, `ui/LibidoBlueprintSurvey.tsx`): from "I agree" and from the landing page's
   sample question once PostHog knows the browser by an address, and from "Start over" and the stop
-  for an age under 18 always. Two limits: a survey left without Pause looks like the same person
-  starting again, so its taps join whoever finishes there next; and the banner's answer is the
-  browser's, not the person's.
+  for an age under 18 always. Three limits: what the next person reads before that sits with the last
+  one's visits, since most often it is the same person coming back; a survey left without Pause looks
+  like the same person starting again, so its taps join whoever finishes there next; and the
+  banner's answer is the browser's, not the person's.
 - PostHog's feature flags are off on the company's site (`advanced_disable_feature_flags`). We use
   none, and their requests carry the visitor's id and email every few minutes, past what stops an open
   page once the yes is taken back in another tab.

@@ -332,6 +332,10 @@ describe("What’s in the way", () => {
     ]);
     await user.click(screen.getByRole("button", { name: "teaser" }));
     expect(go).toHaveBeenCalledWith("next_step");
+    // Only a report with something in the way has this page: its name is PostHog's alone.
+    expect(track).toHaveBeenLastCalledWith("libido_report_next_step_link", undefined, {
+      screen: "in_the_way",
+    });
   });
 
   it("Nina (D0): no page", () => {
