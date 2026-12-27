@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { delay, http, HttpResponse } from "msw";
 import { server } from "../__fixtures__/msw-server";
