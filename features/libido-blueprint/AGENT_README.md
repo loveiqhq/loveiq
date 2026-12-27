@@ -162,4 +162,4 @@ before building on any core file.
 - Mira's prompt still says "LoveIQ's AI" (Sanjin's fix list asks for Applied Psychometrics): kept word
   for word until the AI Prompt changes.
 - Before production: load the wording into its table there, and settle the open points of the
-  survey's DPIA section (`docs/compliance/DPIA.md` §8.7). It is activity 31 in `docs/compliance/ROPA.md`.
+  survey's DPIA section (`docs/compliance/DPIA.md` §8.7). It is activity 32 in `docs/compliance/ROPA.md`.

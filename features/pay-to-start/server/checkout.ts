@@ -31,9 +31,17 @@ export function payToStartTermsText(origin: string): string {
   );
 }
 
+/**
+ * Tracking text from a browser, without control characters and half emojis: Postgres refuses a NUL
+ * and Stripe's library throws on half an emoji, so one odd id would stop the purchase.
+ */
+export function cleanTrackingText(value: string): string {
+  return value.replace(/[\p{Cc}\p{Cs}]/gu, "");
+}
+
 /** Stripe metadata values: trimmed, at most 500 characters, "" for nothing. */
 export function toMetadataValue(value: string | null | undefined): string {
-  return value?.trim().slice(0, 500) ?? "";
+  return cleanTrackingText(value?.trim().slice(0, 500) ?? "");
 }
 
 /** utm_source and utm_campaign from the page's attribution snapshot, for Stripe's dashboard. */

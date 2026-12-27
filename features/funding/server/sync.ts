@@ -8,6 +8,7 @@
  * (published_human) moves on only once both took it, so an edit is never mistaken for an old value.
  */
 import {
+  appendBlocksOnce,
   archiveNotionPage,
   createDatabaseRow,
   getNotionPage,
@@ -23,6 +24,7 @@ import { getEmailSiteUrl } from "@shared/emails/site-url";
 import logger from "@shared/observability/logger";
 
 import { dailyEmail, lastCalls } from "../logic/alerts";
+import { DRAFT_HEADING } from "../logic/draft";
 import { bestValueValues, unlockValues } from "../logic/insights";
 import {
   AJNA,
@@ -352,6 +354,7 @@ export async function runSync(opts: {
     let created = 0;
     let updated = 0;
     let archived = 0;
+    let drafted = 0;
     if (linked) {
       await withNotionDeadline(opts.deadline, async () => {
         // What a ruled-out row's page says about people, read fresh just before deciding:
@@ -418,7 +421,15 @@ export async function runSync(opts: {
                 updated++;
               }
               notionDone.add(r.id);
-            } else if (wantsPage(r, now) && !r.notion_page_id) {
+              // The first draft of its application (logic/draft.ts): once, then it is a person's.
+              if (r.draft) {
+                await appendBlocksOnce(page.id, DRAFT_HEADING, JSON.parse(r.draft));
+                const done = { draft: null, draft_published_at: now.toISOString() };
+                await patchRow(r.id, done);
+                Object.assign(r, done);
+                drafted++;
+              }
+            } else if ((wantsPage(r, now) || r.draft) && !r.notion_page_id) {
               const pid = await createDatabaseRow(NOTION_DATABASE_ID, {
                 Instrument: { title: [{ type: "text", text: { content: r.name.slice(0, 2000) } }] },
                 ...radarProperties(r, now),
@@ -442,6 +453,8 @@ export async function runSync(opts: {
     counts.notion_created = created;
     counts.notion_updated = updated;
     counts.notion_archived = archived;
+    counts.drafts_published = drafted;
+    counts.drafts_waiting = rows.filter((r) => r.draft).length;
 
     // ---- What both surfaces now show -----------------------------------------------------------
     if (sheetWritten) {

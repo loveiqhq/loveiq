@@ -1086,7 +1086,7 @@ How it works:
 Nothing runs on production yet: its pages and routes answer 404 unless `LIBIDO_BLUEPRINT_ENABLED` is
 `true`, and its tables are on staging only. It will live on the company's own site,
 `https://appliedpsychometrics.org/libido-blueprint` (Eman, 2026-12-24); the same path on
-`www.loveiq.org` forwards there. ROPA activity 31, [LAWFUL_BASIS.md](LAWFUL_BASIS.md) A28. The licensed questionnaires' wording and the report's texts stay out of this repo, so this
+`www.loveiq.org` forwards there. ROPA activity 32, [LAWFUL_BASIS.md](LAWFUL_BASIS.md) A28. The licensed questionnaires' wording and the report's texts stay out of this repo, so this
 section names what is asked by topic only.
 
 ### 8.1 Why a DPIA is required

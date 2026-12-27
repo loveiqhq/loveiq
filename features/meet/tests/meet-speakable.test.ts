@@ -4,6 +4,12 @@ import { speakable, deutsch } from "@features/meet/server/speakable";
 describe("meet speakable: written text the way the voice should say it", () => {
   it("says money, percents and dates in words", () => {
     expect(speakable("We made €57.71 from 29 sales.")).toBe("We made 57 euros 71 from 29 sales.");
+    // "EUR 0" was heard as "ear zero" (25 Dec)
+    expect(speakable("From EUR 0 to EUR 1,029.")).toBe("From zero euros to 1,029 euros.");
+    // "0 euros" came out as "yo-yuros" (Meet's captions, 24 Dec)
+    expect(speakable("€0, €0.00, €0.50 or €0.01?")).toBe(
+      "zero euros, zero euros, 50 cents or 1 cent?"
+    );
     expect(speakable("It costs €1.99, the report €29.")).toBe(
       "It costs 1 euro 99, the report 29 euros."
     );

@@ -6,7 +6,13 @@
  * clock changes. Covers what Google Calendar writes: DAILY, WEEKLY (BYDAY), MONTHLY (BYDAY
  * nth or last, or BYMONTHDAY) and YEARLY, with INTERVAL, COUNT and UNTIL.
  */
-export type Attendee = { email: string; status: string; name?: string };
+export type Attendee = {
+  email: string;
+  status: string;
+  name?: string;
+  /** What they wrote with their yes or no. */
+  note?: string;
+};
 export type Meeting = {
   uid: string;
   start: Date;
@@ -36,7 +42,8 @@ function parseProp(line: string): Prop | null {
     else if (line[i] === ":" && !quoted) break;
   }
   if (i >= line.length) return null;
-  const [name = "", ...rest] = line.slice(0, i).split(";");
+  // a quoted value may hold semicolons: a guest's note does (24 Dec)
+  const [name = "", ...rest] = line.slice(0, i).match(/(?:[^;"]|"[^"]*"?)+/g) ?? [];
   const params: Record<string, string> = {};
   for (const p of rest) {
     const j = p.indexOf("=");
@@ -47,6 +54,10 @@ function parseProp(line: string): Prop | null {
 
 const unescapeText = (s: string) =>
   s.replace(/\\([\\,;nN])/g, (_m, c: string) => (c === "n" || c === "N" ? "\n" : c));
+/** A guest's note comes HTML-escaped inside the iCal escapes (seen in the feed, 24 Dec). */
+const ENTITY: Record<string, string> = { quot: '"', "#39": "'", lt: "<", gt: ">", amp: "&" };
+const unescapeNote = (s: string) =>
+  unescapeText(s).replace(/&(quot|#39|lt|gt|amp);/g, (_m, e: string) => ENTITY[e]!);
 const email = (v: string) =>
   v
     .replace(/^mailto:/i, "")
@@ -224,6 +235,9 @@ export function meetingsBetween(ics: string, from: Date, to: Date, self?: string
         email: email(p.value),
         status: p.params.PARTSTAT ?? "NEEDS-ACTION",
         ...(p.params.CN && !p.params.CN.includes("@") ? { name: p.params.CN } : {}),
+        ...(p.params["X-RESPONSE-COMMENT"]
+          ? { note: unescapeNote(p.params["X-RESPONSE-COMMENT"]) }
+          : {}),
       }));
     if (self && attendees.some((a) => a.email === self.toLowerCase() && a.status === "DECLINED"))
       continue;

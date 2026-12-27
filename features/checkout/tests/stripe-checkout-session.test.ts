@@ -176,6 +176,37 @@ describe("POST /api/stripe/checkout-session", () => {
     await expect(res.json()).resolves.toEqual({ error: "Invalid request." });
   });
 
+  it("answers 404 for a report we don't have, and 503 only when the failure is ours", async () => {
+    vi.mocked(isStripeCheckoutEnabled).mockReturnValue(true);
+    vi.mocked(getStripeServerClient).mockReturnValue({} as never);
+    vi.mocked(getStripeCheckoutCustomerEmail).mockResolvedValue(null);
+    vi.mocked(getReportPriceQuoteForContext).mockResolvedValue(null);
+    const post = () =>
+      POST(
+        makeRequest({
+          archetype: "Spark Seeker",
+          plan: "full_report",
+          reportToken: "rpt_ABCDEFGHIJKLMNOPQRST",
+        })
+      );
+
+    const unknown = await post();
+    expect(unknown.status).toBe(404);
+    // The page shows a 4xx's text: the words it has for a 5xx, so the reader sees no difference.
+    await expect(unknown.json()).resolves.toEqual({
+      error: "We couldn't prepare secure checkout right now. Please try again.",
+    });
+
+    vi.mocked(resolveSubmissionAccessContext).mockRejectedValue(new Error("database down"));
+    expect((await post()).status).toBe(503);
+    vi.mocked(resolveSubmissionAccessContext).mockResolvedValue({
+      submissionId: 63,
+      userEmail: null,
+      userId: null,
+    });
+    expect((await post()).status).toBe(503);
+  });
+
   it("creates a hosted checkout session and returns the redirect URL", async () => {
     const createSession = vi.fn().mockResolvedValue({
       id: "cs_test_session_123",
@@ -794,6 +825,40 @@ describe("Pricing 3.0 — what Stripe is asked to sell", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("sells whatever odd tracking ids a browser sends, without what Stripe's library throws on", async () => {
+    const createSession = enableStripe();
+    await POST(
+      makeRequest({
+        archetype: "Spark Seeker",
+        gaClientId: "123.456\ud83d", // half an emoji
+        gaSessionId: "789\0",
+        plan: "full_report",
+        reportSessionId: "02d88f31-eceb-4402-940d-c8cd98d01848",
+      })
+    );
+    expect(createSession.mock.calls[0]![0].metadata).toMatchObject({
+      gaClientId: "123.456",
+      gaSessionId: "789",
+    });
+  });
+
+  // The page shows a 4xx's text: the words it has for a 5xx, so the reader sees no difference.
+  it.each([
+    [400, "email_invalid", "We couldn't prepare secure checkout right now. Please try again."],
+    [500, "api_key_expired", "Unable to process request."],
+  ])("answers %i when Stripe says %s", async (status, code, error) => {
+    enableStripe().mockRejectedValue(Object.assign(new Error("Stripe says no"), { code }));
+    const res = await POST(
+      makeRequest({
+        archetype: "Spark Seeker",
+        plan: "full_report",
+        reportSessionId: "02d88f31-eceb-4402-940d-c8cd98d01848",
+      })
+    );
+    expect(res.status).toBe(status);
+    await expect(res.json()).resolves.toEqual({ error });
   });
 
   it("carries the unlock position through both return URLs", async () => {

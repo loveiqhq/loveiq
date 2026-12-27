@@ -587,9 +587,11 @@ function plainCaption(block: Record<string, unknown>): string {
   return (image?.caption ?? []).map((t) => t.plain_text ?? "").join("");
 }
 
-function plainCalloutText(block: Record<string, unknown>): string {
-  const callout = block.callout as { rich_text?: Array<{ plain_text?: string }> } | undefined;
-  return (callout?.rich_text ?? []).map((t) => t.plain_text ?? "").join("");
+/** The words of a callout, a heading or any other block that holds text. */
+function plainBlockText(block: Record<string, unknown>): string {
+  const own = block[String(block.type)] as
+    { rich_text?: Array<{ plain_text?: string }> } | undefined;
+  return (own?.rich_text ?? []).map((t) => t.plain_text ?? "").join("");
 }
 
 /** The first top-level block of a page that `isMine` recognises. */
@@ -609,6 +611,23 @@ async function findPageBlock(
     cursor = page.has_more ? String(page.next_cursor) : undefined;
   } while (cursor);
   return undefined;
+}
+
+/**
+ * Add blocks at the end of a page, once. A page that already has the heading (a heading_2 among the
+ * blocks) is left alone: people edit what is below it, and a run cut off after Notion took the
+ * blocks must not add them again. One request, so all of them land or none.
+ */
+export async function appendBlocksOnce(
+  pageId: string,
+  heading: string,
+  children: readonly unknown[]
+): Promise<void> {
+  const there = await findPageBlock(
+    pageId,
+    (b) => b.type === "heading_2" && plainBlockText(b) === heading
+  );
+  if (!there) await notion(`/blocks/${pageId}/children`, { method: "PATCH", body: { children } });
 }
 
 /** A run of text in a callout, styled the way Notion styles it. */
@@ -643,7 +662,7 @@ export async function upsertMarkedCallout(
   const callout = { rich_text: richText, icon: { type: "emoji", emoji: opts.emoji } };
   const mine = await findPageBlock(
     pageId,
-    (b) => b.type === "callout" && plainCalloutText(b).includes(opts.marker),
+    (b) => b.type === "callout" && plainBlockText(b).includes(opts.marker),
     opts.token
   );
   if (mine) {

@@ -16,6 +16,7 @@ import {
   applyPayToStartEntitlement,
   lookupPrimaryArchetypeForSubmission,
 } from "@features/checkout/server/fulfillment";
+import { toMetadataValue } from "@features/pay-to-start/server/checkout";
 import { findEntitlementByConsumedSubmission } from "@features/pay-to-start/server/entitlement";
 import { KNOWN_ARCHETYPES, toArchetypeSlug } from "@features/report/server/archetypeSlug";
 import {
@@ -101,17 +102,15 @@ const RATE_LIMIT_CONFIG = {
   windowMs: 60_000,
 };
 
-function toStripeMetadataValue(value: string | null) {
-  if (!value) {
-    return "";
-  }
-
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return "";
-  }
-
-  return trimmed.slice(0, 500);
+/**
+ * The caller's mistake rather than ours, so a 4xx: a 5xx here rings the on-call phone. The page
+ * shows a 4xx's text, so this is the sentence it has for a 5xx.
+ */
+function cantPrepareCheckout(status: 400 | 404) {
+  return NextResponse.json(
+    { error: "We couldn't prepare secure checkout right now. Please try again." },
+    { status }
+  );
 }
 
 export async function POST(request: Request) {
@@ -170,7 +169,8 @@ export async function POST(request: Request) {
     // Resolve the submission once — reused by the already-owns precheck AND by
     // per-user promo ownership below, so session-only checkouts (not just token
     // ones) can resolve a user's own nurture code. [Audit L6]
-    let accessContext: Awaited<ReturnType<typeof resolveSubmissionAccessContext>> = null;
+    // `null` is its answer, no such report; it stays `undefined` when the lookup fails.
+    let accessContext: Awaited<ReturnType<typeof resolveSubmissionAccessContext>> | undefined;
     try {
       accessContext = await resolveSubmissionAccessContext({
         reportSessionId: parsed.data.reportSessionId ?? null,
@@ -208,6 +208,7 @@ export async function POST(request: Request) {
     });
 
     if (!stripe || !customerEmail || !quote) {
+      if (accessContext === null) return cantPrepareCheckout(404);
       return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
     }
 
@@ -389,8 +390,8 @@ export async function POST(request: Request) {
         // GA4 Measurement Protocol context — replayed server-side at fulfillment
         // so the purchase reaches GA4 even when the client event is lost. Consent
         // is stored so the server send stays consent-compliant ("1"/"0").
-        gaClientId: toStripeMetadataValue(parsed.data.gaClientId ?? null),
-        gaSessionId: toStripeMetadataValue(parsed.data.gaSessionId ?? null),
+        gaClientId: toMetadataValue(parsed.data.gaClientId),
+        gaSessionId: toMetadataValue(parsed.data.gaSessionId),
         gaAnalyticsConsent: parsed.data.gaConsent ? "1" : "0",
         landingVariant,
         initialPrice: String((quote.initialPriceCents / 100).toFixed(2)),
@@ -408,8 +409,8 @@ export async function POST(request: Request) {
           (initialCredit
             ? { initialCredit: String((creditCents / 100).toFixed(2)) }
             : { upgradeCredit: String((creditCents / 100).toFixed(2)) })),
-        requestIp: toStripeMetadataValue(ip),
-        requestUserAgent: toStripeMetadataValue(userAgent),
+        requestIp: toMetadataValue(ip),
+        requestUserAgent: toMetadataValue(userAgent),
         reportSessionId: parsed.data.reportSessionId ?? "",
         reportToken: parsed.data.reportToken ?? "",
         startingPrice: String((quote.startingPriceCents / 100).toFixed(2)),
@@ -502,6 +503,8 @@ export async function POST(request: Request) {
           }
         : { name: "UnknownError" };
     logger.error({ err: sanitized }, "Stripe checkout session creation failed");
+    // The survey takes a few addresses Stripe refuses.
+    if ((error as { code?: string }).code === "email_invalid") return cantPrepareCheckout(400);
     return NextResponse.json({ error: "Unable to process request." }, { status: 500 });
   }
 }

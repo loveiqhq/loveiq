@@ -24,6 +24,9 @@ export interface Utterance {
   text: string;
   startedAt: number;
   endedAt: number;
+  /** Not new speech: the last word of the turn just taken, whole now. Meet first shows the start of a
+   *  word ("payw."), and the rest a third of a second later: the last one in 7% of turns (25 Dec). */
+  grown?: true;
 }
 
 interface Block {
@@ -36,6 +39,8 @@ interface Block {
   changedAt: number;
   /** Opened with words its speaker had already said: those are not new. */
   redrawn: boolean;
+  /** The turn last taken from it, mended when its last word grows. */
+  last?: Utterance;
 }
 
 /** Blocks finished this long ago are forgotten, so a long meeting does not grow the map. */
@@ -93,6 +98,20 @@ function close(a: string, b: string): boolean {
   return prev[b.length]! <= 2;
 }
 
+/** A last word that has grown whole is handed over this long after its turn; later, he is answering. */
+const GROWN_MS = 500;
+
+/** `text` up to the whole of the last word said, when that was only its start ("payw." in "paywall."). */
+function grownTo(emitted: string, text: string): string | null {
+  const said = wordsOf(emitted).map(norm);
+  const now = wordsOf(text).map(norm);
+  const at = said.length - 1;
+  const half = said[at];
+  if (!half || now[at] === half || !now[at]?.startsWith(half)) return null;
+  if (said.some((w, i) => i < at && w !== now[i])) return null;
+  return new RegExp(`^\\s*(?:\\S+\\s+){${at}}\\S+`).exec(text)![0];
+}
+
 /** Meet often finishes a sentence it already showed only when its speaker talks again. */
 const LATE_MS = 6_000;
 
@@ -116,13 +135,20 @@ const HEARD_MIN_WORDS = 4;
 const RECENT_MS = 3 * 60_000;
 const tokens = (s: string) => wordsOf(s).filter((w) => norm(w));
 
-/** How many leading words of `now` appear, in order and unbroken, somewhere in `said`. */
-function heardPrefix(said: string[], now: string[]): number {
+/**
+ * How many leading words of `now` were said before, unbroken: all of them, or up to where a sentence
+ * or a block ended. Old text always ran to such an end (7 of 7 in 386 logged blocks); words that part
+ * from it mid-sentence are a new question that opens like the last one ("... sell in October?",
+ * "... sell in November?", 24 Dec).
+ */
+function heardPrefix(said: { word: string; ends: boolean }[], now: string[]): number {
   let best = 0;
   for (let i = 0; i < said.length && best < now.length; i++) {
+    let whole = 0;
     let k = 0;
-    while (k < now.length && i + k < said.length && said[i + k] === now[k]) k++;
-    best = Math.max(best, k);
+    while (k < now.length && i + k < said.length && said[i + k]!.word === now[k])
+      if (said[i + k++]!.ends) whole = k;
+    best = Math.max(best, k === now.length ? k : whole);
   }
   return best;
 }
@@ -172,6 +198,7 @@ export function createTranscript(opts: {
 }) {
   const blocks = new Map<string, Block>();
   const done: Utterance[] = [];
+  const grown: Utterance[] = [];
   /** `next` carries on the sentence `first` left unfinished. */
   const continues = (first: Block, next: Block) =>
     first !== next &&
@@ -186,7 +213,12 @@ export function createTranscript(opts: {
     [...blocks.values()]
       .filter((x) => x !== except && x.speaker === speaker && at - x.changedAt <= RECENT_MS)
       .sort((a, z) => a.startedAt - z.startedAt)
-      .flatMap((x) => tokens(x.text).map(norm));
+      .flatMap((x) =>
+        tokens(x.text).map((w, i, all) => ({
+          word: norm(w),
+          ends: i === all.length - 1 || ENDS_SENTENCE.test(w),
+        }))
+      );
   /** What a block says that was not said before; one holding old text first unrolls words heard. */
   const fresh = (b: Block) => {
     const next = newWords(b.emitted, b.text);
@@ -195,6 +227,12 @@ export function createTranscript(opts: {
         ? lateEnd(b.emitted, next, b.text)
         : next;
     if (!next) return next;
+    if (!b.emittedAt) {
+      // nothing said from it yet: judged again on all its words, now that there are more
+      const all = tokens(b.text);
+      const k = heardPrefix(recentWords(b.speaker, b.changedAt, b), all.map(norm));
+      return all.slice(k >= HEARD_MIN_WORDS ? k : 0).join(" ");
+    }
     const head = tokens(b.emitted).map(norm);
     const tail = tokens(next);
     const k = heardPrefix(recentWords(b.speaker, b.changedAt, b), [...head, ...tail.map(norm)]);
@@ -243,17 +281,28 @@ export function createTranscript(opts: {
         return;
       }
       if (b.text === s.text) return;
-      if (b.text === b.emitted) b.startedAt = s.at;
+      if (b.text === b.emitted) {
+        b.startedAt = s.at;
+        const whole = b.last && grownTo(b.emitted, s.text);
+        if (b.last && whole) {
+          const text = wordsOf(whole).at(-1)!;
+          b.emitted = whole;
+          b.last.text = b.last.text.replace(/\S+$/, () => text);
+          if (s.at - b.emittedAt <= GROWN_MS)
+            grown.push({ ...b.last, text, endedAt: s.at, grown: true });
+        }
+      }
       b.text = s.text;
       b.changedAt = s.at;
     },
 
     /**
-     * Turns whose text has been still for the settle time, oldest first. Given `othersQuietMs` (how
+     * Turns whose text has been still for the settle time, oldest first, and last words that have
+     * grown whole since theirs was taken. Given `othersQuietMs` (how
      * long since anyone else on the call made a sound), a turn also waits for a quiet moment.
      */
     tick(now: number, othersQuietMs?: number | null): Utterance[] {
-      const out: Utterance[] = [];
+      const out = grown.splice(0);
       for (const [id, b] of blocks) {
         if (b.text === b.emitted) {
           if (now - b.changedAt > FORGET_AFTER_MS) blocks.delete(id);
@@ -300,16 +349,13 @@ export function createTranscript(opts: {
           p.emitted = p.text;
           p.emittedAt = now;
         }
-        if (text)
-          out.push({
-            speaker: b.speaker,
-            text,
-            startedAt: parts[0]!.startedAt,
-            endedAt: b.changedAt,
-          });
+        b.last = text
+          ? { speaker: b.speaker, text, startedAt: parts[0]!.startedAt, endedAt: b.changedAt }
+          : undefined;
+        if (b.last) out.push(b.last);
       }
       out.sort((a, z) => a.endedAt - z.endedAt);
-      done.push(...out);
+      done.push(...out.filter((u) => !u.grown));
       return out;
     },
 

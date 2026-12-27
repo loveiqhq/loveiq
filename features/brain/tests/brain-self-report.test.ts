@@ -278,6 +278,45 @@ describe("selfReport", () => {
     expect(text).toContain("the job log (cron_run) could not be read");
   });
 
+  it("loses only the part whose read timed out, not the whole report", async () => {
+    // a time-out on the job log used to throw the usage log away and then blame it
+    route({ calls: ok([row()]) });
+    const rest = mockSupabaseFetch.getMockImplementation()!;
+    mockSupabaseFetch.mockImplementation(async (path: string) => {
+      if (path.includes("&started_at=gte.")) throw new Error("timed out");
+      return rest(path);
+    });
+    const r = await selfReport(7, FLOOR, NOW);
+    expect(r.now?.calls).toBe(1);
+    expect(r).toMatchObject({ jobs: null, testCalls: 42 });
+    expect(r.batteries).not.toBeNull();
+  });
+
+  it("says why the usage log could not be read", async () => {
+    // 21 Dec: too many calls, a refused page and a time-out all left the same sentence
+    const page = ok(Array.from({ length: 1000 }, () => row()));
+    const why = async (read: (offset: number) => unknown) => {
+      route();
+      const rest = mockSupabaseFetch.getMockImplementation()!;
+      mockSupabaseFetch.mockImplementation(async (path: string) => {
+        const offset = path.match(/select=created_at.*&offset=(\d+)$/)?.[1];
+        return offset ? read(Number(offset)) : rest(path);
+      });
+      const r = await selfReport(7, FLOOR, NOW);
+      const text = renderSelfReport(r, FLOOR, { withQuestions: false, nowMs: NOW });
+      return /\(brain_query\) could not be read \((.+?)\), so/.exec(text)?.[1];
+    };
+    expect(await why(() => page)).toBe("100,000 rows or more, past this read's limit");
+    expect(await why((offset) => (offset < 3_000 ? page : down))).toBe(
+      "the page from row 3,000 on answered 503"
+    );
+    expect(
+      await why(() => {
+        throw new Error("timed out");
+      })
+    ).toBe("timed out");
+  });
+
   it("does not judge the jobs when a quiet job's last run could not be looked up", async () => {
     route();
     const quiet = mockSupabaseFetch.getMockImplementation()!;
@@ -403,6 +442,7 @@ describe("renderSelfReport", () => {
     since: "2026-09-21",
     until: "2026-09-28",
     now: stats,
+    unread: null,
     before: windowStats([], FLOOR),
     testCalls: 12,
     batteries: {

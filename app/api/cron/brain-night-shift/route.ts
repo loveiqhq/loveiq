@@ -22,7 +22,8 @@ export const maxDuration = 60;
  * scripts/brain-cron.ts): the research agent is the `claude` binary, which Vercel does not
  * have, so without BRAIN_LLM_CLI this refuses rather than pretending to have run.
  *
- * `cron_run` says "error" when the agent itself failed or a usage limit stopped the night.
+ * `cron_run` says "error" when the agent itself failed, a usage limit stopped the night or a
+ * standing question could not be written.
  * A question answered without a single source is a content failure, not a broken job: it
  * is recorded against the question, the asker is told, and the run stays "success".
  */
@@ -56,6 +57,7 @@ export async function GET(request: Request) {
     detail =
       `queued=${result.queued} answered=${result.answered} failed=${result.failed}` +
       (result.limited ? " stopped=rate_limited" : "") +
+      (result.waiting ? ` waiting=${result.waiting.join(",")}` : "") +
       (result.error ? ` error=${result.error.slice(0, 200)}` : "");
     logger.info({ ...result }, "brain-night-shift: done");
     return NextResponse.json({ ok: !agentFailed, ...result }, { status: agentFailed ? 502 : 200 });
