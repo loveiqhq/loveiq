@@ -154,7 +154,7 @@ export const LibidoGuide: FC<{
       className="flex min-h-dvh flex-col bg-[radial-gradient(120%_60%_at_100%_0%,#5e3a6c_0%,rgba(94,58,108,0)_60%),linear-gradient(170deg,#5b3762_0%,#66395f_40%,#6e3a4f_75%,#763a3f_100%)] font-sans text-white"
     >
       <PageColour colour="#66395f" />
-      <div className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col pb-24 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-6 sm:py-10 sm:pl-[max(2.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(2.5rem,env(safe-area-inset-right,0px))]">
+      <div className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col pb-24 max-sm:landscape:pb-7 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-6 sm:py-10 sm:pl-[max(2.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(2.5rem,env(safe-area-inset-right,0px))]">
         <div className="flex items-center gap-4 px-[26px] sm:px-0">
           <p className="flex-1 font-serif text-[18px] leading-6 tracking-[-0.01em] sm:text-[22px] sm:leading-[30px]">
             <span className="text-transparent" style={GRADIENT_TEXT}>
@@ -224,19 +224,20 @@ export const LibidoGuide: FC<{
           </div>
         </div>
 
-        {/* At the phone's lower corners, above the cookie banner while it is up; a row from 640px. On
-            the shortest phones the last lines pass under them, and fade out instead of showing through. */}
-        <div className="flex items-center justify-between">
+        {/* At the phone's lower corners, above the cookie banner while it is up; a row from 640px and on
+            a phone held sideways, where they'd cover Skip intro. On the shortest phones the last lines
+            pass under them, and fade out instead of showing through. */}
+        <div className="flex items-center justify-between max-sm:landscape:px-7 max-sm:landscape:pt-6">
           <span
             aria-hidden
-            className="pointer-events-none fixed inset-x-0 bottom-[var(--liq-consent-h,0px)] hidden h-[104px] bg-[linear-gradient(to_top,#733a46_72%,rgba(115,58,70,0)_100%)] [@media(max-width:639px)_and_(max-height:640px)]:block"
+            className="pointer-events-none fixed inset-x-0 bottom-[var(--liq-consent-h,0px)] hidden h-[104px] bg-[linear-gradient(to_top,#733a46_72%,rgba(115,58,70,0)_100%)] [@media(max-width:639px)_and_(max-height:640px)_and_(orientation:portrait)]:block"
           />
           {n === GUIDE_CARDS ? (
             <button
               type="button"
               onClick={handlePrev}
               aria-label="Go to previous slide"
-              className={`fixed bottom-[calc(max(1.875rem,env(safe-area-inset-bottom,0px))+var(--liq-consent-h,0px))] left-[max(1.75rem,env(safe-area-inset-left,0px))] z-10 flex h-12 w-12 items-center justify-center rounded-full border border-[#ff5f33]/45 bg-[#ff5f33]/[0.12] text-[#ff7a52] hover:bg-[#ff5f33]/25 sm:static ${FOCUS}`}
+              className={`fixed bottom-[calc(max(1.875rem,env(safe-area-inset-bottom,0px))+var(--liq-consent-h,0px))] left-[max(1.75rem,env(safe-area-inset-left,0px))] z-10 flex h-12 w-12 items-center justify-center rounded-full border border-[#ff5f33]/45 bg-[#ff5f33]/[0.12] text-[#ff7a52] hover:bg-[#ff5f33]/25 sm:static landscape:static ${FOCUS}`}
             >
               <Line d="M19 12H5M11 6l-6 6 6 6" size={18} stroke={2} />
             </button>
@@ -247,7 +248,7 @@ export const LibidoGuide: FC<{
             type="button"
             onClick={handleNext}
             aria-label="Continue to next slide"
-            className={`fixed bottom-[calc(max(1.75rem,env(safe-area-inset-bottom,0px))+var(--liq-consent-h,0px))] right-[max(1.5rem,env(safe-area-inset-right,0px))] z-10 inline-flex h-[52px] items-center gap-3 rounded-full bg-[#ff5f33] pl-7 pr-[26px] text-[14px] font-bold uppercase [line-height:normal] tracking-[0.12em] shadow-[0_10px_28px_rgba(255,95,51,0.35)] hover:bg-[#ff7048] sm:static ${FOCUS}`}
+            className={`fixed bottom-[calc(max(1.75rem,env(safe-area-inset-bottom,0px))+var(--liq-consent-h,0px))] right-[max(1.5rem,env(safe-area-inset-right,0px))] z-10 inline-flex h-[52px] items-center gap-3 rounded-full bg-[#ff5f33] pl-7 pr-[26px] text-[14px] font-bold uppercase [line-height:normal] tracking-[0.12em] shadow-[0_10px_28px_rgba(255,95,51,0.35)] hover:bg-[#ff7048] sm:static landscape:static ${FOCUS}`}
           >
             Continue
             <Line d="M5 12h14M13 6l6 6-6 6" size={16} stroke={2.2} />
