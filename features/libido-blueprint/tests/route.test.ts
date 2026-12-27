@@ -169,6 +169,18 @@ describe("POST /api/libido-blueprint", () => {
     expect(row.answers).not.toHaveProperty("AI.2.M_question");
   });
 
+  it("takes out what Postgres refuses in a text, or one odd character would cost the survey", async () => {
+    const res = await post({
+      answers: { ...MIA, "AI.1": "Tired,\n\u0000 mostly \ud83d\ude42\ud83d." },
+      consent: true,
+      consentAgo,
+      contact: { ...CONTACT, name: "Mi\u0000a" },
+    });
+    expect(res.status).toBe(200);
+    expect(saved().p_response.answers["AI.1"]).toBe("Tired,\n mostly \ud83d\ude42.");
+    expect(saved().p_contact.name).toBe("Mia");
+  });
+
   it("answers with the private link, and keeps only its token's hash", async () => {
     const res = await post({ answers: MIA, consent: true, consentAgo });
     const body = await res.json();

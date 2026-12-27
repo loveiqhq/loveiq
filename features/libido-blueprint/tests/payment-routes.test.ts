@@ -457,8 +457,15 @@ describe("GET /api/stripe/libido-blueprint/status", () => {
     expect(await (await status(SESSION)).json()).toEqual({ state: "unknown" });
   });
 
-  it("answers 500 when settling fails, so the page asks again", async () => {
-    vi.mocked(confirmLibidoSession).mockRejectedValue(new Error("libido_payment_lookup_failed"));
+  it("answers 500 when settling fails, so the page asks again; 404 for an id Stripe doesn't know", async () => {
+    vi.mocked(confirmLibidoSession).mockRejectedValueOnce(
+      new Error("libido_payment_lookup_failed")
+    );
     expect((await status(SESSION)).status).toBe(500);
+    // The caller's mistake: a 5xx rings the on-call phone.
+    vi.mocked(confirmLibidoSession).mockRejectedValueOnce(
+      Object.assign(new Error("No such checkout.session"), { code: "resource_missing" })
+    );
+    expect((await status(SESSION)).status).toBe(404);
   });
 });
