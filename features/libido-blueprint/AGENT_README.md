@@ -82,8 +82,8 @@ before building on any core file.
   button in place of that site's round one.
 - PostHog gets this survey as it gets LoveIQ's (Eman, 27 Dec 2026): after the yes the questions, the
   tapped answers and the report, under the email once it's sent. Typed words stay out of its
-  recordings (`maskAllInputs`; whatever shows them back carries `ph-no-capture`), and so does Mira's
-  support text, which no tool is told of. The next person on a shared device is a new visitor
+  recordings (`maskAllInputs`; whatever shows them back carries `ph-no-capture`); Mira's support
+  text is in them, by Eman's decision. The next person on a shared device is a new visitor
   (`newVisitor`), and a purchase carries only the survey's address: a partner may pay. It copies
   production's tables too, whatever the visitor chose: a new Libido table is switched on in PostHog by
   hand, as a full refresh, so that an erased person leaves the copy. The database refuses it the

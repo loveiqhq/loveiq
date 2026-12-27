@@ -1269,9 +1269,9 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   whose "notify me" was pressed), and since 2026-12-27 the question's id and part, which report page
   is open and how many there are, and the guide offered. Which questions and pages a person gets
   follows from their answers.
-- That Mira met an answer with support words (about self-harm, abuse or feeling unsafe) goes to no
-  tool, since 2026-12-27: the event says only whether she asked a question, and her words are kept
-  out of PostHog's recordings. They show an empty box instead (LB6).
+- Mira's support words (after an answer about self-harm, abuse or feeling unsafe) go to PostHog like
+  the rest (Eman, 2026-12-27): its recordings show them, and the follow-up's event says `support`.
+  Google Analytics and Clarity get neither (LB6).
 - After a yes PostHog gets the survey as it gets LoveIQ's (Eman, 2026-12-27; until then the question
   area, the taps and the heatmap were kept from it): its recordings show the questions, the answers
   tapped, Mira's words and the report (the free part, and all of it once paid), and its events carry
@@ -1375,7 +1375,7 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   answers; AP shows counts. Jarvis's live-data tool and the team export leave them out. Residual: the
   server's own access; the payments, which both of those keep (8.3); and since 2026-12-27 PostHog,
   where the answers sit next to the email address, for everyone who can open it or ask Jarvis. The
-  DPO weighs this again (8.9).
+  DPO accepted that (8.9).
 - **LB2, a report link in the wrong hands (MEDIUM)**: the link is the only key, with no expiry and
   no revocation. The email isn't verified, so a mistyped address gets the link and can read the
   report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
@@ -1383,8 +1383,8 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   company brain leave the token out (2026-12-25); at most 3 emails a day to one mailbox; a plain
   subject ("Your report is ready", "You asked us to remind you"). Residual: medium, and LB3.
 - **LB3, analytics see the answers, the report and a working link (HIGH before, MEDIUM after; Eman,
-  19 Dec 2026: the link stays as the main report's; the DPO weighs the answers again, 8.9)**: PostHog
-  records the survey and the report pages, and every event on a report page carries the token; on
+  19 Dec 2026: the link stays as the main report's; the DPO accepted the answers in PostHog, 8.9)**:
+  PostHog records the survey and the report pages, and every event on a report page carries the token; on
   production Google Analytics' page path and Clarity carry it too, and Microsoft is an independent
   controller in the USA. In place: since 2026-12-23 Clarity stops before
   the first question and gets none of the report's words (8.3; the DPO's condition 1, 8.9); since
@@ -1406,9 +1406,10 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   agree". Residual: a draft 7 days old stays in the browser until the survey opens again or the
   site's data is cleared.
 - **LB6, crisis words (MEDIUM)**: an answer about self-harm or suicide gets fixed support words and
-  a support line without a model call; no person follows up. Since 2026-12-27 no analytics tool is
-  told (8.3). Residual: PostHog's recording shows an empty box where the words stood, which someone
-  who knows the survey can read; the typed answer itself is in our database and in PostHog's copy.
+  a support line without a model call; no person follows up. After a yes to analytics PostHog is told
+  too (Eman, 2026-12-27; 8.3): its recording shows the words for 30 days, and its event stays, next to
+  the email address once the survey is sent. Residual: everyone who can open PostHog or ask Jarvis can
+  see who got them; the typed answer itself is in our database and in PostHog's copy.
 - **LB7, minors (MEDIUM)**: the 18+ tick and the age question; an age under 18 ends the survey,
   keeps nothing in our database, and the server refuses it. After a yes PostHog has what was tapped
   before it, under no address. Age is self-declared.
@@ -1471,7 +1472,7 @@ payment that failed. #payments and #ops never get a name, an email or a report l
    (2026-12-25), so the privacy policy says what these answers are for (3.7). The DPO accepts that
    (2026-12-26; 8.9, condition 2).
 6. **Analytics**: the working report link stays in PostHog, Google Analytics and Clarity as the main
-   report's (Eman, 19 Dec 2026). How the follow-up ended goes to no tool (2026-12-27), and
+   report's (Eman, 19 Dec 2026). How the follow-up ended goes to PostHog only (2026-12-27), and
    Clarity gets no question, no answer and none of the report's words (2026-12-23, 8.3). The policy
    names what PostHog and Clarity see (Mark's yes, 2026-12-23, given before Clarity's part shrank).
    On the company's site all three wait for the visitor's yes (2026-12-25, 8.3), so only those who
@@ -1550,12 +1551,13 @@ company's own site, the analytics tools wait there for the visitor's yes, and Po
 the spot of a tapped answer (8.3; LB3). The DPO agreed to all three on 2026-12-26, with the privacy
 policy's lines on them (3.7, 7.4, 7.5).
 
-Changed on 2026-12-27, raising LB1 and LB3: after the visitor's yes PostHog gets the questions and the
-answers tapped, which takes back the third change of 2026-12-25, and its copies of our database and of
-Stripe stay on and take in the Libido Blueprint's tables (8.3; 8.7, 14). Eman decided both as the
-controller; the DPO's view on them and on the policy's new lines (7.4) is open. Lowering LB3 and LB6
-the same day: Google no longer gets the question ids, the report's pages or the guide offered, no tool
-learns that Mira met an answer with support words, and a payer's browser is no longer tied to the
+Changed on 2026-12-27, raising LB1, LB3 and LB6: after the visitor's yes PostHog gets the questions,
+the answers tapped, which takes back the third change of 2026-12-25, and Mira's support words; and its
+copies of our database and of Stripe stay on and take in the Libido Blueprint's tables (8.3; 8.7, 14).
+Eman decided this as the controller. The DPO agreed the same day, with the policy's new lines (3.7, 7.4
+and 9), and the answers' table stays off until the balancing of 8.7, 4 is signed. The policy's line on
+the support words (7.4) was written after that. Lowering LB3 the same day: Google no longer gets the
+question ids, the report's pages or the guide offered, and a payer's browser is no longer tied to the
 reader's address.
 
 ## 9. Sign-off
