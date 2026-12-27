@@ -1556,8 +1556,9 @@ Changed on 2026-12-27, raising LB1, LB3 and LB6: after the visitor's yes PostHog
 the answers tapped, which takes back the third change of 2026-12-25, and Mira's support words; and its
 copies of our database and of Stripe stay on and take in the Libido Blueprint's tables (8.3; 8.7, 14).
 Eman decided this as the controller. The DPO agreed the same day, with the policy's new lines (3.7, 7.4
-and 9), and the answers' table stays off until the balancing of 8.7, 4 is signed. The policy's line on
-the support words (7.4) was written after that. Lowering LB3 the same day: Google no longer gets the
+and 9), and the answers' table stays off until the balancing of 8.7, 4 is signed. The policy's lines on
+the support words and on what a person saw (7.4), and the cookie settings' line on the reply, came
+later that day; the DPO agreed to them too. Lowering LB3 the same day: Google no longer gets the
 question ids, the report's pages or the guide offered, and a payer's browser is no longer tied to the
 reader's address.
 
