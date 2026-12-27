@@ -46,7 +46,8 @@
  *                              which makes it free; non-prod builds always sell it:
  *                              features/guide-purchase/server/paywall.ts)
  *   meet_bot                   — the Meet bot (features/meet) joins the calls it is invited to;
- *                              OFF: it joins none. Asked through the brain's meet_bot_switch
+ *                              OFF: it joins none and leaves the one it is in. Asked through the
+ *                              brain's meet_bot_switch
  *                              (20261215160000, seeded ON; read default ON)
  *   guide_specialists          — when ON, production shows the guide's specialist lead form
  *                              (read default OFF, no row needed; non-prod builds always show it)

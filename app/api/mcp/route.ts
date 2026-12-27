@@ -1130,8 +1130,14 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
     description:
       "For the Meet bot only (features/meet): ON or OFF, AP's off switch for it (system flag " +
-      "meet_bot). It asks before it joins a call.",
-    inputSchema: { type: "object", properties: {} },
+      "meet_bot). It asks before it joins a call, and during one with `since`: LEAVE when the " +
+      'switch or AP\'s "Leave now" was used after that, else how many paid sales came in since.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        since: { type: "string", description: "When the call it is in began, as an ISO time." },
+      },
+    },
   },
   {
     name: "report_meet_status",
@@ -5845,6 +5851,7 @@ async function callTool(
     stats.sourceCount = rows.length;
     return textResult(
       `${UNTRUSTED_SOURCES_PREAMBLE}\n\n` +
+        // the Meet bot reads an address's name from this line (features/meet/server/brief.ts, sentBy)
         `Everything the people list ties to ${asWho}, ${since} to ${until}: ${total} ` +
         `record${total === 1 ? "" : "s"}, newest first in each group, times in Berlin time. A ` +
         "record counts when the list names them on it (attendee, sender, speaker, assignee, " +
@@ -5885,10 +5892,27 @@ async function callTool(
   if (name === "meet_bot_switch") {
     // A pause, not a gate: an unreadable switch must not stop the bot.
     const on = await readFeatureFlag("meet_bot", true);
-    return textResult(
-      on === false ? "OFF: the Meet bot joins no calls until it is switched back on in AP." : "ON",
-      false
-    );
+    if (on === false)
+      return textResult(
+        "OFF: the Meet bot joins no calls until it is switched back on in AP.",
+        false
+      );
+    const since = new Date(String(args.since));
+    if (Number.isNaN(since.getTime())) return textResult("ON", false);
+    const from = encodeURIComponent(since.toISOString());
+    const rows = (path: string) =>
+      supabaseFetch(path)
+        .then(async (r) => (r.ok ? ((await r.json()) as unknown[]).length : 0))
+        .catch(() => 0);
+    const [used, sales] = await Promise.all([
+      rows(`/rest/v1/system_flags?select=key&key=eq.meet_bot&updated_at=gt.${from}`),
+      // money a customer paid, as AP counts it: its tile smiles at one more
+      rows(
+        `/rest/v1/payment?select=id&is_test=is.false&amount=gt.0&status=eq.succeeded&created_date_time=gt.${from}`
+      ),
+    ]);
+    if (used) return textResult("LEAVE: asked to in AP since this call began.", false);
+    return textResult(`ON. Paid sales since then: ${sales}.`, false);
   }
 
   if (name === "report_meet_status") {
@@ -8152,7 +8176,7 @@ export const MCP_INSTRUCTIONS =
   "from an indexed chunk when query_product_data can read it directly, and never " +
   "conclude something does not exist from an empty search — check list_sources first.\n\n" +
   "THE MEET BOT'S OWN TOOLS: `record_meet_call` logs each call the bot joined (counts only) " +
-  "for AP, `meet_bot_switch` tells it whether AP has switched it off, and " +
+  "for AP, `meet_bot_switch` tells it whether AP has switched it off or wants it out of its call, and " +
   "`report_meet_status` tells AP what it is doing right now. People have no reason to call any " +
   "of them.\n\n" +
   "IT CAN ALSO ACT. `post_to_slack` posts a message to a channel or sends someone " +
@@ -8398,6 +8422,8 @@ export async function POST(request: Request) {
       // what went wrong instead of the client showing a bare transport failure.
       out = textResult("That lookup failed. It has been logged.", true);
     }
+    // but for the Meet bot's look at AP's switch, every 10 seconds of a call: 360 rows an hour
+    if (name === "meet_bot_switch" && args.since) return result(id, out);
     /**
      * EVERY call is recorded, after the response is flushed.
      *

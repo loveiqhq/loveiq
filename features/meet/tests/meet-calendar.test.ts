@@ -51,6 +51,33 @@ describe("meet calendar: which meetings start now", () => {
     expect(starts(ONE_OFF, "2026-12-15T10:00:00Z")).toEqual([]);
   });
 
+  it("reads the note that comes with a no, as Google writes it (24 Dec)", () => {
+    // the line as the feed had it on 24 Dec: HTML entities inside iCal escapes, semicolons and all
+    const [m] = meetingsBetween(
+      cal(
+        ev(
+          "DTSTART:20261215T090000Z",
+          "DTEND:20261215T093000Z",
+          "UID:n1@google.com",
+          "SUMMARY:Pricing sync",
+          'ATTENDEE;CUTYPE=INDIVIDUAL;PARTSTAT=DECLINED;CN=ana.test@loveiq.org;X-NUM-GUESTS=0;X-RESPONSE-COMMENT="Jarvis: say &quot\\;the launch moves to Friday&quot\\;\\; then ask Ben\\, please: is 10:30 fine?\\nIt&#39\\;s 50% \\\\ done":mailto:ana.test@loveiq.org',
+          "ATTENDEE;PARTSTAT=ACCEPTED;CN=ben.test@loveiq.org:mailto:ben.test@loveiq.org",
+          "X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij"
+        )
+      ),
+      ...at("2026-12-15T09:00:00Z"),
+      "teamwork@loveiq.org"
+    );
+    expect(m!.attendees).toEqual([
+      {
+        email: "ana.test@loveiq.org",
+        status: "DECLINED",
+        note: 'Jarvis: say "the launch moves to Friday"; then ask Ben, please: is 10:30 fine?\nIt\'s 50% \\ done',
+      },
+      { email: "ben.test@loveiq.org", status: "ACCEPTED" },
+    ]);
+  });
+
   it("repeats weekly on the right weekdays and local time across a clock change, minus skipped and moved dates", () => {
     const ics = cal(
       ev(
