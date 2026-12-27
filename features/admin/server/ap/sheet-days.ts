@@ -4,6 +4,7 @@
  * took in the server's logger and crypto, whose polyfill's eval the CSP blocked on every load.
  * Nothing here may import server code: the browser reads this file.
  */
+import { MICRO_REWARD_AP_IDS, type MicroRewardApId } from "@features/survey/survey2/microRewards";
 import { SURVEY_SHEET_IDS, type SurveySheetId } from "@features/survey/surveySheets";
 
 /**
@@ -20,15 +21,30 @@ export const SHEETS_FROM = "2026-11-16";
  */
 export const MISS_OUT_SHEET = "missOut";
 
-/** The sheets AP reads: the survey's (features/survey/surveySheets.ts) and the miss-out sheet. */
-export type ApSheetId = SurveySheetId | typeof MISS_OUT_SHEET;
-export const AP_SHEET_IDS: readonly ApSheetId[] = [...SURVEY_SHEET_IDS, MISS_OUT_SHEET];
+/**
+ * The sheets AP reads: the survey's (features/survey/surveySheets.ts), the miss-out sheet, then
+ * Mark's six micro-rewards (features/survey/survey2/microRewards.ts), whose statistics send the
+ * sheets' events under ids of their own. AP-only, as the miss-out sheet is: they have one switch
+ * between them (survey_2_micro_rewards) and no placement of the sheets' kind.
+ */
+export type ApSheetId = SurveySheetId | typeof MISS_OUT_SHEET | MicroRewardApId;
+export const AP_SHEET_IDS: readonly ApSheetId[] = [
+  ...SURVEY_SHEET_IDS,
+  MISS_OUT_SHEET,
+  ...MICRO_REWARD_AP_IDS,
+];
+
+/** One of the six micro-rewards, read with the sheets. */
+export const isMicroRewardSheet = (id: string): id is MicroRewardApId =>
+  (MICRO_REWARD_AP_IDS as readonly string[]).includes(id);
 
 /**
  * Each sheet's first day on the live site (Berlin), from its switch's switch-on in system_flags
  * (the miss-out sheet has no switch: its release). A range that starts earlier counts it from then.
+ * The micro-rewards have none here: their first day is their switch's first switch-on, read with
+ * the page (switchSpell), so no follow-up has to write it in.
  */
-export const SHEET_FIRST_DAYS: Readonly<Record<ApSheetId, string>> = {
+export const SHEET_FIRST_DAYS: Readonly<Record<Exclude<ApSheetId, MicroRewardApId>, string>> = {
   science: "2026-11-17",
   trustpilot: "2026-11-17",
   expert: "2026-11-18",

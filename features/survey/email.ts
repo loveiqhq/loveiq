@@ -27,6 +27,13 @@ export function tidySurveyEmail(value: string): string {
     .trim();
 }
 
+/**
+ * What the survey says about an address it refuses: under the email question, and on a details
+ * page's refused Next once something is typed (features/survey/survey2/details.ts).
+ */
+export const INVALID_EMAIL_MESSAGE =
+  "Hmm, that doesn\u2019t look like a valid email. Make sure it follows the format: name@example.com";
+
 export function isValidSurveyEmail(value: string): boolean {
   const tidied = tidySurveyEmail(value);
   return tidied.length <= 320 && SURVEY_EMAIL_RE.test(tidied);

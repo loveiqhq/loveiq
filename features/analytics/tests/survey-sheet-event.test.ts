@@ -94,6 +94,26 @@ describe("POST /api/survey-sheet-event", () => {
     expect(stored()).toMatchObject({ sheet: "missOut", outcome: "yes", ms_open: 3000 });
   });
 
+  it("stores a micro-reward's statistics: shown, and closed by their 4 seconds", async () => {
+    await POST(
+      beacon({ session_id: SESSION, sheet: "microReward1", question_id: "11003", event: "shown" })
+    );
+    expect(stored()).toMatchObject({ sheet: "microReward1", question_id: "11003", event: "shown" });
+    mockSupabaseFetch.mockClear();
+    const res = await POST(
+      beacon({
+        session_id: SESSION,
+        sheet: "microReward6",
+        question_id: "09013",
+        event: "closed",
+        via: "timer",
+        ms_open: 4000,
+      })
+    );
+    expect(res.status).toBe(204);
+    expect(stored()).toMatchObject({ sheet: "microReward6", via: "timer", ms_open: 4000 });
+  });
+
   it("checks the beacon's body token, and refuses a request that fails it", async () => {
     vi.mocked(csrf.verifyCsrfHeaderOrBody).mockResolvedValue(false);
     const res = await POST(beacon({ ...CLICK_THROUGH, _csrf: "forged" }));

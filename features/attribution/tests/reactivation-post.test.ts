@@ -134,6 +134,19 @@ afterEach(() => {
 });
 
 describe("buildReactivationMessage: Marcus's layout, real values", () => {
+  // Survey 2.0 asks no country since 19 Dec 2026 (#1057): the survey route stores the network's.
+  it("says the country came from the network for a Survey 2.0 run begun since", () => {
+    const built = buildReactivationMessage(
+      journey({
+        survey2: true,
+        timings: { ...journey().timings, startedAt: "2026-12-20T09:00:00.000Z" },
+      }),
+      { submissionId: 2826, source: "email", via: "gift_unopened", returnedAt: RETURNED_AT },
+      { journeyLink: PERMALINK }
+    );
+    expect(lines(built)).toContain("Country (from network): *New Zealand*");
+  });
+
   it("renders a click in an email, line for line", () => {
     const built = buildReactivationMessage(
       journey(),

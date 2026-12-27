@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     const report = await selfReport(7, RELEVANCE_FLOOR, startedAtMs);
     if (!report.now) {
       status = "error";
-      detail = "the usage log could not be read, so no report was written";
+      detail = `the usage log could not be read (${report.unread}), so no report was written`;
       return NextResponse.json({ ok: false, error: detail }, { status: 502 });
     }
     const written = await recordNotice({

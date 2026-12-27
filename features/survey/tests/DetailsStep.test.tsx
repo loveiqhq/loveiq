@@ -5,7 +5,7 @@ import { createRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { surveyQuestions } from "@/data/survey-data";
-import { optInLabels } from "@features/survey/survey2/details";
+import { detailsLayout, optInLabels, type DetailsLayout } from "@features/survey/survey2/details";
 import DetailsStep, {
   DETAILS_NEXT_HINT_ID,
   type DetailsStepHandle,
@@ -29,7 +29,10 @@ type Answers = Record<string, unknown>;
  * shows. `sheetOpens` is the engine's answer when the email is left with the switch off: whether
  * the miss-out sheet opened (it does once per run).
  */
-function setup(initial: Answers = {}, extra: { focusField?: "email"; sheetOpens?: boolean } = {}) {
+function setup(
+  initial: Answers = {},
+  extra: { focusField?: "email"; sheetOpens?: boolean; layout?: DetailsLayout } = {}
+) {
   const onAnswer = vi.fn();
   const onOptInOff = vi.fn(() => extra.sheetOpens ?? false);
   const ref = createRef<DetailsStepHandle>();
@@ -46,6 +49,7 @@ function setup(initial: Answers = {}, extra: { focusField?: "email"; sheetOpens?
         onOptInOff={onOptInOff}
         optInOptions={OPT_IN.options}
         focusField={extra.focusField}
+        layout={extra.layout}
       />
     );
   }
@@ -253,5 +257,53 @@ describe("a refused Next's line", () => {
     expect(document.getElementById(DETAILS_NEXT_HINT_ID)).toHaveTextContent(/name or nickname/i);
     await user.type(screen.getByLabelText("Name or nickname"), "Sam");
     expect(document.getElementById(DETAILS_NEXT_HINT_ID)).toBeNull();
+  });
+});
+
+/**
+ * Version B's page (Mark's boards "One page F1", "Details · step a · before the email" and
+ * "Default-on D2"): the name and the email, then the submit's Next; the newsletter is the next
+ * screen, so no switch opens under the email.
+ */
+describe("version B's page", () => {
+  const B = detailsLayout("00011");
+
+  it("shows the board's line and only the name and email rows", () => {
+    setup({}, { layout: B });
+    expect(screen.getByText("We use these to send your personalised report to you.")).toBeTruthy();
+    expect(document.querySelectorAll("[data-details-field]")).toHaveLength(2);
+    expect(screen.queryByText("Country")).toBeNull();
+  });
+
+  it("opens no newsletter switch once there is an email, and is done on Next", async () => {
+    const { advance, onOptInOff } = setup({ "00001": "Sam" }, { layout: B });
+    expect(screen.getByText(/Prefer privacy\?/)).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("Email"), EMAIL);
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText(/Prefer privacy\?/)).toBeNull();
+    expect(advance()).toEqual({ kind: "done" });
+    expect(onOptInOff).not.toHaveBeenCalled();
+  });
+
+  it("stores no newsletter answer", async () => {
+    const { advance, onAnswer } = setup({ "00001": "Sam" }, { layout: B });
+    await userEvent.type(screen.getByLabelText("Email"), EMAIL);
+    advance();
+    expect(onAnswer.mock.calls.map(([qId]) => qId)).not.toContain("16015");
+  });
+});
+
+describe("a mistyped email on a refused Next", () => {
+  it("is told so in the email question's words, on today's page and on B's", async () => {
+    for (const layout of [undefined, detailsLayout("00011")]) {
+      const { advance, unmount } = setup({ "00001": "Sam" }, { layout });
+      await userEvent.type(screen.getByLabelText("Email"), "sam@");
+      expect(advance()).toEqual({ kind: "blocked", field: "email" });
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Hmm, that doesn’t look like a valid email. Make sure it follows the format: name@example.com"
+      );
+      expect(document.getElementById(DETAILS_NEXT_HINT_ID)?.textContent).toMatch(/valid email/);
+      unmount();
+    }
   });
 });

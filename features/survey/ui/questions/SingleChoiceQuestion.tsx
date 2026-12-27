@@ -8,6 +8,7 @@ import {
   expertPhoneValid,
   isExpertYes,
 } from "@features/survey/survey2/expert";
+import { BarsHeading, EchoSpotlight } from "../MicroRewardEcho";
 import ChoiceCard from "./ChoiceCard";
 import ExpertPhoneField from "./ExpertPhoneField";
 import QuestionHeading from "./QuestionHeading";
@@ -23,6 +24,10 @@ interface SingleChoiceQuestionProps {
   onOtherTextChange?: (text: string) => void;
   /** Next was refused here: a field under an option says what is missing. */
   forceValidation?: boolean;
+  /** Mark's micro-rewards, Echo B: each answer's share (keyed as stored) while they show. */
+  shares?: Readonly<Record<string, number>>;
+  /** The statistics show: the answers are locked. */
+  locked?: boolean;
 }
 
 const SingleChoiceQuestion: FC<SingleChoiceQuestionProps> = ({
@@ -32,6 +37,8 @@ const SingleChoiceQuestion: FC<SingleChoiceQuestionProps> = ({
   otherText,
   onOtherTextChange,
   forceValidation = false,
+  shares,
+  locked = false,
 }) => {
   const white = useSurveyTheme() === "white";
   const options = useOrderedOptions(question);
@@ -44,31 +51,40 @@ const SingleChoiceQuestion: FC<SingleChoiceQuestionProps> = ({
       {/* Title + subtitle */}
       <QuestionHeading question={question} />
 
-      {/* Options — single column, in this session's display order */}
-      <div className="flex flex-col gap-3">
-        {options.map((option) => (
-          <Fragment key={option}>
-            <ChoiceCard
-              label={question.optionLabels?.[option] ?? option}
-              description={value === option ? getOptionExplanation(question, option) : undefined}
-              selected={value === option}
-              onClick={() => {
-                // A number typed under the Yes goes with it: another answer keeps none.
-                if (expert && !isExpertYes(option) && otherText) onOtherTextChange?.("");
-                onChange(option);
-              }}
-              dimmed={value !== null && value !== option}
-              badge={expert && isExpertYes(option) ? EXPERT_COPY.freeTag : undefined}
-            />
-            {expert && value === option && isExpertYes(option) && (
-              <ExpertPhoneField
-                value={otherText ?? ""}
-                onChange={(text) => onOtherTextChange?.(text)}
-                showError={forceValidation && !expertPhoneValid(otherText)}
+      {/* Options — single column, in this session's display order. While Echo B's shares show,
+          they and the line under them are all that is not greyed out, in one hole 12px wider
+          than they are. */}
+      <div className="relative flex flex-col gap-5">
+        {shares ? <EchoSpotlight className="-inset-3 rounded-[28px]" /> : null}
+        <div className="flex flex-col gap-3">
+          {options.map((option) => (
+            <Fragment key={option}>
+              <ChoiceCard
+                label={question.optionLabels?.[option] ?? option}
+                description={value === option ? getOptionExplanation(question, option) : undefined}
+                selected={value === option}
+                onClick={() => {
+                  // A number typed under the Yes goes with it: another answer keeps none.
+                  if (expert && !isExpertYes(option) && otherText) onOtherTextChange?.("");
+                  onChange(option);
+                }}
+                // The others' shares are read too, so they are not faded while they show.
+                dimmed={!shares && value !== null && value !== option}
+                badge={expert && isExpertYes(option) ? EXPERT_COPY.freeTag : undefined}
+                share={shares?.[option]}
+                locked={locked}
               />
-            )}
-          </Fragment>
-        ))}
+              {expert && value === option && isExpertYes(option) && (
+                <ExpertPhoneField
+                  value={otherText ?? ""}
+                  onChange={(text) => onOtherTextChange?.(text)}
+                  showError={forceValidation && !expertPhoneValid(otherText)}
+                />
+              )}
+            </Fragment>
+          ))}
+        </div>
+        {shares ? <BarsHeading /> : null}
       </div>
 
       {/* Other text input */}

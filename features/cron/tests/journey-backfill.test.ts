@@ -22,7 +22,8 @@ vi.mock("@shared/observability/slack-alert-dedup", () => ({
   recordCronRun: vi.fn(),
   startCronTimer: () => vi.fn(),
 }));
-vi.mock("@features/attribution/server/journey", () => ({
+vi.mock("@features/attribution/server/journey", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/attribution/server/journey")>()),
   buildSubmissionJourney: (...a: unknown[]) => mockBuildJourney(...a),
 }));
 

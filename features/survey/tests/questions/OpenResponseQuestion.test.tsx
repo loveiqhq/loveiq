@@ -359,3 +359,34 @@ describe("OpenResponseQuestion: the anonymous email arm", () => {
     expect(screen.getByLabelText("Confirm email address")).toBeInTheDocument();
   });
 });
+
+/**
+ * Version A of Survey 2.0's last questions asks the name on a screen of its own (Mark's board
+ * "Q1 · 00001"), on the email's underlined field: `underline`.
+ */
+describe("OpenResponseQuestion: the underlined name field", () => {
+  const name = makeOpenQuestion({
+    qId: "00001",
+    question: "What is your name?",
+    placeholder: "e.g. Banana Bandit",
+  });
+
+  it("draws the email's underline field for the name, with no counter", () => {
+    render(<OpenResponseQuestion question={name} value="" onChange={vi.fn()} underline />);
+    const box = screen.getByRole("textbox", { name: "What is your name?" });
+    expect(box).toHaveAttribute("type", "text");
+    expect(box).toHaveAttribute("placeholder", "e.g. Banana Bandit");
+    expect(box).toHaveAttribute("maxLength", "80");
+    expect(box).toHaveAttribute("autoComplete", "off");
+    for (const cls of ["h-[48px]", "shadow-[inset_0_-1.454px_0_0_rgba(59,59,59,0.264)]"]) {
+      expect(box.className, cls).toContain(cls);
+    }
+    expect(screen.queryByText(/\/ 80/)).toBeNull();
+    expect(screen.queryByPlaceholderText("Confirm email address.")).toBeNull();
+  });
+
+  it("leaves the name field as it was without it", () => {
+    render(<OpenResponseQuestion question={name} value="" onChange={vi.fn()} />);
+    expect(screen.getByRole("textbox").className).not.toContain("h-[48px]");
+  });
+});

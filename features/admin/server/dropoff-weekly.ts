@@ -16,6 +16,8 @@ import { addDays, shortDate } from "@features/admin/server/ap/days";
 import { surveyQuestionNames } from "@features/admin/server/friction-metrics";
 import { HIDDEN_QIDS } from "@features/survey/questionFlags";
 import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
+import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
+import type { MicroRewardsArm } from "@shared/experiments/microRewardsArm";
 import {
   QUESTION_ORDER_WINNER,
   SURVEY_2_ARM,
@@ -113,17 +115,24 @@ export type QuestionEnds = Map<string, { sessions: number; quits: number }>;
  * left out.
  *
  * Survey 2.0's screens (`arm` "survey2") are named as 2.0 asks them: Mark's simpler wording, and
- * its own screens (the 16016 areas, the details page), which the survey's data doesn't hold.
+ * its own screens (the 16016 areas, the details page), which the survey's data doesn't hold. A
+ * name is one line: version A's email heading breaks in two only on screen.
  */
 export function askedQuestions(
   nameLength: number,
   /** The order to give: C13's arms, or Survey 2.0's; the survey's own by default. */
-  arm: QuestionOrderArm = QUESTION_ORDER_WINNER
+  arm: QuestionOrderArm = QUESTION_ORDER_WINNER,
+  /** Survey 2.0's version of the test of its last questions; null: today's last page. */
+  details: DetailsQuestionsArm | null = null,
+  /** Survey 2.0's half of the micro-rewards test: "on" asks three questions later. */
+  rewards: MicroRewardsArm | null = null
 ): Array<{ qId: string; n: number; name: string }> {
   const names = surveyQuestionNames(nameLength);
-  const shortened = (text: string) =>
-    text.length > nameLength ? `${text.slice(0, nameLength - 1)}…` : text;
-  return orderAskedQuestions(surveyQuestions, arm)
+  const shortened = (text: string) => {
+    const line = text.replace(/\s*\n\s*/g, " ");
+    return line.length > nameLength ? `${line.slice(0, nameLength - 1)}…` : line;
+  };
+  return orderAskedQuestions(surveyQuestions, arm, details, rewards)
     .filter((q) => q.qId && !HIDDEN_QIDS.has(q.qId))
     .map((q, i) => ({
       qId: q.qId,
@@ -131,6 +140,36 @@ export function askedQuestions(
       name:
         arm === SURVEY_2_ARM && q.question ? shortened(q.question) : (names.get(q.qId) ?? q.qId),
     }));
+}
+
+/**
+ * The questions a week's pages list: askedQuestions, and in Survey 2.0's weeks also the last
+ * screens of each version of the test of its last questions (survey_2_details), after today's
+ * last page, numbered as their version asks them and named with it ("A · …", `version` "A"). The
+ * newsletter question is both versions': one row. A row shows only once someone reached it.
+ */
+export function weeklyQuestions(
+  nameLength: number,
+  arm: QuestionOrderArm
+): Array<{ qId: string; n: number; name: string; version?: "A" | "B" | "A and B" }> {
+  const today = askedQuestions(nameLength, arm);
+  if (arm !== SURVEY_2_ARM) return today;
+  const asked = new Set(today.map((q) => q.qId));
+  const own = (version: DetailsQuestionsArm) =>
+    askedQuestions(nameLength, arm, version).filter((q) => !asked.has(q.qId));
+  const a = own("a");
+  const b = own("b");
+  const inB = new Set(b.map((q) => q.qId));
+  const tagged = (q: (typeof a)[number], version: "A" | "B" | "A and B") => ({
+    ...q,
+    version,
+    name: `${version} · ${q.name}`,
+  });
+  const endings = [
+    ...a.map((q) => tagged(q, inB.has(q.qId) ? "A and B" : "A")),
+    ...b.filter((q) => !a.some((x) => x.qId === q.qId)).map((q) => tagged(q, "B")),
+  ];
+  return [...today, ...endings.sort((x, y) => x.n - y.n)];
 }
 
 export interface DropoffWeeklyPayload {
@@ -146,7 +185,8 @@ export interface DropoffWeeklyPayload {
 
 /**
  * One row per question a survey asks, in its order (`askedQuestions`): the classic survey's by
- * default, Survey 2.0's for `SURVEY_2_ARM`. `ends` must be that survey's runs, per week.
+ * default, Survey 2.0's for `SURVEY_2_ARM`, with a version's own last screens once someone in the
+ * weeks shown reached them (weeklyQuestions). `ends` must be that survey's runs, per week.
  */
 export function buildDropoffWeeklyPayload(
   weeks: DropoffWeek[],
@@ -158,16 +198,18 @@ export function buildDropoffWeeklyPayload(
     kind: "dropout-weekly",
     weeks: weeks.map((w) => w.label),
     partialLast: weeks.at(-1)?.partial ?? false,
-    rows: askedQuestions(46, arm).map((q) => ({
-      n: q.n,
-      q: q.name,
-      r: ends.map((week) => {
-        const e = week.get(q.qId);
-        return e && e.sessions >= DROPOFF_FLOOR
-          ? Math.round((e.quits / e.sessions) * 1000) / 10
-          : null;
-      }),
-    })),
+    rows: weeklyQuestions(46, arm)
+      .filter((q) => !q.version || ends.some((week) => (week.get(q.qId)?.sessions ?? 0) > 0))
+      .map((q) => ({
+        n: q.n,
+        q: q.name,
+        r: ends.map((week) => {
+          const e = week.get(q.qId);
+          return e && e.sessions >= DROPOFF_FLOOR
+            ? Math.round((e.quits / e.sessions) * 1000) / 10
+            : null;
+        }),
+      })),
     floor: DROPOFF_FLOOR,
     updated,
   };

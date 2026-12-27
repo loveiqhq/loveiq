@@ -8,6 +8,7 @@ import { rangeLabel } from "@features/admin/server/ap/filters";
 import type { SheetFigures } from "@features/admin/server/ap/posthog";
 import {
   AP_SHEET_IDS,
+  isMicroRewardSheet,
   MISS_OUT_SHEET,
   SHEET_FIRST_DAYS,
   SHEET_LAST_DAYS,
@@ -15,11 +16,12 @@ import {
 } from "@features/admin/server/ap/sheet-days";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
+import { MICRO_REWARDS, MICRO_REWARDS_REPLACE } from "@features/survey/survey2/microRewards";
 import { SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
 import { isRetiredSheet, placementFor, SURVEY_SHEETS } from "@features/survey/surveySheets";
 import { OPT_IN_QID } from "@features/survey/ui/questionOrder";
 
-import type { SurveyOrder } from "./surveyOrders";
+import { isRewardsOrder, isSurvey2Order, type SurveyOrder } from "./surveyOrders";
 
 /**
  * Mark's names for the sheets, numbered in his order (his boxes 1 to 6, the survey's own order;
@@ -32,6 +34,10 @@ import type { SurveyOrder } from "./surveyOrders";
  * `ownRate`: its conversion is read on its own row and stays out of the Conversion tile. The
  * upsell's pick is a fake door's, not an ask like the other two, so pooling it with them would
  * blur the tile.
+ *
+ * Then Mark's six micro-rewards in Survey 2.0 (card "Six micro-rewards in survey", 17 Dec 2026),
+ * numbered as on his plan board and named for their questions: the statistics a question shows
+ * once it is answered. Nothing to tap, and no sheet number (sheetNumber).
  */
 export const SHEET_NAMES: Record<
   ApSheetId,
@@ -49,6 +55,12 @@ export const SHEET_NAMES: Record<
     kind: "Asks again after a No to the hints emails",
     tap: true,
   },
+  microReward1: { name: "Micro-Reward 1 · 11003", kind: "Statistic under the answers" },
+  microReward2: { name: "Micro-Reward 2 · 11001", kind: "Each answer's share, on the answers" },
+  microReward3: { name: "Micro-Reward 3 · 02004", kind: "Each answer's share, on the answers" },
+  microReward4: { name: "Micro-Reward 4 · 01002", kind: "Statistic under the answers" },
+  microReward5: { name: "Micro-Reward 5 · 03010", kind: "Each answer's share, on the answers" },
+  microReward6: { name: "Micro-Reward 6 · 09013", kind: "Statistic under the answers" },
 };
 
 /**
@@ -57,17 +69,22 @@ export const SHEET_NAMES: Record<
  */
 export const SHEET_BADGE_BG = "bg-[linear-gradient(135deg,#c2410c_0%,#8e3fa8_50%,#5b52d6_100%)]";
 
-/** A sheet's number, 1 to 8, as the page writes it. */
-export const sheetNumber = (id: ApSheetId) => AP_SHEET_IDS.indexOf(id) + 1;
+/** A sheet's number, 1 to 8, as the page writes it; null for a micro-reward, which has none. */
+export const sheetNumber = (id: ApSheetId): number | null =>
+  isMicroRewardSheet(id) ? null : AP_SHEET_IDS.indexOf(id) + 1;
 
 export interface SheetSpot {
   id: ApSheetId;
-  n: number;
+  /** Its number (sheetNumber): null for a micro-reward. */
+  n: number | null;
   /** The question it comes after, as its index among the order's questions asked now. */
   after: number;
   /** The question it opens over (the one after it, for a sheet that opens on arriving). */
   q: number;
-  /** "After #32", "Before #27" for a sheet that opens on arriving at its question, or "On #62". */
+  /**
+   * "After #32", "Before #27" for a sheet that opens on arriving at its question, or "On #62"
+   * (the miss-out sheet on Survey 2.0's last page, a micro-reward on its question).
+   */
   where: string;
 }
 
@@ -76,10 +93,13 @@ export interface SheetSpot {
  * its question, before its question (only from the survey's `minIndex` on, so the expert's
  * sheet has no place in the old order, which asks its question third), or after the question
  * that leaves three to go. A sheet whose question is not asked in the order has none. Survey
- * 2.0's funnel (`order` "survey2") places them at its own spots (survey2Placement). The
- * miss-out sheet opens on leaving the opt-in (16015) with a No, which the survey asks last: after
- * it, while it is the order's last question. Survey 2.0 asks the opt-in on its details page
- * (00010), its last screen, and opens the sheet there, on leaving the email: on that screen.
+ * 2.0's funnels (today's last page and each version of the test of its last questions) place
+ * them at its own spots (survey2Placement). The miss-out sheet opens on leaving the opt-in (16015)
+ * with a No: after it, wherever it stands (the classic survey's last question; versions A and B
+ * ask it on a screen of its own). Today's Survey 2.0 asks the opt-in on its details page (00010),
+ * its last screen, and opens the sheet there, on leaving the email: on that screen. A micro-reward
+ * sits on its question in the funnels of the runs with micro-rewards, where it shows once the
+ * question is answered; those runs never see the Science sheet (MICRO_REWARDS_REPLACE).
  */
 export function sheetSpots(
   rows: QuestionRow[],
@@ -91,8 +111,8 @@ export function sheetSpots(
   const at = new Map(asked.map((r, i) => [r.id, i]));
   const spots: SheetSpot[] = [];
   SURVEY_SHEETS.forEach((def, k) => {
-    if (!keep(def.id)) return;
-    const p = placementFor(def, order === "survey2" ? "survey2" : undefined);
+    if (!keep(def.id) || (isRewardsOrder(order) && def.id === MICRO_REWARDS_REPLACE)) return;
+    const p = placementFor(def, isSurvey2Order(order) ? "survey2" : undefined);
     if (p.kind === "after") {
       const i = at.get(p.qId);
       if (i !== undefined)
@@ -108,16 +128,16 @@ export function sheetSpots(
     }
   });
   const last = asked.length - 1;
-  if (!keep(MISS_OUT_SHEET)) return spots;
-  if (last >= 0 && asked[last]!.id === OPT_IN_QID)
+  const optIn = at.get(OPT_IN_QID);
+  if (keep(MISS_OUT_SHEET) && optIn !== undefined)
     spots.push({
       id: MISS_OUT_SHEET,
       n: sheetNumber(MISS_OUT_SHEET),
-      after: last,
-      q: last,
-      where: `After #${asked[last]!.n}`,
+      after: optIn,
+      q: optIn,
+      where: `After #${asked[optIn]!.n}`,
     });
-  else if (last >= 0 && asked[last]!.id === SURVEY_2_DETAILS_QID)
+  else if (keep(MISS_OUT_SHEET) && last >= 0 && asked[last]!.id === SURVEY_2_DETAILS_QID)
     spots.push({
       id: MISS_OUT_SHEET,
       n: sheetNumber(MISS_OUT_SHEET),
@@ -125,6 +145,12 @@ export function sheetSpots(
       q: last,
       where: `On #${asked[last]!.n}`,
     });
+  if (isRewardsOrder(order))
+    for (const r of MICRO_REWARDS) {
+      const i = at.get(r.qId);
+      if (keep(r.apId) && i !== undefined)
+        spots.push({ id: r.apId, n: null, after: i, q: i, where: `On #${asked[i]!.n}` });
+    }
   return spots;
 }
 
@@ -164,11 +190,16 @@ function lastDay(id: ApSheetId, on: readonly ApSheetId[] | null): string | null 
  * The sheets the page draws for its range: those the range reaches, from each one's first day to
  * its last, when it opens for nobody now. A sheet taken out (the halfway sheet) or shown to nobody
  * while its own switch is on is drawn only in a range that reaches its days, never pinned in every
- * one.
+ * one. The micro-rewards: from their switch's first switch-on to its switch-off, never when it
+ * never went on.
  */
 export const sheetsShown =
   (data: Pick<SurveyPayload, "sheets" | "range">) =>
   (id: ApSheetId): boolean => {
+    if (isMicroRewardSheet(id)) {
+      const days = data.sheets.microRewards;
+      return !!days && data.range.to >= days.from && !(days.to && data.range.from > days.to);
+    }
     const last = lastDay(id, data.sheets.on);
     return data.range.to >= SHEET_FIRST_DAYS[id] && !(last !== null && data.range.from > last);
   };
@@ -185,8 +216,14 @@ export function sheetStatus(id: ApSheetId, on: readonly ApSheetId[] | null): str
   return on !== null && !on.includes(id) ? "Switched off now" : null;
 }
 
-/** "17 Nov 2026" when the range starts before the sheet's first day: its figures are from then. */
-export function sheetCountedFrom(id: ApSheetId, rangeFrom: string): string | null {
-  const first = SHEET_FIRST_DAYS[id];
-  return rangeFrom < first ? rangeLabel(first, first) : null;
+/**
+ * "17 Nov 2026" when the range starts before the sheet's first day (a micro-reward's: its
+ * switch's first switch-on): its figures are from then.
+ */
+export function sheetCountedFrom(
+  id: ApSheetId,
+  data: Pick<SurveyPayload, "sheets" | "range">
+): string | null {
+  const first = isMicroRewardSheet(id) ? data.sheets.microRewards?.from : SHEET_FIRST_DAYS[id];
+  return first && data.range.from < first ? rangeLabel(first, first) : null;
 }

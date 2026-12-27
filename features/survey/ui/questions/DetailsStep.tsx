@@ -15,15 +15,17 @@ import { isOptInYes } from "@features/survey/optInSheet";
 import {
   advanceDetails,
   DETAILS_COPY,
-  DETAILS_FIELDS,
   EMAIL_QID,
   fieldDone,
   firstOpenStep,
+  missingLine,
   NAME_MAX_LENGTH,
   NAME_QID,
   OPT_IN_QID,
   optInLabels,
+  TODAY_DETAILS,
   type DetailsField,
+  type DetailsLayout,
   type DetailsStep as DetailsStepResult,
 } from "@features/survey/survey2/details";
 import { GRADIENT_RING, GRADIENT_TEXT } from "../sheets/parts";
@@ -33,7 +35,9 @@ import { GRADIENT_RING, GRADIENT_TEXT } from "../sheets/parts";
  * boards "Details · 1 · Name", "2a · Email", "2b · Email entered · opt-in opens"). Once there is
  * an email, the newsletter switch opens under it. No country or postal code since 19 Dec 2026: the
  * survey route takes the country from the reader's network. Every answer goes to the engine under
- * today's ids (features/survey/survey2/details.ts).
+ * today's ids (features/survey/survey2/details.ts). Version B's page in the test of Survey 2.0's
+ * last questions (`00011`) is the same screen with no switch and its own line under the title
+ * (`layout`, B_DETAILS).
  *
  * The engine's Next (and Enter in a box, which the engine reads as Next) calls `advance`: it opens
  * the next step, says what is missing, holds the page while the miss-out sheet is up, or reports
@@ -64,6 +68,8 @@ interface DetailsStepProps {
    * 48 readers, 28 Nov to 8 Dec).
    */
   onReadyChange?: (ready: boolean) => void;
+  /** Which rows the page asks and whether the newsletter switch opens: today's page by default. */
+  layout?: DetailsLayout;
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -217,9 +223,10 @@ const DetailsStep: FC<DetailsStepProps> = ({
   optInOptions,
   focusField,
   onReadyChange,
+  layout = TODAY_DETAILS,
 }) => {
   const [active, setActive] = useState<DetailsField>(
-    () => focusField ?? firstOpenStep(answers) ?? "email"
+    () => focusField ?? firstOpenStep(answers, undefined, layout) ?? layout.fields.at(-1) ?? "name"
   );
   const [blocked, setBlocked] = useState<DetailsField | null>(null);
   /** Refused Nexts so far: each one draws the line afresh, so it scrolls back and is read again. */
@@ -264,15 +271,21 @@ const DetailsStep: FC<DetailsStepProps> = ({
     () => ({
       advance(latest = answers) {
         // Next on the email passes the newsletter switch under it, stored as it stands: today's
-        // No while it is off, after the miss-out sheet has had its one turn (it carries on).
-        if (active === "email" && fieldDone("email", latest) && !isOptInYes(latest[OPT_IN_QID])) {
+        // No while it is off, after the miss-out sheet has had its one turn (it carries on). A page
+        // without the switch (B's) stores nothing for it.
+        if (
+          layout.optIn &&
+          active === "email" &&
+          fieldDone("email", latest) &&
+          !isOptInYes(latest[OPT_IN_QID])
+        ) {
           if (latest[OPT_IN_QID] !== no) onAnswer(OPT_IN_QID, no);
           if (onOptInOff()) {
             setBlocked(null);
             return { kind: "held" };
           }
         }
-        const step = advanceDetails(active, latest);
+        const step = advanceDetails(active, latest, layout);
         if (step.kind === "moved") {
           moved.current = true;
           setActive(step.to);
@@ -286,7 +299,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
         return step;
       },
     }),
-    [active, answers, no, onAnswer, onOptInOff]
+    [active, answers, layout, no, onAnswer, onOptInOff]
   );
 
   const open = (field: DetailsField) => {
@@ -317,7 +330,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
         role="alert"
         className="mt-2 font-sans text-[12.5px] font-semibold leading-[18px] text-[#d92d20]"
       >
-        {DETAILS_COPY.fields[field].missing}
+        {missingLine(field, answers)}
       </p>
     ) : null;
 
@@ -365,7 +378,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
     <div className="flex flex-col" data-survey-details>
       {ready ? null : (
         <span id={DETAILS_NEXT_HINT_ID} className="sr-only">
-          {DETAILS_COPY.fields[active].missing}
+          {missingLine(active, answers)}
         </span>
       )}
       <h2 className="m-0 font-serif text-[22.5px] font-medium leading-[27px] tracking-[-0.2px] text-[#161021]">
@@ -375,7 +388,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
         </span>
       </h2>
       <p className="mt-[10px] font-sans text-[13.5px] leading-[20px] text-[#413b4d]">
-        {DETAILS_COPY.sub}
+        {layout.sub}
       </p>
 
       <div
@@ -397,7 +410,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
       </div>
 
       <div className="mt-[10px]">
-        {DETAILS_FIELDS.map((field, i) => {
+        {layout.fields.map((field, i) => {
           const copy = DETAILS_COPY.fields[field];
           if (field === active) {
             // Mark's boards: the email row (2a/2b) sits tighter.
@@ -415,7 +428,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
                     {missing(field)}
                   </div>
                 </div>
-                {field === "email" && emailDone && (
+                {layout.optIn && field === "email" && emailDone && (
                   <OptInSwitch
                     on={optInOn}
                     onToggle={() => onAnswer(OPT_IN_QID, optInOn ? no : yes)}

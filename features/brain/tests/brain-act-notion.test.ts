@@ -9,6 +9,7 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
 }));
 
 import {
+  appendBlocksOnce,
   archiveNotionPage,
   buildProperties,
   clearNotionCache,
@@ -727,5 +728,38 @@ describe("the KPI summary callout", () => {
       })
     ).rejects.toThrow("marker");
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("blocks written once, then a person's", () => {
+  const heading = (...texts: string[]) => ({
+    type: "heading_2",
+    heading_2: { rich_text: texts.map((t) => ({ plain_text: t, text: { content: t } })) },
+  });
+  const blocks = [heading("First draft"), { type: "divider", divider: {} }];
+  const json = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+  beforeEach(() => {
+    process.env.NOTION_TOKEN = "secret_test";
+    mockFetch.mockReset();
+  });
+
+  it("go to the end of the page in one request", async () => {
+    mockFetch
+      .mockResolvedValueOnce(json({ results: [heading("First draft, by Ana")], has_more: false }))
+      .mockResolvedValueOnce(json({}));
+    await appendBlocksOnce("page-1", "First draft", blocks);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    const [url, init] = mockFetch.mock.calls[1]! as [string, { method: string; body: string }];
+    expect([init.method, url]).toEqual([
+      "PATCH",
+      "https://api.notion.com/v1/blocks/page-1/children",
+    ]);
+    expect(JSON.parse(init.body)).toEqual({ children: blocks });
+  });
+
+  it("are not added to a page that has them, whatever people did below the heading", async () => {
+    mockFetch.mockResolvedValueOnce(json({ results: [heading("First ", "draft")] }));
+    await appendBlocksOnce("page-1", "First draft", blocks);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });

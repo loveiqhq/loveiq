@@ -677,9 +677,10 @@ describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () =
 
   it("draws each only in a range that reaches its days", () => {
     const shownIn = (r: Parameters<typeof sheetsShown>[0]) => AP_SHEET_IDS.filter(sheetsShown(r));
-    // The week the halfway sheet was taken out in: every sheet but the upsell, which came later.
+    // The week the halfway sheet was taken out in: every sheet but the upsell, which came later,
+    // and the micro-rewards, whose switch never went on here.
     expect(shownIn(range("2026-11-20", "2026-11-26"))).toEqual(
-      AP_SHEET_IDS.filter((id) => id !== "upsell")
+      AP_SHEET_IDS.filter((id) => id !== "upsell" && !id.startsWith("microReward"))
     );
     // After the halfway sheet's last day: every sheet but it.
     expect(shownIn(range("2026-12-05", "2026-12-11"))).not.toContain("halfway");
