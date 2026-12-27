@@ -39,6 +39,7 @@ ADR 0005 solved the same problem for the body confidence guide.
 - The private link is a bearer key: whoever holds it reads the report, paid part included once
   paid. It is never put in Stripe, a log or Slack. Only the first email carries it, to the address
   the reader gave.
-- The four Libido tables are kept out of PostHog's data warehouse (their own migration's revoke).
+- PostHog's copy of our database may read these tables, as LoveIQ's (Eman, 27 Dec 2026), except the
+  licensed wording and the reader's name, which the migrations revoke.
 - Staging and production differ only by keys and the switch (`LIBIDO_BLUEPRINT_ENABLED`); the
   checkout also needs `STRIPE_CHECKOUT_ENABLED`.

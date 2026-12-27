@@ -6,8 +6,7 @@
 --   libido_blueprint_step       the start page opened, a survey started, each part of it reached, and on
 --                               a report not paid for yet its opening, its paywall and its prices
 --                               (features/libido-blueprint/logic/steps.ts), posted to /api/funnel-event.
---                               A table of its own, because PostHog copies funnel_event from production
---                               and the privacy policy says none of the tools gets these (§7.4).
+--                               A table of its own, apart from LoveIQ's funnel_event and its numbers.
 --   libido_blueprint_response   utm_source, utm_medium and utm_campaign of the visit that finished the
 --                               survey, cleaned as the steps' are. Its payments follow from the row.
 --
@@ -43,15 +42,6 @@ COMMENT ON COLUMN public.libido_blueprint_step.visitor_id IS
 
 ALTER TABLE public.libido_blueprint_step ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.libido_blueprint_step FROM anon, authenticated;
-
--- As with the other Libido tables: production's default privileges would give it to PostHog's copy.
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'posthog_readonly') THEN
-    REVOKE ALL ON public.libido_blueprint_step FROM posthog_readonly;
-  END IF;
-END
-$$;
 
 ALTER TABLE public.libido_blueprint_response
   ADD COLUMN IF NOT EXISTS utm_source TEXT,

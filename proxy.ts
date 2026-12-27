@@ -14,7 +14,7 @@ import {
 import { hostOfReferrer, sanitizeUtmSource } from "@shared/url/utm";
 import { safeAdminNext } from "@shared/url/admin-next";
 import { reportingDay } from "@shared/time/reporting-day";
-import { CONSENT_COOKIE, readConsent } from "@shared/consent/consent";
+import { CONSENT_COOKIE, readCompanyConsent, readConsent } from "@shared/consent/consent";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import { isTeamBrowser } from "@shared/http/team-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
@@ -347,12 +347,11 @@ export function shouldCountVisit(request: NextRequest): boolean {
 // features/analytics/client.ts (shared/consent/consent.ts).
 const VISITOR_ID_COOKIE = isProduction ? "__Host-liq_vid" : "__liq_vid";
 const VISITOR_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// ONLY `analytics:yes` authorises a tracking cookie, and on the company's site only once answered:
-// CookieYes could store that yes before anyone gave it (`action:no`).
+// ONLY `analytics:yes` authorises a tracking cookie, and on the company's site only one of our banners'.
 function hasAnalyticsConsent(request: NextRequest): boolean {
-  const value = request.cookies.get(CONSENT_COOKIE)?.value;
-  const { decided, categories } = readConsent(`${CONSENT_COOKIE}=${value ?? ""}`);
-  return categories.analytics && (decided || !onCompanySite(request.headers.get("host")));
+  const read = onCompanySite(request.headers.get("host")) ? readCompanyConsent : readConsent;
+  const value = request.cookies.get(CONSENT_COOKIE)?.value ?? "";
+  return read(`${CONSENT_COOKIE}=${value}`).categories.analytics;
 }
 
 function generateCsrfToken(): string {

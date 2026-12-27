@@ -132,4 +132,5 @@ Erasing a person in the database (`/api/admin/data-subject`, action=delete) does
 folder. **Refresh the export the same day**, so the Drive copy drops them too. Copies a team
 member downloaded are outside our reach: ask the team to delete theirs. If the delete's
 warnings name an `#expert-talks` post (Survey 2.0's expert call-back, or a Libido Blueprint therapist
-request), delete that post in Slack the same day.
+request), delete that post in Slack the same day. If they name PostHog (a Libido Blueprint survey),
+delete that address's person there the same day, with its events and recordings.

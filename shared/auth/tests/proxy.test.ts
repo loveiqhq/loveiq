@@ -411,7 +411,7 @@ describe("proxy middleware", () => {
     };
 
     it("stores nothing with a cookie answer: its static pages promise to keep the answer alone", async () => {
-      const yes = "action:yes,analytics:yes";
+      const yes = "action:yes,analytics:yes,answers:yes";
       expect(await cookiesSetOn("appliedpsychometrics.org", "/api/consent", yes)).toEqual([]);
       // The test's own pages there, and loveiq.org, as before.
       const both = ["__csrf", "__liq_vid"];
@@ -421,12 +421,16 @@ describe("proxy middleware", () => {
       expect(await cookiesSetOn("www.loveiq.org", "/api/consent", yes)).toEqual(both);
     });
 
-    it("mints no __liq_vid on a yes nobody gave, which CookieYes could store before the answer", async () => {
-      const unasked = "action:no,analytics:yes";
-      expect(await cookiesSetOn("appliedpsychometrics.org", "/libido-blueprint", unasked)).toEqual([
+    it.each([
+      ["nobody gave, which CookieYes could store before the answer", "action:no,analytics:yes"],
+      ["to CookieYes, which never named the test's answers", "action:yes,analytics:yes"],
+      ["taken back since", "action:yes,analytics:no,answers:yes"],
+    ])("mints no __liq_vid on a yes %s", async (_, consent) => {
+      expect(await cookiesSetOn("appliedpsychometrics.org", "/libido-blueprint", consent)).toEqual([
         "__csrf",
       ]);
-      expect(await cookiesSetOn("www.loveiq.org", "/glossary", unasked)).toContain("__liq_vid");
+      const loveiq = await cookiesSetOn("www.loveiq.org", "/glossary", consent);
+      expect(loveiq.includes("__liq_vid")).toBe(consent.includes("analytics:yes"));
     });
   });
 

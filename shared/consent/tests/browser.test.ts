@@ -52,6 +52,7 @@ describe("writeConsentCookie", () => {
     expect(state.consentId).toBe("abcdefghijklmnopqrst");
     expect(state.categories.analytics).toBe(true);
     expect(state.categories.advertisement).toBe(false);
+    expect(document.cookie).not.toContain("answers"); // the company site's own mark
   });
 });
 

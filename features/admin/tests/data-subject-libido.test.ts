@@ -131,6 +131,15 @@ describe("DSAR erasure covers the Libido Blueprint (Art. 17)", () => {
     expect(result.rowsAffected.libido_blueprint_response_emptied).toBe(2);
   });
 
+  it("names the person in PostHog, with their recordings and tapped answers, for a delete by hand", async () => {
+    const { warnings } = await deleteDataSubject("mia@example.com");
+    expect(warnings.filter((w) => w.startsWith("PostHog"))).toEqual([
+      "PostHog: delete this address's person by hand, if there is one, with the events and recordings. Its copies of these tables follow by themselves only if they are set to full refresh: an incremental one keeps the answers",
+    ]);
+    contacts = [];
+    expect((await deleteDataSubject("mia@example.com")).warnings.join(" ")).not.toMatch(/PostHog/);
+  });
+
   it("names the State of Desire line in Slack, which holds the address, only where one was posted", async () => {
     expect((await deleteDataSubject("mia@example.com")).warnings.join(" ")).not.toMatch(
       /State of Desire/

@@ -52,7 +52,10 @@ export const Product: FC<Pick<ScreenProps, "payload" | "screen" | "go"> & { page
           type="button"
           onClick={() => {
             // The reason is a finding of the report: PostHog's recording shows it, Google never gets it.
-            track("libido_report_next_step_link", { screen: screen.key }, { reason: page.code });
+            track("libido_report_next_step_link", undefined, {
+              screen: screen.key,
+              reason: page.code,
+            });
             go("next_step");
           }}
           className={`relative after:absolute after:-inset-3 after:content-[''] focus-visible-ring ${

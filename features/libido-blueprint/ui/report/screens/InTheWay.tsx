@@ -77,7 +77,7 @@ const InTheWay: FC<ScreenProps> = ({ payload, screen, go }) => {
           <button
             type="button"
             onClick={() => {
-              track("libido_report_next_step_link", { screen: screen.key });
+              track("libido_report_next_step_link", undefined, { screen: screen.key });
               go("next_step");
             }}
             className="relative mt-1.5 self-center font-[Manrope,system-ui] text-[13px] font-semibold italic leading-[18px] text-[#6b6678] after:absolute after:-inset-3 after:content-[''] focus-visible-ring"

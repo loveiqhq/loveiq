@@ -127,7 +127,11 @@ describe("the price sheet", () => {
     expect(screen.getByText("€3.99")).toBeInTheDocument();
     expect(screen.getByText("€19.99")).toBeInTheDocument();
     expect(cta()).toHaveAccessibleName("Unlock for €6.99");
-    expect(tracked("libido_price_sheet_opened")).toEqual([{ from: "unlock", index: 6 }]);
+    // A page's number tells how many reasons came before it: PostHog only.
+    expect(analytics.track).toHaveBeenCalledWith("libido_price_sheet_opened", undefined, {
+      from: "unlock",
+      index: 6,
+    });
   });
 
   it("follows the pick, and an own amount outside the range is never sent", async () => {
@@ -173,8 +177,9 @@ describe("the price sheet", () => {
       amountCents: 699,
       gaClientId: "123.456",
       gaConsent: true,
-      posthogDistinctId: "anon-1",
     });
+    // Whoever pays may be the reader's partner: this browser's visits stay their own.
+    expect(init.body).not.toMatch(/anon-1|posthog/i);
     expect(window.sessionStorage.getItem(LIBIDO_RETURN_KEY)).toBe(`${PATH}#6`);
     // In place of the sheet's own entry: Back from Stripe meets the paywall once, not twice.
     expect(replace).toHaveBeenCalledWith("https://checkout.stripe.com/c/x");
@@ -337,7 +342,16 @@ describe("the paid state", () => {
     expect(screen.getByText("7 of 16")).toBeInTheDocument();
     expect(screen.getByText(PAID_NOTE)).toHaveAttribute("role", "status");
     expect(replaceState).toHaveBeenCalledWith(null, "", `${PATH}#6`);
-    expect(tracked("libido_report_paid_return")).toEqual([{ index: 7, of: 16 }]);
+    expect(analytics.track).toHaveBeenCalledWith("libido_report_paid_return", undefined, {
+      index: 7,
+      of: 16,
+    });
+    // Which pages a report has, and how many, depends on the reasons it found.
+    expect(analytics.track).toHaveBeenCalledWith(
+      "libido_report_screen",
+      { locked: false },
+      expect.objectContaining({ index: 7, of: 16 })
+    );
   });
 
   it("says nothing of a payment while the report is still locked", () => {

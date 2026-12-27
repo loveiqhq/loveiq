@@ -73,14 +73,23 @@ before building on any core file.
   because that site's privacy policy promises it: PostHog, GA4, Clarity and the ad's stored tags wait
   (`whenAnalyticsAllowed`), Google Ads and the tag manager never load, taking the yes back reloads
   the page (taken back in another tab, it ends what this one sends: `analyticsAllowed`), and a
-  purchase, the guide's too, reaches GA4 and PostHog only with the buyer's yes. Our own counts take
+  purchase, the guide's too, reaches GA4 and PostHog only with the buyer's yes. A yes counts there only
+  with `answers:yes` in the cookie, which both banners write (`readCompanyConsent`). Our own counts take
   everyone, for AP-Analytics › Libido Blueprint: how far people get (`logic/steps.ts`, in
   `libido_blueprint_step`), and the ad, email or site that brought each finished survey, on its own
-  row, from where the #payments line takes it. A new step needs the table's CHECK changed first. The
-  policy keeps these counts from the tools, and PostHog copies production's tables, so a new Libido
-  table takes its rights back from `posthog_readonly` (`tests/privacy-policy.test.ts` checks).
+  row, from where the #payments line takes it. A new step needs the table's CHECK changed first.
   The banner has its own words there (`COMPANY_TEXT`), and the consent screen a "Cookie settings"
   button in place of that site's round one.
+- PostHog gets this survey as it gets LoveIQ's (Eman, 27 Dec 2026): after the yes the questions, the
+  tapped answers and the report, under the email once it's sent. Typed words stay out of its
+  recordings (`maskAllInputs`; whatever shows them back carries `ph-no-capture`), and so does Mira's
+  support text, which no tool is told of. The next person on a shared device is a new visitor
+  (`newVisitor`), and a purchase carries only the survey's address: a partner may pay. It copies
+  production's tables too, whatever the visitor chose: a new Libido table is switched on in PostHog by
+  hand, as a full refresh, so that an erased person leaves the copy. The database refuses it the
+  licensed wording and the name, which the form says is "Only used in our emails": a new column of
+  `libido_blueprint_contact` needs its own grant to `posthog_readonly`
+  (`tests/privacy-policy.test.ts` holds the policy to all of this).
 - The SESII-W/M and SDI-2 are licensed and their wording is confidential. This repo is public, so their
   questions, answer labels, guide lines and instructions never go in it: only ids, order, answer values
   and reversals. The instructions have no screen of their own: the short guide says it shorter (Survey
@@ -118,12 +127,10 @@ before building on any core file.
   Mark's yes since 23 Dec 2026): it must be live first, and `tests/privacy-policy.test.ts` holds it to the code.
 - Clarity gets no question, answer or word of the report (DPIA §8.3, §8.9): `stopClarity()` at "I
   agree", with a mask on the question card behind it, and `data-clarity-mask` on the whole report. The
-  mask empties text, not every attribute: keep a result out of `aria-valuetext` and the like. PostHog
-  records the report, but every copy of a question sits in `ph-no-capture`, the `sr-only` one too.
-  Neither hides where a tap lands, which tells the answer: so PostHog's heatmap goes off at "I agree"
-  (`capture_heatmaps`) and the pointer's moves over the card stop at the window. How Mira's follow-up
-  ended goes to PostHog only (`track`'s third argument), and so does what names a finding of the
-  report: the reason, tile or card an event is about.
+  mask empties text, not every attribute: keep a result out of `aria-valuetext` and the like.
+- What could tell something about the person goes to PostHog only, `track`'s third argument: a
+  question's id (who gets it follows from the answers), a report page, and the reason, tile, card or
+  guide an event is about. Google gets the event's name and what is the same for everyone.
 - Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
   Confidence card, straight to the guide's checkout (its own hook, `useGuideCheckout`, source
   `libido-report`); M2 Novelty & Play is "Coming soon" with a notify me, no price asked; M3 each
