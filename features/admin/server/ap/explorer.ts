@@ -256,9 +256,13 @@ export function effectiveOrder(
 ): { column: string; dir: "asc" | "desc" } {
   if (q.sort) return { column: q.sort, dir: q.dir };
   const ok = (c: string) => !masked || !table.fields.find((f) => f.name === c)?.privacy;
-  const column = [q.dateField, ...table.key, ...q.columns, ...table.fields.map((f) => f.name)].find(
-    (c): c is string => !!c && ok(c)
-  );
+  const column = [
+    q.dateField,
+    table.dateFields[0],
+    ...table.key,
+    ...q.columns,
+    ...table.fields.map((f) => f.name),
+  ].find((c): c is string => !!c && ok(c));
   return { column: column ?? q.columns[0]!, dir: "desc" };
 }
 
