@@ -59,7 +59,7 @@ export async function POST(request: Request) {
   logSignatureDrift(signature);
 
   // Whatever is wrong with the signature is the sender's mistake, so a 400: a 5xx here rings the
-  // on-call phone (docs/runbooks/WAKE_ALARMS.md). The error's type can't decide it: on some
+  // on-call phone. The error's type can't decide it: on some
   // malformed headers Stripe's library throws a plain Error.
   let event: Stripe.Event;
   try {
