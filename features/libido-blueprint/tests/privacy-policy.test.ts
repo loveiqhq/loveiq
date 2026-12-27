@@ -60,8 +60,10 @@ describe("the privacy policy on the Libido Blueprint", () => {
   it("says what PostHog sees of the test, and that the two others don't (Eman, 27 Dec 2026)", () => {
     // LibidoBlueprintSurvey masks nothing for PostHog but the typed words, and names the visitor at the end.
     expect(text).toContain(
-      "After that yes, PostHog records what you see and tap there: the questions, the answers you tap, Mira's follow-up questions and your report. That includes what they say about your sex life and your mood. The recordings don't show the words you type, but Mira's follow-up question may repeat some of them."
+      "After that yes, PostHog records what you see and tap there: the questions, the answers you tap, Mira's follow-up questions and your report. That includes what they say about your sex life and your mood. The recordings don't show the words you type, but Mira's follow-up question may repeat some of them. If you write about self-harm, abuse or feeling unsafe, Mira shows you support lines instead, and PostHog records that too."
     );
+    // The named events: the screens a visitor saw, Mira's support words among them.
+    expect(text).toContain("Its list of what you tapped and saw stays until you ask us to delete");
     expect(text).toContain(
       "When you finish the survey, PostHog links your visits in that browser to your email address."
     );

@@ -524,10 +524,11 @@ export default function PrivacyPolicyPage() {
                 After that yes, PostHog records what you see and tap there: the questions, the
                 answers you tap, Mira&apos;s follow-up questions and your report. That includes what
                 they say about your sex life and your mood. The recordings don&apos;t show the words
-                you type, but Mira&apos;s follow-up question may repeat some of them. When you
-                finish the survey, PostHog links your visits in that browser to your email address.
-                It deletes the recordings after 30 days. Its list of what you tapped stays until you
-                ask us to delete your data.
+                you type, but Mira&apos;s follow-up question may repeat some of them. If you write
+                about self-harm, abuse or feeling unsafe, Mira shows you support lines instead, and
+                PostHog records that too. When you finish the survey, PostHog links your visits in
+                that browser to your email address. It deletes the recordings after 30 days. Its
+                list of what you tapped and saw stays until you ask us to delete your data.
               </p>
               <p className="mb-4">
                 Google Analytics and Microsoft Clarity don&apos;t get your answers. Clarity records

@@ -112,9 +112,8 @@ function screensFor(items: readonly Item[], a: Answers, notes: Notes): Screen[] 
   return out;
 }
 
-/** A screen's name, in a draft and for PostHog. Mira's words go by the answer they follow. */
-const keyOf = (s: Screen): string =>
-  s.kind === "item" ? s.item.id : s.kind === "note" ? s.source : s.kind;
+/** A screen's name in a draft. Mira's words never are one: a draft doesn't keep them. */
+const keyOf = (s: Screen): string => (s.kind === "item" ? s.item.id : s.kind);
 
 /** The draft Pause kept on this device, or null. One that can't be used any more is removed. */
 function loadDraft(): Draft | null {
@@ -552,10 +551,10 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
           nextNotes = { ...notes, [source]: got.text };
           setNotes(nextNotes);
         }
-        // Not that she met it with support words: they follow self-harm, abuse or feeling unsafe.
+        // "support" follows self-harm, abuse or feeling unsafe: PostHog's too (Eman, 27 Dec 2026).
         track("libido_blueprint_follow_up", undefined, {
           item: source,
-          asked: got?.kind === "question",
+          outcome: got?.kind ?? "none",
         });
       }
       const opens = SHEET_AFTER[cur.item.id];
@@ -754,12 +753,13 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
     const hasAnswer = onDetails ? detailsIssues(details).length === 0 : value !== undefined;
     // The details screen names what is missing under each field, not in the footer.
     const showHint = blocked && !hasAnswer && !onDetails;
-    // The card's name goes to PostHog with every tap in it, so Mira's words get none of their own.
     const label = paused
       ? "Paused"
-      : onDetails
-        ? "Your details"
-        : `Question ${done + 1} of ${total}`;
+      : screen.kind === "note"
+        ? "Mira"
+        : onDetails
+          ? "Your details"
+          : `Question ${done + 1} of ${total}`;
     const meaning = item ? meanings(item) : "";
     const opened = (section: "why" | "meanings", expanded: boolean) =>
       track("libido_blueprint_guidance", { section, expanded }, { item: item?.id ?? null });
@@ -776,9 +776,8 @@ function Run({ items, toStart }: SurveyProps & { toStart: () => void }) {
             data-clarity-mask="true"
             className="relative flex flex-1 flex-col bg-white sm:rounded-[22px] sm:border sm:border-[rgba(22,16,33,0.09)]"
           >
-            {/* A screen reader's copy of what the card shows, not PostHog's: here Mira's words are named. */}
-            <p className="ph-no-capture sr-only" aria-live="polite">
-              {paused || onDetails ? label : item ? `${label}: ${titleOf(item, answers)}` : "Mira"}
+            <p className="sr-only" aria-live="polite">
+              {item && !paused ? `${label}: ${titleOf(item, answers)}` : label}
             </p>
             <TopRow
               autoAdvance={autoAdvance}
@@ -1216,13 +1215,10 @@ function MiraAsks({ wrote, text }: { wrote: string; text: string }) {
   );
 }
 
-/**
- * Mira asked nothing: the answer was about self-harm, abuse or feeling unsafe (AI Prompt §10). The one
- * screen kept out of PostHog's recordings, because these words alone say so.
- */
+/** Mira asked nothing: the answer was about self-harm, abuse or feeling unsafe (AI Prompt §10). */
 function MiraNote({ text }: { text: string }) {
   return (
-    <div className="ph-no-capture flex flex-col gap-3.5" role="note">
+    <div className="flex flex-col gap-3.5" role="note">
       <MiraBadge />
       <p className="text-[16px] leading-[25px] text-[#161021]">{text}</p>
     </div>

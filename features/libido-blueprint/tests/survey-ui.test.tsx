@@ -332,7 +332,7 @@ describe("Libido Blueprint screens", () => {
     expect(screen.getByText("That sounds heavy to carry.").closest(PH_HIDDEN)).toBeNull();
     expect(track).toHaveBeenCalledWith("libido_blueprint_follow_up", undefined, {
       item: "AI.1",
-      asked: true,
+      outcome: "question",
     });
     expect(
       screen.getByRole("heading", { name: "If nothing changes, where do you worry this leads?" })
@@ -372,11 +372,8 @@ describe("Libido Blueprint screens", () => {
     for (const el of shown) expect(el.closest('[data-clarity-mask="true"]')).not.toBeNull();
     expect(calls).toEqual([["stop", 0]]);
     // Eman, 27 Dec 2026: everything goes to PostHog as LoveIQ's survey does, the questions, the
-    // tapped answers, the heatmap and the pointer included. But for the line a screen reader hears,
-    // the question once more: it would name the screen of Mira's support words.
-    expect([...container.querySelectorAll(PH_HIDDEN)]).toEqual([
-      container.querySelector("[aria-live]"),
-    ]);
+    // tapped answers, the heatmap and the pointer included.
+    expect(container.querySelector(PH_HIDDEN)).toBeNull();
     expect(settings).not.toHaveBeenCalled();
     const heard: string[] = [];
     const hear = (e: Event) => heard.push(e.type);
@@ -411,7 +408,7 @@ describe("Libido Blueprint screens", () => {
     for (const spy of spies) spy.mockRestore();
   });
 
-  it("an answer Mira meets with support words shows them, and no tool learns of it", async () => {
+  it("Mira's support words, for an answer about self-harm or abuse, reach PostHog but not Google or Clarity", async () => {
     const followUp = { kind: "support", text: "You don’t have to carry this alone." };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ followUp })));
     const user = userEvent.setup();
@@ -425,24 +422,20 @@ describe("Libido Blueprint screens", () => {
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent(followUp.text);
     expect(note.closest('[data-clarity-mask="true"]')).not.toBeNull();
-    // Only an answer about self-harm, abuse or feeling unsafe gets these words. In PostHog she asked
-    // nothing, as when the model is down.
-    expect(note.closest(PH_HIDDEN)).not.toBeNull();
+    // Eman, 27 Dec 2026: no exception for them in PostHog. Google never gets track's third slot.
+    expect(document.querySelector(PH_HIDDEN)).toBeNull();
     expect(track).toHaveBeenCalledWith("libido_blueprint_follow_up", undefined, {
       item: "AI.1",
-      asked: false,
+      outcome: "support",
     });
-    // Nor does anything name their screen: its card is called as any question's is, only a screen
-    // reader hears "Mira", and a pause there names the answer before it.
-    expect(note.closest("section")!.getAttribute("aria-label")).toMatch(/^Question \d+ of \d+$/);
-    const heard = document.querySelector("[aria-live]")!;
-    expect(heard).toHaveTextContent(/^Mira$/);
-    expect(heard.closest(PH_HIDDEN)).not.toBeNull();
+    // The card, and what a screen reader hears.
+    expect(note.closest("section")).toHaveAccessibleName("Mira");
+    expect(document.querySelector("[aria-live]")).toHaveTextContent(/^Mira$/);
     await user.click(screen.getByRole("button", { name: "Pause" }));
     expect(track).toHaveBeenCalledWith(
       "libido_blueprint_pause",
       undefined,
-      expect.objectContaining({ item: "AI.1" })
+      expect.objectContaining({ item: "note" })
     );
   });
 
