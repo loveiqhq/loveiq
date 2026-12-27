@@ -49,7 +49,7 @@ const COMPANY_TEXT: typeof CATEGORY_TEXT = [
   {
     key: "analytics",
     title: "Analytics",
-    text: "Google Analytics, PostHog and Microsoft Clarity show us how people use this site, our test and its report. In the test, PostHog also records the questions, the answers you tap and your report, including what they say about your sex life and mood, and links them to the email address you give us. The recordings don't show the words you type. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included.",
+    text: "Google Analytics, PostHog and Microsoft Clarity show us how people use this site, our test and its report. In the test, PostHog also records the questions, the answers you tap and your report, including what they say about your sex life and mood, and links them to the email address you give us. The recordings don't show the words you type, but they do show the reply you get. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included.",
   },
 ];
 

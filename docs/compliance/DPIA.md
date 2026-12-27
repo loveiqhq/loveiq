@@ -1271,7 +1271,8 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   follows from their answers.
 - Mira's support words (after an answer about self-harm, abuse or feeling unsafe) go to PostHog like
   the rest (Eman, 2026-12-27): its recordings show them, and the follow-up's event says `support`.
-  Google Analytics and Clarity get neither (LB6).
+  Google Analytics and Clarity get neither (LB6). The policy says so (7.4), and the cookie settings
+  say that the reply to typed words is recorded.
 - After a yes PostHog gets the survey as it gets LoveIQ's (Eman, 2026-12-27; until then the question
   area, the taps and the heatmap were kept from it): its recordings show the questions, the answers
   tapped, Mira's words and the report (the free part, and all of it once paid), and its events carry

@@ -86,7 +86,10 @@ describe("the privacy policy on the Libido Blueprint", () => {
       "Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included."
     );
     expect(banner).toContain("links them to the email address you give us");
-    expect(banner).toContain("The recordings don't show the words you type.");
+    // Mira's reply says something about them too: her question, or her words on self-harm or abuse.
+    expect(banner).toContain(
+      "The recordings don't show the words you type, but they do show the reply you get."
+    );
   });
 
   it("says the tools wait for a yes on the company's site (whenAnalyticsAllowed, confirm.ts)", () => {
