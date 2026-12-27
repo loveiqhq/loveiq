@@ -372,8 +372,11 @@ describe("Libido Blueprint screens", () => {
     for (const el of shown) expect(el.closest('[data-clarity-mask="true"]')).not.toBeNull();
     expect(calls).toEqual([["stop", 0]]);
     // Eman, 27 Dec 2026: everything goes to PostHog as LoveIQ's survey does, the questions, the
-    // tapped answers, the heatmap and the pointer included.
-    expect(container.querySelector(PH_HIDDEN)).toBeNull();
+    // tapped answers, the heatmap and the pointer included. But for the line a screen reader hears,
+    // the question once more: it would name the screen of Mira's support words.
+    expect([...container.querySelectorAll(PH_HIDDEN)]).toEqual([
+      container.querySelector("[aria-live]"),
+    ]);
     expect(settings).not.toHaveBeenCalled();
     const heard: string[] = [];
     const hear = (e: Event) => heard.push(e.type);
@@ -429,6 +432,18 @@ describe("Libido Blueprint screens", () => {
       item: "AI.1",
       asked: false,
     });
+    // Nor does anything name their screen: its card is called as any question's is, only a screen
+    // reader hears "Mira", and a pause there names the answer before it.
+    expect(note.closest("section")!.getAttribute("aria-label")).toMatch(/^Question \d+ of \d+$/);
+    const heard = document.querySelector("[aria-live]")!;
+    expect(heard).toHaveTextContent(/^Mira$/);
+    expect(heard.closest(PH_HIDDEN)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    expect(track).toHaveBeenCalledWith(
+      "libido_blueprint_pause",
+      undefined,
+      expect.objectContaining({ item: "AI.1" })
+    );
   });
 
   it("the closing questions: the partner option, men's words, END.7 naming the change and its skip", async () => {

@@ -43,10 +43,12 @@ import { postJourneyMessage } from "@shared/observability/slack-bot";
 
 export const dynamic = "force-dynamic";
 
+/** Without a NUL or half an emoji: Postgres refuses those, and the whole survey with them. */
+const storable = (s: string) => s.replaceAll("\0", "").replace(/\p{Cs}/gu, "");
 const value = z.union([
   z.number().int().min(0).max(120),
   // Codes are short; AI.1, AI.2 and Mira's follow-ups hold up to 500 characters (her question less).
-  z.string().max(600),
+  z.string().max(600).transform(storable),
   z.array(z.string().max(20)).max(9),
 ]);
 const tag = z.string().max(2048).optional();
@@ -58,7 +60,7 @@ const schema = z.object({
   // page opened before then still sends one, which zod drops here.
   contact: z.object({
     email: z.string().trim().email().max(254),
-    name: z.string().trim().max(80).nullish(),
+    name: z.string().trim().max(80).transform(storable).nullish(),
     optin: z.boolean(),
   }),
   // The State of Desire tick ("Email me a 5€ off code"): consent, so anything but true is none.
