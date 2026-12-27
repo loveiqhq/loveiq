@@ -653,6 +653,24 @@ describe("explorer query checks", () => {
     ).toBe("email");
   });
 
+  it("reads the newest first without a date range too, when the key says nothing about time", () => {
+    const answers = buildCatalog(
+      schemaOf({
+        libido_blueprint_response: {
+          properties: {
+            id: { format: "uuid", description: "<pk/>" },
+            created_at: { format: "timestamp with time zone" },
+          },
+        },
+      }),
+      []
+    )[0]!;
+    expect(effectiveOrder(answers, q({ dateField: null, columns: ["id"] }), true)).toEqual({
+      column: "created_at",
+      dir: "desc",
+    });
+  });
+
   it("masks whole a column that looks personal but no list classifies", () => {
     const t = buildCatalog(
       schemaOf({
