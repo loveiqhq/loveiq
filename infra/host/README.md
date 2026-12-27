@@ -133,6 +133,7 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
 - `trusted_proxies 0.0.0.0/0` is set so Caddy does not replace `X-Forwarded-Host`; the secret gate and allow-list run first.
 - The `X-Origin-Verify` compare is a plain string match (not constant time); the origin is also SG-locked.
 - `X-Forwarded-Proto: https` is always sent; `Host` and `X-Forwarded-Host` upstream are the viewer host.
+- `Upgrade` is dropped: nothing behind Caddy speaks WebSocket.
 - Per-color image variables (`IMAGE_BLUE`/`IMAGE_GREEN`) instead of one `${IMAGE}`: a stray `docker compose up`
   can then never swap the serving color's image.
 - Crons call `jobs` directly (`http://jobs:3000`), not through Caddy; `/api/cron/*` via Caddy also goes to `jobs`.

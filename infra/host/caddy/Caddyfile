@@ -79,6 +79,8 @@
 			handle @vaddr {
 				route {
 					request_header -X-Origin-Verify
+					# Nothing behind this speaks WebSocket, so an upgrade is never passed on.
+					request_header -Upgrade
 					# Set (not add) replaces any client-sent X-Real-IP; getClientIp trusts this header only.
 					request_header X-Real-IP {re.vaddr.1}
 
