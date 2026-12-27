@@ -230,16 +230,22 @@ export function resolveDraftQuestionOrderArm(
   return hasProgress(draft) ? "control" : freshArm;
 }
 
-/** What a saved draft holds that decides its order. */
-type DraftOrder = {
-  orderArm?: unknown;
+/** What a saved draft holds that says whether it has begun. */
+export type DraftProgress = {
   currentIndex: number;
   answers: Readonly<Record<string, unknown>>;
   prefilled: readonly string[];
 };
 
-/** A move past the first question, or an answer that is not the landing card's prefill. */
-function hasProgress(draft: DraftOrder): boolean {
+/** What a saved draft holds that decides its order. */
+type DraftOrder = DraftProgress & { orderArm?: unknown };
+
+/**
+ * A move past the first question, or an answer that is not the landing card's prefill. Also
+ * decides whether a draft is fresh for the test of Survey 2.0's last questions
+ * (detailsQuestionsArm.ts).
+ */
+export function hasProgress(draft: DraftProgress): boolean {
   return (
     draft.currentIndex > 0 ||
     Object.keys(draft.answers).some((qId) => !draft.prefilled.includes(qId))

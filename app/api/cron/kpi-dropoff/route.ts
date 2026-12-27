@@ -76,8 +76,6 @@ export async function GET(request: Request) {
   let status: "success" | "error" = "success";
   let detail: string | undefined;
   try {
-    const base = process.env.NEXT_PUBLIC_SITE_URL;
-    if (!base) throw new Error("NEXT_PUBLIC_SITE_URL is unset");
     // The job's own Notion connection, which the brain's crawl cannot see (dropoff-notion.ts).
     const token = process.env.NOTION_KPI_TOKEN?.trim();
     if (!token) throw new Error("NOTION_KPI_TOKEN is unset");
@@ -166,7 +164,12 @@ export async function GET(request: Request) {
         pictureArm
       );
       const { d, s } = await signImagePayload(payload);
-      const url = new URL("/api/admin/digest-image/dropout-weekly", base);
+      // Drawn by this server itself: the address carries the whole table, 8.9 kB since Survey 2.0,
+      // and CloudFront in front of the site's own address refuses more than 8,192 characters.
+      const url = new URL(
+        "/api/admin/digest-image/dropout-weekly",
+        `http://127.0.0.1:${process.env.PORT ?? 3000}`
+      );
       url.searchParams.set("d", d);
       url.searchParams.set("s", s);
       const png = await chartPng(url.toString());

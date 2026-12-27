@@ -9,7 +9,13 @@ import { Info } from "./field-info";
 import { IndexHover, type Tip } from "./hover";
 import { AllTraffic, Card, SectionHead } from "./kit";
 import { OrderTests } from "./OrderTests";
-import { hasOrderChoice, ORDER_IN_WORDS, pooledFor, type SurveyOrder } from "./surveyOrders";
+import {
+  hasOrderChoice,
+  ORDER_IN_WORDS,
+  pooledFor,
+  sheetsOrder,
+  type SurveyOrder,
+} from "./surveyOrders";
 import {
   SHEET_BADGE_BG,
   SHEET_NAMES,
@@ -41,6 +47,8 @@ const POOLED_TIMES: Record<string, string> = {
     "The old and new orders together, whichever is picked: a step doesn't record which order a run was asked. ",
   "all versions":
     "Every order and version together, whichever is picked: the steps don't record which a run was asked. ",
+  "with and without micro-rewards":
+    "Survey 2.0's runs with and without micro-rewards together, whichever is picked: a step doesn't record which half a run was in. ",
 };
 
 /** "Well above average", as drawn: a median at least this many times the questions' average. */
@@ -178,7 +186,9 @@ export default function TimeDropSection({
   });
   const title = (c: ChartColumn) => `#${c.row.n} · ${c.row.id} · ${c.band}`;
   // The sheets' figures for the charts' own runs: begun in the range, in the order shown.
-  const seen = data.sheets.seen?.ok ? (data.sheets.seen.value[order ?? "survey"] ?? null) : null;
+  const seen = data.sheets.seen?.ok
+    ? (data.sheets.seen.value[sheetsOrder(order ?? "survey")] ?? null)
+    : null;
   const known = seen !== null;
   // Hovering a pin's question also shows the sheet after it, with its figures from the Sheets
   // section below (Mark, 17 Nov 2026).
@@ -190,24 +200,28 @@ export default function TimeDropSection({
           rows: [
             ...tip.rows,
             ...c.sheets.flatMap((s) =>
-              sheetTipRows(
-                s,
-                seen?.bySheet[s.id],
-                known,
-                data.sheets.from && sheetCountedFrom(s.id, data.range.from)
-              )
+              sheetTipRows(s, seen?.bySheet[s.id], known, sheetCountedFrom(s.id, data))
             ),
           ],
         };
+  // A micro-reward's pin has no number: it shows on its question once answered, before the next.
+  const micro = chart.cols.some((c) => c.sheets.some((s) => s.n === null));
   const pinKey = chart.cols.some((c) => c.sheets.length > 0)
-    ? [{ label: "Sheet, between questions", color: PIN, pin: true, info: "survey.sheets" }]
+    ? [
+        {
+          label: micro ? "Sheet or micro-reward, between questions" : "Sheet, between questions",
+          color: PIN,
+          pin: true,
+          info: "survey.sheets",
+        },
+      ]
     : [];
   return (
     <Card id="time-drop" labelledBy="h-td">
       <SectionHead
         id="h-td"
         title="Time and drop-out per question"
-        description={`Every question in ${ORDER_IN_WORDS[order ?? "survey"]}${pinKey.length ? ", with the numbered sheets where they sit between questions" : ""}. Hover a bar to see the question; click it to open it in Question detail.`}
+        description={`Every question in ${ORDER_IN_WORDS[order ?? "survey"]}${pinKey.length ? `, with the numbered sheets${micro ? " and the micro-rewards" : ""} where they sit between questions` : ""}. Hover a bar to see the question; click it to open it in Question detail.`}
       />
       {order && q && hasOrderChoice(q) && (
         <div className="flex flex-wrap items-center gap-2">
@@ -355,10 +369,11 @@ export function sheetTipRows(
   from: string | null = null
 ): Tip["rows"] {
   const meta = SHEET_NAMES[spot.id];
+  const label = spot.n === null ? `Then ${meta.name}` : `Then sheet ${spot.n} · ${meta.name}`;
   if (!known)
     return [
       {
-        label: `Then sheet ${spot.n} · ${meta.name}`,
+        label,
         value: "—",
         color: PIN,
         mark: "dashed",
@@ -368,7 +383,7 @@ export function sheetTipRows(
     ];
   return [
     {
-      label: `Then sheet ${spot.n} · ${meta.name}`,
+      label,
       value: `${fmt("count", f ? f.saw : 0)} saw it`,
       color: PIN,
       mark: "dashed",

@@ -40,6 +40,7 @@ import { supabaseFetch } from "@features/admin/server/supabase";
 import { isPosthogSessionId } from "@features/analytics/posthog-session-id";
 import {
   buildSubmissionJourney,
+  countryLabel,
   type SubmissionJourney,
 } from "@features/attribution/server/journey";
 import {
@@ -194,7 +195,7 @@ export function buildReactivationMessage(
     `Survey time: *${formatDuration(journey.timings.durationMs) ?? "—"}*`,
     `Original acquisition: ${cameFromValue(journey)}`,
     ...experimentLines(journey),
-    ...(journey.country ? [`Country (self-reported): *${escapeSlack(journey.country)}*`] : []),
+    ...(journey.country ? [`${countryLabel(journey)}: *${escapeSlack(journey.country)}*`] : []),
   ];
 
   // The rail last and whole: a section is clamped from its END, so an oversized line above

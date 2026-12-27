@@ -8,6 +8,7 @@ import { isHidden } from "../features/survey/questionFlags";
 import { orderAskedQuestions } from "../features/survey/ui/questionOrder";
 import { SCIENCE_SHARES } from "../features/survey/surveySheetsCopy";
 import { pinSurveySession } from "./surveyArm";
+import { sheetRows, tapEvents, tapped, tapSheetRows } from "./fixtures/sheet-events";
 import type { GateRevealArm } from "../shared/experiments/gateRevealArm";
 
 /**
@@ -177,52 +178,6 @@ async function cutChapterNames(card: Locator) {
     );
   return cut.filter((name) => !name.startsWith("3 Highest Scoring"));
 }
-
-/**
- * The rows sent to our own survey_sheet_event (app/api/survey-sheet-event), read where the page
- * sends them: its beacon, which every engine routes alike.
- */
-async function tapSheetRows(page: Page) {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __sheetRows: Record<string, unknown>[] };
-    w.__sheetRows = [];
-    const send = navigator.sendBeacon.bind(navigator);
-    navigator.sendBeacon = (url, data) => {
-      if (String(url).includes("/api/survey-sheet-event"))
-        w.__sheetRows.push(JSON.parse(String(data)));
-      return send(url, data);
-    };
-  });
-}
-const sheetRows = (page: Page) =>
-  page.evaluate(
-    () => (window as unknown as { __sheetRows: Record<string, unknown>[] }).__sheetRows
-  );
-
-type Tapped = { name: string; props: Record<string, unknown> };
-
-/**
- * Events read where PostHog is sent them (`window.__loveiqEventTap`, the persona walks' hook), as
- * e2e/report-gate-back.spec.ts reads them.
- */
-async function tapEvents(page: Page) {
-  await page.addInitScript(() => {
-    const w = window as unknown as {
-      __tapped: Tapped[];
-      __loveiqEventTap: (name: string, props: Record<string, unknown>) => void;
-    };
-    w.__tapped = [];
-    w.__loveiqEventTap = (name, props) => w.__tapped.push({ name, props });
-  });
-}
-const tapped = (page: Page, name: string) =>
-  page.evaluate(
-    (n) =>
-      (window as unknown as { __tapped: Tapped[] }).__tapped
-        .filter((e) => e.name === n)
-        .map((e) => e.props),
-    name
-  );
 
 /** Where the question's top row and footer sit: its two pills, Previous, Next and the count. */
 async function chromeBoxes(scope: Page | Locator, count: string) {

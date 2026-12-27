@@ -10,6 +10,7 @@ import type { PayToStartWizard } from "@features/pay-to-start/logic/journey";
 import { isGateRevealArm, type GateRevealArm } from "@shared/experiments/gateRevealArm";
 import type { SurveyAnswers } from "@features/survey/server/types";
 import type { MarketingOptInVia } from "@features/survey/optInSheet";
+import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
 import { getSurveyContactInfo } from "@features/survey/server/utils";
 import type { AnswerValue } from "./useSurveyState";
 import { isRandomised } from "@features/survey/questionFlags";
@@ -252,6 +253,7 @@ export function useSubmitSurvey() {
             ...(timeZone ? { timeZone } : {}),
             ...(payload.marketingOptInVia ? { marketingOptInVia: payload.marketingOptInVia } : {}),
             ...(payload.stateOfDesireTicked ? { stateOfDesireTicked: true } : {}),
+            ...(payload.detailsArm ? { detailsArm: payload.detailsArm } : {}),
           }),
           ...(controller ? { signal: controller.signal } : {}),
         });
@@ -362,7 +364,11 @@ export function useSubmitSurvey() {
       answers: Record<string, AnswerValue>,
       startedAt: string,
       utmTracker?: string | null,
-      options?: { marketingOptInVia?: MarketingOptInVia; stateOfDesireTicked?: boolean }
+      options?: {
+        marketingOptInVia?: MarketingOptInVia;
+        stateOfDesireTicked?: boolean;
+        detailsArm?: DetailsQuestionsArm | null;
+      }
     ) => {
       if (status === "submitting") return;
 
@@ -385,6 +391,7 @@ export function useSubmitSurvey() {
         savedAt: new Date().toISOString(),
         ...(options?.marketingOptInVia ? { marketingOptInVia: options.marketingOptInVia } : {}),
         ...(options?.stateOfDesireTicked ? { stateOfDesireTicked: true } : {}),
+        ...(options?.detailsArm ? { detailsArm: options.detailsArm } : {}),
       };
 
       syncPendingCompletion(payload);

@@ -503,4 +503,19 @@ describe("dropoffColumns", () => {
     expect(c.lastFullWeek).toMatch(/^Q1 5\.0%, the highest \(/);
     expect(c.thisWeekSoFar).toBe("Q1 2.0% (1 day)");
   });
+
+  it("sees the last questions test's own screens, and names the version", () => {
+    // Survey 2.0's own week, the test of its last questions on: a fifth leave on version A's
+    // email screen (00000), which today's last page doesn't ask, a twentieth at its opening.
+    const weeks = dropoffWeeks(new Date(`${addDays(SURVEY_2_WEEK, 8)}T08:15:00Z`), 2);
+    const reached = ["10003", "00000"];
+    const week = tallyRuns([
+      ...Array.from({ length: 5 }, () => ({ ...run("10003"), reached: ["10003"] })),
+      ...Array.from({ length: 19 }, () => ({ ...run("00000"), reached })),
+      ...Array.from({ length: 76 }, () => ({ ...run(null), reached })),
+    ]);
+    const c = dropoffColumns(weeks, [null, week, week], addDays(SURVEY_2_WEEK, 8));
+    expect(c.lastFullWeek).toMatch(/^A · Q61 20\.0%, the highest \(/);
+    expect(c.thisWeekSoFar).toBe("A · Q61 20.0% (1 day)");
+  });
 });

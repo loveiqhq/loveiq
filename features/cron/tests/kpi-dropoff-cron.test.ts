@@ -137,8 +137,9 @@ describe("GET /api/cron/kpi-dropoff", () => {
     ).toContain(CHART_MARKER);
 
     const chartUrl = new URL(String(mockPng.mock.calls[0]![0]));
+    // This server, never the site's address: CloudFront refuses one over 8,192 characters.
     expect(chartUrl.origin + chartUrl.pathname).toBe(
-      "https://www.loveiq.org/api/admin/digest-image/dropout-weekly"
+      "http://127.0.0.1:3000/api/admin/digest-image/dropout-weekly"
     );
     expect(mockUpload.mock.calls[0]![1]).toBe("dropoff-per-question-2026-10-12.png");
     const image = mockImage.mock.calls[0]![1] as {

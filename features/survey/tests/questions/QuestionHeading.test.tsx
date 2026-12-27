@@ -64,3 +64,22 @@ describe("QuestionHeading", () => {
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(TITLE);
   });
 });
+
+// Mark's board "New details · 1 · Email · helper option 2": the title on two lines, broken as
+// the board breaks it, so a screen reader still reads one sentence after the other.
+describe("a title with a line break", () => {
+  it("breaks where the board does, and reads as one line to a screen reader", () => {
+    const q = { ...base, question: "What\u2019s your email?\nFeel free to use an anonymous one." };
+    render(<QuestionHeading question={q} />);
+    const title = screen.getByRole("heading", {
+      level: 2,
+      name: "What\u2019s your email? Feel free to use an anonymous one.",
+    });
+    expect(title.innerHTML).toBe("What\u2019s your email? <br>Feel free to use an anonymous one.");
+  });
+
+  it("leaves a title without one as it was", () => {
+    render(<QuestionHeading question={base} />);
+    expect(screen.getByRole("heading", { level: 2 }).innerHTML).toBe(TITLE);
+  });
+});

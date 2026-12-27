@@ -6,7 +6,11 @@ import { readPrepaidToken, type SurveyJourney } from "@features/pay-to-start/log
 import { findEntitlementByToken } from "@features/pay-to-start/server/entitlement";
 import { recordSurveyPageView } from "@shared/observability/recordVisit";
 import { gatePriceTestForVisit, surveySheetsForVisit } from "@features/survey/server/sheetSwitches";
-import { survey2ForVisit } from "@features/survey/server/survey2Switch";
+import {
+  detailsQuestionsForVisit,
+  microRewardsForVisit,
+  survey2ForVisit,
+} from "@features/survey/server/survey2Switch";
 import { guideForAllVisit } from "@features/survey/server/guideSwitch";
 import { PRIVATE_PAGE_METADATA } from "@shared/seo/private-page";
 import { siteUrl } from "@shared/seo/site-url";
@@ -70,6 +74,8 @@ interface SurveyRouteProps {
     price?: string | string[];
     order?: string | string[];
     guide?: string | string[];
+    details?: string | string[];
+    rewards?: string | string[];
   }>;
 }
 
@@ -94,8 +100,15 @@ export default async function Page({ searchParams }: SurveyRouteProps = {}) {
 
   const params =
     searchParams ??
-    Promise.resolve({ sheets: undefined, price: undefined, order: undefined, guide: undefined });
-  const [journey, sheets, gatePrice, survey2, guideForAll] = await Promise.all([
+    Promise.resolve({
+      sheets: undefined,
+      price: undefined,
+      order: undefined,
+      guide: undefined,
+      details: undefined,
+      rewards: undefined,
+    });
+  const [journey, sheets, gatePrice, survey2, guideForAll, details, rewards] = await Promise.all([
     payToStartJourney(headersList.get("cookie")),
     // The sheets between questions: their switches, or a staging preview (?sheets=all).
     params.then((p) => surveySheetsForVisit(p.sheets)),
@@ -108,6 +121,12 @@ export default async function Page({ searchParams }: SurveyRouteProps = {}) {
     // The short guide for every run: its switch, or a staging preview (?guide=all). It changes only
     // the cards before the consent; the consent and the questions follow `survey2`.
     params.then((p) => guideForAllVisit(p.guide)),
+    // The test of Survey 2.0's last questions: "test" while its switch is on, or a staging
+    // preview's version (?details=a|b). A run keeps the version it began with (useSurveyState).
+    params.then((p) => detailsQuestionsForVisit(p.details)),
+    // The six micro-rewards: "test" while their switch is on, or a staging preview's half
+    // (?rewards=on|off). A run keeps the half it began with (useSurveyState).
+    params.then((p) => microRewardsForVisit(p.rewards)),
   ]);
   return (
     <SurveyPage
@@ -116,6 +135,8 @@ export default async function Page({ searchParams }: SurveyRouteProps = {}) {
       gatePrice={gatePrice}
       survey2={survey2}
       guideForAll={guideForAll}
+      details={details}
+      rewards={rewards}
     />
   );
 }

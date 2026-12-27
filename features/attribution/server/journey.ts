@@ -32,6 +32,11 @@ import { offerDefinitionOf } from "@features/pay-to-start/logic/offer";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
 import { CHOOSE_PRICE_CUSTOM_MAX_CENTS } from "@features/report/logic/choosePrice";
 import { CONSENT_TERMS_VERSION_SURVEY_2 } from "@features/survey/server/server";
+import { TODAY_DETAILS_SINCE } from "@features/survey/survey2/details";
+import {
+  isDetailsQuestionsArm,
+  type DetailsQuestionsArm,
+} from "@shared/experiments/detailsQuestionsArm";
 
 /**
  * `payment.metadata.source` on the free full report an unlock-feedback answer grants
@@ -90,7 +95,8 @@ export interface SubmissionJourney {
    * The visitor's own country answer (falling back to their profile). This is
    * what a reader actually wants — `countryTier` is a pricing band derived from
    * it, and showing only the band put "tier_1" on screen where "Germany" was
-   * already known.
+   * already known. A Survey 2.0 run begun since 19 Dec 2026 was asked none: its answer is
+   * the network's (countryLabel).
    */
   country: string | null;
   countryTier: string | null;
@@ -235,6 +241,23 @@ export interface SubmissionJourney {
    * message counts its questions out of Survey 2.0's total. Absent means the classic survey.
    */
   survey2?: boolean;
+  /**
+   * The version of the test of Survey 2.0's last questions the run was asked
+   * (survey_submission.details_arm): its count is out of that version's screens. Absent means
+   * today's details page or the classic survey.
+   */
+  details?: DetailsQuestionsArm;
+}
+
+/**
+ * How a message names the country: the reader's own answer, or, for a Survey 2.0 run begun since
+ * its details page stopped asking it (TODAY_DETAILS_SINCE), the one its network gave.
+ */
+export function countryLabel(journey: Pick<SubmissionJourney, "survey2" | "timings">): string {
+  const startedAt = journey.timings.startedAt;
+  return journey.survey2 && startedAt && Date.parse(startedAt) >= Date.parse(TODAY_DETAILS_SINCE)
+    ? "Country (from network)"
+    : "Country (self-reported)";
 }
 
 interface SubmissionRow {
@@ -249,6 +272,8 @@ interface SubmissionRow {
   /** When the State of Desire box was ticked; absent on rows read before its migration. */
   state_of_desire_opt_in_at?: string | null;
   terms_version?: string | null;
+  /** The version of the test of Survey 2.0's last questions the run was asked: a, b or null. */
+  details_arm?: string | null;
   app_user: {
     email: string | null;
     first_name: string | null;
@@ -675,7 +700,7 @@ export async function buildSubmissionJourney(
       fetchJson<SubmissionRow>(
         `/rest/v1/survey_submission?id=eq.${submissionId}` +
           `&select=id,session_id,start_date_time,created_date_time,status,duration_ms,utm_tracker,` +
-          `posthog_session_id,state_of_desire_opt_in_at,terms_version,` +
+          `posthog_session_id,state_of_desire_opt_in_at,terms_version,details_arm,` +
           `app_user!fk_survey_submission_user(email,first_name,user_profile(location_primary))`,
         "survey_submission"
       ),
@@ -957,6 +982,7 @@ export async function buildSubmissionJourney(
     emailReturns: backByEmail,
     ...(sub.state_of_desire_opt_in_at ? { stateOfDesireTicked: true } : {}),
     ...(sub.terms_version === CONSENT_TERMS_VERSION_SURVEY_2 ? { survey2: true } : {}),
+    ...(isDetailsQuestionsArm(sub.details_arm) ? { details: sub.details_arm } : {}),
   };
 }
 

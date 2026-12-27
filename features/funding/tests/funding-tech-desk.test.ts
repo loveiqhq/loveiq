@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fundingCalendar } from "@features/funding/logic/calendar";
+import { DRAFT_HEADING } from "@features/funding/logic/draft";
 import { composeDaily, composeLastCall, EMAN } from "@features/funding/logic/emails";
 import { mergeFinding } from "@features/funding/logic/merge";
 import { HEADERS, viewFormulas } from "@features/funding/logic/sheet";
@@ -28,9 +29,15 @@ const io = vi.hoisted(() => ({
   patched: [] as { id: string; patch: Record<string, unknown> }[],
   pages: [] as unknown[],
   techId: "EMAN-SHEET" as string | null,
+  appended: [] as unknown[][],
+  notionDown: false,
 }));
 
 vi.mock("@features/brain/server/act/notion", () => ({
+  appendBlocksOnce: vi.fn(async (...args: unknown[]) => {
+    if (io.notionDown) throw new Error("notion 503");
+    io.appended.push(args);
+  }),
   archiveNotionPage: vi.fn(async (id: string) => void io.archived.push(id)),
   createDatabaseRow: vi.fn(
     async (_db: string, props: { Instrument: { title: { text: { content: string } }[] } }) => {
@@ -236,6 +243,8 @@ describe("the hourly sync splits the radar between the two desks", () => {
     io.created = [];
     io.inserted = [];
     io.patched = [];
+    io.appended = [];
+    io.notionDown = false;
     io.techId = "EMAN-SHEET";
     io.sheets = new Map();
     // A tech row whose page in Ajna's Notion only the radar ever wrote, and one of her grants.
@@ -355,5 +364,47 @@ describe("the hourly sync splits the radar between the two desks", () => {
     expect(io.sent.map((x) => x.to.join())).toEqual(["ad@loveiq.org"]);
     expect(io.sent.some((x) => /^Tech credits/.test(x.subject))).toBe(false);
     expect(result.counts.tech_daily_email).toBeUndefined();
+  });
+
+  describe("a grant's first draft", () => {
+    const sync = async () => {
+      const { runSync } = await import("@features/funding/server/sync");
+      return runSync({ now: NOW, deadline: Date.now() + 60_000 });
+    };
+    const draftPatches = () => io.patched.filter((p) => "draft" in p.patch);
+    beforeEach(() => {
+      const grant = { category: "grant", ajna_status: "Drafting" } as const;
+      io.rows = [
+        row({ ...grant, id: "a", notion_page_id: "page-a", draft: '[{"type":"heading_2"}]' }),
+        // Marked in the Sheet though the radar thinks we can't apply, so it has no page yet: the
+        // page is made now, the draft goes on it next hour.
+        row({ ...grant, id: "b", name: "Second Grant", draft: "[]", eligibility: "not_eligible" }),
+        row({ ...grant, id: "c", name: "Third Grant", notion_page_id: "page-c" }),
+      ];
+      io.pages = ["page-a", "page-c"].map((id) => ({ id, properties: {} }));
+    });
+
+    it("goes on its own page once, and is a person's from then on", async () => {
+      const result = await sync();
+      expect(result.errors).toEqual([]);
+      expect(io.appended).toEqual([["page-a", DRAFT_HEADING, [{ type: "heading_2" }]]]);
+      expect(draftPatches()).toEqual([
+        { id: "a", patch: { draft: null, draft_published_at: NOW.toISOString() } },
+      ]);
+      expect(result.counts).toMatchObject({ drafts_published: 1, drafts_waiting: 1 });
+      expect(io.created).toEqual(["Second Grant"]);
+      await sync();
+      expect(io.appended).toHaveLength(1);
+    });
+
+    it("waits for the next hour when Notion fails, and the run says so", async () => {
+      io.notionDown = true;
+      const result = await sync();
+      expect(result.errors).toEqual(["notion a: Error: notion 503"]);
+      expect(draftPatches()).toEqual([]);
+      io.notionDown = false;
+      expect((await sync()).errors).toEqual([]);
+      expect(io.appended).toHaveLength(1);
+    });
   });
 });

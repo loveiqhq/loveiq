@@ -2,10 +2,12 @@ import { surveyQuestions } from "@/data/survey-data";
 import { isHidden } from "@features/survey/questionFlags";
 import {
   SURVEY_2_AREAS_QID,
+  SURVEY_2_DETAILS_B_QID,
   SURVEY_2_DETAILS_QID,
-  SURVEY_2_ORDER,
+  survey2Order,
 } from "@features/survey/survey2/order";
 import { SURVEY_2_ONLY_QIDS, isSurvey2Run } from "@shared/experiments/questionOrderArm";
+import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
 import type { SurveyAnswers, SurveyAnswerValue } from "./types";
 
 /**
@@ -56,33 +58,36 @@ const ASKED_QIDS: ReadonlySet<string> = new Set(
 
 /**
  * Survey 2.0's screens, as its counter shows them ("12/61"): its own order less the hidden expert
- * question. Two are answered under other ids: the areas of 16016, which a draft keeps and the
- * submit drops for 16016 after it, and the details page, which counts once its email is in.
+ * question, with the last screens of the run's version of the A/B test of its last questions (63
+ * in A, 62 in B; null: today's details page). Some are answered under other ids: the areas of
+ * 16016, which a draft keeps and the submit drops for 16016 after it, and a details page (today's,
+ * or B's), which counts once its email is in.
  */
-const SURVEY_2_SCREENS = SURVEY_2_ORDER.filter((qId) => !isHidden(qId));
-export const SURVEY_2_TOTAL_QUESTIONS = SURVEY_2_SCREENS.length;
-const SURVEY_2_REQUIRED_QUESTIONS = SURVEY_2_SCREENS.filter(
-  (qId) => !OPTIONAL_QIDS.has(qId)
-).length;
+const survey2Screens = (details: DetailsQuestionsArm | null = null) =>
+  survey2Order(details).filter((qId) => !isHidden(qId));
+export const SURVEY_2_TOTAL_QUESTIONS = survey2Screens().length;
 const SCREEN_ANSWERS = new Map<string, readonly string[]>([
   [SURVEY_2_AREAS_QID, [SURVEY_2_AREAS_QID, "16016"]],
   [SURVEY_2_DETAILS_QID, ["00000"]],
+  [SURVEY_2_DETAILS_B_QID, ["00000"]],
 ]);
 
 /**
  * How many of the asked questions a draft or a run has answered, out of the survey it had (the
  * survey reminders' "37 of 62"): only asked questions' ids count, never an `_other` box, a
  * hidden question or a key from an older survey. A Survey 2.0 run counts its screens, out of
- * `SURVEY_2_TOTAL_QUESTIONS`.
+ * `SURVEY_2_TOTAL_QUESTIONS`, or its version's of the A/B test (`details`, which only a finished
+ * run's server knows: detailsQuestionsArmOfSubmission).
  */
 export function countAnsweredQuestions(
-  answers: Record<string, unknown> | null | undefined
+  answers: Record<string, unknown> | null | undefined,
+  details: DetailsQuestionsArm | null = null
 ): number {
   if (!answers) return 0;
   const keys = Object.keys(answers);
   if (isSurvey2Run(keys)) {
     const answered = new Set(keys);
-    return SURVEY_2_SCREENS.filter((qId) =>
+    return survey2Screens(details).filter((qId) =>
       (SCREEN_ANSWERS.get(qId) ?? [qId]).some((key) => answered.has(key))
     ).length;
   }
@@ -95,11 +100,16 @@ export function countAnsweredQuestions(
  * #incoming-surveys line read 60, 61 or 62 for the same survey and looked wrong. A count
  * below the required number comes from an earlier survey (59 questions before
  * 2026-10-06) whose total is not known here, so it stays a bare count. A Survey 2.0 run
- * (`survey2`) counts out of its own total.
+ * (`survey2`) counts out of its own total, its version's of the A/B test with `details`.
  */
-export function describeQuestionCount(answered: number, survey2 = false): string {
+export function describeQuestionCount(
+  answered: number,
+  survey2 = false,
+  details: DetailsQuestionsArm | null = null
+): string {
+  const screens = survey2Screens(details);
   const [required, total] = survey2
-    ? [SURVEY_2_REQUIRED_QUESTIONS, SURVEY_2_TOTAL_QUESTIONS]
+    ? [screens.filter((qId) => !OPTIONAL_QIDS.has(qId)).length, screens.length]
     : [SURVEY_REQUIRED_QUESTIONS, SURVEY_TOTAL_QUESTIONS];
   if (answered >= required && answered < total) {
     return `${answered} of ${total} questions`;

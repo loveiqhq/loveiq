@@ -25,6 +25,8 @@ import {
   guideCompareRange,
   type Benchmark,
 } from "@features/admin/server/ap/survey-page";
+import { readDetailsTest } from "@features/admin/server/ap/details-test";
+import { readMicroRewardsTest } from "@features/admin/server/ap/micro-rewards-test";
 import { readSurvey2Test } from "@features/admin/server/ap/survey2-test";
 import { addDays } from "@features/admin/server/dropoff-weekly";
 import { enabledSurveySheets } from "@features/survey/server/sheetSwitches";
@@ -61,6 +63,8 @@ export async function GET(request: Request) {
       prevGuide,
       guideAllSince,
       survey2,
+      details,
+      micro,
     ] = await Promise.all([
       fetchFactsFor(filters.from, filters.to, filters),
       cmp && !beforeData(cmp) ? fetchFactsFor(cmp.from, cmp.to, filters) : Promise.resolve(null),
@@ -94,6 +98,12 @@ export async function GET(request: Request) {
       // whatever the range's start: its runs, its finishers (their version, opt-in, price-test
       // half and expert answer).
       readSurvey2Test(filters, scope),
+      // The test of Survey 2.0's last questions: Survey 2.0's runs from the day today's last page
+      // took its current form to the range's last, whatever the range's start (Before counts from then).
+      readDetailsTest(filters, scope),
+      // The micro-rewards test's finished surveys from its switch-on (its runs are the last
+      // questions test's); nothing while its switch never went on.
+      readMicroRewardsTest(filters),
     ]);
     // Once the range reaches the day every run began to see the guide, its tiles read the intro
     // wizard's figures from as many days just before that day (null: not needed, or unreadable).
@@ -144,6 +154,8 @@ export async function GET(request: Request) {
         guideAllSince,
         beforeAll,
         survey2,
+        details,
+        micro,
       }),
       { headers: NO_STORE }
     );

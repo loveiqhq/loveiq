@@ -29,10 +29,12 @@ import {
   forgetCompletedReport,
 } from "./hooks/surveySession";
 import { useIntroCardNav } from "./hooks/useIntroCardNav";
-import { runOrderArm } from "./hooks/useSurveyState";
+import { previewReplacesRun, runOrderArm } from "./hooks/useSurveyState";
 import { GuideScreen } from "./guide/SurveyGuide";
 import { GUIDE_CARD_COUNT } from "./guide/guideContent";
 import { CLASSIC_SURVEY_MINUTES, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
+import type { DetailsQuestionsVisit } from "@shared/experiments/detailsQuestionsArm";
+import type { MicroRewardsVisit } from "@shared/experiments/microRewardsArm";
 import { pingFunnelEvent } from "@features/analytics/client";
 import type { SurveyJourney } from "@features/pay-to-start/logic/journey";
 import type { SurveySheetId } from "@features/survey/surveySheets";
@@ -1363,6 +1365,13 @@ interface SurveyPageProps {
    * questions and the minutes the guide tells stay the run's own version's. Off by default.
    */
   guideForAll?: boolean;
+  /**
+   * The test of Survey 2.0's last questions (app/survey/page.tsx): see SurveyEngine's `details`.
+   * Today's details page by default.
+   */
+  details?: DetailsQuestionsVisit;
+  /** The micro-rewards test (app/survey/page.tsx): see SurveyEngine's `rewards`. None by default. */
+  rewards?: MicroRewardsVisit;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -1373,6 +1382,8 @@ const SurveyPage: FC<SurveyPageProps> = ({
   gatePrice = false,
   survey2 = false,
   guideForAll = false,
+  details = null,
+  rewards = null,
 }) => {
   // 0 = intro, 1–4 = slides, 5 = consent, 6 = engine (the short guide: 0–2 its cards)
   const [step, setStep] = useState(0);
@@ -1401,6 +1412,13 @@ const SurveyPage: FC<SurveyPageProps> = ({
   // sessionStorage after hydration to avoid SSR/client mismatch.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
+    // A preview link naming another version than the run in this tab begins a new run, as Start
+    // over does: that run's screens would change under its saved position (previewReplacesRun).
+    const visits = { detailsVisit: details, rewardsVisit: rewards };
+    if (previewReplacesRun(freshQuestionOrderArm(!journey && survey2), visits)) {
+      clearPersistedSurveyState({ clearPendingCompletion: true });
+      retireFinishedRun();
+    }
     const restored = loadInitialStep();
     // Straight into the survey from saved answers (the landing page's question saves one)
     // is a new run too. A pending completion carries its own session and is left alone.
@@ -1415,7 +1433,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
     setGuide(guideRef.current);
     setFinishedToken(completedReportToken());
     setHydrated(true);
-  }, [journey, survey2, guideForAll]);
+  }, [journey, survey2, guideForAll, details, rewards]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Persist step to sessionStorage on every change
@@ -1449,8 +1467,11 @@ const SurveyPage: FC<SurveyPageProps> = ({
       isPopStateNav.current = true;
       const prevStep = e.state?.surveyStep;
       const saved = prevStep !== undefined ? prevStep : 0;
-      // Never onto the questions without consent for this run (see loadInitialStep).
-      const next = saved === TOTAL_STEPS + 2 && !hasSurveyConsent() ? TOTAL_STEPS + 1 : saved;
+      // Never onto the questions without consent for this run (see loadInitialStep). A pop from
+      // the questions to one of their own entries arrives nowhere new: it is the engine's, as is
+      // its step back after a submit, whose cleanup may already have dropped the consent.
+      const onto = saved === TOTAL_STEPS + 2 && stepRef.current !== TOTAL_STEPS + 2;
+      const next = onto && !hasSurveyConsent() ? TOTAL_STEPS + 1 : saved;
       // The browser's Back from a slide or the consent (the only Back slide 1 and it have).
       const from = stepRef.current;
       if (next < from && from >= 1 && from <= TOTAL_STEPS + 1) {
@@ -1619,6 +1640,8 @@ const SurveyPage: FC<SurveyPageProps> = ({
         gatePrice={gatePrice}
         // The version this visit's consent showed, so the questions are always the ones agreed to.
         survey2={survey2Run}
+        details={details}
+        rewards={rewards}
       />
     );
   }

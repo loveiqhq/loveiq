@@ -10,6 +10,7 @@
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { countryCodesByTier } from "@features/pricing/logic/reportPricing";
+import { MICRO_REWARD_AP_IDS } from "@features/survey/survey2/microRewards";
 import { hogqlTable } from "@features/ux-review/server/review";
 import { SURVEY_2_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import logger from "@shared/observability/logger";
@@ -519,6 +520,13 @@ export type SurveySheetsByOrder = Record<
   SurveySheetsSeen
 >;
 
+/**
+ * The sheets read's row cap, and its own LIMIT: four orders, each with a row per sheet and one for
+ * all of them (60 with fourteen ids), twice over for ids PostHog holds that aren't ours (the
+ * browser sends a sheet's id unchecked). A full answer fails the read rather than cutting it short.
+ */
+const SHEETS_CAP = 2 * 4 * (AP_SHEET_IDS.length + 1);
+
 const NO_SHEET: SheetFigures = {
   saw: 0,
   settled: 0,
@@ -564,6 +572,10 @@ export async function fetchSurveySheets(
   // SELECT alias in WHERE before the column, so 'control2' AS run_order made this false for
   // every row (the Control's sheets read 0 on production, 28 Nov 2026).
   const test2 = `run_order = 'test' AND began >= ${at(new Date(SURVEY_2_TEST_START))} AND began < ${at(new Date(SURVEY_2_TEST_END))}`;
+  // Mark's micro-rewards (Survey 2.0's statistics, sent as sheets) have their own rows but stay out
+  // of every sheet together, which keeps the sheets' bounce and time. Flagged by a column of its
+  // own: in the all rows, '' AS sheet would be read in WHERE before the column, as above.
+  const reward = `per.sheet IN (${MICRO_REWARD_AP_IDS.map((id) => `'${id}'`).join(", ")}) AS reward`;
   // Left with it open: never closed it, answered or finished nothing after it opened (a reload
   // while it was open never reopens it and sends no close, but the run carries on), and 30
   // minutes have passed.
@@ -612,6 +624,7 @@ export async function fetchSurveySheets(
              if(per.sheet = '${MISS_OUT_SHEET}' AND per.ms_open IS NULL, toFloat(dateDiff('millisecond', per.shown_at, per.optin_closed_at)), per.ms_open) AS ms,
              runs.last_answer > per.shown_at OR runs.completed > per.shown_at AS went_on,
              runs.began AS began,
+             ${reward},
              multiIf(toUnixTimestamp(runs.at_s2) > 0 AND (toUnixTimestamp(runs.at_name) = 0 OR runs.at_s2 < runs.at_name), 'survey2',
                      toUnixTimestamp(runs.at_new) > 0 AND (toUnixTimestamp(runs.at_old) = 0 OR runs.at_new < runs.at_old), 'test',
                      toUnixTimestamp(runs.at_old) > 0, 'survey', '') AS run_order
@@ -621,16 +634,14 @@ export async function fetchSurveySheets(
     SELECT * FROM (
       SELECT run_order, sheet, ${figures} FROM seen WHERE run_order != '' GROUP BY run_order, sheet
       UNION ALL
-      SELECT run_order, '' AS sheet, ${figures} FROM seen WHERE run_order != '' GROUP BY run_order
+      SELECT run_order, '' AS sheet, ${figures} FROM seen WHERE run_order != '' AND NOT reward GROUP BY run_order
       UNION ALL
       SELECT 'control2', sheet, ${figures} FROM seen WHERE ${test2} GROUP BY sheet
       UNION ALL
-      SELECT 'control2', '' AS sheet, ${figures} FROM seen WHERE ${test2}
+      SELECT 'control2', '' AS sheet, ${figures} FROM seen WHERE ${test2} AND NOT reward
     )
-    LIMIT 60`;
-  // Four orders, each with a row per sheet and one for all of them: 36 rows with eight sheets.
-  // More than the cap fails the read rather than cutting it short.
-  const r = await rows(q, 60);
+    LIMIT ${SHEETS_CAP}`;
+  const r = await rows(q, SHEETS_CAP);
   if (!r.ok) return r;
   const empty = (): { bySheet: Array<[ApSheetId, SheetFigures]>; all: SheetFigures } => ({
     bySheet: [],

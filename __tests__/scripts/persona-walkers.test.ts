@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
 import { surveyQuestions } from "@/data/survey-data";
 import { OPTION_GROUPS } from "@features/survey/optionGroups";
 import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
+import { SURVEY_2_ENDINGS } from "@features/survey/survey2/order";
+import { DETAILS_STEP_B } from "@features/survey/survey2/steps";
 import { getScoringConfig, getScoringConfigSha } from "@features/scoring/logic/config";
 import { scoreArchetypes } from "@features/scoring/logic/engine";
 
@@ -393,6 +395,33 @@ describe("a walk through Survey 2.0", () => {
       expect(groups.find((g) => g.label === area)!.options.some((o) => topics.includes(o))).toBe(
         true
       );
+  });
+
+  // The test of 2.0's last questions: A's screens are worded as questions the walker knows (the
+  // email test's anonymous arm, today's 16015 and 00001); B's page has today's page's heading and
+  // its own line under it.
+  it.each(["a", "b"] as const)(
+    "recognises version %s's last screens as the page shows them, B's page by its own line",
+    (details) => {
+      const version = orderAskedQuestions(surveyQuestions, "survey2", details);
+      for (const qId of SURVEY_2_ENDINGS[details]) {
+        const s = version.find((v) => v.qId === qId)!;
+        // The page reads a title's line break as a space (QuestionHeading).
+        const heading = s.question.replace(/\n/g, " ");
+        const text = `Question 61 of 63\n${heading}\n${s.guide ?? ""}`;
+        expect(findQuestion([heading], text)?.qId, qId).toBe(qId);
+      }
+    }
+  );
+
+  it("fills version B's page with the name and email only: its newsletter question comes after it", () => {
+    const page = findQuestion([DETAILS_STEP_B.question], DETAILS_STEP_B.guide)!;
+    expect(answerFor(page, answers, "success@simulator.amazonses.com", "Walker")).toEqual({
+      name: "Walker",
+      email: "success@simulator.amazonses.com",
+    });
+    // Today's page, under the same heading, keeps its own line and its three answers.
+    expect(findQuestion([DETAILS_STEP_B.question], screen("00010").guide)?.qId).toBe("00010");
   });
 
   it("fills the details screen with its own name and email, and the persona's newsletter answer", () => {

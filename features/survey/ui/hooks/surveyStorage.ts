@@ -4,6 +4,7 @@ import { GLOBAL_UTM_KEY } from "@shared/url/utm";
 import { SURVEY_SESSION_KEY, forgetSessionMirror } from "./surveySession";
 import type { SurveyAnswers } from "@features/survey/server/types";
 import type { MarketingOptInVia } from "@features/survey/optInSheet";
+import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
 import { UTM_STORAGE_KEY } from "./useUtmCapture";
 
 export const SURVEY_STATE_KEY = "loveiq-survey-answers";
@@ -40,6 +41,11 @@ export interface PendingSurveyCompletion {
   marketingOptInVia?: MarketingOptInVia;
   /** The State of Desire sheet's box was ticked (Mark, 13 Nov): stored, so a Retry sends it. */
   stateOfDesireTicked?: boolean;
+  /**
+   * The run's version of the test of Survey 2.0's last questions (the draft's): the server files
+   * the newsletter's Yes and counts the run by it, which the answers can't show. A Retry sends it.
+   */
+  detailsArm?: DetailsQuestionsArm;
 }
 
 /**

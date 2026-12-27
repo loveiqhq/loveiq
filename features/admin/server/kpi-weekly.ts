@@ -18,12 +18,12 @@
  */
 import {
   addDays,
-  askedQuestions,
   DROPOFF_FLOOR,
   dropoffWeeks,
   FIRST_TRACKED_MONDAY,
   shortDate,
   weekArm,
+  weeklyQuestions,
   type DropoffWeek,
 } from "@features/admin/server/dropoff-weekly";
 import { weekRange, type Segment, type Tally } from "@features/admin/server/dropoff-report";
@@ -829,7 +829,9 @@ export function kpiCallout(s: KpiSummary, today: string, marker: string): Span[]
  * The drop-off KPI's row in 📊 KPI: its numbers live on its own page (kpi-dropoff), so
  * its row shows the week's highest drop-off question. `tallies` is per week of `weeks`, the
  * runs of the survey the week counts (weekArm), null for a week before survey steps were
- * complete; each question is numbered in that survey's order.
+ * complete; each question is numbered in that survey's order, a screen of one version of the
+ * last questions test as that version asks it, named with it ("A · Q61"), as the weekly page lists
+ * them (weeklyQuestions).
  */
 export function dropoffColumns(
   weeks: DropoffWeek[],
@@ -838,15 +840,19 @@ export function dropoffColumns(
 ): KpiColumns {
   const top = (w: DropoffWeek, t: Map<Segment, Tally> | null) => {
     const asked = new Map(
-      askedQuestions(46, weekArm(reportingDay(w.since))).map((q) => [q.qId, q])
+      weeklyQuestions(46, weekArm(reportingDay(w.since))).map((q) => [q.qId, q])
     );
-    let best: { n: number; rate: number } | null = null;
+    let best: { n: number; rate: number; label: string } | null = null;
     for (const [qId, q] of t?.get("All traffic")?.byQuestion ?? []) {
       const known = asked.get(qId);
       if (!known || q.reached < DROPOFF_FLOOR) continue;
       const rate = q.left / q.reached;
       if (!best || rate > best.rate || (rate === best.rate && known.n < best.n))
-        best = { n: known.n, rate };
+        best = {
+          n: known.n,
+          rate,
+          label: known.version ? `${known.version} · Q${known.n}` : `Q${known.n}`,
+        };
     }
     return best;
   };
@@ -859,9 +865,9 @@ export function dropoffColumns(
   const pct = (r: number) => `${(r * 100).toFixed(1)}%`;
   return {
     lastFullWeek: last?.top
-      ? `Q${last.top.n} ${pct(last.top.rate)}, the highest (${weekRange(reportingDay(last.w.since))})`
+      ? `${last.top.label} ${pct(last.top.rate)}, the highest (${weekRange(reportingDay(last.w.since))})`
       : "",
-    weekBefore: before?.top ? `Q${before.top.n} ${pct(before.top.rate)}` : "",
+    weekBefore: before?.top ? `${before.top.label} ${pct(before.top.rate)}` : "",
     change:
       last?.top && before?.top
         ? `${formatChange("percent", last.top.rate, before.top.rate)} (highest question)`
@@ -870,7 +876,7 @@ export function dropoffColumns(
       ? sparkline(complete.map(({ top }) => top?.rate ?? null))
       : "",
     thisWeekSoFar: soFar?.top
-      ? `Q${soFar.top.n} ${pct(soFar.top.rate)} (${days} day${days === 1 ? "" : "s"})`
+      ? `${soFar.top.label} ${pct(soFar.top.rate)} (${days} day${days === 1 ? "" : "s"})`
       : "",
   };
 }

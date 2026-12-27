@@ -8,6 +8,8 @@ interface ScaleQuestionProps {
   question: SurveyQuestion;
   value: number | null;
   onChange: (value: number) => void;
+  /** Mark's micro-rewards: locked while the statistics show. */
+  locked?: boolean;
 }
 
 /**
@@ -43,7 +45,7 @@ function getValueExplanation(value: number, question: SurveyQuestion): string | 
   return null;
 }
 
-const ScaleQuestion: FC<ScaleQuestionProps> = ({ question, value, onChange }) => {
+const ScaleQuestion: FC<ScaleQuestionProps> = ({ question, value, onChange, locked = false }) => {
   const selectedLabel = value !== null ? getValueLabel(value, question) : "";
   const selectedExplanation = value !== null ? getValueExplanation(value, question) : null;
 
@@ -76,8 +78,11 @@ const ScaleQuestion: FC<ScaleQuestionProps> = ({ question, value, onChange }) =>
                 type="button"
                 aria-label={`${v} of 7`}
                 aria-pressed={isSelected}
+                aria-disabled={locked || undefined}
                 onClick={() => onChange(v)}
-                className="group relative z-10 flex h-12 flex-1 cursor-pointer items-center justify-center focus-visible:outline-none"
+                className={`group relative z-10 flex h-12 flex-1 items-center justify-center focus-visible:outline-none ${
+                  locked ? "cursor-default" : "cursor-pointer"
+                }`}
                 style={
                   { "--ring": `${ring}px`, "--ring-sm": `${PHONE_RING_PX[i]}px` } as CSSProperties
                 }
@@ -86,7 +91,7 @@ const ScaleQuestion: FC<ScaleQuestionProps> = ({ question, value, onChange }) =>
                   className={`flex size-[var(--ring-sm)] items-center justify-center rounded-full border-2 bg-white transition-[border-color,box-shadow] duration-300 ease-out group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-[6px] group-focus-visible:outline-[#6b5b95] sm:size-[var(--ring)] ${
                     isLit
                       ? "border-[#6b5b95]"
-                      : "border-[rgba(22,16,33,0.16)] group-hover:border-[rgba(107,91,149,0.55)]"
+                      : `border-[rgba(22,16,33,0.16)] ${locked ? "" : "group-hover:border-[rgba(107,91,149,0.55)]"}`
                   } ${
                     isSelected
                       ? "shadow-[0_0_0_4px_rgba(107,91,149,0.35),0_0_26px_rgba(107,91,149,0.45)]"

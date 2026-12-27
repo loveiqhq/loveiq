@@ -334,6 +334,10 @@ Eman's decision (22 Nov 2026): the admin signs in with one password for the whol
 - **Keep `ap-team@loveiq.org` an address nobody receives mail at.** Supabase emails a sign-in or
   recovery link to an account's address to anyone who asks with the public key, so a mailbox,
   group or catch-all for it would be a way in without the password.
+- **Someone leaves:** `npx tsx scripts/leaver-checklist.ts <email>` lists every place that still
+  lets them in, this password included. It only reads; its header says how to load the keys. Their
+  own row in `admin_users` opens nothing by itself, take it out with
+  `DELETE FROM admin_users WHERE email = '…'`.
 - **Change it** (a leaver, or a leak): pick a new random password of 29+ characters (a password
   generator's, never a memorable one), compute the value Supabase must hold,
   `node -e 'console.log(require("crypto").createHmac("sha256", process.env.ADMIN_TEAM_PASSWORD_SECRET).update(process.argv[1]).digest("base64url"))' '<new password>'`

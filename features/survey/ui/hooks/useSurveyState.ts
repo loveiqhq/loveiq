@@ -4,11 +4,26 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import type { SurveyAnswerValue } from "@features/survey/server/types";
 import {
   beginsNow,
+  hasProgress,
   QUESTION_ORDER_WINNER,
   resolveDraftQuestionOrderArm,
   resolveQuestionOrderOverride,
+  SURVEY_2_ARM,
   type QuestionOrderArm,
 } from "@shared/experiments/questionOrderArm";
+import {
+  isDetailsQuestionsArm,
+  resolveDetailsQuestionsArm,
+  type DetailsQuestionsArm,
+  type DetailsQuestionsVisit,
+} from "@shared/experiments/detailsQuestionsArm";
+import {
+  isMicroRewardsArm,
+  resolveMicroRewardsArm,
+  type MicroRewardsArm,
+  type MicroRewardsVisit,
+} from "@shared/experiments/microRewardsArm";
+import { getSessionId } from "./surveySession";
 import {
   SURVEY_STATE_KEY,
   clearPersistedSurveyState,
@@ -32,13 +47,29 @@ interface SurveyState {
    * answered in. Decided once, when the draft loads — see resolveDraftQuestionOrderArm.
    */
   orderArm: QuestionOrderArm;
+  /**
+   * The run's version of Survey 2.0's last questions (detailsQuestionsArm.ts), kept with the draft
+   * so a resume reopens the screens it was answered on: null for today's details page, and for
+   * every classic run. Decided once, when the draft loads (resolveDetailsQuestionsArm).
+   */
+  detailsArm: DetailsQuestionsArm | null;
+  /**
+   * The run's half of the micro-rewards test (microRewardsArm.ts), kept with the draft so a resume
+   * reopens the order it was asked in ("on" asks three questions later): null when the run is not
+   * in the test, and for every classic run. Decided once, when the draft loads.
+   */
+  rewardsArm: MicroRewardsArm | null;
 }
 
-/** A draft as stored: its arm is whatever the device holds, if anything. */
-type Draft = Omit<SurveyState, "orderArm"> & { orderArm?: unknown };
+/** A draft as stored: its arms are whatever the device holds, if anything. */
+type Draft = Omit<SurveyState, "orderArm" | "detailsArm" | "rewardsArm"> & {
+  orderArm?: unknown;
+  detailsArm?: unknown;
+  rewardsArm?: unknown;
+};
 
-/** Prefilled qIds and the C13 arm live alongside the answers, so they survive a resume. */
-function readDraftExtras(): Pick<Draft, "prefilled" | "orderArm"> {
+/** Prefilled qIds and the runs' versions live alongside the answers, so they survive a resume. */
+function readDraftExtras(): Pick<Draft, "prefilled" | "orderArm" | "detailsArm" | "rewardsArm"> {
   try {
     const raw = localStorage.getItem(SURVEY_STATE_KEY);
     if (!raw) return { prefilled: [] };
@@ -46,6 +77,8 @@ function readDraftExtras(): Pick<Draft, "prefilled" | "orderArm"> {
     return {
       prefilled: Array.isArray(parsed?.prefilled) ? parsed.prefilled.filter(Boolean) : [],
       orderArm: parsed?.orderArm,
+      detailsArm: parsed?.detailsArm,
+      rewardsArm: parsed?.rewardsArm,
     };
   } catch {
     return { prefilled: [] };
@@ -68,6 +101,46 @@ function orderArmFor(draft: Draft, freshArm: QuestionOrderArm): QuestionOrderArm
 }
 
 /**
+ * A Survey 2.0 run's version of its last questions: what the draft recorded, else, for a run not
+ * begun, the page's answer (`visit`: "test" draws one from the session id while the test's switch
+ * is on, a preview names one), else today's page (resolveDetailsQuestionsArm). Server: none.
+ */
+function detailsArmFor(
+  draft: Draft,
+  orderArm: QuestionOrderArm,
+  visit: DetailsQuestionsVisit
+): DetailsQuestionsArm | null {
+  if (typeof window === "undefined") return null;
+  return resolveDetailsQuestionsArm(draft, orderArm === SURVEY_2_ARM, visit, getSessionId());
+}
+
+/** A Survey 2.0 run's half of the micro-rewards test, decided as its version is. Server: none. */
+function rewardsArmFor(
+  draft: Draft,
+  orderArm: QuestionOrderArm,
+  visit: MicroRewardsVisit
+): MicroRewardsArm | null {
+  if (typeof window === "undefined") return null;
+  return resolveMicroRewardsArm(draft, orderArm === SURVEY_2_ARM, visit, getSessionId());
+}
+
+/** What the page answers for the two tests that run on Survey 2.0. */
+interface Visits {
+  detailsVisit: DetailsQuestionsVisit;
+  rewardsVisit: MicroRewardsVisit;
+}
+
+/** A run's arms: its order, and in Survey 2.0 its version of the last questions and its half. */
+function armsFor(draft: Draft, freshArm: QuestionOrderArm, visits: Visits) {
+  const orderArm = orderArmFor(draft, freshArm);
+  return {
+    orderArm,
+    detailsArm: detailsArmFor(draft, orderArm, visits.detailsVisit),
+    rewardsArm: rewardsArmFor(draft, orderArm, visits.rewardsVisit),
+  };
+}
+
+/**
  * The order arm the questions open on now, decided as `useSurveyState` decides it: the page reads
  * it to show the consent of that version (Survey 2.0's or today's), and the guide unless
  * survey_guide_all shows it to every run, so a run is never asked to agree to one version's words
@@ -77,12 +150,42 @@ export function runOrderArm(freshArm: QuestionOrderArm): QuestionOrderArm {
   return orderArmFor(loadDraft(), freshArm);
 }
 
-function loadState(freshArm: QuestionOrderArm): SurveyState {
-  const saved = loadDraft();
+/**
+ * Whether this page's preview link names another version of the survey than the run open on this
+ * device was asked: another order (`?order=`), another version of the last questions (`?details=`)
+ * or the other micro-rewards half (`?rewards=`). A draft resumes at its saved position, so its
+ * screens must not change under it: version A's 63rd screen is past the end of version B's 62, and
+ * the survey opened its pre-report with nothing submitted (staging, 21 Dec). SurveyPage then starts
+ * a new run, as a first visit would. A run not yet begun is left to the link. Previews never run
+ * on production, so no reader's run is replaced. Server: false.
+ */
+export function previewReplacesRun(freshArm: QuestionOrderArm, visits: Visits): boolean {
+  if (typeof window === "undefined") return false;
+  const draft = loadDraft();
+  if (!hasProgress(draft)) return false;
+  const arms = armsFor(draft, freshArm, visits);
+  const orderPreview = resolveQuestionOrderOverride(
+    new URLSearchParams(window.location.search).get("order")
+  );
+  return (
+    (orderPreview !== null && arms.orderArm !== draft.orderArm) ||
+    (isDetailsQuestionsArm(visits.detailsVisit) &&
+      arms.detailsArm !== (draft.detailsArm ?? null)) ||
+    (isMicroRewardsArm(visits.rewardsVisit) && arms.rewardsArm !== (draft.rewardsArm ?? null))
+  );
+}
+
+function loadState(freshArm: QuestionOrderArm, visits: Visits): SurveyState {
+  // Never another version's run (previewReplacesRun): SurveyPage starts a new one as the page
+  // opens, and a tab still open on the other version can save its run again before the
+  // questions open here.
+  const saved: Draft = previewReplacesRun(freshArm, visits)
+    ? { answers: {}, currentIndex: 0, startedAt: new Date().toISOString(), prefilled: [] }
+    : loadDraft();
   // A fresh run on a draft dated before C13 ended (a landing card answered then) begins now,
   // so the server stamps it with the order it is asked (beginsNow).
   const draft = beginsNow(saved) ? { ...saved, startedAt: new Date().toISOString() } : saved;
-  return { ...draft, orderArm: orderArmFor(draft, freshArm) };
+  return { ...draft, ...armsFor(draft, freshArm, visits) };
 }
 
 function loadDraft(): Draft {
@@ -112,6 +215,8 @@ function loadDraft(): Draft {
         startedAt: parsed.startedAt || new Date().toISOString(),
         prefilled: Array.isArray(parsed.prefilled) ? parsed.prefilled.filter(Boolean) : [],
         orderArm: parsed.orderArm,
+        detailsArm: parsed.detailsArm,
+        rewardsArm: parsed.rewardsArm,
       };
     }
   } catch {
@@ -124,10 +229,26 @@ function loadDraft(): Draft {
 export interface SurveyStateOptions {
   /** What a fresh run is asked: Survey 2.0 while its switch is on, the C13 winner otherwise. */
   freshArm?: QuestionOrderArm;
+  /**
+   * The page's answer for the test of Survey 2.0's last questions (detailsQuestionsForVisit):
+   * "test" while its switch is on, a preview's version, or null for today's details page.
+   */
+  detailsVisit?: DetailsQuestionsVisit;
+  /**
+   * The page's answer for the micro-rewards test (microRewardsForVisit): "test" while its switch
+   * is on, a preview's half, or null for none.
+   */
+  rewardsVisit?: MicroRewardsVisit;
 }
 
-export function useSurveyState({ freshArm = QUESTION_ORDER_WINNER }: SurveyStateOptions = {}) {
-  const [state, setState] = useState<SurveyState>(() => loadState(freshArm));
+export function useSurveyState({
+  freshArm = QUESTION_ORDER_WINNER,
+  detailsVisit = null,
+  rewardsVisit = null,
+}: SurveyStateOptions = {}) {
+  const [state, setState] = useState<SurveyState>(() =>
+    loadState(freshArm, { detailsVisit, rewardsVisit })
+  );
 
   /**
    * The answers, readable SYNCHRONOUSLY — before React has committed the render that
@@ -193,8 +314,8 @@ export function useSurveyState({ freshArm = QUESTION_ORDER_WINNER }: SurveyState
       startedAt: new Date().toISOString(),
       prefilled: [],
     };
-    setState({ ...fresh, orderArm: orderArmFor(fresh, freshArm) });
-  }, [freshArm]);
+    setState({ ...fresh, ...armsFor(fresh, freshArm, { detailsVisit, rewardsVisit }) });
+  }, [freshArm, detailsVisit, rewardsVisit]);
 
   return {
     answers: state.answers,
@@ -202,6 +323,8 @@ export function useSurveyState({ freshArm = QUESTION_ORDER_WINNER }: SurveyState
     startedAt: state.startedAt,
     prefilled: state.prefilled,
     orderArm: state.orderArm,
+    detailsArm: state.detailsArm,
+    rewardsArm: state.rewardsArm,
     setAnswer,
     getAnswer,
     getLatestAnswers,
