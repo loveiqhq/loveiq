@@ -376,14 +376,81 @@ export function answerNotice(req: ResearchRequest, text: string): NoticeInput {
   };
 }
 
+/** The day of this month's first Monday. */
+const firstMonday = (now: Date) =>
+  1 + ((8 - new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).getUTCDay()) % 7);
+
+/**
+ * STANDING QUESTIONS: what the company asks itself every month, queued by the night itself. The
+ * month is part of the text, so each month is a new record and queueing it twice adds nothing.
+ */
+const STANDING_QUESTIONS: Array<{
+  id: string;
+  /** The day of the month it is due from. */
+  from: (now: Date) => number;
+  question: (month: string) => string;
+}> = [
+  {
+    id: "handover-map",
+    from: firstMonday,
+    question: (month) =>
+      `Handover map, ${month}: what does only one person know? Go through the company area by ` +
+      "area: payments, hosting and databases, ads, report content, scoring, the survey, finance " +
+      "and invoices, hiring, partners, and any other area you find. For each, count who shows up " +
+      "in its records of the last 90 days (count_context, grouped by people). Sitting in a " +
+      "meeting about it does not count. Where two or more people share an area, say so in one " +
+      "line. Where only one person shows up, read up to three of their records and write one " +
+      "point: who it is, what a colleague could not do tomorrow without them, and the one " +
+      "document to write first, with its first three headings. Start with the area we could " +
+      "least do without. This is about knowledge, never about how well anyone works, or their " +
+      "health, pay, contract or private life. Do not use private one-to-ones or HR mail as " +
+      "evidence.",
+  },
+  {
+    id: "clear-out",
+    from: () => 1,
+    question: (month) =>
+      `Clear-out, ${month}: which ten things should we delete? Start with the one whose ` +
+      "removal helps most, and give each its evidence and the date it was last used. Fewer than " +
+      "ten is fine if the evidence runs out. Look for features that are off or retired but still " +
+      "documented, experiments that have ended, Notion pages and databases nobody has touched in " +
+      "six months (browse_context, oldest first), tools and subscriptions nobody mentions any " +
+      "more (cost_watch, then count_context without the research source), reports nobody opens, " +
+      "and recurring jobs whose result nobody reads. The tables system_flags, admin_experiment " +
+      "and cron_run hold our switches, experiments and job runs. Two look-ups for each thing are " +
+      "enough. Where the records cannot show whether anyone uses something, say so and do not " +
+      "guess. These are proposals only: a person decides. Never propose anything the law or a " +
+      "contract makes us keep, such as invoices and other accounting records, contracts, consent " +
+      "records or signed documents.",
+  },
+];
+
+/**
+ * What is due tonight. A question stays due for a week from its day, so a night that was skipped,
+ * full or failed is made up for; once it is queued or answered, asking again adds nothing.
+ */
+export function dueQuestions(now: Date): Array<{ id: string; question: string }> {
+  const month = now.toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  const today = now.getUTCDate();
+  return STANDING_QUESTIONS.filter((q) => today >= q.from(now) && today < q.from(now) + 7).map(
+    (q) => ({ id: q.id, question: q.question(month) })
+  );
+}
+
 export interface NightShiftResult {
   queued: number;
   answered: number;
   failed: number;
   /** A usage limit stopped the night; what was left stays queued for the next one. */
   limited: boolean;
-  /** The first agent error, verbatim, for the cron row. */
+  /** The first error, the agent's or a standing question's, verbatim, for the cron row. */
   error: string | null;
+  /** Standing questions that found the queue full. They are due for a week, so they try again. */
+  waiting?: string[];
 }
 
 export interface NightShiftDeps {
@@ -408,6 +475,23 @@ const DEFAULT_DEPS: NightShiftDeps = {
 export async function runNightShift(
   deps: NightShiftDeps = DEFAULT_DEPS
 ): Promise<NightShiftResult> {
+  const out: NightShiftResult = {
+    queued: 0,
+    answered: 0,
+    failed: 0,
+    limited: false,
+    error: null,
+  };
+  for (const { id, question } of dueQuestions(deps.now())) {
+    try {
+      const asked = { question, askedBy: "the monthly list", why: null };
+      const outcome = await queueResearch(asked, deps.now());
+      if (!outcome.ok) (out.waiting ??= []).push(id);
+    } catch (err) {
+      // Never at the cost of a colleague's question: the night goes on, and the run says why.
+      out.error ??= `${id} was not queued: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
   /**
    * A question still "running" when a night starts was being answered when the last run
    * died (a job timeout, a runner crash, a cancel): runs never overlap, one concurrency
@@ -415,13 +499,7 @@ export async function runNightShift(
    * for ever, since queue_research treats "running" as already on its way.
    */
   const queue = await researchInState(["running", "queued"], PER_NIGHT);
-  const out: NightShiftResult = {
-    queued: queue.length,
-    answered: 0,
-    failed: 0,
-    limited: false,
-    error: null,
-  };
+  out.queued = queue.length;
   for (const req of queue) {
     await deps.write([requestRow(req, "running", deps.now())]);
     const result = await deps.run(req);

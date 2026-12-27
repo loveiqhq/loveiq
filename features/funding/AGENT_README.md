@@ -27,6 +27,19 @@ the AI, cloud and software credits and perks are Eman's own desk (below).
      MCP and no web at all. It writes what we do and plan at grant-application level, our lines
      of business (the grid's rows), the tools we pay for (from cost-watch) and lessons from
      Ajna's decisions (her Ruled out notes stay inside this step; only the lessons go on).
+   - **First drafts** (`logic/draft.ts`, `runDrafts` in `server/scout.ts`; 25 Dec 2026): for each
+     grant a person set to "Drafting" that has none, at most two a night, nearest deadline first
+     (the funder's or ours). One pass reads our records through Jarvis, with no web and no word
+     from a funder, and names facts with their record. Our code reads each record again and drops
+     a fact whose numbers aren't in it, one with a contact, and one that names a colleague. A
+     second pass, with no tool at all, gets those facts and the call's own pages (`readPage`; PDFs
+     are not read) and answers the funder's questions. Our code builds the page: the source and
+     day behind each fact, `[?]` for a number its source doesn't hold, the funder's length limit
+     when the call states it, then what a person decides, the papers and the deadline. The draft
+     waits in `funding_opportunity.draft`; the hourly sync puts it on the grant's page, below what
+     is there, and stamps `draft_published_at`: never written again, a person's from then on. A
+     failed draft turns the night red and is tried again the next one. Tech credits get none:
+     they have no Notion page.
    - **The coverage grid** (`funding_cell`): every line of business in every place (EU, Germany,
      Berlin, Austria, Portugal, Bosnia and Herzegovina, the Western Balkans, international), plus
      credits for every tool we pay for. Six passes a night search the twelve cells searched
@@ -68,8 +81,8 @@ the AI, cloud and software credits and perks are Eman's own desk (below).
    differs from what was last published; both edited differently, the Sheet wins and it is
    logged), imports what she added by hand (a Sheet row without an ID, a Notion page the radar
    does not know), rewrites the Sheet (`logic/sheet.ts`, one RAW write, her extra columns kept by
-   ID), then Notion (`logic/notion-map.ts`, only changed properties), then the emails and the
-   Jarvis notice.
+   ID), then Notion (`logic/notion-map.ts`, only changed properties; a waiting first draft goes on
+   its page once), then the emails and the Jarvis notice.
 4. **Check by hand** (Eman, 29 Nov 2026): every page the radar cannot read itself goes on the
    Sheet's "Check by hand" tab, rebuilt hourly (`logic/manual.ts`): funder sources stopped by a
    captcha, a block on robots, a list drawn by JavaScript, or a site that is down
@@ -143,8 +156,8 @@ status says she is working on it. A moved deadline starts its reminders again.
 ## Tables
 
 `supabase/migrations/20261128220000_funding_radar.sql`, `20261129010000_funding_radar_coverage.sql`,
-`20261129080000_funding_manual.sql`, `20261129120000_funding_review.sql` and
-`20261129130000_funding_status_alerts.sql`:
+`20261129080000_funding_manual.sql`, `20261129120000_funding_review.sql`,
+`20261129130000_funding_status_alerts.sql` and `20261225014500_funding_draft.sql`:
 `funding_opportunity` (one row per programme), `funding_watch` (pages re-read, leads set aside,
 newsletters read), `funding_run` (one row per scout, sync or audit, with counts; the latest
 context write-up lives in a scout run's `counts.writeup`), `funding_cell` (the coverage grid),
@@ -156,7 +169,8 @@ orders the relevance review. Service role only.
 
 `scripts/funding-admin.ts`: `notion-schema`, `sheet-create`, `sheet-setup`, `sheet-share`,
 `tech-sheet-create`, `tech-sheet-setup`, `seed`,
-`sources`, `check-sources`, `review [--all]`, `link-report`, `link`, `sync`, `preview`. The Sheet is owned by ec@ (domain-wide delegation,
+`sources`, `check-sources`, `review [--all]`, `draft-preview` (prints the drafts the next night
+would write, saves nothing), `link-report`, `link`, `sync`, `preview`. The Sheet is owned by ec@ (domain-wide delegation,
 `FUNDING_SHEET_OWNER`).
 
 **Belongs:** the radar's logic, its server code and tests. **Does not belong:** anything that

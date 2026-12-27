@@ -1,0 +1,102 @@
+{
+  "rules": "Names and links only, this repository is public: never a password, a key, a user name or an email address.",
+  "tools": [
+    {
+      "name": "AWS (IAM Identity Center, Users)",
+      "link": "https://console.aws.amazon.com/singlesignon"
+    },
+    { "name": "Stripe", "link": "https://dashboard.stripe.com/settings/team" },
+    { "name": "Claude, the Team plan", "link": "https://claude.ai/admin-settings/members" },
+    { "name": "Claude Console", "link": "https://platform.claude.com/settings/members" },
+    { "name": "PostHog", "link": "https://eu.posthog.com/settings/organization-members" },
+    {
+      "name": "Microsoft Clarity (each project's settings, Team)",
+      "link": "https://clarity.microsoft.com/projects"
+    },
+    {
+      "name": "Google Analytics (access management)",
+      "link": "https://analytics.google.com/analytics/web/#/?pagename=admin"
+    },
+    { "name": "Google Ads", "link": "https://ads.google.com/aw/accountaccess/users" },
+    {
+      "name": "Google Tag Manager (user management)",
+      "link": "https://tagmanager.google.com/#/admin/"
+    },
+    { "name": "Google Search Console", "link": "https://search.google.com/search-console/users" },
+    {
+      "name": "Google Cloud (IAM of each project)",
+      "link": "https://console.cloud.google.com/iam-admin/iam"
+    },
+    {
+      "name": "Google reCAPTCHA (owners of each site)",
+      "link": "https://www.google.com/recaptcha/admin"
+    },
+    { "name": "ElevenLabs (workspace members)", "link": "https://elevenlabs.io/app/settings" },
+    { "name": "Trustpilot Business", "link": "https://businessapp.b2b.trustpilot.com/" },
+    {
+      "name": "LinkedIn, the company page (Settings, Manage admins)",
+      "link": "https://www.linkedin.com/company/applied-psychometrics/"
+    },
+    {
+      "name": "Figma (not used any more, but the account may still let them in)",
+      "link": "https://www.figma.com/files"
+    },
+    { "name": "CookieYes", "link": "https://app.cookieyes.com/" },
+    { "name": "united-domains (domains and DNS)", "link": "https://www.united-domains.de/login/" },
+    {
+      "name": "Jira (parked, but the site may still let them in)",
+      "link": "https://admin.atlassian.com/"
+    },
+    {
+      "name": "Axiom (gets no logs since 4 Dec 2026, but the account may still let them in)",
+      "link": "https://app.axiom.co/"
+    },
+    {
+      "name": "Notion guests (Settings, People, Guests: Notion hides them from programs)",
+      "link": "https://app.notion.com/"
+    },
+    {
+      "name": "Google Drive (who our folders are shared with)",
+      "link": "https://drive.google.com/"
+    },
+    { "name": "WhatsApp (the team group)", "link": "https://web.whatsapp.com/" }
+  ],
+  "shared": [
+    {
+      "name": "AP-Analytics: the team password",
+      "link": "https://github.com/loveiqhq/loveiq/blob/main/docs/runbooks/SECURITY.md#admin-sign-in-the-team-password-since-2026-11-22"
+    },
+    {
+      "name": "Every other log-in the team shares",
+      "link": "https://app.notion.com/"
+    },
+    {
+      "name": "Shared Google mailboxes: their passwords",
+      "link": "https://admin.google.com/ac/users"
+    },
+    {
+      "name": "The staging site: its password",
+      "link": "https://github.com/loveiqhq/loveiq/blob/main/docs/runbooks/SECURITY.md#secrets-rotation-schedule"
+    },
+    {
+      "name": "Jarvis: the shared token of its unattended jobs",
+      "link": "https://github.com/loveiqhq/loveiq/blob/main/docs/runbooks/COMPANY_BRAIN.md#connecting-claude-to-it-the-mcp-endpoint"
+    },
+    {
+      "name": "The Mac Studio that runs Jarvis in our meetings: its password, and take them off the list in ~/.config/jarvis-meet/runner.json",
+      "link": "https://github.com/loveiqhq/loveiq/blob/main/features/meet/AGENT_README.md#where-it-runs"
+    },
+    {
+      "name": "Funding Radar: the key in its calendar link",
+      "link": "https://github.com/loveiqhq/loveiq/blob/main/CLAUDE.md#environment-variables"
+    },
+    {
+      "name": "Short links: the API key",
+      "link": "https://github.com/loveiqhq/loveiq/blob/main/docs/runbooks/SECURITY.md#secrets-rotation-schedule"
+    },
+    {
+      "name": "The app's own keys, if they could open AWS or had them on their computer",
+      "link": "https://github.com/loveiqhq/loveiq/blob/main/docs/runbooks/SECURITY.md#secrets-rotation-schedule"
+    }
+  ]
+}

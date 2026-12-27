@@ -539,7 +539,7 @@ member one sign-in code email.
   `localhost` for Claude Code. Anyone can register a client, so without that check a
   stranger could register one called "Claude" and ask a member to approve it.
 - **The shared `LOVEIQ_MCP_TOKEN` stays for the unattended jobs:** the Night Shift,
-  the weekly health report, the test batteries and the session hook. Its calls log as
+  the weekly health report, the test batteries, the decision guard and the session hook. Its calls log as
   `actor = 'shared'`. Once everyone has connected as themselves, rotate it so only
   those jobs hold it.
 - **Codes are eight digits** here (`mailer_otp_length = 8`). The sign-in accepts 6 to
@@ -1261,13 +1261,28 @@ watch behave exactly as they did on Vercel.
   request. Claude Code on Eman's laptop is signed in as teamwork@ too, so its sessions and
   these jobs share the seat's five-hour and weekly limits. The jobs take about fifteen short
   calls a day, plus the persona walkers' two long judge passes at night
-  (`persona-walkers.yml`, docs/runbooks/PERSONA_WALKERS.md), plus up to eighty short picture
+  (`persona-walkers.yml`, docs/runbooks/PERSONA_WALKERS.md), plus one call for each push to a pull
+  request (`decision-guard.yml`, about twenty a day), plus up to eighty short picture
   descriptions a day while the Slack backlog lasts (a week from its start), so a limit hit most likely
   means a heavy day of sessions. A hit is reported
   as `rate_limited`, the job stops for the day, and the #brain alert pings whoever looks
   after the seat (repository variable `CLAUDE_TOKEN_OWNER_SLACK_ID`, Eman). The limit resets
   on its own; run the job again from Actions once it has. On 2026-09-19 `generate-fix`
   stopped on "You've hit your session limit" for exactly this reason.
+- **The jobs that can wait stand aside first.** Before every job, `scripts/brain-budget.ts` asks
+  Claude Code how much of the seat's week and of its five-hour window is used. Pace is the used
+  share of the week's allowance divided by the share of the week that has passed. Above 1.0 the
+  Slack screenshots and the funding audit are skipped, above 1.2 the Night Shift and the funding
+  scout too, but never while less than a fifth of the allowance is used. The brief, the miner, the
+  radar and the Monday report don't wait for the week. With less than 5% of the five-hour window
+  left, only the brief and the Monday report run. A skip is a green run that says so in its log,
+  its summary and a `cron_run` row starting with "skipped:", and it alerts nobody. When the
+  allowance can't be read, the job runs and its log says so. The persona walkers use the same seat
+  and aren't checked.
+- **A skipped job isn't started again that day**, because the clock only looks at the hour. The
+  Slack screenshots have their next slot six hours later. The Night Shift (its questions stay
+  queued), the scout and the miner wait for the next day. The funding audit waits for the 1st of
+  the next month, so start it by hand once there is room. A run started by hand is checked too.
 - **The AWS host's cron starts them.** GitHub's own schedule starts this repo's workflows 4.5 to
   5.5 hours late and drops some (measured 2026-09-25: health-monitor due 08:00 ran ~13:20;
   the Night Shift due 00:30 ran 05:08), and on 2026-09-28 the miner ran 8.5 hours late.
@@ -1293,7 +1308,7 @@ watch behave exactly as they did on Vercel.
   posts one line to the brain channel with a link to the run.
   `SLACK_OPS_WEBHOOK_URL` is deliberately absent: it is an app secret in AWS Parameter Store, not a repository secret, so the logger's own mirror to Slack stays off here and nothing is
   reported twice.
-- **Previewing a brief.** Run the workflow by hand with `dry_run` ticked, or locally
+- **Previewing a brief.** On your own machine only, because the workflow's log is public:
   `BRAIN_LLM_CLI=claude npx tsx --env-file=.env.local scripts/brain-cron.ts brain-brief --dry-run "?day=YYYY-MM-DD"`.
   It prints the brief without claiming the day or posting it.
 - **Replaying a lost day.** Run the workflow with `job: brain-brief` and
@@ -1319,8 +1334,15 @@ a new writing tool is on neither.
   the next night and stops spending the seat.
 - **Model.** The `sonnet` alias. `BRAIN_RESEARCH_MODEL=opus` in the workflow buys deeper
   research at a higher cost to the seat's allowance.
+- **Two questions come back every month.** The night queues them itself (`STANDING_QUESTIONS`):
+  the handover map from the first Monday (what only one person knows, and which document to
+  write first) and the clear-out from the 1st (ten things to delete, proposals only). Each
+  stays due for a week, so a night that was skipped, full or failed is made up for. The month
+  is in the question, so each month is a new record. Colleagues' waiting questions go first,
+  and `cron_run` names a standing question that found the queue full (`waiting=`).
 - **Running it by hand.** Run the workflow with `job: brain-night-shift`. `cron_run` records
-  `queued=N answered=N failed=N`, and says "error" only when the agent itself failed.
+  `queued=N answered=N failed=N`, and says "error" only when the agent itself failed or a
+  standing question could not be written.
 
 ### Mondays: the test batteries, then the brain's report on itself
 
@@ -1341,6 +1363,10 @@ model; it runs here so the report follows the tests:
 
 The stall watcher expects all three every eight days. Run it by hand with
 `job: brain-health`; a re-run the same day replaces the notice.
+
+When the usage log can't be read, no report is written and the run says why in brackets.
+"100,000 rows or more" means two weeks of calls have outgrown the read: raise its limit in
+`selfReport`. Anything else is a read that failed: run the job again.
 
 ### Calls into the Notion CRM
 
@@ -1390,6 +1416,27 @@ same `brain-mine` job, on the Team subscription:
 Run it alone with `job: brain-radar`. `cron_run` records what it checked, found and could
 not check; a topic that failed (a usage limit, an unreadable answer) is simply tried again
 the next night.
+
+### The decision guard: a pull request that goes against a recorded decision
+
+`decision-guard.yml` runs `scripts/decision-guard.mjs` on every pull request. Claude reads the
+diff beside every standing decision, in one call on the Team subscription and without a tool, and
+each decision the diff breaks becomes a warning on the check. It never blocks: when the brain or
+Claude doesn't answer, the check says it couldn't check, and passes.
+
+- **You got a warning.** Ask Jarvis for the id. If the decision still stands, change the pull
+  request. If it was replaced, record the new one with `record_decision` and what it
+  `supersedes`, then re-run the check.
+- **Only an id and a date get out.** This repository and its logs are public and the decisions
+  are not, so the script prints its own fixed sentences and ids it had offered to Claude, never
+  what Claude wrote.
+- **What it doesn't read:** lock files, images and tests; a diff past 60,000 characters (big
+  files are cut, small ones stay whole); pull requests from forks and Dependabot, which get no
+  secrets. When nothing is left to read, the check says so.
+- **Measured before its first run (25 Dec 2026):** no false alarm on the last 60 merged pull
+  requests, and 45 of 46 made-up breaks found (23 diffs, each run twice). After a change to the
+  prompt, measure again: check out a merged pull request's commit in a spare worktree and run the
+  script there, with `LOVEIQ_MCP_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` set.
 
 ### Brought to you in Claude: the proactive layer
 
@@ -1778,6 +1825,11 @@ Before that, 96 empty and refused files took 115 of each run's 120 seconds, and 
 reached the end of its queue since 1 December. The list is kept in the process
 (`gaveNothing`), so the first runs after a deploy read them once more and may still say
 `stopped=time-budget`; run after run, that line means something new.
+
+**Somebody else's files stay out by setting.** The walk reads a document whoever owns it, and
+people outside the company share theirs with a colleague. `DRIVE_EXCLUDE` names what to leave
+out: an owner's address, a whole domain of owners, or one file's id. The next daily sweep removes
+what was stored of it.
 
 ~~**PDFs are the known gap.**~~ Fixed 2026-08-30. Drive still refuses to export
 them ("Export only supports Docs Editors files", HTTP 403), so the bytes are
