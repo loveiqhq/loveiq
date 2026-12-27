@@ -493,9 +493,7 @@ export default function PrivacyPolicyPage() {
                 may use them only for us. Our legal bases are our legitimate interest in improving
                 our services (Art. 6(1)(f) GDPR) and, for answers about your sex life or your
                 health, Art. 9(2)(j) GDPR with § 27 BDSG. You may object at any time under Art. 21
-                GDPR, using the contact details in section 1. For your Libido Blueprint answers, our
-                legal basis is the consent you give before the first question (Art. 6(1)(a) and Art.
-                9(2)(a) GDPR).
+                GDPR, using the contact details in section 1.
               </p>
               <p className="mb-4">
                 These tools also run on the pages of Mira, our AI coach. There, PostHog and
@@ -507,16 +505,17 @@ export default function PrivacyPolicyPage() {
               <p className="mb-4">
                 The Libido Blueprint&apos;s pages are on appliedpsychometrics.org. There, Google
                 Analytics, PostHog and Microsoft Clarity load only after you say yes to analytics in
-                the cookie banner. The survey, your report and the page after the payment are the
-                exception: PostHog records them whatever you chose in the banner, because you agree
-                to that before the first question. The legal basis is your consent (Art. 6(1)(a)
-                and, for your answers, Art. 9(2)(a) GDPR).
+                the cookie banner. The legal basis is your consent (Art. 6(1)(a) and, for your
+                answers, Art. 9(2)(a) GDPR).
               </p>
               <p className="mb-4">
-                If someone sends you the link to their report, PostHog records your visit too, with
-                that report. Our legal basis is our legitimate interest in seeing how the report is
-                used (Art. 6(1)(f) GDPR). You may object at any time under Art. 21 GDPR, using the
-                contact details in section 1.
+                The survey, your report and the page after the payment are the exception: PostHog
+                records them whatever you chose in the banner. If someone sends you the link to
+                their report, PostHog records your visit too, with that report. Our legal bases are
+                our legitimate interest in seeing how the survey and the report are used, so we can
+                improve them (Art. 6(1)(f) GDPR) and, for answers about your sex life or your
+                health, Art. 9(2)(j) GDPR with § 27 BDSG. You may object at any time under Art. 21
+                GDPR, using the contact details in section 1.
               </p>
               <p className="mb-4">
                 You can take back your yes to cookies at any time. Use &quot;Cookie settings&quot;
@@ -528,9 +527,9 @@ export default function PrivacyPolicyPage() {
                   appliedpsychometrics.org/cookie-settings
                 </a>
                 . The tools then stop, apart from PostHog in the survey and your report, and we
-                remove what they kept in your browser. To withdraw your consent to PostHog&apos;s
-                recording, write to us (section 10). We then delete your answers, your report and
-                what PostHog holds about you.
+                remove what they kept in your browser. If you object to PostHog&apos;s recording, we
+                delete what PostHog holds about you. It would record your next visit to your report
+                again, so we can delete your answers and your report too, if you want that.
               </p>
               <p className="mb-4">
                 Without a yes to cookies, these pages keep only two cookies: one with your choice

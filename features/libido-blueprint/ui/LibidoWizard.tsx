@@ -308,9 +308,9 @@ const Tick: FC<{
 
 /**
  * The consent: 18+ and the use of the answers as two ticks, the terms in the line under the buttons
- * (Survey Spec v1.5, Flow step 1; Mark, 23 Dec 2026, M13: mood, worry and stress named, research
- * only in the policy; Eman, 27 Dec 2026: PostHog records everyone, with no tick of its own). New
- * words need a new CONSENT_VERSION (server/store.ts).
+ * (Survey Spec v1.5, Flow step 1). Mood, worry and stress are named. Research (Mark, 23 Dec 2026, M13)
+ * and PostHog's recording (Eman, 27 Dec 2026) are only in the policy. New words need a new
+ * CONSENT_VERSION (server/store.ts).
  */
 export const LibidoConsent: FC<{ onAgree: () => void; onReturn: () => void }> = ({
   onAgree,
@@ -354,10 +354,8 @@ export const LibidoConsent: FC<{ onAgree: () => void; onReturn: () => void }> = 
         </Tick>
         <Tick checked={data} onChange={setData} className="mt-3">
           I agree that Applied Psychometrics processes my answers, including answers about my sex
-          life and my mood, worry and stress, to create my report. I also agree that PostHog, its
-          analytics tool, gets my answers and records how I use the test and my report, whatever I
-          choose on cookies. This is linked to my email address and used to improve the test. I can
-          withdraw my consent at any time.{" "}
+          life and my mood, worry and stress, to create my report. I can withdraw my consent at any
+          time.{" "}
           {/* One shade darker than the board's: beside a white sentence, colour alone has to tell it apart. */}
           <Legal href="/privacy-policy" className="whitespace-nowrap text-[#a07cf5]">
             Privacy Policy

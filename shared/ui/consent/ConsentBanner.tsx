@@ -49,7 +49,7 @@ const COMPANY_TEXT: typeof CATEGORY_TEXT = [
   {
     key: "analytics",
     title: "Analytics",
-    text: "Google Analytics, PostHog and Microsoft Clarity show us how people use this site, our test and its report. In the test, PostHog also records the questions, the answers you tap and your report, including what they say about your sex life and mood, and links them to the email address you give us. The recordings don't show the words you type, but they do show the reply you get. The test asks you about PostHog separately. So even with this switch off, PostHog records the test and every visit to a report. It then keeps nothing on your device. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included.",
+    text: "Google Analytics, PostHog and Microsoft Clarity show us how people use this site, our test and its report. In the test, PostHog also records the questions, the answers you tap and your report, including what they say about your sex life and mood, and links them to the email address you give us. The recordings don't show the words you type, but they do show the reply you get. Even with this switch off, PostHog records the test and every visit to a report. It then keeps nothing on your device. Whatever you choose here, PostHog also keeps a copy of our database for us, your answers included.",
   },
 ];
 
@@ -236,7 +236,7 @@ export default function ConsentBanner({
               <p className="m-0 font-serif text-[22px] leading-tight">Can we use cookies?</p>
               <p className="m-0 text-[15px] leading-relaxed text-white/80">
                 {companySite
-                  ? "With your yes, Google Analytics, PostHog and Microsoft Clarity show us how people use this site. PostHog also records the answers you tap, even about your sex life and mood, with your email address. Our libido test asks for that itself, so a no here doesn't stop it. See "
+                  ? "With your yes, Google Analytics, PostHog and Microsoft Clarity show us how people use this site. PostHog also records the answers you tap, even about your sex life and mood, with your email address. In our libido test and its report, a no here doesn't stop it. See "
                   : "We use cookies to understand how people use LoveIQ and to measure our ads. Choose which ones you allow in "}
                 <button
                   type="button"

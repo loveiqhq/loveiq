@@ -157,7 +157,7 @@ describe("POST /api/libido-blueprint", () => {
     expect(row.result.acc.percentile).toBe(88);
     expect(row).toMatchObject({
       spec_version: "1.5",
-      consent_version: "libido-consent-2026-12-27",
+      consent_version: "libido-consent-2026-12-23",
     });
     expect(Math.abs(Date.now() - Date.parse(row.consent_at) - consentAgo)).toBeLessThan(5_000);
     // The AI answer, Mira's question and the answer to it are kept together (L16, Data sheet).

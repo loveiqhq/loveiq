@@ -39,14 +39,14 @@ type ConsentWindow = Omit<Window, "dataLayer" | "gtag"> & {
 };
 const win = () => window as ConsentWindow;
 
-/** Fired on window after every answer and at the Libido Blueprint's "I agree", with the categories as its detail. */
+/** Fired on window after every answer and when `recordTest` switches, with the categories as its detail. */
 export const CONSENT_CHANGE_EVENT = "liq:consent-change";
 
 /** The answer as it stands, given in whatever tab. */
 export const storedConsent = (): ConsentState =>
   (onCompanySite(location.hostname) ? readCompanyConsent : readConsent)(document.cookie);
 
-/** Tells this page of what its own banner didn't: an answer in another tab, or "I agree". */
+/** Tells this page of what its own banner didn't: an answer in another tab, or `recordTest`. */
 const announce = () =>
   window.dispatchEvent(
     new CustomEvent(CONSENT_CHANGE_EVENT, { detail: storedConsent().categories })
@@ -56,15 +56,15 @@ const announce = () =>
 export const analyticsAllowed = (): boolean =>
   !onCompanySite(location.hostname) || storedConsent().categories.analytics;
 
-/** The Libido Blueprint's own yes to PostHog holds on this page (agreeToRecording). */
-let agreed = false;
+/** PostHog records the Libido Blueprint's test on this page (recordTest). */
+let testRecorded = false;
 
 /**
  * Whether PostHog may record now. On the company's site it waits for the cookies' yes too, except in
- * the Libido Blueprint's test: from "I agree" on, which names it, it records the test and the report
- * whatever the visitor answered on cookies (Eman, 27 Dec 2026).
+ * the Libido Blueprint's test: from "I agree" on it records the test and the report whatever the
+ * visitor answered on cookies (Eman, 27 Dec 2026). The banner and the privacy policy say so.
  */
-export const recordingAllowed = (): boolean => analyticsAllowed() || agreed;
+export const recordingAllowed = (): boolean => analyticsAllowed() || testRecorded;
 
 /**
  * PostHog's name for the reader of a report, where it keeps nothing on the device: the first letters
@@ -83,11 +83,11 @@ export function reportReader(link = location.pathname): string | undefined {
 }
 
 /**
- * The Libido Blueprint's "I agree" (LibidoConsent), which its report and checkout pages say again as
- * they open, or (`false`) its end: whoever takes the test next hasn't agreed.
+ * Switches that recording on: at the Libido Blueprint's "I agree", and as its report and checkout
+ * pages open. Or (`false`) off, until whoever takes the test next has pressed it.
  */
-export function agreeToRecording(yes = true): void {
-  agreed = yes;
+export function recordTest(on = true): void {
+  testRecorded = on;
   announce();
 }
 
@@ -152,7 +152,9 @@ export function newConsentId(): string {
 export function writeConsentCookie(consentId: string, categories: ConsentCategories): void {
   const expires = new Date(Date.now() + COOKIE_DAYS * 864e5).toUTCString();
   const secure = location.protocol === "https:" ? "; Secure" : "";
-  const answers = onCompanySite(location.hostname) && categories.analytics ? ",answers:yes" : "";
+  const answers = onCompanySite(location.hostname)
+    ? `,answers:${categories.analytics ? "yes" : "no"}`
+    : "";
   document.cookie = `${CONSENT_COOKIE}=${consentCookieValue(consentId, categories)}${answers}; expires=${expires}; path=/; SameSite=Strict${secure}`;
 }
 

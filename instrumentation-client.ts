@@ -167,8 +167,8 @@ function startPostHog(token: string): void {
      * whether we had frozen the page, the reader was zoomed in, or at the end.
      * Wrapped so a failure to describe the page can never drop the event itself.
      *
-     * And on the company's site nothing leaves without a yes, the banner's or the test's own, however
-     * late it is taken back and in whichever tab.
+     * And on the company's site nothing but the test's recording (recordTest) leaves without a yes to
+     * cookies, however late it is taken back and in whichever tab.
      */
     before_send: (event) => {
       if (!recordingAllowed()) return null;

@@ -79,8 +79,7 @@ describe("the privacy policy on the Libido Blueprint", () => {
 
   it("says the same as the cookie banner that asks for the yes", () => {
     const banner = readFileSync("shared/ui/consent/ConsentBanner.tsx", "utf8");
-    // Before the yes: that it covers the mood too, and whose answers they are (Art. 9 GDPR). The
-    // report is the test's own consent's (LibidoConsent), as the settings say.
+    // Before the yes: that it covers the mood too, and whose answers they are (Art. 9 GDPR).
     expect(banner).toContain(
       "PostHog also records the answers you tap, even about your sex life and mood, with your email address."
     );
@@ -95,19 +94,20 @@ describe("the privacy policy on the Libido Blueprint", () => {
     );
   });
 
-  it("says that PostHog records the survey and the report whatever the cookie choice (recordingAllowed), and how to end that", () => {
+  it("says that PostHog records the survey and the report whatever the cookie choice (recordingAllowed), on what ground, and how to object", () => {
+    // The consent before the first question doesn't name PostHog (LibidoConsent), so it can't be the
+    // ground. Whoever only opens a report's link is asked nothing either.
     expect(text).toContain(
-      "The survey, your report and the page after the payment are the exception: PostHog records them whatever you chose in the banner, because you agree to that before the first question."
+      "The survey, your report and the page after the payment are the exception: PostHog records them whatever you chose in the banner. If someone sends you the link to their report, PostHog records your visit too, with that report. Our legal bases are our legitimate interest in seeing how the survey and the report are used, so we can improve them (Art. 6(1)(f) GDPR) and, for answers about your sex life or your health, Art. 9(2)(j) GDPR with § 27 BDSG. You may object at any time under Art. 21 GDPR, using the contact details in section 1."
     );
+    expect(text).not.toMatch(/consent you give before the first question|you agree to that before/);
     // disable_persistence.
     expect(text).toContain("PostHog then keeps nothing on your device");
+    // No switch per person: the next visit to the report is recorded like the first.
     expect(text).toContain(
-      "To withdraw your consent to PostHog's recording, write to us (section 10). We then delete your answers, your report and what PostHog holds about you."
+      "If you object to PostHog's recording, we delete what PostHog holds about you. It would record your next visit to your report again, so we can delete your answers and your report too, if you want that."
     );
-    // Nobody asked these two: whoever only opens the link, and whoever stops before the email.
-    expect(text).toContain(
-      "If someone sends you the link to their report, PostHog records your visit too, with that report. Our legal basis is our legitimate interest in seeing how the report is used (Art. 6(1)(f) GDPR). You may object at any time under Art. 21 GDPR, using the contact details in section 1."
-    );
+    // And whoever stops before the email can't be found.
     expect(text).toContain(
       "If you stopped before giving your email address, that list doesn't show who you are, so we can't find it for you."
     );
@@ -140,9 +140,8 @@ describe("the privacy policy on the Libido Blueprint", () => {
     expect(text).toContain(
       "PostHog gets them whatever you choose in the cookie banner. It stores them in the EU (Frankfurt) and may use them only for us."
     );
-    // The copies' answers rest on the tick, which names PostHog.
     expect(text).toContain(
-      "For your Libido Blueprint answers, our legal basis is the consent you give before the first question"
+      "Our legal bases are our legitimate interest in improving our services (Art. 6(1)(f) GDPR) and, for answers about your sex life or your health, Art. 9(2)(j) GDPR with § 27 BDSG."
     );
     expect(text).toContain("We count some things ourselves, whatever you choose");
     // proxy.ts sets __Host-liq_vid after a yes, for a year.

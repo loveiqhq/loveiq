@@ -310,7 +310,7 @@ export async function runLibidoFirstPaymentEffects({
       })
     );
   }
-  // PostHog always: the test's own consent names it (LibidoConsent).
+  // PostHog always, as it records the test and the report (shared/consent/browser.ts, recordTest).
   await step("posthog", async () => {
     // The survey's address, by which PostHog knows the reader. A partner may have paid: neither
     // their address nor their browser's id is tied to it, and without it nothing is sent.
