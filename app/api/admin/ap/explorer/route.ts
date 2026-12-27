@@ -135,12 +135,13 @@ export async function GET(request: Request) {
     const now = new Date();
     if (csv) {
       // The log is in the team's data copy and in Jarvis's reach: what was typed for a personal
-      // field stays out of it.
+      // field or a comment stays out of it.
       const log = {
         ...p,
-        filters: p.filters.map((f) =>
-          table.fields.find((x) => x.name === f.column)?.privacy ? { ...f, value: MASKED } : f
-        ),
+        filters: p.filters.map((f) => {
+          const field = table.fields.find((x) => x.name === f.column);
+          return field?.privacy || field?.freeText ? { ...f, value: MASKED } : f;
+        }),
       };
       if (p.source !== "production") {
         // PostHog is capped: export what one large page holds. The Google tables hold a row
