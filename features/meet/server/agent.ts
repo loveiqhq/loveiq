@@ -2379,7 +2379,9 @@ export function createAgent(given: AgentOptions) {
         }, 6_000);
       const splitter = createSentenceSplitter();
       // spoken: the lead paragraph only; a list after a blank line is for the chat (20 Dec: the
-      // stronger model's bullet lists were read out whole)
+      // stronger model's bullet lists were read out whole). A fuller explanation is spoken to its
+      // end, up to a list (28 Dec: every "walk us through" stopped after its lead). A fuller explanation is spoken to its
+      // end, up to a list (28 Dec: every "walk us through" stopped after its lead)
       let streamed = "";
       let leadDone = false;
       const reply = asker.ask(
@@ -2419,7 +2421,7 @@ export function createAgent(given: AgentOptions) {
           if (written || leadDone) return;
           const before = streamed.length;
           streamed += t;
-          const cut = streamed.search(/\S\s*\n\s*\n/);
+          const cut = streamed.search(long ? /\S\s*\n\s*[-•]/ : /\S\s*\n\s*\n/);
           if (cut < 0) {
             splitter.push(t).forEach(speak);
             return;

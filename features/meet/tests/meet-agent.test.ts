@@ -2342,6 +2342,26 @@ describe("meet agent: audit of answers in a call (20 Dec)", () => {
     expect(h.chats.join("\n")).toContain("- The change made €0 clearer.");
   });
 
+  it("says a walk-through to its end, and leaves only a list for the chat (28 Dec)", async () => {
+    // since 20 Dec every "walk us through" ended after its first paragraph
+    const h = harness({
+      think:
+        "Two tests, no winner.\n\nFirst, the price list. It ran in August.\n\nSecond, the picker. " +
+        "It still runs.\n\n- August: 4 sales\n- December: 2 sales",
+    });
+    h.caption("b1", "Mark", "Jarvis, walk us through how our pricing tests went, in detail.");
+    await h.advance(3000);
+    expect(h.said.slice(-5)).toEqual([
+      "Two tests, no winner.",
+      "First, the price list.",
+      "It ran in August.",
+      "Second, the picker.",
+      "It still runs.",
+    ]);
+    expect(h.chats.join("\n")).toContain("- August: 4 sales");
+    expect(String(h.thinker.ask.mock.calls.at(-1)![0])).toContain("all of it is spoken");
+  });
+
   it("tells the fast model not to take back what Jarvis said before (20 Dec)", async () => {
     const h = harness();
     h.caption("b1", "Mark", "Jarvis, which country do most buyers come from?");
