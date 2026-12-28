@@ -14,16 +14,15 @@
  *     widget's token as captcha, checked last, after the cheap gates and before any email or model
  *     call. Missing or failed, 400 "Captcha failed. Please try again.", which tells the page to ask
  *     for a new tick. While Google can't be reached (this route's own circuit is open) the brief
- *     still goes, so no lead is lost, but without the AI flags or the PDF, and the email says it
- *     wasn't checked.
+ *     still goes, so no lead is lost, but without the AI flags, and the email says it wasn't
+ *     checked.
  *
  * Nothing is stored here: the email is the record. Its SES tag is novutalent_brief, which AP counts
  * as an email to the team (features/admin/server/ap/emails.ts, TEAM_TEMPLATES).
  *
  * Phase 2 (18 Dec 2026), only while NOVUTALENT_LLM_KEY is set: Claude writes at most three flags
  * for the team (features/novutalent/server/ai.ts), shown in the email as InternalBriefEmail draws
- * them, and the email carries the "Profile brief" PDF (features/novutalent/server/profile-pdf.ts).
- * Neither may cost the client their brief: a flag or PDF that fails is left out and the email goes.
+ * them. A model failure never costs the client their brief: the email goes without flags.
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -33,7 +32,6 @@ import { isProbeRequest } from "@shared/http/probe-cookie";
 import { verifyCaptcha } from "@shared/http/recaptcha";
 import logger from "@shared/observability/logger";
 import { aiEnabled, briefFlags } from "@features/novutalent/server/ai";
-import { profileBriefName, profileBriefPdf } from "@features/novutalent/server/profile-pdf";
 
 /** The sites that may post to novutalent's routes (this one and ../jd). */
 export const SITES = new Set(["https://novutalent.com", "https://www.novutalent.com"]);
@@ -215,22 +213,16 @@ export async function POST(request: Request) {
   if (check === "failed") return reply(400, CAPTCHA_FAILED);
 
   // An unchecked brief (Google unreachable) still goes, but no paid model call runs on it.
-  const ai = check === "passed" && aiEnabled();
-  const [flags, pdf] = ai
-    ? await Promise.all([
-        briefFlags(brief.answers, ip, [
+  const flags =
+    check === "passed" && aiEnabled()
+      ? await briefFlags(brief.answers, ip, [
           brief.name,
           brief.email,
           brief.phone,
           brief.website,
           brief.company,
-        ]),
-        profileBriefPdf(brief).catch((err: unknown) => {
-          logger.error({ err }, "novutalent brief: the profile brief PDF failed, sent without it");
-          return null;
-        }),
-      ])
-    : [[], null];
+        ])
+      : [];
   const { subject, text, html } = briefEmail(brief, flags, check === "unchecked");
   try {
     const sent = await sendWithin(
@@ -243,17 +235,6 @@ export async function POST(request: Request) {
         text,
         html,
         tags: [{ name: "template", value: "novutalent_brief" }],
-        ...(pdf
-          ? {
-              attachments: [
-                {
-                  filename: profileBriefName(brief.company),
-                  content: Buffer.from(pdf),
-                  contentType: "application/pdf",
-                },
-              ],
-            }
-          : {}),
       })
     );
     if (sent.error) {
@@ -265,7 +246,7 @@ export async function POST(request: Request) {
     return reply(502, "Unable to send your brief.");
   }
   logger.info(
-    { answers: brief.answers.length, flags: flags.length, pdf: pdf !== null, captcha: check },
+    { answers: brief.answers.length, flags: flags.length, captcha: check },
     "novutalent brief: emailed to the team"
   );
   return reply(204);
