@@ -34,6 +34,7 @@ import {
 } from "@shared/observability/slack-bot";
 import {
   journeyStateOf,
+  redrawJourneyMessage,
   refreshJourneyDetail,
   refreshJourneyMessage,
   tryPostJourneyViaBot,
@@ -436,6 +437,63 @@ describe("refreshJourneyMessage", () => {
     mockBuildSubmissionJourney.mockResolvedValue(journeyAt({}));
     await refreshJourneyMessage(1756, "paywall");
     expect(mockFetchWithTimeout).not.toHaveBeenCalled();
+  });
+
+  describe("redrawJourneyMessage, by hand", () => {
+    // Google's ad bot had moved the stored step to "report_opened"; the reader left at the price page.
+    it("takes back an open that no person made, on the card and in the stored step", async () => {
+      mockSupabaseFetch.mockResolvedValueOnce(storedRow("report_opened"));
+      mockSupabaseFetch.mockResolvedValue(json([], true, 204));
+      mockBuildSubmissionJourney.mockResolvedValue(journeyAt({ paywallInitiatedAt: "x" }));
+      mockFetchWithTimeout.mockResolvedValue(json({ ok: true }));
+
+      expect(await redrawJourneyMessage(1756)).toBe(true);
+
+      const [url, init] = mockFetchWithTimeout.mock.calls[0] as [string, { body: string }];
+      expect(url).toBe("https://slack.com/api/chat.update");
+      const body = JSON.parse(init.body) as Record<string, unknown>;
+      expect(body.ts).toBe("1724537.001");
+      expect(body.text).toContain("59 questions");
+      const rendered = JSON.stringify(body.blocks);
+      expect(rendered).toContain(":large_green_circle: Paywall hit");
+      expect(rendered).toContain(":red_circle: Report unlocked");
+      const patch = mockSupabaseFetch.mock.calls.at(-1) as [string, { body: string }];
+      expect(JSON.parse(patch[1].body).state).toBe("paywall");
+    });
+
+    // A checkout opened at the price page has no quote: the stored step is its only record.
+    it("keeps any other step the server saw", async () => {
+      mockSupabaseFetch.mockResolvedValueOnce(storedRow("checkout"));
+      mockSupabaseFetch.mockResolvedValue(json([], true, 204));
+      mockBuildSubmissionJourney.mockResolvedValue(journeyAt({ paywallInitiatedAt: "x" }));
+      mockFetchWithTimeout.mockResolvedValue(json({ ok: true }));
+
+      expect(await redrawJourneyMessage(1756)).toBe(true);
+
+      const [, init] = mockFetchWithTimeout.mock.calls[0] as [string, { body: string }];
+      expect(init.body).toContain(":red_circle: Paywall paid (opened checkout)");
+      const patch = mockSupabaseFetch.mock.calls.at(-1) as [string, { body: string }];
+      expect(JSON.parse(patch[1].body).state).toBe("checkout");
+    });
+
+    it("says so when Slack refuses the edit, and leaves the stored step alone", async () => {
+      mockSupabaseFetch.mockResolvedValueOnce(storedRow("report_opened"));
+      mockBuildSubmissionJourney.mockResolvedValue(journeyAt({}));
+      mockFetchWithTimeout.mockResolvedValue(json({ ok: false, error: "message_not_found" }));
+
+      expect(await redrawJourneyMessage(1756)).toBe(false);
+      expect(mockSupabaseFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("says so for a survey with no card, and never throws", async () => {
+      mockSupabaseFetch.mockResolvedValueOnce(json([]));
+      expect(await redrawJourneyMessage(1756)).toBe(false);
+
+      mockSupabaseFetch.mockResolvedValueOnce(storedRow("completed"));
+      mockBuildSubmissionJourney.mockRejectedValueOnce(new Error("db down"));
+      expect(await redrawJourneyMessage(1756)).toBe(false);
+      expect(mockFetchWithTimeout).not.toHaveBeenCalled();
+    });
   });
 
   it("never throws when the journey lookup itself explodes", async () => {

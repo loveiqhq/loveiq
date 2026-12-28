@@ -298,7 +298,7 @@ async function readUserId(submissionId: number): Promise<number | null> {
 
 /**
  * The reader's #incoming-surveys message (slack_journey_message), or null: nothing to reply to.
- * Not one the August catch-up wrote (journey-backfill, `backfilled_at`): it re-posted 66 old
+ * Not one the August catch-up wrote (`backfilled_at`): it re-posted 66 old
  * messages as replies under one thread and kept those replies' ts, so a reply to one would land
  * in that thread, not under the reader's own message.
  */

@@ -260,6 +260,41 @@ export async function refreshJourneyDetail(submissionId: number): Promise<void> 
 }
 
 /**
+ * Draw a stored card again, by hand (/api/cron/journey-backfill), once what a dot means has
+ * changed. The stored step is the floor, as in the refreshes, except `report_opened`: until
+ * 28 Dec 2026 a visit by Google's ad bot could set it, and a person's own open is in the data.
+ *
+ * False when there is no card or no journey, or Slack refused the edit.
+ */
+export async function redrawJourneyMessage(submissionId: number): Promise<boolean> {
+  try {
+    const stored = await readStored(submissionId);
+    if (!stored) return false;
+    const journey = await buildSubmissionJourney(submissionId);
+    if (!journey) return false;
+
+    const floor = stored.state === "report_opened" ? undefined : furthestState(stored.state);
+    const message = buildJourneyMessage(journey, {
+      kind: "survey_completed",
+      questionCount: stored.question_count ?? 0,
+      reachedFloor: floor,
+    });
+    const ok = await updateJourneyMessage({
+      channel: stored.channel,
+      ts: stored.message_ts,
+      text: message.text,
+      blocks: message.blocks,
+    });
+    const derived = journeyStateOf(journey.milestones);
+    if (ok) await markState(submissionId, furthestState(derived, floor) ?? derived);
+    return ok;
+  } catch (err) {
+    logger.warn({ err, submissionId }, "journey-message: redraw failed");
+    return false;
+  }
+}
+
+/**
  * Re-render the stored message for a submission whose journey has moved on.
  *
  * No-ops when: the bot is not configured, no message was stored (posted before
