@@ -34,12 +34,15 @@ type Act = (a: NextStepAction) => void | Promise<boolean>;
 /** Whether we hold this coming-soon card's request. */
 type Held = (key: keyof typeof SOON_REQUEST) => boolean;
 
-const CARD =
-  "flex flex-col gap-2.5 rounded-[20px] border-2 border-transparent p-4 [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box]";
+/** The cards' face on the boards; what is drawn in Manrope on them goes back to it with font-sans. */
+const JAKARTA = "font-['Plus_Jakarta_Sans',Manrope,system-ui,sans-serif]";
+const CARD = `flex flex-col gap-2.5 rounded-[20px] border-2 border-transparent p-4 [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box] ${JAKARTA}`;
 const HEAD = "font-serif text-[18px] font-semibold leading-[1.25] text-[#161021]";
 const TEXT = "leading-[1.5] text-[#3f3a4d]";
 const BUTTON =
   "flex w-full items-center justify-center gap-2 rounded-full bg-[linear-gradient(90deg,#fe6839_0%,#d27aa8_50%,#a58cf4_100%)] p-[11px] text-[14px] font-bold text-white shadow-[0_10px_22px_-12px_rgba(191,102,217,0.75)] focus-visible-ring disabled:opacity-40";
+const GUIDE_BUTTON =
+  "flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[linear-gradient(90deg,#ff6a3d,#a78bfa)] px-3 py-2.5 text-[18px] font-bold leading-6 text-white focus-visible-ring disabled:opacity-40 max-[359px]:text-[16px]";
 
 /** A line whose last words are in the gradient's italics, as the boards set them. */
 const Tail: FC<{ text: string; words: number; newLine?: boolean }> = ({ text, words, newLine }) => {
@@ -81,23 +84,16 @@ const BELL = (
   </>
 );
 
-/** Ticked points: a guide's three, Mira's two. */
-const Points: FC<{ ids?: string[]; t: Text }> = ({ ids = [], t }) => (
-  <ul role="list" className="flex flex-col gap-[7px]">
-    {ids.map((id) => (
-      <li key={id} className="flex items-start gap-2.5 text-[14px] leading-[21px] text-[#3a3444]">
-        <span
-          aria-hidden
-          className="flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full bg-[#e8f4ee]"
-        >
-          <Svg size={12} stroke="#2e7d5b" width={3}>
-            {TICK}
-          </Svg>
-        </span>
-        <Md text={t(id)} />
-      </li>
-    ))}
-  </ul>
+/** A point's green tick. */
+const Ticked: FC<{ className: string }> = ({ className }) => (
+  <span
+    aria-hidden
+    className={`flex flex-none items-center justify-center rounded-full bg-[#e8f4ee] ${className}`}
+  >
+    <Svg size={12} stroke="#2e7d5b" width={3}>
+      {TICK}
+    </Svg>
+  </span>
 );
 
 /**
@@ -110,11 +106,9 @@ const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
     priceCents: GUIDE_PRICE_CENTS,
   });
   const opening = state.status === "redirecting";
+  const [guarantee, ...once] = t(ids.foot).split(" · ");
   return (
     <>
-      <p className="mt-1 font-serif text-[22px] font-semibold leading-7 text-[#161021]">
-        {GUIDE_PRICE}
-      </p>
       <button
         type="button"
         disabled={opening}
@@ -123,9 +117,10 @@ const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
           void act({ kind: "guide", guide: "BC", cents: GUIDE_PRICE_CENTS });
           void start("card", "libido-report");
         }}
-        className={BUTTON}
+        className={GUIDE_BUTTON}
       >
         {t(ids.button).replace("{price}", GUIDE_PRICE).trim()}
+        <span aria-hidden>→</span>
       </button>
       <p role="status" className="sr-only">
         {opening ? UNLOCK_COPY.checkout.starting : ""}
@@ -135,7 +130,19 @@ const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
           {state.message}
         </p>
       )}
-      <p className="text-center text-[12px] leading-[17px] text-[#6b6678]">{t(ids.foot)}</p>
+      <div className="flex flex-col gap-2">
+        {/* The board's green (#00892f) one shade darker: 4.5:1 on this card. */}
+        <p className="flex items-center justify-center gap-2 text-[14px] font-bold leading-5 text-[#00832d]">
+          <Svg size={20} stroke="currentColor" width={2.4}>
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <path d="M9 12l2 2 4-4" />
+          </Svg>
+          {guarantee}
+        </p>
+        <p className="text-center font-sans text-[13px] leading-5 text-[#4b5563]">
+          {once.join(" · ")}
+        </p>
+      </div>
     </>
   );
 };
@@ -153,7 +160,12 @@ const NotifyButton: FC<{
   );
   return (
     <>
-      <button type="button" aria-pressed={on} onClick={() => void set(!on)} className={BUTTON}>
+      <button
+        type="button"
+        aria-pressed={on}
+        onClick={() => void set(!on)}
+        className={which === "NP" ? GUIDE_BUTTON : BUTTON}
+      >
         {on && (
           <Svg size={14} stroke="#fff" width={3}>
             {TICK}
@@ -171,7 +183,10 @@ const NotifyButton: FC<{
   );
 };
 
-/** A guide (compact guide box, 15 Dec 2026): one that sells, one that is coming. */
+/**
+ * A guide, one that sells and one that is coming: the boards' box (Piece-5edd, NP-Guide-Card-Box). It
+ * asks the one price Mark chose on 21 Dec 2026 (M1), so their price choice of 15 Dec isn't here.
+ */
 const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; held: Held; act: Act }> = ({
   guide,
   ids,
@@ -179,13 +194,29 @@ const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; held: Held; act
   held,
   act,
 }) => (
-  <div className={CARD}>
-    <span className="self-start rounded-full bg-[#f3ecff] px-2.5 py-1 text-[10px] font-extrabold uppercase leading-[14px] tracking-[1.2px] text-[#6b5b95]">
+  <div
+    className={`relative mt-3.5 flex flex-col gap-3.5 rounded-[20px] border-[1.5px] border-[#baa2fa] bg-[#f5f6ff] px-[18px] pb-5 pt-[30px] ${JAKARTA}`}
+  >
+    <span className="absolute -top-[13.5px] left-1/2 flex h-6 -translate-x-1/2 items-center whitespace-nowrap rounded-full bg-[linear-gradient(180deg,#6668f7,#5c5ef2)] px-[13px] text-[12px] font-bold uppercase text-white shadow-[0_6px_12px_-2px_rgba(254,106,61,0.28)]">
       {guide === "NP" ? COMING_SOON : t(ids.badge)}
     </span>
-    <h2 className={`${HEAD} text-[20px]`}>{t(ids.head)}</h2>
-    <p className={`${TEXT} text-[13.5px]`}>{t(ids.text)}</p>
-    <Points ids={ids.points} t={t} />
+    <h2 className="font-serif text-[24px] font-bold leading-[30px] text-[#5558f0] [text-wrap:balance]">
+      {t(ids.head)}
+    </h2>
+    <p className="text-[15px] leading-[23px] text-[#4b5563]">{t(ids.text)}</p>
+    {/* The boards rule off the first and the third point only. */}
+    <ul role="list" className="border-b border-[#efedf2] pb-3.5 font-sans">
+      {ids.points?.map((id) => (
+        <li
+          key={id}
+          className="flex items-start gap-[9px] border-[#efedf2] py-2.5 text-[14px] leading-[21px] text-[#3f3a4d] last:pb-0.5 odd:border-t"
+        >
+          <Ticked className="h-6 w-6" />
+          {/* The row's bold title is a line of its own on the board, without its full stop. */}
+          <Md text={t(id).replace(/^\*\*(.+?)\.?\*\* /, "**$1**\n")} className="pt-px" />
+        </li>
+      ))}
+    </ul>
     {guide === "NP" ? (
       <NotifyButton which="NP" label={NOTIFY} thanks={NOTIFIED} held={held} act={act} />
     ) : (
@@ -201,7 +232,14 @@ const MiraCard: FC<{ ids: CardIds; t: Text }> = ({ ids, t }) => (
       <h2 className={HEAD}>{t(ids.head)}</h2>
     </div>
     <p className={`${TEXT} text-[13.5px]`}>{t(ids.text)}</p>
-    <Points ids={ids.points} t={t} />
+    <ul role="list" className="flex flex-col gap-[7px]">
+      {ids.points?.map((id) => (
+        <li key={id} className="flex items-start gap-2.5 text-[14px] leading-[21px] text-[#3a3444]">
+          <Ticked className="h-[22px] w-[22px]" />
+          <Md text={t(id)} />
+        </li>
+      ))}
+    </ul>
     {/* The guide's name in bold, which the library's row doesn't mark. */}
     <Md
       as="p"
@@ -241,7 +279,7 @@ const StressCard: FC<SoonProps> = ({ ids, t, held, act }) => {
     <div className={CARD}>
       <h2 className={HEAD}>{t(ids.head)}</h2>
       <p className={`${TEXT} text-[13px]`}>{t(ids.text)}</p>
-      <div className="flex flex-col gap-3.5 rounded-2xl border border-[#e9e6ee] bg-white p-3.5">
+      <div className="flex flex-col gap-3.5 rounded-2xl border border-[#e9e6ee] bg-white p-3.5 font-sans">
         <div className="flex items-center gap-3.5">
           {/* The guide's cover, drawn at 360 × 504 and shown at 64 × 90. */}
           <div aria-hidden className="relative h-[90px] w-16 flex-none overflow-hidden rounded">
@@ -378,7 +416,7 @@ const NextStep: FC<ScreenProps & { onAction?: Act }> = ({
     if (saved && a.kind === "soon") onRequest?.(SOON_REQUEST[a.key], a.on);
     return saved;
   };
-  const cards = nextStepCards(payload.report.shown, payload.report.fired, payload.hasPartner);
+  const cards = nextStepCards(payload.report);
   return (
     <div className="flex flex-col gap-[22px]">
       <h1 className="font-serif text-[24px] font-semibold leading-[1.18] tracking-[-0.3px] text-[#161021] [text-wrap:balance]">

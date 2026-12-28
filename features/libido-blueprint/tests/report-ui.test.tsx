@@ -89,9 +89,8 @@ describe("what a report link sends", () => {
       "sources",
     ]);
     expect(p.screens.every((sc) => !sc.locked)).toBe(true);
-    // Nina: no reason found (D0), so no "What's in the way"; Sara: no partner.
+    // Nina: no reason found (D0), so no "What's in the way".
     expect(testPayload("Nina").screens.map((sc) => sc.key)).not.toContain("in_the_way");
-    expect(testPayload("Sara").hasPartner).toBe(false);
   });
 });
 

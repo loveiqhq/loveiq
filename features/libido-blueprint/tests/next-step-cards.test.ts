@@ -54,13 +54,9 @@ const LIBRARY_CARD_ROWS = [
   "C14-SOON-B-BTN",
 ];
 
-const args = (name: TestPerson) => {
-  const p = testPayload(name);
-  return [p.report.shown, p.report.fired, p.hasPartner] as const;
-};
+const cardsFor = (name: TestPerson) => nextStepCards(testPayload(name).report);
 
-const cardsOf = (name: TestPerson) =>
-  nextStepCards(...args(name)).map((c) => [c.kind, c.key, c.reasons]);
+const cardsOf = (name: TestPerson) => cardsFor(name).map((c) => [c.kind, c.key, c.reasons]);
 
 describe("next step cards, as gen.py picks them", () => {
   it("Mia: both guides in rank order, then Mira", () => {
@@ -106,12 +102,17 @@ describe("next step cards, as gen.py picks them", () => {
     expect(cardsOf(name)).toEqual(want);
   });
 
-  // Made-up reports, run through gen.py the same day.
-  const cards = (shown: Reason[], fired: LibidoReport["fired"], partner: boolean) =>
-    nextStepCards(shown, fired, partner).map((c) => [c.kind, c.key, c.reasons]);
+  /** A made-up report. gen.py makes the same cards, but for `bare`: reasons whose page names no product (S9). */
+  const cards = (shown: Reason[], fired: LibidoReport["fired"], bare: Reason[] = []) => {
+    const reason_pages = shown.map((code) => ({
+      code,
+      texts: { PROD: bare.includes(code) ? "" : "x" },
+    }));
+    return nextStepCards({ fired, reason_pages }).map((c) => [c.kind, c.key, c.reasons]);
+  };
 
   it("three cards at most: a fourth offer is left out", () => {
-    expect(cards(["D1", "D3", "D2", "D9"], { D1: F2, D3: F2, D2: F1, D9: F2 }, true)).toEqual([
+    expect(cards(["D1", "D3", "D2", "D9"], { D1: F2, D3: F2, D2: F1, D9: F2 })).toEqual([
       ["guide", "BC", ["D1"]],
       ["guide", "NP", ["D3"]],
       ["mira", "D2", ["D2"]],
@@ -119,14 +120,14 @@ describe("next step cards, as gen.py picks them", () => {
   });
 
   it("D8 partly is a Novelty and Play reason; Mira is named after her first reason", () => {
-    expect(cards(["D8", "D5", "D17", "D2"], { D8: F1, D5: F2, D17: F2, D2: F1 }, true)).toEqual([
+    expect(cards(["D8", "D5", "D17", "D2"], { D8: F1, D5: F2, D17: F2, D2: F1 })).toEqual([
       ["guide", "NP", ["D8", "D5"]],
       ["mira", "D17", ["D17", "D2"]],
     ]);
   });
 
-  it("each card names the Text Library rows it draws, and together they draw every card row", () => {
-    const [bc, , miraD2] = nextStepCards(...args("Mia"));
+  it("each card names the Text Library rows it draws, and together every card row but Novelty and Play's Mira", () => {
+    const [bc, , miraD2] = cardsFor("Mia");
     expect(bc!.ids).toEqual({
       badge: "C14-GUIDE-BADGE",
       head: "C14-GUIDE-BC-HEAD",
@@ -143,19 +144,27 @@ describe("next step cards, as gen.py picks them", () => {
     });
     // The seven people meet every kind of card between them.
     const PEOPLE: TestPerson[] = ["Mia", "Lena", "Jonas", "Sara", "Elif", "Tom", "Nina"];
-    const used = new Set(
-      PEOPLE.flatMap((n) => nextStepCards(...args(n))).flatMap((c) => Object.values(c.ids).flat())
+    const used = new Set(PEOPLE.flatMap(cardsFor).flatMap((c) => Object.values(c.ids).flat()));
+    // All but Novelty and Play's Mira: she doesn't come with it yet (Mark, 28 Dec 2026).
+    expect([...used].sort()).toEqual(
+      LIBRARY_CARD_ROWS.filter((id) => id !== "C14-GUIDE-NP-B3").sort()
     );
-    expect([...used].sort()).toEqual([...LIBRARY_CARD_ROWS].sort());
   });
 
-  it("D0 without a partner explores; coming soon cards keep their reasons' order", () => {
-    expect(cards(["D0"], {}, false)).toEqual([["explore", null, ["D0"]]]);
-    expect(cards(["D16", "D12", "D10"], { D16: F1, D12: F2, D10: F2 }, false)).toEqual([
+  it("a reason whose page names no product explores, not the guide it leads to for others", () => {
+    expect(cards(["D0"], {}, ["D0"])).toEqual([["explore", null, ["D0"]]]);
+    expect(cards(["D13", "D7", "D5"], { D13: F1, D7: F2, D5: F2 }, ["D13", "D5"])).toEqual([
+      ["guide", "NP", ["D7"]],
+      ["explore", null, ["D13", "D5"]],
+    ]);
+  });
+
+  it("coming soon cards keep their reasons' order", () => {
+    expect(cards(["D16", "D12", "D10"], { D16: F1, D12: F2, D10: F2 })).toEqual([
       ["soon", "A", ["D10"]],
       ["explore", null, ["D16", "D12"]],
     ]);
-    expect(cards(["D9", "D18", "D11"], { D9: F2, D18: F2, D11: F1 }, true)).toEqual([
+    expect(cards(["D9", "D18", "D11"], { D9: F2, D18: F2, D11: F1 })).toEqual([
       ["soon", "B", ["D9"]],
       ["soon", "A", ["D18", "D11"]],
     ]);

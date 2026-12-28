@@ -65,7 +65,7 @@ const A =
 const BC =
   "There are moments when being seen makes it harder to relax during sex, and you sometimes notice small worries about looks. On your own, things feel easier than with your partner. In short, desire is still there, it simply holds back when attention lands on you. Closeness can help once that worry softens a little.";
 const S =
-  "Over the last weeks you have often felt low and found little pleasure in things. Your desire is lower than usual with your partner, on your own and toward others. When your mood is low, wanting sex usually goes quiet along with it. That said, this changed only recently, so it may be tied to how you have been feeling.";
+  "Over the last weeks you have often felt low, and few things gave you joy. Your desire has dropped since then, in bed and in your thoughts. A low mood often takes the wish for sex along with it. That said, all of this is recent, and the two may well belong together.";
 const reply = ({ system }: { system: string }) =>
   system.includes(SHAPES.A) ? A : system.includes("-SHAPE") ? S : BC;
 

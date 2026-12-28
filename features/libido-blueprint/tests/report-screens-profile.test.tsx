@@ -190,7 +190,6 @@ describe("story 2, your profile", () => {
 
   it("Sara, with no partner: her lines and her own ranking", () => {
     const p = draw(Profile, "Sara");
-    expect(p.hasPartner).toBe(false);
     expect(sliders(listUnder("C02-LINES-HEAD"))).toEqual([
       { said: "line-P, s-less", knob: "14%" },
       { said: "line-O, s-avg", knob: "38%" },

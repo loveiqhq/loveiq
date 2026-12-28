@@ -55,7 +55,8 @@ before building on any core file.
   `report:` rows; `tests/report-parity.test.ts` checks every word against the engine's answer key
   where the private files are (`LIBIDO_TEXTS`, `LIBIDO_ENGINE`), `report-engine.test.ts` by ids in CI.
   D13 ("Wanting more") also fires for a desire that feels too high without a gap with the partner; those
-  readers get its rows marked `:high` once Sanjin has approved them (S9 a) and they are loaded.
+  readers get its rows marked `:high`, their own name and their own studies. Without a partner, a row
+  marked `:single` stands in for the couple's.
 - `scripts/libido-blueprint/load-licensed-text.ts` — fills `libido_blueprint_text` from a local JSON copy of
   Sanjin's sheet, so the wording never enters the repo.
 - `tests/` — the spec's Checks sheet (Mia) to three decimals, the show/skip rules, band edges and the
@@ -118,7 +119,9 @@ before building on any core file.
   an opened dispute clears it, and a dispute that leaves the money with us (`won`, `warning_closed`)
   sets it again. No second checkout opens while an earlier one can still be paid. Each reason page's paragraph is written by the model once, after payment
   (`server/aiParagraphs.ts`: AI Prompt · Final, the `checks.py` rules, 1,000 calls a day at most), else
-  our stand-in sentences show.
+  our stand-in sentences show. The model isn't asked for D13's `:high` page: its card holds too few
+  facts, and it made up feelings to reach its length (25 runs, 28 Dec 2026). The stand-in there leaves
+  out `ai|D13-CON-high`, which says the same as "What it is" right below.
 - The report's pages are the Master File's boards (Mia, Clara, Daniel; 393 × 844), compared by overlay
   on 25 Dec 2026, and the drawn board wins over the engine's own page builder. Different on purpose:
   small greys one shade darker where the board's miss 4.5:1, "Compared with women aged 18 to 39" (S5),
@@ -126,7 +129,8 @@ before building on any core file.
   leaves for the site, because we have no list of reports. The boards draw stories 5 and 6 only for a
   reader who hasn't paid: a buyer's pages turn past the paywall, and story 5 loses its invitation to
   unlock (`past` in `ReportStories.tsx`). Kept as drawn, though it misses 4.5:1:
-  white words on the gradient buttons (2.8 to 3.5:1, as the main survey's orange Continue). The two
+  white words on the gradient buttons (2.8 to 3.5:1, as the main survey's orange Continue). Small
+  labels keep the boards' capitals too, though new designs go without them (Mark, 14 Dec 2026). The two
   pages of tiles are tied to the scroll (`ui/report/screens/tileStack.ts`): 300 px open the next tile,
   a tap or the Tab key glides to it, and with reduced motion they only open by tap. A tap turns the
   page only in the outer 36 px.
@@ -156,10 +160,13 @@ before building on any core file.
   therapist card keeps the board's words, because the team looks for a therapist by hand. Sanjin on 19
   Dec 2026, S1: another gender is compared with the average of women and men, and the texts say
   "other people".
-- Still open: Sanjin's S9 and S11 (report texts) before the launch; S2, S3, S10 and M6 (the guide
-  cards' components) can follow. All are on the page "Libido Blueprint: what's still open". Until then
-  the build shows the texts as they are. The closing questions keep no line of their own (Mark,
-  25 Dec 2026, S12): the privacy policy (3.7) says what they are for.
+- Sanjin on 28 Dec 2026: S9 the `:high` page, the `:single` rows, and years together or a past year
+  only where the card states them (`addsTime`); S11 the therapist lines of D4 and D6; S2 a pattern
+  for the four mixes of low lines that had none, with an existing conclusion; S3 the men's lines that
+  were missing; S10 the prompt keeps "In essence". M6 the guide cards' box (boards Piece-5edd and
+  NP-Guide-Card-Box), with M1's one price instead of the boards' price choice, and Novelty & Play
+  without its Mira point for now (Mark, the same day). The closing questions keep no line of their own
+  (Mark, 25 Dec 2026, S12): the privacy policy (3.7) says what they are for.
 - A "notify me" or a retake reminder that couldn't be stored is taken back and says so
   (`ui/report/savedSwitch.tsx`): the page never promises an email we don't hold. What was stored
   stays on when the reader turns the page or comes back another day (the payload's `requests`; a

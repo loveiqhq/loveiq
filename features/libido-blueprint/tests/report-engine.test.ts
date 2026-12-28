@@ -169,13 +169,59 @@ describe("a finished survey into the engine", () => {
   });
 });
 
+describe("without a partner (S9 c and d)", () => {
+  const SINGLE = ["C03-EXPL-S0", "C09-D0-WI", "C09-D0-NUDGE"];
+  class Loaded extends Ids {
+    override has(id: string): boolean {
+      return SINGLE.some((k) => id === `${k}:single`);
+    }
+  }
+  const LOADED: ReportTexts = { ...IDS, blocks: new Loaded() };
+  const nina = PEOPLE.Nina.input as EngineProfile;
+  /** Nina's report is "Desire that keeps going"; her desire rarely starts either way here. */
+  const couple: EngineProfile = { ...nina, gender: "W", style: "S0" };
+  const alone: EngineProfile = { ...couple, partner: false, years: null, R: null };
+
+  it("three lines have a version of their own, for these readers only", () => {
+    const lines = (P: EngineProfile) => {
+      const r = buildReport(P, LOADED);
+      const page = r.reason_pages[0]!;
+      expect(page.code).toBe("D0");
+      return [r.ch3.expl, page.texts.WI, page.texts.NUDGE, page.texts.WH];
+    };
+    expect(lines(alone)).toEqual([
+      "C03-EXPL-S0:single",
+      "C09-D0-WI:single",
+      "C09-D0-NUDGE:single",
+      "C09-D0-WH",
+    ]);
+    expect(lines(couple)).toEqual(["C03-EXPL-S0", "C09-D0-WI", "C09-D0-NUDGE", "C09-D0-WH"]);
+  });
+
+  it("no reason, or not feeling met, leads to no guide: ours are written for couples", () => {
+    const d0 = (P: EngineProfile) => buildReport(P, IDS).reason_pages[0]!.texts.PROD;
+    expect([d0(alone), d0(couple)]).toEqual(["", "C09-D0-PROD"]);
+    const elif = PEOPLE.Elif.input as EngineProfile;
+    // Out of sync is what turns this reader off most, and words what turns them on most.
+    const z = { ...elif.z, B2: 2, B1: 0, B3: 0, A1: 2, A2: 0, A3: 0 };
+    const met: EngineProfile = { ...elif, z, items: { "B2.2": 2, "A1.3": 2 } };
+    const prod = (P: EngineProfile) =>
+      buildReport(P, IDS).reason_pages.find((p) => p.code === "D5")!.texts.PROD;
+    expect(prod({ ...met, partner: false, years: null, R: null })).toBe("");
+    expect(prod(met)).toBe("C09-D5-PROD");
+  });
+});
+
 describe("a strong desire without a gap (S9 a)", () => {
   const HIGH = [
     "C09-D13-WH",
     "C09-D13-MTR",
     "C09-D13-WI",
     "C09-D13-WHY",
+    "C09-D13-R1",
+    "C09-D13-R2",
     "C09-D13-NUDGE",
+    "C09-D13-HR",
     "C05-LINE-D13",
     "C13-LINE-D13",
     "C13-GN-D13",
@@ -201,20 +247,19 @@ describe("a strong desire without a gap (S9 a)", () => {
     return { r, page: r.reason_pages.find((p) => p.code === "D13")! };
   };
 
-  it("reads the page about their own desire once its rows are loaded", () => {
+  it("reads the page about their own desire, its research included, and names no product", () => {
     const { r, page } = d13(alone, LOADED);
     expect(page.name).toBe("A strong desire, finding a pace");
-    expect(page.texts).toMatchObject({
+    expect(page.texts).toEqual({
       WH: "C09-D13-WH:high",
       MTR: "C09-D13-MTR:high",
       WI: "C09-D13-WI:high",
       WHY: "C09-D13-WHY:high",
+      R1: "C09-D13-R1:high",
+      R2: "C09-D13-R2:high",
       NUDGE: "C09-D13-NUDGE:high",
-      PROD: "C09-D13-PROD",
-      // The research about couples is left out; the women's first row is about women, not couples.
-      R1: "C09-D13-R1",
-      R2: "",
-      HR: "",
+      HR: "C09-D13-HR:high",
+      PROD: "",
     });
     expect(r.ch5.lines).toContain("C05-LINE-D13:high");
     expect(r.ch13!.lines).toContain("C13-LINE-D13:high");
@@ -222,16 +267,22 @@ describe("a strong desire without a gap (S9 a)", () => {
     expect(r.ch12.close_2).toContain("C12-");
   });
 
-  it("leaves out the men's first research row too: it is about couples", () => {
-    expect(d13({ ...alone, gender: "M" }, LOADED).page.texts).toMatchObject({
+  it("says sex drive to men only, in the page's name too", () => {
+    const { page } = d13({ ...alone, gender: "M" }, LOADED);
+    expect(d13({ ...alone, gender: "O" }, LOADED).page.name).toBe(
+      "A strong desire, finding a pace"
+    );
+    expect(page.name).toBe("A strong sex drive, finding a pace");
+    expect(page.texts).toMatchObject({
       WH: "C09-D13-WH:high:men",
-      R1: "",
-      R2: "",
-      HR: "",
+      R1: "C09-D13-R1:high:men",
+      R2: "C09-D13-R2:high:men",
+      HR: "C09-D13-HR:high:men",
+      PROD: "",
     });
   });
 
-  it("keeps today's page until the rows are loaded, and for a reader with a gap", () => {
+  it("keeps the gap's page for a reader with a gap, and until the rows are loaded", () => {
     for (const [P, texts] of [
       [alone, IDS],
       [{ ...tom, gender: "W" }, LOADED],
@@ -243,6 +294,7 @@ describe("a strong desire without a gap (S9 a)", () => {
         R1: "C09-D13-R1",
         R2: "C09-D13-R2",
         HR: "C09-D13-HR",
+        PROD: "C09-D13-PROD",
       });
       expect(r.ch5.lines).toContain("C05-LINE-D13");
     }

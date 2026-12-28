@@ -10,7 +10,7 @@
  * in with the report texts as "ai|<row id>" (the women's cell) and "ai|<row id>:men" (the men's cell:
  * a full text, a "…your sex drive…" fragment of the women's text, or a note in brackets). Where the
  * sheet has no row for a person, the card is incomplete: the model is not asked and the stand-in
- * shows (Fatih's fix list: pattern rows missing for some reasons).
+ * shows.
  */
 import { ITEM } from "./items";
 import {
@@ -42,7 +42,7 @@ export interface ReasonFacts {
   shapeText: string | null;
   /** The example paragraph for this reason and shape, sent after the card. */
   example: string | null;
-  /** Every slot has a row: only then is the model asked. */
+  /** Every slot has a row, and the card holds enough to write from: only then is the model asked. */
   complete: boolean;
   gender: Gender;
   partner: boolean;
@@ -67,6 +67,7 @@ interface Plan {
   proofs: Cand[];
   /** null when no row of the sheet fits these desire lines. */
   pattern: string | null;
+  /** null for a strong desire without a gap: its page isn't the model's. */
   conclusion: string | null;
   /** The line whose height turns "about as strong as" into "stronger than" (the sheet's 9 Dec note). */
   highZ?: number;
@@ -128,10 +129,24 @@ const stronger = (s: string) =>
   s
     .split("about as strong as")
     .join("stronger than")
+    .split("about as strong")
+    .join("stronger")
     .split("about the same as")
     .join("higher than")
     .split("about the same")
     .join("higher");
+
+/** Time only the card may state: how long they've been together, and a change in the past year. */
+const TIME = [
+  /\byears\b|\blong-term\b|\blong relationships?\b|\blong (?:time )?together\b|\btogether (?:for|(?:a|so) long)\b/i,
+  /\b(?:past|last|this|a) year\b/i,
+];
+/**
+ * Whether a text says something about time that the card doesn't. The sheet's examples are written for
+ * couples of some years, and other readers get them too (Sanjin, 28 Dec 2026, S9 b).
+ */
+export const addsTime = (text: string, card: string): boolean =>
+  TIME.some((t) => t.test(text) && !t.test(card));
 
 /** A men's cell such as "…your sex drive…" changes only those words of the women's text. */
 function menFragments(w: string, m: string): string {
@@ -199,9 +214,10 @@ export function aiFacts(
     extra(id, "illustration", tone, "turn-on", ok);
   const lowAddOn = (id: string, ok = true) =>
     P.C1 === "too_low" && ok ? { id, type: "low" as const } : undefined;
-  const pair = (code: Reason, v: string | null, highZ?: number) => ({
-    pattern: v && `${code}-PAT-${v}`,
-    conclusion: v && `${code}-CON-${v}`,
+  /** A pattern and its conclusion; `con` where the pattern shares another one's (S2). */
+  const pair = (code: Reason, v: string, highZ?: number, con = v) => ({
+    pattern: `${code}-PAT-${v}`,
+    conclusion: `${code}-CON-${con}`,
     ...(highZ === undefined ? {} : { highZ }),
   });
 
@@ -256,8 +272,7 @@ export function aiFacts(
             : lover >= 1
               ? `lover-${n(lover)}`
               : `orgasm-${n(orgasm)}`;
-        // GAP: no pattern row for a solo line low with the partner line not low.
-        const v = pL ? (sL ? "B" : "A") : sL ? null : "C";
+        const v = pL ? (sL ? "B" : "A") : sL ? "D" : "C";
         return {
           about: "D17-ABOUT",
           trigger: [`D17-TRIG-${t}`],
@@ -268,8 +283,13 @@ export function aiFacts(
             c6("arousal_trouble") && !has("D11")
           ),
           // PAT-C speaks of both lines: "stronger than" only when both are high.
-          ...pair(code, v, v === "A" ? z.S : v === "C" ? Math.min(z.P, z.S) : undefined),
-          addOn: lowAddOn("D17-CON-ADD-low", v === "A" || v === "B"),
+          ...pair(
+            code,
+            v,
+            { A: z.S, B: undefined, C: Math.min(z.P, z.S), D: z.P }[v],
+            v === "D" ? "B" : v
+          ),
+          addOn: lowAddOn("D17-CON-ADD-low", v !== "C"),
           extras: [
             ...link("D17-LINK-lettinggo", "heavier", topOn === "Letting go"),
             ...link("D17-LINK-imagination", "heavier", topOn === "Your imagination"),
@@ -369,14 +389,13 @@ export function aiFacts(
             "One-sidedness": "onesided",
           } as Record<string, string>
         )[res.kinds.B2[0]?.[1] ?? ""];
-        // GAP: no pattern row for both lines low.
-        const v = !pL ? "B" : sL ? null : "A";
+        const v = !pL ? "B" : sL ? "C" : "A";
         return {
           about: "D5-ABOUT",
           trigger: t ? [`D5-TRIG-${t}`] : [],
           owns: [],
           proofs: proof("D5-PROOF-mixed", "R1", !!R && R.R1 <= 3 && !has("D8")),
-          ...pair(code, v, v === "A" ? z.S : v === "B" ? z.P : undefined),
+          ...pair(code, v, { A: z.S, B: z.P, C: undefined }[v], v === "C" ? "A" : v),
           addOn: lowAddOn("D5-CON-ADD-low"),
           extras: [
             ...link("D5-LINK-words", "heavier", topOn === "Words"),
@@ -393,8 +412,7 @@ export function aiFacts(
             "Feeling it’s only about sex": "onlysex",
           } as Record<string, string>
         )[res.kinds.B3[0]?.[1] ?? ""];
-        // GAP: no pattern row for both lines low with a partner.
-        const v = !P.partner ? "single" : !pL ? "B" : sL ? null : "A";
+        const v = !P.partner ? "single" : !pL ? "B" : sL ? "C" : "A";
         return {
           about: "D6-ABOUT",
           trigger: t ? [`D6-TRIG-${t}`] : [],
@@ -404,7 +422,12 @@ export function aiFacts(
             "R6",
             !!R && (R.R6 === "a_little" || R.R6 === "a_lot") && !has("D8")
           ),
-          ...pair(code, v, v === "A" ? z.S : v === "B" ? z.P : undefined),
+          ...pair(
+            code,
+            v,
+            { A: z.S, B: z.P, C: undefined, single: undefined }[v],
+            v === "C" ? "A" : v
+          ),
           addOn: lowAddOn("D6-CON-ADD-low"),
           extras: [
             ...extra("D6-CTX-new", "cause", "lighter", "years", y !== null && y < 1),
@@ -500,7 +523,8 @@ export function aiFacts(
           trigger: [`D10-TRIG-${t}`],
           owns: [...(mood ? ["mood"] : []), ...(worry ? ["worry"] : [])],
           proofs: [],
-          pattern: "D10-PAT",
+          // D10-PAT lists the low lines, a partner's only for someone who has one.
+          pattern: !P.partner && !sL && !low(z.O) ? "D10-PAT-single" : "D10-PAT",
           conclusion: `D10-CON-${t}`,
           extras: [
             ...extra("D10-PROOF-changed", "proof", "lighter", "C2", P.C2 === "past_year"),
@@ -556,7 +580,10 @@ export function aiFacts(
           owns: gap ? ["R2", "R3"] : [],
           proofs: [],
           pattern: `D13-PAT-${z.P >= 0.5 ? (z.S >= 0.5 ? "A" : "B") : "C"}`,
-          conclusion: gap ? "D13-CON-gap" : "D13-CON-high",
+          // Without a gap the card has too few facts for 45 words: asked anyway, the model made up
+          // feelings and gaps to fill them (25 runs, 28 Dec 2026). With no conclusion it isn't asked,
+          // and the stand-in doesn't say the same as "What it is" right below it (D13-CON-high).
+          conclusion: gap ? "D13-CON-gap" : null,
           addOn: gap && P.C1 === "too_high" ? { id: "D13-CON-ADD-high", type: "high" } : undefined,
           // "…makes the gap easier to work on": only where there is a gap.
           extras: extra("D13-CTX-happy", "illustration", "lighter", "R1", gap && (R?.R1 ?? 0) >= 4),
@@ -598,7 +625,9 @@ export function aiFacts(
   ): ReasonFacts {
     const ids: string[] = [];
     const T = (id: string) => {
-      const t = rowText(texts, g, id);
+      const single = `${id}:single`;
+      const own = !P.partner && texts.blocks.has(`ai|${single}`) ? single : id;
+      const t = rowText(texts, g, own);
       if (t !== null) ids.push(id);
       return t;
     };
@@ -741,6 +770,11 @@ export function aiFacts(
       `Conclusion: ${conclusion ?? ""}`,
       `Extras: ${extraLine || "none"}`,
     ].join("\n");
+
+    example &&= example
+      .split(/(?<=\.) /)
+      .filter((s) => !addsTime(s, card))
+      .join(" ");
 
     // The stand-in: the card's own sentences in the shape's order, the labels dropped.
     const plain = (t: string | null | undefined) =>

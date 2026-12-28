@@ -99,7 +99,7 @@ describe("checks.py, rule for rule", () => {
     );
 
     const d0 =
-      "What feeds your desire most is closeness and touch. You feel at home in your body and with your partner, and that gives desire a good base. On your own it is about as strong as most women’s. The thing most likely to get in the way is feeling rushed. Put simply, slow moments are worth protecting, and it pays to notice early when hurry creeps in.";
+      "What feeds your desire most is a slow evening. You feel at home in your body and with your partner, so it has solid ground to grow on. On your own it is about average for women. What stops it soonest is feeling rushed. Put simply, slow evenings do you good, and so does seeing early that a day is getting too full.";
     expect(fails(d0, { shape: "D0" })).toEqual([]);
     expect(fails(d0.replace("What feeds your", "Your"), { shape: "D0" })).toContain(
       "opens with what feeds their desire"
@@ -150,6 +150,27 @@ describe("the AI Prompt's own checks (§2) and the gaps it leaves", () => {
     expect(fails(GOOD.replace("your partner", "your husband"))).toContain(
       "the partner never gendered"
     );
+  });
+
+  it("how long, or since when, only as the card says it (Sanjin, 28 Dec 2026, S9 b)", () => {
+    const rule = "nothing about how long or since when, the card doesn’t say it";
+    const says = (words: string) => GOOD.replace("a little", words);
+    const together = says("after years together");
+    const since = says("after the past year");
+    for (const words of [
+      "after years together",
+      "in a long relationship",
+      "as a long-term couple",
+      "together a long time",
+      "after so long together",
+      "after the past year",
+      "as it did a year ago",
+    ])
+      expect(fails(says(words)), words).toContain(rule);
+    expect(fails(together, { card: "Proof: a few years now." })).toEqual([]);
+    expect(fails(since, { card: "Proof: changed in the past year." })).toEqual([]);
+    // One doesn't stand for the other.
+    expect(fails(together, { card: "Proof: changed in the past year." })).toContain(rule);
   });
 
   it("no “your partner” for someone without one", () => {

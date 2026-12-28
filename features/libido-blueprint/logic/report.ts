@@ -386,8 +386,11 @@ export function buildReport(P: EngineProfile, texts: ReportTexts) {
   const gap13 = P.partner && wants(P.R) === "more" && gte(P.R?.R3, 3);
   const high13 = !gap13 && texts.blocks.has("C09-D13-WH:high");
   const T = (id: string, vars: Vars = {}): string => {
-    const own = high13 && texts.blocks.has(`${id}:high`) ? `${id}:high` : id;
-    const t = resolveText(P.gender, texts, own, vars);
+    // Without a partner, a row marked ":single" stands in for the couple's (S9 d).
+    const own = [high13 && `${id}:high`, !P.partner && `${id}:single`].find(
+      (k) => k && texts.blocks.has(k)
+    );
+    const t = resolveText(P.gender, texts, own || id, vars);
     return P.partner ? t : forSingles(t);
   };
 
@@ -803,20 +806,21 @@ export function buildReport(P: EngineProfile, texts: ReportTexts) {
       const [partly = "", clearly = ""] = T("C09-D8-PROD").split(" Clearly: ");
       g.PROD = fire.D8!.strength === 1 ? partly.replace("Partly: ", "") : clearly;
     }
-    if (c === "D0" && !partner) g.PROD = "";
-    // Findings about couples: the men's first row is one too.
-    if (c === "D13" && high13) {
-      g.R2 = g.HR = "";
-      if (P.gender === "M") g.R1 = "";
-    }
+    const strong = c === "D13" && high13;
+    // Nothing of ours fits these readers: the page and "Your next step" lead to the other assessments.
+    if (strong || (!partner && (c === "D0" || c === "D5"))) g.PROD = "";
     const f = fire[c];
     return {
       code: c,
-      name: c === "D13" && high13 ? "A strong desire, finding a pace" : REASON_NAMES[c],
+      name: strong
+        ? `A strong ${P.gender === "M" ? "sex drive" : "desire"}, finding a pace`
+        : REASON_NAMES[c],
       texts: g,
       meter: f ? (f.strength === 2 ? "High" : "Medium") : null,
       safety: c === "D10" || c === "D11",
       strength: f?.strength ?? null,
+      // Its own page has its own studies (sources.ts).
+      ...(strong && { high: true }),
     };
   });
 

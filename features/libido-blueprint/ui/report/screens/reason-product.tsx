@@ -6,7 +6,8 @@
  * - a guide (its name in the line, from the payload's guides): the book and the line;
  * - Mira (D17, D2): her mark with the WhatsApp badge and the line;
  * - a safety reason (D10, D11): the doctor icon and the line, with no pointer;
- * - nothing to offer yet (a "None…" note in the library, or D0 without a partner): the pointer only;
+ * - nothing to offer (a "None…" note in the library, D0 or D5 without a partner, D13 for a strong
+ *   desire): the pointer only;
  * - a therapist (D4, D6, D18 and D8 at its strongest): the three faces and the line.
  * Then the pointer to the next step page (C09-PTR-GUIDE or C09-PTR-NEXT, "Page N" a button), and
  * the card's title (C09-<code>-PTITLE), both once the payload sends them.
