@@ -32,8 +32,9 @@ the team writes each profile brief by hand. The code that drew the old one is in
 (`server/profile-pdf.ts`, last in 21410d795).
 
 **Keep in step with the site:** `ROLES` and the other choices in `server/ai.ts` mirror the form's
-buttons and dropdowns in the site's `public/start.html`. Change both together. The privacy page's
-section 7 names Anthropic.
+buttons and dropdowns in the site's `public/start.html`. The brief route and `PEOPLE` in
+`server/ai.ts` (the answers that name people, which never go to Claude) match answers by the form's
+question labels. Change both together. The privacy page's section 7 names Anthropic.
 
 **Tests:** `__tests__/api/novutalent-jd.test.ts`, `__tests__/api/novutalent-brief.test.ts`.
 
