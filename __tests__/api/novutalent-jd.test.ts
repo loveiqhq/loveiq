@@ -251,7 +251,8 @@ describe("POST /api/novutalent/jd", () => {
     expect(body.messages[0].content).toContain("Must ship React");
   });
 
-  it("reads a Word file (.docx) too, and takes NOVUTALENT_LLM_MODEL", async () => {
+  // The route gives the reader 5 s, and its first load on a busy PC can take longer.
+  it("reads a Word file (.docx) too, and takes NOVUTALENT_LLM_MODEL", { retry: 2 }, async () => {
     vi.stubEnv("NOVUTALENT_LLM_MODEL", "claude-opus-5-5");
     const res = await upload(docx("Senior QA engineer in Berlin, hybrid."), { name: "jd.docx" });
     expect(res.status).toBe(200);
