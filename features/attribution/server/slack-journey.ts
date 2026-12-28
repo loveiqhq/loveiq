@@ -639,8 +639,7 @@ function boldArmName(short: string): string {
  * unreachable in production — but the previous layout passed the bucket through untouched
  * and rendered a literal "undefined", where escaping it throws instead. A notification
  * builder should never be the thing that throws: the survey route builds this message
- * inside a fire-and-forget task, and the backfill cron turns any throw into a 500 that
- * abandons the rest of the run.
+ * inside a fire-and-forget task.
  */
 export function cameFromValue(journey: SubmissionJourney): string {
   const traffic = trafficParts(journey);

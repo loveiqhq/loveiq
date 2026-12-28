@@ -679,6 +679,19 @@ describe("buildSubmissionJourney", () => {
     expect((await buildSubmissionJourney(1296))?.internal).toBe(false);
   });
 
+  // The by-hand redraw may draw a card further back, so it must never see half an answer.
+  it("throws when any one source fails and the caller is strict", async () => {
+    route({});
+    await buildSubmissionJourney(1296);
+    const answer = mockSupabaseFetch.getMockImplementation()!;
+    for (const failing of mockSupabaseFetch.mock.calls.map((c) => String(c[0]))) {
+      mockSupabaseFetch.mockImplementation(async (path: string) =>
+        path === failing ? ({ ok: false, status: 500 } as Response) : answer(path)
+      );
+      await expect(buildSubmissionJourney(1296, { strict: true }), failing).rejects.toThrow();
+    }
+  });
+
   it("still returns a journey when a source fails, rather than throwing", async () => {
     // A slow or broken table must not stop the Slack notification going out.
     mockSupabaseFetch.mockImplementation(async (path: string) => {

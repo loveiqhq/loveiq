@@ -128,15 +128,17 @@ async function storeMessage(input: {
   }
 }
 
-async function markState(submissionId: number, state: JourneyState): Promise<void> {
+async function markState(submissionId: number, state: JourneyState): Promise<boolean> {
   try {
-    await supabaseFetch(`${TABLE}?survey_submission_id=eq.${submissionId}`, {
+    const res = await supabaseFetch(`${TABLE}?survey_submission_id=eq.${submissionId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
       body: JSON.stringify({ state, updated_at: new Date().toISOString() }),
     });
+    return res.ok;
   } catch (err) {
     logger.warn({ err, submissionId }, "journey-message: state update failed");
+    return false;
   }
 }
 
@@ -261,19 +263,20 @@ export async function refreshJourneyDetail(submissionId: number): Promise<void> 
 
 /**
  * Draw a stored card again, by hand (/api/cron/journey-backfill), once what a dot means has
- * changed. The stored step is the floor, as in the refreshes, except `report_opened`: until
- * 28 Dec 2026 a visit by Google's ad bot could set it, and a person's own open is in the data.
+ * changed. The stored step is the floor only for a checkout or a payment: a checkout opened at
+ * the price page has no other record. The other steps are in the data (the paywall since 6 Sep
+ * 2026), which tells a crawler's visit from a person's; the stored step could be either's.
  *
- * False when there is no card or no journey, or Slack refused the edit.
+ * False when there is no card or no journey, or a read, Slack's edit or the stored step failed.
  */
 export async function redrawJourneyMessage(submissionId: number): Promise<boolean> {
   try {
     const stored = await readStored(submissionId);
     if (!stored) return false;
-    const journey = await buildSubmissionJourney(submissionId);
+    const journey = await buildSubmissionJourney(submissionId, { strict: true });
     if (!journey) return false;
 
-    const floor = stored.state === "report_opened" ? undefined : furthestState(stored.state);
+    const floor = stored.state === "checkout" || stored.state === "paid" ? stored.state : undefined;
     const message = buildJourneyMessage(journey, {
       kind: "survey_completed",
       questionCount: stored.question_count ?? 0,
@@ -286,8 +289,7 @@ export async function redrawJourneyMessage(submissionId: number): Promise<boolea
       blocks: message.blocks,
     });
     const derived = journeyStateOf(journey.milestones);
-    if (ok) await markState(submissionId, furthestState(derived, floor) ?? derived);
-    return ok;
+    return ok && (await markState(submissionId, furthestState(derived, floor) ?? derived));
   } catch (err) {
     logger.warn({ err, submissionId }, "journey-message: redraw failed");
     return false;

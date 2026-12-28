@@ -448,6 +448,7 @@ describe("refreshJourneyMessage", () => {
       mockFetchWithTimeout.mockResolvedValue(json({ ok: true }));
 
       expect(await redrawJourneyMessage(1756)).toBe(true);
+      expect(mockBuildSubmissionJourney).toHaveBeenCalledWith(1756, { strict: true });
 
       const [url, init] = mockFetchWithTimeout.mock.calls[0] as [string, { body: string }];
       expect(url).toBe("https://slack.com/api/chat.update");
@@ -461,8 +462,23 @@ describe("refreshJourneyMessage", () => {
       expect(JSON.parse(patch[1].body).state).toBe("paywall");
     });
 
+    // Until 15 Dec 2026 a crawler's price page moved the stored step too; the data tells them apart.
+    it("takes back a price page that no person reached", async () => {
+      mockSupabaseFetch.mockResolvedValueOnce(storedRow("paywall"));
+      mockSupabaseFetch.mockResolvedValue(json([], true, 204));
+      mockBuildSubmissionJourney.mockResolvedValue(journeyAt({}));
+      mockFetchWithTimeout.mockResolvedValue(json({ ok: true }));
+
+      expect(await redrawJourneyMessage(1756)).toBe(true);
+
+      const [, init] = mockFetchWithTimeout.mock.calls[0] as [string, { body: string }];
+      expect(init.body).toContain(":red_circle: Paywall hit");
+      const patch = mockSupabaseFetch.mock.calls.at(-1) as [string, { body: string }];
+      expect(JSON.parse(patch[1].body).state).toBe("completed");
+    });
+
     // A checkout opened at the price page has no quote: the stored step is its only record.
-    it("keeps any other step the server saw", async () => {
+    it("keeps a checkout the server saw", async () => {
       mockSupabaseFetch.mockResolvedValueOnce(storedRow("checkout"));
       mockSupabaseFetch.mockResolvedValue(json([], true, 204));
       mockBuildSubmissionJourney.mockResolvedValue(journeyAt({ paywallInitiatedAt: "x" }));
@@ -483,6 +499,16 @@ describe("refreshJourneyMessage", () => {
 
       expect(await redrawJourneyMessage(1756)).toBe(false);
       expect(mockSupabaseFetch).toHaveBeenCalledTimes(1);
+    });
+
+    // Left as it was, the stored step would bring the old dots back at the next refresh.
+    it("says so when the stored step cannot be saved", async () => {
+      mockSupabaseFetch.mockResolvedValueOnce(storedRow("report_opened"));
+      mockSupabaseFetch.mockResolvedValue(json({}, false, 503));
+      mockBuildSubmissionJourney.mockResolvedValue(journeyAt({ paywallInitiatedAt: "x" }));
+      mockFetchWithTimeout.mockResolvedValue(json({ ok: true }));
+
+      expect(await redrawJourneyMessage(1756)).toBe(false);
     });
 
     it("says so for a survey with no card, and never throws", async () => {

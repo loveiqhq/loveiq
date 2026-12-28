@@ -676,21 +676,19 @@ function checkoutAmountOf(
     : undefined;
 }
 
-async function fetchJson<T>(path: string, what: string): Promise<T[]> {
+async function fetchJson<T>(path: string, what: string, strict = false): Promise<T[]> {
   try {
     const res = await supabaseFetch(path);
-    if (!res.ok) {
-      // Deliberately warn, not error: logger.error mirrors to the ops Slack
-      // channel in production, and a journey lookup failing is not an incident —
-      // the notification just carries less detail.
-      logger.warn({ status: res.status, what }, "journey: source fetch failed");
-      return [];
-    }
-    return (await res.json()) as T[];
+    if (res.ok) return (await res.json()) as T[];
+    // Deliberately warn, not error: logger.error mirrors to the ops Slack
+    // channel in production, and a journey lookup failing is not an incident —
+    // the notification just carries less detail.
+    logger.warn({ status: res.status, what }, "journey: source fetch failed");
   } catch (err) {
     logger.warn({ err, what }, "journey: source fetch threw");
-    return [];
   }
+  if (strict) throw new Error(`journey: ${what} could not be read`);
+  return [];
 }
 
 /**
@@ -699,23 +697,26 @@ async function fetchJson<T>(path: string, what: string): Promise<T[]> {
  *
  * `dwellSince`: also measure the time in the report from that moment on, into
  * `timings.dwellSinceMs` (a reactivation's "Report time spent"), off the same rows.
+ *
+ * `strict`: throw when a source fails, for a card that may be drawn further back than it was.
  */
 export async function buildSubmissionJourney(
   submissionId: number,
-  options: { dwellSince?: string | null } = {}
+  options: { dwellSince?: string | null; strict?: boolean } = {}
 ): Promise<SubmissionJourney | null> {
+  const read = <T>(path: string, what: string) => fetchJson<T>(path, what, options.strict);
   // Wave 1: everything keyed directly off the submission id, concurrently. The
   // existing admin timeline route does 13 of these sequentially; don't copy that.
   const [subs, quotes, eventsDesc, sessions, payments, reports, returns, gateClicks] =
     await Promise.all([
-      fetchJson<SubmissionRow>(
+      read<SubmissionRow>(
         `/rest/v1/survey_submission?id=eq.${submissionId}` +
           `&select=id,session_id,start_date_time,created_date_time,status,duration_ms,utm_tracker,` +
           `posthog_session_id,state_of_desire_opt_in_at,terms_version,details_arm,` +
           `app_user!fk_survey_submission_user(email,first_name,user_profile(location_primary))`,
         "survey_submission"
       ),
-      fetchJson<QuoteRow>(
+      read<QuoteRow>(
         `/rest/v1/report_price_quote?survey_submission_id=eq.${submissionId}` +
           `&select=plan,experiment_group,base_price_bucket,forced_paywall_arm,device_type,country_tier,` +
           `current_price,currency,purchased_at,checkout_started_at,paywall_reached_at` +
@@ -739,7 +740,7 @@ export async function buildSubmissionJourney(
        * dwell we already document as a lower bound. 500 is ~44x the average
        * submission (11.4 non-survey rows) and well inside the cap.
        */
-      fetchJson<AnalyticsRow>(
+      read<AnalyticsRow>(
         `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
           `&entity_type=neq.survey` +
           `&select=event_type,event_time&order=event_time.desc&limit=500`,
@@ -768,7 +769,7 @@ export async function buildSubmissionJourney(
        * all five are QA reload storms (the worst carries 2,356 sessions), where
        * understating a dwell costs nothing.
        */
-      fetchJson<ReportSessionRow>(
+      read<ReportSessionRow>(
         `/rest/v1/report_session?select=started_at,ended_at,user_agent,personal_report!inner(survey_submission_id)` +
           `&personal_report.survey_submission_id=eq.${submissionId}` +
           `&order=started_at.asc&limit=500`,
@@ -780,7 +781,7 @@ export async function buildSubmissionJourney(
        * submission id; the hint because `personal_report.payment_id` makes the
        * embed ambiguous.
        */
-      fetchJson<PaymentRow>(
+      read<PaymentRow>(
         `/rest/v1/payment?select=amount,is_test,payment_date_time,currency,metadata,` +
           `personal_report!fk_payment_personal_report!inner(survey_submission_id)` +
           `&personal_report.survey_submission_id=eq.${submissionId}&status=eq.succeeded` +
@@ -790,20 +791,20 @@ export async function buildSubmissionJourney(
       // The EUR 1.99 gate's cohort stamp, its own query as initialGateState.ts reads it.
       // The E07 gift email's arm rides along: drawn on the same row, a day later. So does the
       // stamp of the price page's first view (/api/report), the rail's server-side "Paywall hit".
-      fetchJson<PersonalReportRow>(
+      read<PersonalReportRow>(
         `/rest/v1/personal_report?survey_submission_id=eq.${submissionId}` +
           `&select=initial_gate_cohort_at,initial_gift_arm,initial_gate_seen_at&limit=1`,
         "personal_report"
       ),
       // Its own query, for the metadata the events query above leaves out of its 500 rows.
-      fetchJson<EmailReturnRow>(
+      read<EmailReturnRow>(
         `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
           `&event_type=eq.email_return&select=event_time,metadata&order=event_time.asc&limit=50`,
         "email_return"
       ),
       // The price page's pay clicks, newest first, for what a checkout left unpaid was opened
       // at: the amount the reader chose is on the click alone until Stripe expires the session.
-      fetchJson<GateClickRow>(
+      read<GateClickRow>(
         `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
           `&event_type=eq.initial_gate_cta_click&select=metadata&order=event_time.desc&limit=20`,
         "gate_click"
