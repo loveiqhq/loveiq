@@ -3835,7 +3835,8 @@ describe("meet agent: a question that was open before", () => {
     expect(h.chats).toEqual([]);
   });
 
-  it("looks six times a call at most", async () => {
+  // Eighty minutes of call: past the 15 s limit on a PC that runs the whole suite.
+  it("looks six times a call at most", { timeout: 60_000 }, async () => {
     const h = room({ check: '{"question": null, "items": []}' });
     for (let i = 0; i < 8; i++) await talk(h, i * 20);
     const looks = h.checker.ask.mock.calls.filter((c) =>
