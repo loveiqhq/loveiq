@@ -573,7 +573,7 @@ describe("the list as a whole", () => {
 describe("the command", () => {
   /** The real command in its own process. Without keys it has nobody to ask. */
   const command = (args: string[], env = {}) =>
-    spawnSync("node_modules/.bin/tsx", ["scripts/leaver-checklist.ts", ...args], {
+    spawnSync(process.execPath, ["--import", "tsx", "scripts/leaver-checklist.ts", ...args], {
       encoding: "utf8",
       env: { PATH: process.env.PATH, NODE_ENV: "test", ...env } as NodeJS.ProcessEnv,
     });

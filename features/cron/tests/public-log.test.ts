@@ -83,10 +83,14 @@ it("an error from the database never quotes the row it refused", async () => {
 });
 
 it("brain-cron.ts never prints a brief in GitHub Actions", () => {
-  const run = spawnSync("npx", ["tsx", "scripts/brain-cron.ts", "brain-brief", "--dry-run"], {
-    encoding: "utf8",
-    env: { ...process.env, GITHUB_ACTIONS: "true" },
-  });
+  const run = spawnSync(
+    process.execPath,
+    ["--import", "tsx", "scripts/brain-cron.ts", "brain-brief", "--dry-run"],
+    {
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_ACTIONS: "true" },
+    }
+  );
   expect(run.status).toBe(2);
   expect(run.stdout).toBe("");
 });

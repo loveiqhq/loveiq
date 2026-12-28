@@ -168,7 +168,8 @@ const breaks = (id: string) =>
     `This pull request may break the decision of ${id.slice(0, 10)}. Ask Jarvis for this id: decision:${id}`
   );
 
-describe("the decision guard", () => {
+// The stand-in for Claude is a script without an extension, which Windows cannot start.
+describe.skipIf(process.platform === "win32")("the decision guard", () => {
   it("warns with a broken decision's id and date, and not a word of what it says", async () => {
     const says = answer([
       { id: BLUE, why: "The button stays blue, and this turns it red.", breaks: "yes" },
