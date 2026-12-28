@@ -106,7 +106,6 @@ function journey(overrides: Partial<SubmissionJourney> = {}): SubmissionJourney 
     gateCohort: true,
     paid: [],
     freeUnlocks: ["gift"],
-    paywallPayment: { amount: 0, currency: "EUR", kind: "gift" },
     ...overrides,
   };
 }
@@ -115,7 +114,6 @@ function journey(overrides: Partial<SubmissionJourney> = {}): SubmissionJourney 
 const unpaid = () =>
   journey({
     freeUnlocks: [],
-    paywallPayment: undefined,
     milestones: { ...journey().milestones, reportViewedAt: null, paywallInitiatedAt: null },
   });
 
@@ -169,7 +167,7 @@ describe("buildReactivationMessage: Marcus's layout, real values", () => {
       "Landing page design: *Landing Page V4* (Pain Points) _(retired arm)_",
       "Country (self-reported): *New Zealand*",
       "",
-      `${GREEN} Survey done  →  ${GREEN} Report Wizard  →  ${GREEN} Report Tutorial  →  ${GREEN} Paywall hit  →  ${GREEN} Paywall paid €0 (gift)  →  ${GREEN} Report unlocked`,
+      `${GREEN} Survey done  →  ${GREEN} Report Wizard  →  ${GREEN} Report Tutorial  →  ${GREEN} Paywall hit  →  ${RED} Paywall paid  →  ${GREEN} Report unlocked`,
     ]);
     // The notification text: no address, the id first.
     expect(built.text).toBe(

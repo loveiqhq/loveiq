@@ -49,7 +49,10 @@ const UNLOCK_FEEDBACK_SOURCE = "unlock_feedback";
 /** A EUR 0 (or test) unlock: E07's gift, the feedback grant, a 100% code, or the team's own. */
 export type FreeUnlock = "gift" | "feedback" | "chosen" | "code" | "test";
 
-/** What the price page's payment was: money, or one of the unlocks that took none. */
+/**
+ * What the price page's payment was: money, or one of the unlocks that took none. Never "gift" or
+ * "feedback": those are ours to give, not the reader's to pay (`paywallPaymentOf`).
+ */
 export type PaywallPaymentKind = "money" | FreeUnlock;
 
 /**
@@ -209,7 +212,7 @@ export interface SubmissionJourney {
   freeUnlocks?: FreeUnlock[];
   /**
    * The price page's payment (`metadata.plan` "initial"), else the earliest succeeded payment,
-   * EUR 0 and tests included. Absent when nothing succeeded.
+   * EUR 0 and tests included, an unlock we gave left out. Absent when nothing else succeeded.
    */
   paywallPayment?: PaywallPayment;
   /**
@@ -624,13 +627,19 @@ function freeUnlockOf(p: PaymentRow): FreeUnlock {
   return "code";
 }
 
+/** An unlock we gave by email: E07's gift, or the full report for the feedback answer. */
+const givenByUs = (p: PaymentRow) =>
+  p.metadata?.gifted === INITIAL_UNLOCK_GIFT || p.metadata?.source === UNLOCK_FEEDBACK_SOURCE;
+
 /**
  * The price page's payment: the unlock it sells (`metadata.plan` "initial"), else the earliest
  * succeeded payment (`payments` come oldest first), which for a reader from before the price
- * page was the paywall they paid at. Undefined when nothing succeeded.
+ * page was the paywall they paid at. Never one we gave: the rail shows how far the reader got
+ * (Mark, #all-loveiq, 23 Dec 2026). Undefined when nothing else succeeded.
  */
 function paywallPaymentOf(payments: PaymentRow[]): PaywallPayment | undefined {
-  const p = payments.find((row) => row.metadata?.plan === "initial") ?? payments[0];
+  const own = payments.filter((row) => !givenByUs(row));
+  const p = own.find((row) => row.metadata?.plan === "initial") ?? own[0];
   if (!p) return undefined;
   return {
     amount: toNumber(p.amount) ?? 0,

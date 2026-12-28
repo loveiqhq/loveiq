@@ -157,8 +157,6 @@ describe("journey rail — Marcus's six steps", () => {
 
   it.each([
     ["chosen", 0, "Paywall paid €0"],
-    ["gift", 0, "Paywall paid €0 (gift)"],
-    ["feedback", 0, "Paywall paid €0 (feedback)"],
     ["code", 0, "Paywall paid €0 (code)"],
     ["test", 1.99, "Paywall paid €1.99 (test)"],
   ] as const)("names a %s payment of %s as %s", (kind, amount, label) => {
@@ -212,20 +210,40 @@ describe("journey rail — Marcus's six steps", () => {
     expect(dots(message.blocks)[4]).toBe(`${NOT_REACHED} Paywall paid`);
   });
 
+  // An unlock we gave by email is our step, not the reader's (Mark, 23 Dec 2026).
+  it.each(["gift", "feedback"] as const)(
+    "a reader who opens what our %s unlocked: Report unlocked green, Paywall paid red",
+    (kind) => {
+      const message = survey(
+        journey({
+          gateCohort: true,
+          freeUnlocks: [kind],
+          milestones: milestones({ paywallInitiatedAt: AT, reportViewedAt: AT }),
+        })
+      );
+      expect(filledSteps(message.blocks)).toEqual([
+        "Survey done",
+        "Report Wizard",
+        "Report Tutorial",
+        "Paywall hit",
+        "Report unlocked",
+      ]);
+      expect(dots(message.blocks)[4]).toBe(`${NOT_REACHED} Paywall paid`);
+    }
+  );
+
   it("a gift proves no price page", () => {
-    // E07's gift arrives by email the next day, with no tutorial and no price page behind it.
+    // It arrives by email the next day, with no tutorial and no price page behind it.
     const message = survey(
       journey({
         gateCohort: true,
-        paywallPayment: { amount: 0, currency: "EUR", kind: "gift" },
-        paid: [],
+        freeUnlocks: ["gift"],
         milestones: milestones({ reportViewedAt: AT }),
       })
     );
     expect(filledSteps(message.blocks)).toEqual([
       "Survey done",
       "Report Wizard",
-      "Paywall paid €0 (gift)",
       "Report unlocked",
     ]);
   });

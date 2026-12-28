@@ -197,7 +197,7 @@ function trafficLine(journey: SubmissionJourney): string {
  * GREEN means reached, RED means not reached yet — the Formula One convention
  * asked for at the 2026-08-25 strategy meeting, so the rail is readable at a
  * glance without parsing labels. A green "Paywall paid" means a payment was made at the
- * price page, whatever its amount: the label says what it was ("€3.99", "€0", "€0 (gift)",
+ * price page, whatever its amount: the label says what it was ("€3.99", "€0", "€0 (code)",
  * "€1.99 (test)"), and without one, where a checkout was left ("opened checkout at €6.99").
  *
  * Every step keeps its text label, so colour is never the only channel. That is
@@ -216,8 +216,9 @@ function trafficLine(journey: SubmissionJourney): string {
  * beside the payment it announces. Two exceptions:
  *  - Opening the report proves a payment only behind the price page (`gateCohort`). Readers
  *    from before it opened their report for free, so their "Paywall paid" stays red.
- *  - E07's gift and the feedback answer unlock the report by email. They prove neither the
- *    tutorial nor the price page.
+ *  - E07's gift and the feedback answer's report are ours: we unlock it, by email. "Paywall paid"
+ *    stays red, and opening the report proves neither the tutorial nor the price page (Mark,
+ *    #all-loveiq, 23 Dec 2026). The "Funnel" line names the gift.
  */
 /**
  * The stored states, in the order readers meet them. Exported so the milestone that a caller
@@ -254,7 +255,7 @@ const amountText = (amount: number, currency: string) =>
 
 /**
  * "Paywall paid" with what was paid at the price page: "€3.99", "€0" chosen on Choose your
- * price, or another EUR 0 unlock and test by its kind ("€0 (gift)", "€1.99 (test)"). With no
+ * price, or another EUR 0 unlock and test by its kind ("€0 (code)", "€1.99 (test)"). With no
  * payment, where a checkout was left: "(opened checkout at €6.99)". The line redraws the moment
  * Stripe opens, before anyone knows whether the reader left it.
  */
@@ -300,16 +301,15 @@ export function journeyRail(
     [paidLabel(journey, checkoutOpened), Boolean(milestones.purchasedAt) || Boolean(payment)],
     ["Report unlocked", Boolean(milestones.reportViewedAt)],
   ];
-  const byEmailUnlock =
-    (payment?.kind === "gift" || payment?.kind === "feedback") && !journey.paid?.length;
+  // Unlocked, and by no payment of their own: we gave it.
+  const givenByUs = !payment && Boolean(journey.freeUnlocks?.length);
   // Walk backwards so the FURTHEST step reached fills in everything before it.
   let reached = false;
   const filled: boolean[] = [];
   for (let i = steps.length - 1; i >= 0; i -= 1) {
-    // Reading proves a payment only behind the price page: before it, the report was free.
-    if (i === PAID_DOT && !journey.gateCohort) reached = false;
-    // A gift or a feedback answer comes by email, not through the tutorial and the price page.
-    if (i === PAYWALL_DOT && byEmailUnlock) reached = false;
+    // Reading proves a payment only behind the price page (before it, the report was free), and
+    // only when the reader unlocked it themselves.
+    if (i === PAID_DOT && (!journey.gateCohort || givenByUs)) reached = false;
     reached = reached || steps[i]![1] || i === floorAt;
     filled[i] = reached;
   }
