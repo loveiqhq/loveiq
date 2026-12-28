@@ -27,7 +27,7 @@ export const titled = (text: string): [string, string] | null => {
  */
 export const Meter: FC<{ label: string; at: 1 | 2; words: string[] }> = ({ label, at, words }) => (
   <div className="flex flex-col rounded-[20px] border border-[#e9e6ee] bg-white px-4 py-3.5 shadow-[0_2px_5px_rgba(20,15,33,0.05)]">
-    <p className="font-serif text-[18px] font-bold leading-[21.6px] text-[#161021]">
+    <p className="font-serif text-[18px] font-bold leading-[21.6px] text-[#161021] [text-wrap:balance]">
       <Md text={label} />
     </p>
     <div aria-hidden className="relative mt-3 h-4">

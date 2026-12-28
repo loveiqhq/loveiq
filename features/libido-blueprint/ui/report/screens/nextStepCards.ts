@@ -2,11 +2,14 @@
  * Which cards "Your next step" (chapter 14) shows: Sanjin's gen.py, `offer_for` and `next_step_cards`
  * (15 Dec 2026), ported line by line. The team follows gen.py here; engine.py's older `guides` list
  * (payload.report.guides) is not used for the cards. The C14 rows' "Shown when" column says the same.
+ * One rule since (Sanjin, 28 Dec 2026, S9): a guide's reason whose own page names no product leads to
+ * the other assessments here too. As in gen.py, three cards at most: a fourth is left out.
  */
 import type { LibidoReport, Reason } from "../../../logic/report";
 
 /** gen.py GUIDE_OF: the guide a reason leads to (BC Body Confidence, NP Novelty and Play). */
 const GUIDE_OF: Partial<Record<Reason, "BC" | "NP">> = {
+  D0: "NP",
   D1: "BC",
   D3: "NP",
   D5: "NP",
@@ -20,11 +23,19 @@ type Offer =
   | { kind: "soon"; key: "A" | "B" }
   | { kind: "explore"; key: null };
 
+/** What the cards read of a report. */
+interface Findings {
+  fired: LibidoReport["fired"];
+  reason_pages: readonly { code: Reason; texts: Readonly<Record<string, string>> }[];
+}
+
 /** gen.py offer_for: every shown reason leads to a guide, Mira, a coming soon card or explore. */
-function offerFor(c: Reason, fired: LibidoReport["fired"], partner: boolean): Offer {
+function offerFor(
+  { code: c, texts }: Findings["reason_pages"][number],
+  fired: Findings["fired"]
+): Offer {
   const guide = GUIDE_OF[c];
-  if (guide) return { kind: "guide", key: guide };
-  if (c === "D0") return partner ? { kind: "guide", key: "NP" } : { kind: "explore", key: null };
+  if (guide) return texts.PROD ? { kind: "guide", key: guide } : { kind: "explore", key: null };
   if (c === "D8")
     return fired.D8?.strength === 1 ? { kind: "guide", key: "NP" } : { kind: "soon", key: "A" };
   if (c === "D2" || c === "D17") return { kind: "mira", key: c };
@@ -38,7 +49,7 @@ function offerFor(c: Reason, fired: LibidoReport["fired"], partner: boolean): Of
 export interface CardIds {
   head: string;
   text: string;
-  /** Ticked points: a guide's three, Mira's two. */
+  /** Ticked points: a guide's two or three, Mira's two. */
   points?: string[];
   /** The card's button: a guide's "Get my guide for {price}", the coming soon and explore buttons. */
   button?: string;
@@ -57,7 +68,8 @@ function idsFor(o: Offer): CardIds {
       badge: "C14-GUIDE-BADGE",
       head: `${g}-HEAD`,
       text: `${g}-TEXT`,
-      points: [`${g}-B1`, `${g}-B2`, `${g}-B3`],
+      // Mira (B3) comes with Body Confidence only, for now (Mark, 28 Dec 2026).
+      points: [`${g}-B1`, `${g}-B2`, ...(o.key === "BC" ? [`${g}-B3`] : [])],
       button: "C14-GUIDE-BTN",
       foot: "C14-GUIDE-FOOT",
     };
@@ -87,12 +99,8 @@ export type NextStepCard = Offer & { reasons: Reason[]; ids: CardIds };
  * Mira (named after the first reason that leads to her), then the coming soon cards (each once, in
  * the order their reasons come), then explore.
  */
-export function nextStepCards(
-  shown: readonly Reason[],
-  fired: LibidoReport["fired"],
-  hasPartner: boolean
-): NextStepCard[] {
-  const offers = shown.map((c) => ({ c, o: offerFor(c, fired, hasPartner) }));
+export function nextStepCards({ fired, reason_pages }: Findings): NextStepCard[] {
+  const offers = reason_pages.map((page) => ({ c: page.code, o: offerFor(page, fired) }));
   const cards: NextStepCard[] = [];
   for (const kind of ["guide", "mira", "soon", "explore"] as const) {
     for (const { c, o } of offers) {

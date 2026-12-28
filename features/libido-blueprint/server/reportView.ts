@@ -74,7 +74,6 @@ export type ReasonPage = LibidoReport["reason_pages"][number] & { ai?: string };
 export interface LibidoReportPayload {
   unlocked: boolean;
   gender: EngineProfile["gender"];
-  hasPartner: boolean;
   screens: ReportScreen[];
   /** The engine's report; before payment, all that chapters 7 to 16 use is left out (empty or null). */
   report: Omit<LibidoReport, Locked | "reason_pages" | "results" | "ch2"> & {
@@ -216,7 +215,6 @@ export function payloadFor(
   return {
     unlocked,
     gender: profile.gender,
-    hasPartner: profile.partner,
     screens,
     // The teaser says the reasons in its own lines and the paywall counts the pages behind it. Which
     // reasons fired, and how strongly, stays here: two of them give away the top turn-off's name.

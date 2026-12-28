@@ -127,6 +127,35 @@ describe("the sources list (gen.py sources_for, p_sources)", () => {
   });
 });
 
+describe("a strong desire without a gap (S9 a)", () => {
+  const tom = PEOPLE.Tom.input as EngineProfile;
+  const alone: EngineProfile = {
+    ...tom,
+    partner: false,
+    years: null,
+    R: null,
+    C1: "too_high",
+  };
+  const listed = (P: EngineProfile) =>
+    payloadFor(P, true, {
+      ...texts,
+      evidence: [
+        { id: "E-1", source: "Rho, R. (2018). Couples.", usedIn: "D13 R2" },
+        { id: "E-2", source: "Sigma, S. (2016). Strong desire.", usedIn: "D13:high R2" },
+        { id: "E-3", source: "Tau, T. (2016). Strong desire in men.", usedIn: "D13:high R1 (men)" },
+      ],
+    }).sources.flatMap((g) => g.entries);
+
+  it("lists the studies behind its own page, never the gap's, and the other way round", () => {
+    expect(listed(alone)).toEqual([
+      "Sigma, S. (2016). Strong desire.",
+      "Tau, T. (2016). Strong desire in men.",
+    ]);
+    expect(listed({ ...alone, gender: "W" })).toEqual(["Sigma, S. (2016). Strong desire."]);
+    expect(listed(tom)).toEqual(["Rho, R. (2018). Couples."]);
+  });
+});
+
 const ROWS = process.env.LIBIDO_REPORT_ROWS;
 const EXPECTED = process.env.LIBIDO_SOURCES;
 

@@ -62,7 +62,7 @@ function backs(
     // A reason: the gender is read per token, so a (M) source no longer shows to women.
     let current: string | null = null;
     for (const tok of used.split(",")) {
-      const m = /\bD\d+\b/.exec(tok);
+      const m = /\bD\d+(?::high)?/.exec(tok);
       if (m) current = m[0];
       if (current !== k) continue;
       if (tok.includes("(W)") && g === "M") continue;
@@ -113,7 +113,9 @@ export function sourcesFor(
     "turn_offs",
     report.ch8.boxes.map((b) => `C08-RES-${SRC_KEY[b.src]}`)
   );
-  report.reason_pages.forEach((p, i) => add(`reason_${i + 1}`, [p.code]));
+  report.reason_pages.forEach((p, i) =>
+    add(`reason_${i + 1}`, [p.high ? `${p.code}:high` : p.code])
+  );
   if (!report.ch12.skip) add("stop_worrying", ["C12-RO"]);
 
   const sections: { title: string; story: number | null; found: string[] }[] = [];

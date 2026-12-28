@@ -43,9 +43,7 @@ function payloadOf(name: TestPerson, rows: Record<string, string> = {}): LibidoR
     "C14-INTRO-1",
     "C14-INTRO-2",
     "C14-INTRO-3",
-    ...nextStepCards(p.report.shown, p.report.fired, p.hasPartner).flatMap((c) =>
-      Object.values(c.ids).flat()
-    ),
+    ...nextStepCards(p.report).flatMap((c) => Object.values(c.ids).flat()),
   ];
   return {
     ...p,
@@ -94,13 +92,33 @@ describe("Your next step (14)", () => {
     // Novelty and Play isn't written yet, so it is coming soon with a "notify me" (M2). Mira has no button.
     expect(screen.getAllByText("C14-GUIDE-BADGE")).toHaveLength(1);
     expect(screen.getByText("Coming soon")).toBeInTheDocument();
-    expect(screen.getByText("€3.99")).toBeInTheDocument();
     expect(screen.queryByText("C14-GUIDE-OPEN-BTN")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "C14-GUIDE-BTN",
+      "C14-GUIDE-BTN→",
       "Notify me when it’s ready",
       "Maybe later",
     ]);
+  });
+
+  it("the guide's box says it as its board does: a title per point, the guarantee on its own line", () => {
+    const p = payloadOf("Mia", {
+      "C14-GUIDE-BC-B1": "**What it is.** One line on it.",
+      "C14-GUIDE-BC-B2": "A point without a title.",
+      "C14-GUIDE-FOOT": "money back · paid once",
+    });
+    render(<NextStep {...props(p, "next_step")} />);
+    // The title without its full stop, the rest below it.
+    const title = screen.getByText("What it is");
+    expect(title.closest("li")!.querySelectorAll("br")).toHaveLength(1);
+    expect(title.closest("li")).toHaveTextContent("What it isOne line on it.");
+    expect(
+      screen.getByText("A point without a title.").closest("li")!.querySelector("br")
+    ).toBeNull();
+    expect(screen.getByText("money back")).toBeInTheDocument();
+    expect(screen.getByText("paid once")).toBeInTheDocument();
+    // Mira doesn't come with Novelty and Play yet (Mark, 28 Dec 2026).
+    expect(screen.getByText("C14-GUIDE-NP-B2")).toBeInTheDocument();
+    expect(screen.queryByText("C14-GUIDE-NP-B3")).not.toBeInTheDocument();
   });
 
   it("Maybe later turns to the page after it", async () => {

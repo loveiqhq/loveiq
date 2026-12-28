@@ -1,11 +1,11 @@
 /**
  * The checks every AI paragraph passes before a reader sees it: Sanjin's checks.py (Engine · Final),
  * rule for rule, plus what the AI Prompt's §2 lists for code ("Checks by code": only full stops and
- * commas, no test name, no gender mistakes, one plain paragraph) and, for someone without a partner,
- * no "your partner". A paragraph that fails is written again, at most twice; then our stand-in
- * sentences show (server/aiParagraphs.ts).
+ * commas, no test name, no gender mistakes, one plain paragraph), no "your partner" for someone without
+ * one, and no years together or past year that the card doesn't give. A paragraph that fails is written
+ * again, at most twice; then our stand-in sentences show (server/aiParagraphs.ts).
  */
-import type { ReasonFacts } from "./aiFacts";
+import { addsTime, type ReasonFacts } from "./aiFacts";
 
 /** checks.py's STOP: small or expected words that may come three times. */
 const STOP = new Set(
@@ -74,6 +74,7 @@ export function paragraphFailures(
     ],
     [!/\b(husband|wife|boyfriend|girlfriend)\b/i.test(full), "the partner never gendered"],
     [f.partner || !/\byour partner\b/i.test(full), "no “your partner” without a partner"],
+    [!addsTime(t, f.card), "nothing about how long or since when, the card doesn’t say it"],
   ];
   if (f.shape === "A") rules.push([t.startsWith("For you"), "shape A opens with “For you”"]);
   if (f.shape === "B" || f.shape === "C")
