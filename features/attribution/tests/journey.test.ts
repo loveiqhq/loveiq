@@ -283,6 +283,33 @@ describe("buildSubmissionJourney", () => {
       expect(j?.milestones.reportViewedAt).toBe("2026-08-24T10:15:00.000Z");
     });
 
+    // Google's ad bot opens readers' report links days later. Its rows stay in report_session,
+    // which AP-Analytics filters itself, but they are not the reader's open.
+    const CRAWLER_VISIT = {
+      started_at: "2026-08-24T10:13:00.000Z",
+      ended_at: "2026-08-24T10:19:00.000Z",
+      user_agent: "AdsBot-Google (+http://www.google.com/adsbot.html)",
+    };
+
+    it("takes no crawler's visit for the reader's open, nor its time for reading", async () => {
+      route({ reportSessions: [CRAWLER_VISIT] });
+      const j = await buildSubmissionJourney(1296);
+      expect(queryFor("/report_session?")).toContain("user_agent");
+      expect(j?.milestones.reportViewedAt).toBeNull();
+      expect(j?.timings.reportDwellMs).toBeNull();
+    });
+
+    it("dates the open from the reader's own visit when a crawler came first", async () => {
+      route({
+        reportSessions: [
+          CRAWLER_VISIT,
+          { started_at: "2026-08-24T10:40:00.000Z", ended_at: null, user_agent: null },
+        ],
+      });
+      const j = await buildSubmissionJourney(1296);
+      expect(j?.milestones.reportViewedAt).toBe("2026-08-24T10:40:00.000Z");
+    });
+
     it("is null only when neither source saw an open", async () => {
       route({ quotes: [QUOTE_PURCHASED], events: [], reportSessions: [] });
       const j = await buildSubmissionJourney(1296);

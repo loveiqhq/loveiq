@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
+import { BOT_UA_REGEX, isCrawler } from "@shared/http/bot-user-agent";
 
 describe("bots, by user agent", () => {
   it("knows Google's inspection and research crawlers, Lighthouse and Claude-User (from 4 Dec 2026)", () => {
@@ -23,5 +23,31 @@ describe("bots, by user agent", () => {
     ]) {
       expect(BOT_UA_REGEX.test(ua), ua).toBe(false);
     }
+  });
+});
+
+describe("isCrawler: what AP-Analytics and the visit counter leave out", () => {
+  it("knows crawlers, link previewers, headless browsers and plain HTTP clients", () => {
+    for (const ua of [
+      "AdsBot-Google (+http://www.google.com/adsbot.html)",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+      "WhatsApp/2.23.20.0",
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0",
+      "curl/8.4.0",
+      "python-requests/2.31.0",
+      "okhttp/4.12.0",
+      "node-fetch/1.0",
+    ]) {
+      expect(isCrawler(ua), ua).toBe(true);
+    }
+  });
+
+  it("lets a person's browser through, and a request with none", () => {
+    expect(
+      isCrawler(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15"
+      )
+    ).toBe(false);
+    expect(isCrawler(null)).toBe(false);
   });
 });

@@ -38,7 +38,7 @@ import { supabaseFetch } from "@features/admin/server/supabase";
 import { EMAIL_RETURN_AFTER_MS } from "@features/attribution/server/journey";
 import { EMAIL_NAMES } from "@features/attribution/server/slack-journey";
 import { isStaffEmail } from "@shared/env/staff-email";
-import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
+import { isCrawler } from "@shared/http/bot-user-agent";
 import logger from "@shared/observability/logger";
 import { maskEmail, type SlackBlock } from "@shared/observability/slack";
 import { codeSpan, section } from "@shared/observability/slack-blocks";
@@ -97,18 +97,6 @@ export const SCANNER_CLICK_MS = 10_000;
  * (#2569, 2.8 hours with a 113-minute pause).
  */
 export const SAME_SITTING_MS = 3 * 3_600_000;
-
-/**
- * Not a reader: a crawler or link previewer (BOT_UA_REGEX, as proxy.ts counts no visit for
- * one), or what AP-Analytics also leaves out of report sessions (its reading SQL): headless
- * browsers, which link-scanning sandboxes run, and plain HTTP clients.
- */
-const NOT_A_BROWSER =
-  /headless|^curl\/|^wget\/|python-requests|go-http-client|okhttp|node-fetch|axios\//i;
-
-export function isCrawler(userAgent: string | null | undefined): boolean {
-  return BOT_UA_REGEX.test(userAgent ?? "") || NOT_A_BROWSER.test(userAgent ?? "");
-}
 
 /** `via` for one of our links that names no campaign: from=email, the report links before 5 Nov 2026. */
 export const EMAIL_LINK = "email";

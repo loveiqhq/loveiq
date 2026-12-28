@@ -6,7 +6,7 @@ import logger from "@shared/observability/logger";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { resolveSubmissionAccessContext } from "@features/report/server/personalReport";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
-import { isCrawler } from "@features/attribution/server/return-ping";
+import { isCrawler } from "@shared/http/bot-user-agent";
 import { markReportPriceQuotePaywallReached } from "@features/pricing/logic/reportPricing";
 import {
   getReportPriceQuoteForContext,

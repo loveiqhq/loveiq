@@ -22,6 +22,7 @@
 
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { isStaffEmail } from "@shared/env/staff-email";
+import { isCrawler } from "@shared/http/bot-user-agent";
 import logger from "@shared/observability/logger";
 import { classifyTraffic, readGateRevealStamp, readStampedArms, type TrafficInfo } from "./traffic";
 import type { GateArmStamp } from "@shared/experiments/gatePriceArm";
@@ -338,6 +339,7 @@ interface PersonalReportRow {
 interface ReportSessionRow {
   started_at: string | null;
   ended_at: string | null;
+  user_agent?: string | null;
 }
 
 /** Local copy of the masking rule so the raw address is never returned to callers. */
@@ -695,7 +697,7 @@ export async function buildSubmissionJourney(
 ): Promise<SubmissionJourney | null> {
   // Wave 1: everything keyed directly off the submission id, concurrently. The
   // existing admin timeline route does 13 of these sequentially; don't copy that.
-  const [subs, quotes, eventsDesc, reportSessions, payments, reports, returns, gateClicks] =
+  const [subs, quotes, eventsDesc, sessions, payments, reports, returns, gateClicks] =
     await Promise.all([
       fetchJson<SubmissionRow>(
         `/rest/v1/survey_submission?id=eq.${submissionId}` +
@@ -758,7 +760,7 @@ export async function buildSubmissionJourney(
        * understating a dwell costs nothing.
        */
       fetchJson<ReportSessionRow>(
-        `/rest/v1/report_session?select=started_at,ended_at,personal_report!inner(survey_submission_id)` +
+        `/rest/v1/report_session?select=started_at,ended_at,user_agent,personal_report!inner(survey_submission_id)` +
           `&personal_report.survey_submission_id=eq.${submissionId}` +
           `&order=started_at.asc&limit=500`,
         "report_session"
@@ -807,6 +809,8 @@ export async function buildSubmissionJourney(
   // rather than reversed, so `firstOf` cannot be silently re-pointed at the last
   // row by a change to the query's `order`.
   const events = [...eventsDesc].sort((a, b) => a.event_time.localeCompare(b.event_time));
+  // Google's ad bot opens report links days after the survey: not the reader's open or reading.
+  const reportSessions = sessions.filter((s) => !isCrawler(s.user_agent));
 
   const stamped = readStampedArms(sub.utm_tracker);
   const gateRevealArm = readGateRevealStamp(sub.utm_tracker);

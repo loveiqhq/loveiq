@@ -39,7 +39,7 @@ vi.mock("@features/attribution/server/journey-message", () => ({
 }));
 
 import { GET, POST } from "@/app/api/price/route";
-import { isCrawler } from "@features/attribution/server/return-ping";
+import { isCrawler } from "@shared/http/bot-user-agent";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
