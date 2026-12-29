@@ -24,6 +24,7 @@ import logger from "@shared/observability/logger";
 import { escapeSlack, notifySlack } from "@shared/observability/slack";
 
 import { LIBIDO_JOURNEY, LIBIDO_PRODUCT_NAME, type LibidoSessionState } from "../logic/payment";
+import { libidoEmailsEnabled } from "./emails";
 import {
   findPaymentById,
   findPaymentByIntent,
@@ -251,17 +252,26 @@ export async function runLibidoFirstPaymentEffects({
     }
   };
 
-  await step("email", () =>
-    sendLibidoUnlockedEmail({
-      paymentId: payment.id,
-      responseId: payment.response_id,
-      stripeEmail: email,
-      amountCents: charged?.presentment_amount ?? amountCents,
-      currency: charged?.presentment_currency.toUpperCase() ?? currency,
-      origin: metadata.origin || null,
-      isTest,
-    })
-  );
+  await step("email", async () => {
+    let sent = false;
+    try {
+      sent = await sendLibidoUnlockedEmail({
+        responseId: payment.response_id,
+        stripeEmail: email,
+        amountCents: charged?.presentment_amount ?? amountCents,
+        currency: charged?.presentment_currency.toUpperCase() ?? currency,
+      });
+    } finally {
+      if (!sent && libidoEmailsEnabled())
+        await notifySlack({
+          channel: "ops",
+          kind: "libido_confirmation_failed",
+          text: `${internalTag}:warning: Libido Blueprint: the order confirmation for payment ${shortId(payment.id)} reached nobody. The buyer can withdraw until they have it, so send it by hand to the address on the payment in Stripe.`,
+          username: "ops_alerts",
+          context: { paymentId: payment.id },
+        });
+    }
+  });
 
   const from = payment.libido_blueprint_response;
   const via = [from?.utm_source, from?.utm_campaign].filter(Boolean).map((v) => escapeSlack(v!));
