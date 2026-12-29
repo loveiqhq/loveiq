@@ -66,8 +66,8 @@
  *     from the report's own, reportStepsId) and its emails' email_journey_send rows (by sendTarget).
  *     Erasure empties the survey row (answers, scores, AI paragraphs, the link's hash, the retake
  *     link) and deletes the requests, steps, emails' rows and details, the details last, as they are
- *     how a run finds the rest. The payments stay for accounting,
- *     like `payment`, pointing at a row with nothing personal left in it.
+ *     how a run finds the rest. The payments stay for accounting, like `payment`, pointing at a row
+ *     with nothing personal left in it.
  *
  * Skipped (intentional, see above):
  *   - payment, payment_item, payment_webhook_event
@@ -403,8 +403,7 @@ const libidoSends = (ids: string[]) =>
 /**
  * The Libido Blueprint, erased: each survey row emptied (its payments stay for accounting and
  * point at it), then its requests, its report's steps, the record of its emails and its details. The
- * details go last: they are
- * how a run finds the rest, so a run that stops early can be run again.
+ * details go last: they are how a run finds the rest, so a run that stops early can be run again.
  */
 async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void> {
   const surveys = await libidoSurveys(emailNorm, result);
