@@ -100,20 +100,26 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
       const euros = priceCents / 100;
       // By its full address: the report also sells the guides on the company's site.
       const guideUrl = siteUrl + GUIDES[guide].path;
-      track("begin_checkout", {
-        plan: "guide",
-        guide,
-        place: source,
-        price: euros,
-        currency: "EUR",
-        value: euros,
-        items: [{ item_id: guide, item_name: guide, price: euros, quantity: 1 }],
-      });
+      // `track`'s third argument is PostHog's alone. Which guide the report offers follows from
+      // what it found, so a press there names it to PostHog only.
+      const trackChoice = (
+        event: string,
+        params: Record<string, unknown>,
+        choice: Record<string, unknown>
+      ) =>
+        source === "libido-report"
+          ? track(event, params, choice)
+          : track(event, { ...params, ...choice });
+      trackChoice(
+        "begin_checkout",
+        { plan: "guide", place: source, price: euros, currency: "EUR", value: euros },
+        { guide, items: [{ item_id: guide, item_name: guide, price: euros, quantity: 1 }] }
+      );
       const fail = (message: string, reason: CheckoutFailure) => {
         inFlight.current = false;
         setState({ status: "error", message, place });
         trackGuide("checkout_failed", reason, guide);
-        track("guide_checkout_failed", { guide, place: source, reason });
+        trackChoice("guide_checkout_failed", { place: source, reason }, { guide });
       };
       // No answer in time frees the buttons, which would otherwise wait for the browser's own
       // timeout, minutes away, with no word to the reader.

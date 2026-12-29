@@ -584,7 +584,28 @@ describe("no advertising tool, whatever the shared cookie says", () => {
   });
 });
 
-describe("the body confidence guide, sold from the report", () => {
+describe("the guides, sold from the report", () => {
+  // Which guide the report offers follows from what it found: Google hears of a press, not of which.
+  it("tell Google of a checkout, and only PostHog of which guide it is", async () => {
+    const gtag = vi.fn();
+    win.gtag = gtag;
+    win.google_tag_manager = { "G-QTYY69L46N": {} };
+    answer("yes");
+    sent.mockResolvedValue(Response.json({ error: "boom" }, { status: 500 }));
+    const { result } = renderHook(() =>
+      useGuideCheckout({ guide: "novelty_play", priceCents: 399 })
+    );
+    await act(() => result.current.start("card", "libido-report"));
+    for (const event of ["begin_checkout", "guide_checkout_failed"]) {
+      expect(gtag).toHaveBeenCalledWith("event", event, expect.anything());
+      expect(ph.capture).toHaveBeenCalledWith(
+        event,
+        expect.objectContaining({ guide: "novelty_play" })
+      );
+    }
+    expect(JSON.stringify([gtag.mock.calls, win.dataLayer])).not.toContain("novelty_play");
+  });
+
   it("opens on LoveIQ for a buyer Stripe never brought back, and its button stores nothing before the yes", async () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, hostname: "appliedpsychometrics.org", assign });

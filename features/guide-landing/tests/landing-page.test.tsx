@@ -484,8 +484,8 @@ describe("the offer's button", () => {
     await flush();
     expect(guideTrack.trackGuide.mock.calls).toEqual([
       ["landing_view"],
-      ["buy_click", "landing-card"],
-      ["checkout_failed", "failed"],
+      ["buy_click", "landing-card", "body_confidence"],
+      ["checkout_failed", "failed", "body_confidence"],
     ]);
     expect(analytics.track).toHaveBeenCalledWith(
       "begin_checkout",
