@@ -26,7 +26,6 @@ const ALSO = [
     title: "What’s behind it",
     body: "The reasons that fit your answers, and what helps with each",
   },
-  { title: "What you can stop worrying about", body: "What your answers don’t point to" },
   { title: "Your next step", body: "One step that fits you" },
 ];
 

@@ -905,7 +905,8 @@ export function buildReport(P: EngineProfile, texts: ReportTexts) {
     title: T("C06-COUNT", { n: pagesAfter }),
     subtitle: T("C06-HEAD"),
     intro: T("C06-INTRO"),
-    list: [1, 2, 3, 4].map((i) => T(`C06-LIST-${i}`)),
+    // The third names chapter 12. The Manual lists it for everyone; we sell it only where it is.
+    list: (ch12.skip ? [1, 2, 4] : [1, 2, 3, 4]).map((i) => T(`C06-LIST-${i}`)),
     button: T("C06-BUTTON"),
   };
 

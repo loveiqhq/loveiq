@@ -60,6 +60,10 @@ before building on any core file.
   D13 ("Wanting more") also fires for a desire that feels too high without a gap with the partner; those
   readers get its rows marked `:high`, their own name and their own studies. Without a partner, a row
   marked `:single` stands in for the couple's.
+  One difference from his engine, on purpose: the paywall lists "What you can stop worrying about" only
+  where the report has it (nothing can be ruled out for some readers, so that chapter is left out). The
+  emails are the same for everyone, so they promise it to nobody, and their chapter list says that some
+  chapters depend on the answers. The test's own map before the details screen still names all twelve.
 - `emails/journey.ts` — every email's words, on Mark's boards of 29 Dec 2026; `emails/kit.ts` — their
   look, on LoveIQ's email kit with the company's logo, fonts and blocks; `server/emails.ts` sends them.
   A subject or preview never names the topic, no email says what a reader answered or what their report

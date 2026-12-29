@@ -274,7 +274,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
       titleAccent("Here’s what ", "the full report", " opens\u00a0for\u00a0you"),
       lead(
         `${hi}\nYour free chapters are open. The full report goes further, and you choose what you pay for it, from ${MIN_PRICE}.`,
-        "You will unlock **every other chapter in full**: your turn-ons and turn-offs, what’s behind them, what you can stop worrying about, and your next step."
+        "You will unlock **every other chapter in full**: your turn-ons and turn-offs, what’s behind them, and your next step."
       ),
       hiddenTurnOn(),
       cta(at("unlock"), "Unlock my full report", [`You choose the price, from ${MIN_PRICE}`]),
@@ -326,7 +326,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
     blocks: [
       titleAccent("Your free chapters are ", "only\u00a0the\u00a0start"),
       lead(
-        `${hi}\nYour free chapters show how your libido works and where your desire goes right now. The full report shows why: what switches it on and off, what might be behind it, and what you can stop worrying about.`
+        `${hi}\nYour free chapters show how your libido works and where your desire goes right now. The full report shows why: what switches it on and off, and what might be behind it.`
       ),
       questions(),
       offer(MIN_PRICE),
