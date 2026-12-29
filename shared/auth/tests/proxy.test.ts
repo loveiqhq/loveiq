@@ -40,6 +40,7 @@ const {
   mockNextOpts: { value: null as { request?: { headers?: Headers } } | null },
   mockRedirect: vi.fn((url: URL) => ({
     redirectedTo: url.toString(),
+    headers: { set: vi.fn() },
     cookies: { delete: vi.fn(), set: vi.fn() },
   })),
   mockJson: vi.fn((body: unknown, init?: { status?: number }) => ({
@@ -49,13 +50,19 @@ const {
   })),
 }));
 
-// The work the proxy leaves for after the response (an AI robot's fetch count).
-const { mockAfter, mockRecordAiRobotFetch } = vi.hoisted(() => ({
+// The work the proxy leaves for after the response: an AI robot's fetch count, and the visit of
+// someone sent past the landing page.
+const { mockAfter, mockRecordAiRobotFetch, mockRecordUniqueVisit } = vi.hoisted(() => ({
   mockAfter: vi.fn(),
   mockRecordAiRobotFetch: vi.fn(async () => undefined),
+  mockRecordUniqueVisit: vi.fn(async () => undefined),
 }));
 vi.mock("@shared/observability/recordAiRobotFetch", () => ({
   recordAiRobotFetch: mockRecordAiRobotFetch,
+}));
+vi.mock("@shared/observability/recordVisit", async (original) => ({
+  ...(await original<typeof import("@shared/observability/recordVisit")>()),
+  recordUniqueVisit: mockRecordUniqueVisit,
 }));
 
 vi.mock("next/server", () => {
@@ -1011,6 +1018,314 @@ describe("proxy middleware — landing page (__liq_lv)", () => {
     await proxy(makeNextRequest("http://localhost:3000/about"));
     expect(variantHeader()).toBeFalsy();
     expect(landingCookieCalls()).toHaveLength(0);
+  });
+});
+
+/**
+ * "Skip the landing page" (Mark's card, from 6 Jan 2027): while its switch, `landing_skip_test`, is
+ * on, half of the people arriving on "/" get the page and half go straight to the survey.
+ */
+describe("proxy: the skip-the-landing-page test", () => {
+  const SITE = "https://www.loveiq.org";
+  const CHROME =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
+  const TODAY = reportingDay();
+  const originalCoin = globalThis.crypto.getRandomValues;
+
+  type Load = {
+    cookies?: Record<string, string>;
+    /** Laid over a Chrome page load that another site led to; null takes a header away. */
+    headers?: Record<string, string | null>;
+    method?: string;
+  };
+
+  /** A person's page load, arriving from another site unless `headers` says otherwise. */
+  function load(path = "/", { cookies = {}, headers = {}, method = "GET" }: Load = {}) {
+    const url = new URL(path, SITE);
+    const all = {
+      "user-agent": CHROME,
+      "sec-fetch-dest": "document",
+      "sec-fetch-site": "cross-site",
+      cookie: Object.entries(cookies)
+        .map(([name, value]) => `${name}=${value}`)
+        .join("; "),
+      ...headers,
+    };
+    return {
+      method,
+      headers: new Headers(
+        Object.entries(all).filter((entry): entry is [string, string] => !!entry[1])
+      ),
+      url: url.toString(),
+      cookies: {
+        get: (name: string) => (name in cookies ? { value: cookies[name] } : undefined),
+      },
+      nextUrl: { pathname: url.pathname, search: url.search, searchParams: url.searchParams },
+    } as never;
+  }
+
+  /** Opens it from a clean slate and says what came back: a page, or where it was sent. */
+  async function open(path?: string, how?: Load) {
+    mockNextOpts.value = null;
+    mockCookiesSet.mockClear();
+    mockRedirect.mockClear();
+    mockAfter.mockClear();
+    mockRecordUniqueVisit.mockClear();
+    await proxy(load(path, how));
+    const [target, init] = (mockRedirect.mock.calls[0] ?? []) as unknown as [
+      URL?,
+      { status: number; headers: Record<string, string> }?,
+    ];
+    const redirect = mockRedirect.mock.results[0]?.value as { cookies: { set: Mock } } | undefined;
+    const cookiesSet = (redirect?.cookies.set ?? mockCookiesSet).mock.calls as [string, string][];
+    for (const [task] of mockAfter.mock.calls) await (task as () => Promise<void>)();
+    const page = mockNextOpts.value as { request?: { headers?: Headers } } | null;
+    return {
+      sentTo: target?.toString() ?? null,
+      init,
+      /** The page's half, as app/page.tsx reads it. */
+      page: page?.request?.headers?.get("x-landing-variant") ?? null,
+      /** The new cookies' values. */
+      cookies: Object.fromEntries(cookiesSet.map(([name, value]) => [name, value])),
+      /** The visit the page's layout writes, and the one written here. */
+      layoutVisit: page?.request?.headers?.get("x-liq-new-visit") ?? null,
+      visits: mockRecordUniqueVisit.mock.calls as unknown[][],
+      surveyView: page?.request?.headers?.get("x-liq-new-survey") ?? null,
+    };
+  }
+
+  /** The next coins land here: an even byte shows the page, an odd one skips it. */
+  function coinLands(byte: number) {
+    (globalThis.crypto as { getRandomValues: (a: Uint8Array) => Uint8Array }).getRandomValues = (
+      buf
+    ) => buf.fill(byte);
+  }
+
+  beforeEach(() => {
+    delete process.env.STAGING_PASSWORD;
+    __resetSystemFlagsCacheForTests({ landing_skip_test: true });
+    coinLands(1);
+  });
+
+  afterEach(() => {
+    (globalThis.crypto as { getRandomValues: typeof originalCoin }).getRandomValues = originalCoin;
+    __resetSystemFlagsCacheForTests();
+  });
+
+  it("deals each arrival a half by a crypto coin, both sides reachable", async () => {
+    for (const byte of [0, 254]) {
+      coinLands(byte);
+      const shown = await open("/");
+      expect(shown.sentTo).toBeNull();
+      expect(shown.page).toBe("lp_shown");
+      expect(shown.cookies["__liq_lv"]).toBe("lp_shown");
+    }
+    for (const byte of [1, 255]) {
+      coinLands(byte);
+      const skipped = await open("/");
+      expect(skipped.sentTo).toBe(`${SITE}/survey?lp=skipped`);
+      expect(skipped.cookies["__liq_lv"]).toBe("lp_skipped");
+    }
+  });
+
+  it("keeps the half a browser holds, whatever the coin says", async () => {
+    coinLands(1);
+    const shown = await open("/", { cookies: { __liq_lv: "lp_shown" } });
+    expect(shown.page).toBe("lp_shown");
+    expect(shown.cookies["__liq_lv"]).toBeUndefined();
+    coinLands(0);
+    const skipped = await open("/", { cookies: { __liq_lv: "lp_skipped" } });
+    expect(skipped.sentTo).toBe(`${SITE}/survey?lp=skipped`);
+    expect(skipped.cookies["__liq_lv"]).toBeUndefined();
+  });
+
+  it("deals again to a browser holding an earlier test's page", async () => {
+    // Everyone since 21 Dec 2026 holds `pain_point_c` for a year: kept, no returning visitor
+    // would ever be in this test.
+    for (const old of ["pain_point_c", "video", "white"]) {
+      const { sentTo, cookies } = await open("/", { cookies: { __liq_lv: old } });
+      expect(sentTo, old).toBe(`${SITE}/survey?lp=skipped`);
+      expect(cookies["__liq_lv"], old).toBe("lp_skipped");
+    }
+  });
+
+  it("sends the skipped half on for now only, with the ad's tags and click ids", async () => {
+    const { sentTo, init } = await open(
+      "/?utm_source=google&utm_campaign=skip_test&gclid=Cj0K-abc_1&gbraid=0AAA"
+    );
+    expect(sentTo).toBe(
+      `${SITE}/survey?utm_source=google&utm_campaign=skip_test&gclid=Cj0K-abc_1&gbraid=0AAA&lp=skipped`
+    );
+    // Temporary and never stored: the test ends, and the page is everyone's again.
+    expect(init?.status).toBe(307);
+    expect(init?.headers["Cache-Control"]).toBe("private, no-store");
+  });
+
+  it("changes nothing while the switch is off", async () => {
+    __resetSystemFlagsCacheForTests({ landing_skip_test: false });
+    for (const held of [undefined, "lp_shown", "lp_skipped", "pain_point_c"]) {
+      const { sentTo, page, cookies } = await open("/", {
+        cookies: held ? { __liq_lv: held } : {},
+      });
+      expect(sentTo, held).toBeNull();
+      expect(page, held).toBe("pain_point_c");
+      // The test over, a half's cookie goes back to the page everyone gets.
+      expect(cookies["__liq_lv"], held).toBe(held === "pain_point_c" ? undefined : "pain_point_c");
+    }
+  });
+
+  it("counts a switch it can't read as off", async () => {
+    process.env.SUPABASE_URL = "https://flags.test";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
+    __resetSystemFlagsCacheForTests();
+    let reads = 0;
+    server.use(
+      http.get("https://flags.test/rest/v1/system_flags", () => {
+        reads++;
+        return HttpResponse.error();
+      })
+    );
+    try {
+      const { sentTo, page } = await open("/", { cookies: { __liq_lv: "lp_skipped" } });
+      expect(reads).toBe(1);
+      expect(sentTo).toBeNull();
+      expect(page).toBe("pain_point_c");
+    } finally {
+      delete process.env.SUPABASE_URL;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    }
+  });
+
+  // Our logo, "Return to site", a preview and our own checks must reach the page, or nobody in the
+  // skipped half could ever see it.
+  const NOT_ARRIVING: [string, Load][] = [
+    ["a click inside our site", { headers: { "sec-fetch-site": "same-origin" } }],
+    ["a click from our other addresses", { headers: { "sec-fetch-site": "same-site" } }],
+    ["a page Next loads by itself", { headers: { "sec-fetch-dest": "empty" } }],
+    ["a browser's preview", { headers: { "sec-purpose": "prefetch;prerender" } }],
+    ["our own checks", { cookies: { loveiq_probe: "1" } }],
+    ["a HEAD request", { method: "HEAD" }],
+    [
+      "a click inside our site on an iPhone before iOS 16.4",
+      {
+        headers: {
+          "user-agent":
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.3 Mobile/15E148 Safari/604.1",
+          accept: "text/html,application/xhtml+xml",
+          "sec-fetch-dest": null,
+          "sec-fetch-site": null,
+          referer: `${SITE}/survey?lp=skipped`,
+        },
+      },
+    ],
+  ];
+
+  it.each(NOT_ARRIVING)("shows the page to %s, and leaves the half as it is", async (_, how) => {
+    const held = await open("/", { ...how, cookies: { ...how.cookies, __liq_lv: "lp_skipped" } });
+    expect(held.sentTo).toBeNull();
+    expect(held.page).toBe("lp_skipped");
+    expect(held.cookies["__liq_lv"]).toBeUndefined();
+    // Nobody who isn't arriving is dealt a half.
+    const none = await open("/", how);
+    expect(none.sentTo).toBeNull();
+    expect(none.page).toBe("pain_point_c");
+  });
+
+  it("sends an iPhone before iOS 16.4 on too when another site led to us", async () => {
+    // It sends no fetch metadata, so its referrer says where it comes from.
+    const [, how] = NOT_ARRIVING.at(-1)!;
+    for (const referer of ["https://www.google.com/", null]) {
+      const { sentTo } = await open("/", { headers: { ...how.headers, referer } });
+      expect(sentTo, String(referer)).toBe(`${SITE}/survey?lp=skipped`);
+    }
+  });
+
+  it("always shows robots the page, whatever they hold or ask for", async () => {
+    // The survey is hidden from search: sent there, Google could drop our home page.
+    const googlebot = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+    for (const path of ["/", "/?variant=lp_skipped"]) {
+      const { sentTo, page, cookies } = await open(path, {
+        headers: { "user-agent": googlebot },
+        cookies: { __liq_lv: "lp_skipped" },
+      });
+      expect(sentTo, path).toBeNull();
+      expect(page, path).toBe("pain_point_c");
+      expect(cookies["__liq_lv"], path).toBeUndefined();
+    }
+  });
+
+  it("opens either half through ?variant=, with the switch off too", async () => {
+    __resetSystemFlagsCacheForTests({ landing_skip_test: false });
+    const skipped = await open("/?variant=lp_skipped", {
+      headers: { "sec-fetch-site": "same-origin" },
+    });
+    expect(skipped.sentTo).toBe(`${SITE}/survey?variant=lp_skipped&lp=skipped`);
+    expect(skipped.cookies["__liq_lv"]).toBe("lp_skipped");
+    const shown = await open("/?variant=lp_shown", { cookies: { __liq_lv: "lp_skipped" } });
+    expect(shown.sentTo).toBeNull();
+    expect(shown.page).toBe("lp_shown");
+    expect(shown.cookies["__liq_lv"]).toBe("lp_shown");
+  });
+
+  it("counts one visit for each half, by the same rules", async () => {
+    const from = {
+      headers: { referer: "https://www.google.com/", "cloudfront-viewer-country": "DE" },
+    };
+    const path = "/?gclid=Cj0abc&utm_campaign=skip_test";
+    // The skipped half opens no page here, so no layout writes its visit: the proxy does.
+    const skipped = await open(path, from);
+    expect(skipped.layoutVisit).toBeNull();
+    expect(skipped.visits).toEqual([
+      [
+        "lp_skipped",
+        "google",
+        undefined,
+        expect.objectContaining({
+          ref: "www.google.com",
+          campaign: "skip_test",
+          country: "DE",
+        }),
+      ],
+    ]);
+    expect(skipped.cookies["liq_dv"]).toBe(TODAY);
+    coinLands(0);
+    const shown = await open(path, from);
+    expect(shown.layoutVisit).toBe("lp_shown");
+    expect(shown.visits).toEqual([]);
+    expect(shown.cookies["liq_dv"]).toBe(TODAY);
+  });
+
+  it("counts a second arrival the same day in neither half", async () => {
+    const { sentTo, visits, cookies } = await open("/", {
+      cookies: { __liq_lv: "lp_skipped", liq_dv: TODAY },
+    });
+    expect(sentTo).toBe(`${SITE}/survey?lp=skipped`);
+    expect(visits).toEqual([]);
+    expect(cookies["liq_dv"]).toBeUndefined();
+  });
+
+  it("counts the survey they land on under their half, and no second visit", async () => {
+    const { layoutVisit, surveyView, cookies } = await open("/survey?lp=skipped", {
+      cookies: { __liq_lv: "lp_skipped", liq_dv: TODAY },
+    });
+    expect(layoutVisit).toBeNull();
+    expect(surveyView).toBe("lp_skipped");
+    expect(cookies["liq_ds"]).toBe(TODAY);
+  });
+
+  it("counts a browser that keeps no cookies once, on the way in", async () => {
+    // Over half of what we count on "/" is machines, which keep none. Counted again on the survey,
+    // each would add a visit no half owns, and a survey view.
+    expect((await open("/")).visits).toHaveLength(1);
+    const survey = await open("/survey?lp=skipped");
+    expect(survey.layoutVisit).toBeNull();
+    expect(survey.surveyView).toBeNull();
+    expect(survey.cookies["liq_dv"]).toBeUndefined();
+    expect(survey.cookies["liq_ds"]).toBeUndefined();
+    // The survey opened any other way still counts, as before.
+    const direct = await open("/survey");
+    expect(direct.layoutVisit).toBe("unknown");
+    expect(direct.surveyView).toBe("unknown");
   });
 });
 
