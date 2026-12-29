@@ -749,7 +749,7 @@ describe("pricing arm — the Pricing 3.0 test", () => {
       buildJourneyMessage(
         journey({
           // A live landing arm, so "retired arm" below can only be the pricing one.
-          arms: { landing: "video", survey: "white", pricing, paywall: null },
+          arms: { landing: "lp_shown", survey: "white", pricing, paywall: null },
           money: { plan: "all_reports", amount: 39.99, currency: "EUR" },
           milestones: { ...journey().milestones, purchasedAt: "2026-10-06T19:10:00.000Z" },
         }),
@@ -813,16 +813,17 @@ describe("landing arm — round 4 of the landing test", () => {
     );
 
   it("names the version a buyer came through, above the pricing arm", () => {
-    const painPoint = purchase("pain_point_c");
-    expect(painPoint).toContain(
+    const skipped = purchase("lp_skipped");
+    expect(skipped).toContain("*Landing page design*\\nLP skipped");
+    expect(skipped).not.toContain("retired arm");
+    expect(skipped.indexOf("Landing page design")).toBeLessThan(skipped.indexOf("Report pricing"));
+    expect(purchase("lp_shown")).toContain("*Landing page design*\\nLP shown (V4 C)");
+    expect(purchase("lp_shown")).not.toContain("retired arm");
+    // The page people get outside the test is no retired arm either.
+    expect(purchase("pain_point_c")).toContain(
       "*Landing page design*\\nLanding Page V4 C (Pain Points, Turn-Ons Question)"
     );
-    expect(painPoint).not.toContain("retired arm");
-    expect(painPoint.indexOf("Landing page design")).toBeLessThan(
-      painPoint.indexOf("Report pricing")
-    );
-    expect(purchase("video")).toContain("*Landing page design*\\nLanding Page V3 (Video in Hero)");
-    expect(purchase("video")).not.toContain("retired arm");
+    expect(purchase("pain_point_c")).not.toContain("retired arm");
   });
 
   it("keeps the row when nothing was recorded, and marks an earlier round's stamp", () => {
@@ -833,6 +834,7 @@ describe("landing arm — round 4 of the landing test", () => {
     expect(purchase("white_video")).toContain(
       "Landing Page V3 (Video in Hero, before V4) _(retired arm)_"
     );
+    expect(purchase("video")).toContain("Landing Page V3 (Video in Hero) _(retired arm)_");
     // B, the pain-point page as released, paused at the 24 Nov 2026 sync for version C.
     expect(purchase("pain_point")).toContain("Landing Page V4 (Pain Points) _(retired arm)_");
   });
@@ -1785,6 +1787,19 @@ describe("the experiments a reader was in, on every post", () => {
         traffic: { ...straightToSurvey.traffic!, landingPath: "/" },
       })
     ).toContain("Landing page design: *Not recorded*");
+  });
+
+  // Mark's card "Skip the Landing Page": a card says which half its reader came through.
+  it.each([
+    ["lp_shown", "*LP shown* (V4 C)"],
+    ["lp_skipped", "*LP skipped*"],
+    // Outside the test (its switch off, or here before it began) people get this page, so it is
+    // no retired arm.
+    ["pain_point_c", "*Landing Page V4 C* (Pain Points, Turn-Ons Question)"],
+    ["video", "*Landing Page V3* (Video in Hero) _(retired arm)_"],
+  ])("names the landing half %s", (arm, line) => {
+    const lines = surveyLines({ arms: { ...straightToSurvey.arms!, landing: arm } });
+    expect(lines).toContain(`Landing page design: ${line}`);
   });
 
   it("names the E07 gift email's arm once it is drawn", () => {

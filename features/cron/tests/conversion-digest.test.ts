@@ -1911,19 +1911,19 @@ describe("conversion-digest handler", () => {
       totals.map((t) => ({ day: days[0]!, ...t }));
     const startFunnel = (bVisitsPerDay = 22) => ({
       daily: days.flatMap((day) => [
-        { day, arm: "video", visits: 20, starts: 2 },
-        ...(bVisitsPerDay ? [{ day, arm: "pain_point_c", visits: bVisitsPerDay, starts: 2 }] : []),
+        { day, arm: "lp_shown", visits: 20, starts: 2 },
+        ...(bVisitsPerDay ? [{ day, arm: "lp_skipped", visits: bVisitsPerDay, starts: 2 }] : []),
         { day, arm: "white_video", visits: 99, starts: 9 },
       ]),
       totals: [
-        { arm: "video", visits: 280, starts: 28 },
-        ...(bVisitsPerDay ? [{ arm: "pain_point_c", visits: bVisitsPerDay * 14, starts: 28 }] : []),
+        { arm: "lp_shown", visits: 280, starts: 28 },
+        ...(bVisitsPerDay ? [{ arm: "lp_skipped", visits: bVisitsPerDay * 14, starts: 28 }] : []),
         { arm: "white_video", visits: 1386, starts: 126 },
       ],
     });
     const pastFirstTotals = [
-      { arm: "video", sessions: 60, reached: 20 },
-      { arm: "pain_point_c", sessions: 70, reached: 25 },
+      { arm: "lp_shown", sessions: 60, reached: 20 },
+      { arm: "lp_skipped", sessions: 70, reached: 25 },
       { arm: "white_video", sessions: 170, reached: 75 },
     ];
     const startsPastFirst = {
@@ -1934,12 +1934,12 @@ describe("conversion-digest handler", () => {
       firstArmDay: "2026-10-06",
     };
     const cohorts = [
-      { axis: "landing" as const, arm: "video", n: 4, conversions: 0 },
-      { axis: "landing" as const, arm: "pain_point_c", n: 6, conversions: 1 },
+      { axis: "landing" as const, arm: "lp_shown", n: 4, conversions: 0 },
+      { axis: "landing" as const, arm: "lp_skipped", n: 6, conversions: 1 },
       { axis: "landing" as const, arm: "white_video", n: 50, conversions: 3 },
     ];
     const build = async (over: Record<string, unknown> = {}) => {
-      vi.setSystemTime(new Date("2026-11-30T09:05:00.000Z"));
+      vi.setSystemTime(new Date("2027-01-09T09:05:00.000Z"));
       const now = new Date();
       const dayKey = reportingDay(new Date(reportingDayStart(reportingDay(now)).getTime() - 1));
       return blockText(
@@ -1965,15 +1965,17 @@ describe("conversion-digest handler", () => {
         ).blocks
       );
     };
-    const card = armLabel("landing", "video").short;
-    const video = armLabel("landing", "pain_point_c").short;
+    const shown = armLabel("landing", "lp_shown").short;
+    const skipped = armLabel("landing", "lp_skipped").short;
 
     it("counts drafts past question one plus finished surveys over visits, per live arm", async () => {
       const text = await build();
       expect(text).toContain("*Survey starts per visit* — what this test is decided on");
-      // V3: 20 drafts + 4 finished of 280 visits; V4: 25 + 6 of 308.
-      expect(text).toContain(`${card} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
-      expect(text).toContain(`${video} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`);
+      // LP shown: 20 drafts + 4 finished of 280 visits; LP skipped: 25 + 6 of 308.
+      expect(text).toContain(`${shown} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
+      expect(text).toContain(
+        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
+      );
       // Round 3's arm B is in every source and in none of the counts.
       expect(text).not.toContain(armLabel("landing", "white_video").short);
     });
@@ -1993,8 +1995,8 @@ describe("conversion-digest handler", () => {
      * twice. Same numbers as above, so the line must not move.
      */
     const withFinishedTotals = [
-      { arm: "video", sessions: 64, reached: 24, finished: 4 },
-      { arm: "pain_point_c", sessions: 76, reached: 31, finished: 6 },
+      { arm: "lp_shown", sessions: 64, reached: 24, finished: 4 },
+      { arm: "lp_skipped", sessions: 76, reached: 31, finished: 6 },
       { arm: "white_video", sessions: 170, reached: 75, finished: 0 },
     ];
     const withFinished = {
@@ -2006,27 +2008,29 @@ describe("conversion-digest handler", () => {
 
     it("reads finished surveys from the migrated function once, not twice", async () => {
       const text = await build({ startsPastFirst: withFinished });
-      expect(text).toContain(`${card} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
-      expect(text).toContain(`${video} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`);
+      expect(text).toContain(`${shown} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
+      expect(text).toContain(
+        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
+      );
     });
 
     it("takes the finishers from the function, so it needs no cohort and ignores a different one", async () => {
       const noCohorts = await build({ startsPastFirst: withFinished, cohorts: null });
       expect(noCohorts).not.toContain("not available today");
       expect(noCohorts).toContain(
-        `${video} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
+        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
       );
       const otherCohorts = await build({
         startsPastFirst: withFinished,
-        cohorts: [{ axis: "landing" as const, arm: "pain_point_c", n: 99, conversions: 0 }],
+        cohorts: [{ axis: "landing" as const, arm: "lp_skipped", n: 99, conversions: 0 }],
       });
       expect(otherCohorts).toContain(
-        `${video} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
+        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
       );
     });
 
     it("counts each landing page from the round's start, not over the whole window", async () => {
-      // Five days before the start under round 4's arm names (staging, a forced
+      // Five days before the start under the test's own arm names (staging, a forced
       // ?variant=): in the window and in the functions' totals, and in none of the counts.
       const early = Array.from({ length: 5 }, (_, i) =>
         new Date(Date.parse(`${LANDING_TEST_START_DAY}T00:00:00Z`) - (5 - i) * 86_400_000)
@@ -2038,8 +2042,8 @@ describe("conversion-digest handler", () => {
         startFunnel: {
           daily: [
             ...early.flatMap((day) => [
-              { day, arm: "video", visits: 50, starts: 9 },
-              { day, arm: "pain_point_c", visits: 50, starts: 9 },
+              { day, arm: "lp_shown", visits: 50, starts: 9 },
+              { day, arm: "lp_skipped", visits: 50, starts: 9 },
             ]),
             ...base.daily,
           ],
@@ -2050,16 +2054,18 @@ describe("conversion-digest handler", () => {
         startsPastFirst: {
           ...startsPastFirst,
           daily: [
-            ...early.map((day) => ({ day, arm: "video", sessions: 9, reached: 9 })),
+            ...early.map((day) => ({ day, arm: "lp_shown", sessions: 9, reached: 9 })),
             ...startsPastFirst.daily,
           ],
           totals: startsPastFirst.totals.map((t) =>
-            t.arm === "video" ? { ...t, sessions: t.sessions + 45, reached: t.reached + 45 } : t
+            t.arm === "lp_shown" ? { ...t, sessions: t.sessions + 45, reached: t.reached + 45 } : t
           ),
         },
       });
-      expect(text).toContain(`${card} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
-      expect(text).toContain(`${video} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`);
+      expect(text).toContain(`${shown} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
+      expect(text).toContain(
+        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
+      );
     });
 
     it("counts from the start on the production path too, where finished surveys are counted", async () => {
@@ -2075,8 +2081,8 @@ describe("conversion-digest handler", () => {
         startFunnel: {
           daily: [
             ...early.flatMap((day) => [
-              { day, arm: "video", visits: 50, starts: 9 },
-              { day, arm: "pain_point_c", visits: 50, starts: 9 },
+              { day, arm: "lp_shown", visits: 50, starts: 9 },
+              { day, arm: "lp_skipped", visits: 50, starts: 9 },
             ]),
             ...base.daily,
           ],
@@ -2089,7 +2095,7 @@ describe("conversion-digest handler", () => {
           daily: [
             ...early.map((day) => ({
               day,
-              arm: "video",
+              arm: "lp_shown",
               sessions: 9,
               reached: 9,
               finished: 5,
@@ -2097,7 +2103,7 @@ describe("conversion-digest handler", () => {
             ...withFinished.daily,
           ],
           totals: withFinished.totals.map((t) =>
-            t.arm === "video"
+            t.arm === "lp_shown"
               ? {
                   ...t,
                   sessions: t.sessions + 45,
@@ -2108,12 +2114,14 @@ describe("conversion-digest handler", () => {
           ),
         },
       });
-      expect(text).toContain(`${card} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
-      expect(text).toContain(`${video} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`);
+      expect(text).toContain(`${shown} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
+      expect(text).toContain(
+        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
+      );
     });
 
     it("says when the test starts, not that nobody visited, on the morning before it does", async () => {
-      // 18 Nov's digest reports 17 Nov: a week of visits, all before the start.
+      // 6 Jan's digest reports 5 Jan: a week of visits, all before the start.
       const before = Array.from({ length: 7 }, (_, i) =>
         new Date(Date.parse(`${LANDING_TEST_START_DAY}T00:00:00Z`) - (7 - i) * 86_400_000)
           .toISOString()
@@ -2150,14 +2158,14 @@ describe("conversion-digest handler", () => {
           } as Parameters<typeof buildConversionDigest>[0])
         ).blocks
       );
-      // Version C's first whole day (sync 24 Nov 2026), LANDING_TEST_START_DAY.
-      expect(text).toContain(`the landing test starts on 27 Nov, ${card} against ${video}`);
-      expect(text).toContain("its first numbers arrive in the 28 Nov digest");
+      // The test's first whole day, LANDING_TEST_START_DAY.
+      expect(text).toContain(`the landing test starts on 6 Jan, ${shown} against ${skipped}`);
+      expect(text).toContain("its first numbers arrive in the 7 Jan digest");
       expect(text).not.toContain("no visits recorded");
     });
 
     it("shows the numbers from the morning after the start day", async () => {
-      // 19 Nov's digest reports 18 Nov, the start day itself: counts, not the notice.
+      // 7 Jan's digest reports 6 Jan, the start day itself: counts, not the notice.
       const day = LANDING_TEST_START_DAY;
       const text = blockText(
         (
@@ -2168,12 +2176,12 @@ describe("conversion-digest handler", () => {
             cohorts,
             startFunnel: {
               daily: [
-                { day, arm: "video", visits: 200, starts: 14 },
-                { day, arm: "pain_point_c", visits: 210, starts: 10 },
+                { day, arm: "lp_shown", visits: 200, starts: 14 },
+                { day, arm: "lp_skipped", visits: 210, starts: 10 },
               ],
               totals: [
-                { arm: "video", visits: 200, starts: 14 },
-                { arm: "pain_point_c", visits: 210, starts: 10 },
+                { arm: "lp_shown", visits: 200, starts: 14 },
+                { arm: "lp_skipped", visits: 210, starts: 10 },
               ],
             },
             startsPastFirst: { ...withFinished, daily: [] },
@@ -2191,13 +2199,13 @@ describe("conversion-digest handler", () => {
       );
       expect(text).not.toContain("starts on");
       expect(text).toContain("one day of data for each version");
-      expect(text).toContain(`${card}* — 200 visits → 14 started the survey`);
+      expect(text).toContain(`${shown}* — 200 visits → 14 started the survey`);
     });
 
     it("says an arm has no visits rather than printing 0% beside it", async () => {
       const text = await build({ startFunnel: startFunnel(0) });
-      expect(text).toContain(`${video} — no visits recorded yet`);
-      expect(text).toContain(`${card} 24 of 280 visits`);
+      expect(text).toContain(`${skipped} — no visits recorded yet`);
+      expect(text).toContain(`${shown} 24 of 280 visits`);
       expect(text).not.toMatch(/\(0%/);
     });
   });
@@ -2851,18 +2859,18 @@ describe("conversion-digest verdicts", () => {
     // 60/500 vs 20/500 — a wide, unambiguous gap. On the LANDING axis: the survey
     // axis used to host this fixture, and its `dark` arm is retired now, so
     // buildArmVerdict correctly filters it and the pair collapses to one arm.
-    // Round 4's two live arms, so no includeRetired is needed.
+    // The running test's two halves, so no includeRetired is needed.
     const verdict = buildArmVerdict("landing", [
-      { arm: "video", n: 500, conversions: 60 },
-      { arm: "pain_point_c", n: 500, conversions: 20 },
+      { arm: "lp_shown", n: 500, conversions: 60 },
+      { arm: "lp_skipped", n: 500, conversions: 20 },
     ]);
     expect(verdict.state).toBe("winner");
     expect(verdict.sentence).toContain("genuinely ahead");
     expect(verdict.sentence).toContain("95% CI");
     // Plain-English arm names only — never a raw stored value.
-    // The sentence names the leading arm, V3 here.
-    expect(verdict.sentence).toContain("Landing Page V3 (Video in Hero)");
-    expect(verdict.sentence).not.toMatch(/pain_point|white_card|white_video/);
+    // The sentence names the leading arm, the shown half here.
+    expect(verdict.sentence).toContain("LP shown (V4 C)");
+    expect(verdict.sentence).not.toMatch(/lp_|pain_point|white_card|white_video/);
   });
 
   it("refuses to call the real 308-vs-13 landing split, however tempting the rates", () => {
@@ -2946,13 +2954,13 @@ describe("conversion-digest verdicts", () => {
     const verdict = buildArmVerdict(
       "landing",
       [
-        { arm: "video", n: 300, conversions: 10 },
+        { arm: "lp_shown", n: 300, conversions: 10 },
         // `control` is the retired dark landing — nobody has been served it for months.
         { arm: "control", n: 800, conversions: 40 },
       ]
       // No `includeRetired` here, deliberately: this is the test OF that filter.
     );
-    expect(verdict.arms.map((a) => a.label)).toEqual(["Landing Page V3 (Video in Hero)"]);
+    expect(verdict.arms.map((a) => a.label)).toEqual(["LP shown (V4 C)"]);
     expect(verdict.state).toBe("single-arm");
     expect(verdict.sentence).toContain("nothing to compare");
   });
@@ -3335,8 +3343,8 @@ describe("the landing test's verdict waits for a window wholly after its start",
   // declared live, as it was while round 4 ran: production's test ended on 21 Dec 2026, and
   // the next landing test waits the same way (round 4's arms and start stand in for its own).
   const cohorts = [
-    { axis: "landing", arm: "video", n: 500, conversions: 80 },
-    { axis: "landing", arm: "pain_point_c", n: 500, conversions: 20 },
+    { axis: "landing", arm: "lp_shown", n: 500, conversions: 80 },
+    { axis: "landing", arm: "lp_skipped", n: 500, conversions: 20 },
   ];
   const digestOn = async (daysAfterStart: number) => {
     const day = new Date(
@@ -3387,7 +3395,7 @@ describe("the landing test's verdict waits for a window wholly after its start",
   it("calls it once every reader in the window came in during the round", async () => {
     const text = await digestOn(29);
     expect(text).toContain("Worth acting on");
-    expect(text).toContain(armLabel("landing", "video").short);
+    expect(text).toContain(armLabel("landing", "lp_shown").short);
   });
 });
 

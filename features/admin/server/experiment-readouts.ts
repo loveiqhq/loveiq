@@ -514,7 +514,7 @@ export function armReader(
  * the gate's cohort, quoted on A3, so the split draws no new readers (registry #5,
  * completed; docs/runbooks/PRE_UNLOCK.md step 3). `armReader` still reads its arms for
  * /admin. The landing test ran again from its round 3 (V2's question card vs V3's hero
- * video, 50/50 by cookie) to the end of round 4 (LANDING_TEST_LAST_DAY, registry #12): since
+ * video, 50/50 by cookie) to the end of round 4 (LANDING_PAIN_POINT_C_LAST_DAY, registry #12): since
  * then every visitor gets the new pain-point page, so the landing axis is no split any more.
  * A new landing test goes back in here with new arm values, which `tallyAxis` compares alone
  * (every earlier stamp reads as not attributable), cut at its start (`liveArmReader`). Round 2

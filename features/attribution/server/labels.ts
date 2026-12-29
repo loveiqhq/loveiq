@@ -66,8 +66,13 @@ export interface ArmLabel {
    * deciding its colour — the compiler asks.
    */
   color: string;
-  /** Set when the arm is no longer being assigned to new visitors. */
+  /** Set when the arm is in no running comparison: charts and verdicts leave it out. */
   retired?: boolean;
+  /**
+   * Set beside `retired` when people still get this version outside a test, so a card doesn't call
+   * it a retired arm.
+   */
+  served?: boolean;
 }
 
 const UNKNOWN: ArmLabel = {
@@ -84,27 +89,41 @@ const UNKNOWN: ArmLabel = {
  */
 const LABELS: Record<ExperimentAxis, Record<string, ArmLabel>> = {
   landing: {
-    // Round 4's two arms (LANDING_TEST_START_DAY to LANDING_TEST_LAST_DAY), first so charts
-    // read them in the test's order, A then C. `video` is V3 exactly as round 3 kept it, so it
-    // takes V3's name and blue. `pain_point_c` is version C of Marcus's page (sync 24.11): V4
-    // asking Q10003. It keeps V4's emerald, because the colour follows the page: B is
-    // retired and charts draw only live arms, so the two never share a chart, as `video`
-    // keeps V3's blue beside the retired `white_video`. The test ended on 2026-12-21 with
-    // `pain_point_c` for every visitor, and proxy.ts no longer assigns `video`. Neither is
-    // marked retired: the axis lists (LIVE_AXES, VERDICT_AXES, CHART_AXES) say no landing test
-    // runs, and #12's own readouts still compare the two. Checked 24.11 with the data-viz
-    // validator: no new hue clears blue, orange and emerald at once (violets fail against
-    // blue, pinks against emerald under deutan and orange in plain sight), and emerald
+    // The running test, "Skip the landing page" (LANDING_VARIANT_ARMS), first so charts read it
+    // in the test's order: the half that sees the landing page, then the half that goes straight
+    // to the survey, under the name Mark's card gives it. The colour follows the page, so the
+    // shown half has V4 C's emerald; the skipped half takes blue, its validated pair (below).
+    lp_shown: {
+      short: "LP shown (V4 C)",
+      long: "Landing page shown: V4 C, the pain-point page",
+      color: SERIES.EMERALD,
+    },
+    lp_skipped: {
+      short: "LP skipped",
+      long: "Landing page skipped: straight to the survey",
+      color: SERIES.BLUE,
+    },
+    // Round 4's two arms (LANDING_PAIN_POINT_C_START_DAY to LANDING_PAIN_POINT_C_LAST_DAY).
+    // `video` is V3 exactly as round 3 kept it, so it takes V3's name and blue. `pain_point_c` is
+    // version C of Marcus's page (sync 24.11): V4 asking Q10003. It keeps V4's emerald, because
+    // the colour follows the page. Both retired since the next landing test, so no comparison
+    // draws them; #12's own readouts name them. `pain_point_c` is still served: it won, so it is
+    // crawlers' page, and everyone's while the running test's switch is off. Checked 24.11 with
+    // the data-viz validator: no new hue clears blue, orange and emerald at once (violets fail
+    // against blue, pinks against emerald under deutan and orange in plain sight), and emerald
     // with blue passes every check (CVD 24.9 deutan, normal vision 27.2).
     video: {
       short: "Landing Page V3 (Video in Hero)",
       long: "Landing Page V3: video in the hero",
       color: SERIES.BLUE,
+      retired: true,
     },
     pain_point_c: {
       short: "Landing Page V4 C (Pain Points, Turn-Ons Question)",
       long: "Landing Page V4 C: the pain-point page, asking about turn-ons",
       color: SERIES.EMERALD,
+      retired: true,
+      served: true,
     },
     // Round 4's B, the pain-point page as released (V4): paused at the 24.11 sync, when
     // version C took its half. Its name stays V4's, so its readouts read as before.

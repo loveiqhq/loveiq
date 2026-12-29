@@ -52,7 +52,7 @@ import {
  * axis-level retirement idiom, not the arm-level one: retiring only `white_prev`
  * would have left a one-armed "test" still being charted and given a verdict). It is
  * back for rounds 3 and 4, cut at each round's first day, and left again when round 4
- * ended (LANDING_TEST_LAST_DAY) with the new pain-point page for every visitor.
+ * ended (LANDING_PAIN_POINT_C_LAST_DAY) with the new pain-point page for every visitor.
  * `pricing` is back since Pricing 3.0 (A3 vs B3), cut at its launch day too; both
  * cuts are in AXIS_VALID_FROM below.
  *

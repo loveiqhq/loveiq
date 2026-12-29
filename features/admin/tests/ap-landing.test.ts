@@ -60,8 +60,8 @@ import {
   LANDING_HERO_VIDEO_LAUNCH_DAY,
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
-  LANDING_TEST_LAST_DAY,
-  LANDING_TEST_START_DAY,
+  LANDING_PAIN_POINT_C_LAST_DAY,
+  LANDING_PAIN_POINT_C_START_DAY,
 } from "@shared/experiments/landingVariant";
 
 import { factsFixture, sub } from "./ap-fixtures";
@@ -110,7 +110,7 @@ const now = new Date("2026-10-13T12:00:00Z");
 describe("landing test windows", () => {
   it("runs a live test to yesterday, or today in a range running through today, and clips every test to the range", () => {
     expect(testWindow(test("pain-point-c"), "2026-11-01", "2026-11-30", "2026-12-01")).toEqual({
-      from: LANDING_TEST_START_DAY,
+      from: LANDING_PAIN_POINT_C_START_DAY,
       to: "2026-11-30",
     });
     // "Today" (or a range running through it) reads the test's visits of today too.
@@ -163,8 +163,8 @@ describe("landing test windows", () => {
     // 21 Dec 2026: ended on its last whole day before the switch, with the new page kept.
     expect(test("pain-point-c")).toMatchObject({
       code: "#12",
-      from: LANDING_TEST_START_DAY,
-      to: LANDING_TEST_LAST_DAY,
+      from: LANDING_PAIN_POINT_C_START_DAY,
+      to: LANDING_PAIN_POINT_C_LAST_DAY,
       winner: "pain_point_c",
     });
     // B's last whole day: C went live early on 26 Nov (B had 7 visits that day), in neither test.
