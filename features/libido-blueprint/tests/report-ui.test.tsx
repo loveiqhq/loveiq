@@ -189,7 +189,7 @@ describe("the stories", () => {
 
   it("says Scroll until the story's end is near; on the pages of tiles, until the first scroll", () => {
     const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1200);
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    const room = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
     const cueAt = (story: number, ...tops: number[]) => {
       window.location.hash = `#${story}`;
       const { unmount } = render(<LibidoReportStories payload={testPayload("Mia")} />);
@@ -205,6 +205,10 @@ describe("the stories", () => {
     expect(cueAt(9, 0, 80, 530, 545)).toEqual([true, true, true, false]);
     expect(cueAt(7, 0, 80)).toEqual([true, false]);
     height.mockReturnValue(610);
+    expect(cueAt(9, 0)).toEqual([false]);
+    // A phone on its side with the cookie banner up: the cue would stand on the page's title.
+    height.mockReturnValue(1200);
+    room.mockReturnValue(20);
     expect(cueAt(9, 0)).toEqual([false]);
   });
 
