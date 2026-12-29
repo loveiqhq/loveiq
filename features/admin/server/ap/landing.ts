@@ -14,6 +14,8 @@ import {
   LANDING_PAIN_POINT_START_DAY,
   LANDING_PAIN_POINT_C_LAST_DAY,
   LANDING_PAIN_POINT_C_START_DAY,
+  LANDING_TEST_ID,
+  LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 
 import {
@@ -85,9 +87,20 @@ const day = (d: string) => rangeLabel(d, d);
  * (sync 24 Nov 2026: Q10003, the privacy line under the film, v2's sections) against the same
  * video page, in B's place: a new test stacked on #10, with the same control (sync 25 Nov 2026:
  * a follow-up test gets a name of its own, its control and its variant), so B's days stay
- * #10's and C is read from its own first day.
+ * #10's and C is read from its own first day. The running one is Mark's card "Skip the Landing
+ * Page": its control is the page #12 kept, its variant no page at all.
  */
 export const LANDING_TESTS: LandingTest[] = [
+  {
+    key: "skip",
+    name: "LP skipped vs. pain-point page C",
+    code: `#${LANDING_TEST_ID}`,
+    from: LANDING_TEST_START_DAY,
+    to: null,
+    decision: "2027-02-03",
+    note: "Half the people who arrive go straight to the survey. They count as visits here before they're sent on, and have no bounce, time, CTA clicks or scroll: they haven't seen the page.",
+    arms: ["lp_shown", "lp_skipped"],
+  },
   {
     key: "pain-point-c",
     name: "Pain-point page C vs. video page",
@@ -139,9 +152,12 @@ export const LANDING_TESTS: LandingTest[] = [
  * the control (A) of #10 and #12 are the same page, so they carry the same name (Marcus, 19 Nov
  * 2026: the presenter video and the video page read as two pages). In #10, B is Marcus's
  * pain-point page, in #12 its version C; in #6, A had question 1 in the hero (the question card)
- * and B the video.
+ * and B the video. The half shown the page in the running test sees #12's version C, so it has
+ * that page's name; the other half has the name Mark's card gives it.
  */
 export const LANDING_ARM_NAMES: ReadonlyMap<string, string> = new Map([
+  ["lp_shown", "Pain-point page C (V4 C)"],
+  ["lp_skipped", "LP skipped"],
   ["video", "Video page (V3)"],
   ["pain_point", "Pain-point page (V4)"],
   ["pain_point_c", "Pain-point page C (V4 C)"],
@@ -597,6 +613,8 @@ export function buildLanding(input: {
     if (!w) continue;
     const ph = input.armEngagement[test.key];
     const byArm = new Map(ph && ph.ok ? ph.value.map((e) => [e.arm, e]) : []);
+    // This half opens the page only on its way back from the survey, never as a page to stay on.
+    byArm.delete("lp_skipped");
     const [a, b] = test.arms.map((arm, i) =>
       armRow(
         facts,

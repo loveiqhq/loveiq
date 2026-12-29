@@ -28,6 +28,7 @@ import {
   LANDING_PAIN_POINT_START_DAY,
   LANDING_PAIN_POINT_C_LAST_DAY,
   LANDING_PAIN_POINT_C_START_DAY,
+  LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 
 // ---------------------------------------------------------------------------------------------
@@ -379,12 +380,15 @@ const WEEK = "date_trunc(:grain, DAY)::date";
  * email question on 4 Nov 2026: from then every free run is asked, and stamped, anonymous; the
  * video page vs. question card test, #6, on 11 Nov 2026, the registry's last day; the
  * pain-point page's B on 26 Nov 2026, when its version C took its half; version C's test, #12,
- * on the day before every visitor got the new pain-point page; Pricing 3.0, #5, on
+ * on the day before every visitor got the new pain-point page; the landing test after it has
+ * no last day while it runs; Pricing 3.0, #5, on
  * 27 Oct 2026, when the pre-unlock page went on for every new finisher). The landing tests
  * carry the Landing page's names (server/ap/landing.ts, LANDING_TESTS) and are read by their
  * visits, starts and finishers.
  */
 const EXP = `tests (test, arm, control, first_day, last_day) AS (VALUES
+  ('LP skipped vs. pain-point page C', 'lp_shown', true, DATE '${LANDING_TEST_START_DAY}', NULL::date),
+  ('LP skipped vs. pain-point page C', 'lp_skipped', false, DATE '${LANDING_TEST_START_DAY}', NULL),
   ('Pain-point page C vs. video page', 'video', true, DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'),
   ('Pain-point page C vs. video page', 'pain_point_c', false, DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'),
   ('Pain-point page vs. video page', 'video', true, DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}'),
@@ -424,8 +428,8 @@ arm_finishers AS (
     JOIN finishers f ON (f.created_date_time AT TIME ZONE 'Europe/Berlin')::date BETWEEN w.from_day AND w.to_day
     LEFT JOIN price_arm pa ON pa.sid = f.id
    WHERE CASE
-           WHEN w.test IN ('Pain-point page C vs. video page', 'Pain-point page vs. video page',
-                           'Video page vs. question card') THEN f.j->>'landing_variant' = w.arm
+           WHEN w.test IN ('LP skipped vs. pain-point page C', 'Pain-point page C vs. video page',
+                           'Pain-point page vs. video page', 'Video page vs. question card') THEN f.j->>'landing_variant' = w.arm
            WHEN w.test = 'Email question' THEN f.j->>'contact_question_arm' = w.arm
            ELSE pa.arm = w.arm AND f.created_date_time >= timestamptz '2026-10-08 15:23:00+00'
                 AND f.created_date_time < timestamptz '2026-10-27 14:38:00+00' END
@@ -438,8 +442,8 @@ arms AS (
   SELECT w.test, w.arm, w.control,
          -- The landing versions' visits (the visit log records the version).
          (SELECT count(*) FROM funnel_event fe
-           WHERE w.test IN ('Pain-point page C vs. video page', 'Pain-point page vs. video page',
-                            'Video page vs. question card') AND fe.event_type = 'unique_visitor'
+           WHERE w.test IN ('LP skipped vs. pain-point page C', 'Pain-point page C vs. video page',
+                            'Pain-point page vs. video page', 'Video page vs. question card') AND fe.event_type = 'unique_visitor'
              AND fe.landing_variant = w.arm
              AND fe.day BETWEEN w.from_day AND w.to_day
              AND lower(trim(coalesce(fe.utm_source, ''))) NOT IN ${TEST_SOURCES}
@@ -474,9 +478,9 @@ const EXP_TABLE = sql(
 
 /**
  * Each test's variant against its control on the test's primary metric: finished surveys per
- * visit (the pain-point page tests, #10 and #12, as the 19 Nov 2026 sync set), start CVR (#6),
- * finishing after the email question (#7). Pooled two-proportion z; the normal curve by
- * Abramowitz and Stegun's formula, as the page works it out. Pricing 3.0 (#5) has no lift.
+ * visit (the landing tests from #10 on, as the 19 Nov 2026 sync set), start CVR (#6), finishing
+ * after the email question (#7). Pooled two-proportion z; the normal curve by Abramowitz and
+ * Stegun's formula, as the page works it out. Pricing 3.0 (#5) has no lift.
  */
 const EXP_STATS = sql(
   [FINISHERS, SALES, STARTS, EXP],
@@ -484,11 +488,12 @@ const EXP_STATS = sql(
   -- Pricing 3.0 (#5) has none: it ended without a winner, too few sales to call its money per
   -- finished survey.
   SELECT test, control,
-         CASE WHEN test IN ('Pain-point page C vs. video page', 'Pain-point page vs. video page') THEN submissions
+         CASE WHEN test IN ('LP skipped vs. pain-point page C', 'Pain-point page C vs. video page',
+                            'Pain-point page vs. video page') THEN submissions
               WHEN test = 'Video page vs. question card' THEN starts
               ELSE finished_after_email END AS k,
-         CASE WHEN test IN ('Pain-point page C vs. video page', 'Pain-point page vs. video page',
-                            'Video page vs. question card') THEN visitors
+         CASE WHEN test IN ('LP skipped vs. pain-point page C', 'Pain-point page C vs. video page',
+                            'Pain-point page vs. video page', 'Video page vs. question card') THEN visitors
               ELSE reached_email END AS n
     FROM arms
    WHERE test <> 'Pricing 3.0'
@@ -1880,7 +1885,7 @@ SELECT count(*) AS people_91_days_on,
     per: "per arm, on the test's primary metric",
     formula: ratio("The arm's rate", "The control's rate", "− 1, × 100"),
     caveat:
-      "Primary metrics: finished surveys per visit (the pain-point page tests, #10 and #12, as the 19 Nov 2026 sync set), start CVR (#6, video page vs. question card), money per finished survey (Pricing 3.0, #5, which ended with too few sales for a lift), finishing after the email question (#7, of the runs that reached it), finishing among the runs that answered question 1 (the Survey 2.0 test, #14, on the Survey page). A lift with low confidence can be chance.",
+      "Primary metrics: finished surveys per visit (the landing page tests from #10 on, as the 19 Nov 2026 sync set), start CVR (#6, video page vs. question card), money per finished survey (Pricing 3.0, #5, which ended with too few sales for a lift), finishing after the email question (#7, of the runs that reached it), finishing among the runs that answered question 1 (the Survey 2.0 test, #14, on the Survey page). A lift with low confidence can be chance.",
     tables: [T.starts(), T.subs(), T.visits()],
     query: EXP_STATS,
     related: ["traffic.chance", "traffic.confidence"],

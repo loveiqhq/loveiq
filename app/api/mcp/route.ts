@@ -163,6 +163,7 @@ import {
   LANDING_PAIN_POINT_START_DAY,
   LANDING_PAIN_POINT_C_LAST_DAY,
   LANDING_PAIN_POINT_C_START_DAY,
+  LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 
 export const runtime = "nodejs";
@@ -2119,7 +2120,15 @@ export const TOOLS = [
       "under other hosts, and deploy_env is missing before 2026-08-27). Leave out our own " +
       "tests: anyone whose person.properties.email ends '@loveiq.org', and anyone who ever " +
       "opened a page with 'variant=' in properties.$current_url (the team's arm override). " +
-      "THE LANDING TEST, round 4, ENDED: experiment_exposure with properties.experiment = " +
+      "THE RUNNING LANDING TEST, 'Skip the landing page': half of the people who arrive see the " +
+      "landing page (properties.landing_variant 'lp_shown') and half go straight to the survey " +
+      "('lp_skipped'). Both halves' events carry it, so split by properties.landing_variant, never " +
+      "by experiment_exposure: only the landing page sends that, and the skipped half opens it only " +
+      `on its way back from the survey. Compare the halves from toDateTime('${LANDING_TEST_START_DAY} 00:00:00'), ` +
+      "read in the project's Berlin time; before that day nobody is counted. It is decided on " +
+      "finished surveys per visit, which our server counts (AP-Analytics, Landing page), so a gap " +
+      "seen here is not its result. 'pain_point_c' is the same landing page outside the test. " +
+      "THE LANDING TEST BEFORE IT, round 4, ENDED: experiment_exposure with properties.experiment = " +
       "'landing-pain-point-ab' is a visitor shown an arm (properties.variant 'video' is " +
       "the video page, 'pain_point_c' the new pain-point page, which asks " +
       "question 10003 where B asks 01002); events after it carry the " +
@@ -2177,18 +2186,14 @@ export const TOOLS = [
         query: {
           type: "string",
           description:
-            "One HogQL SELECT. For example, each landing arm's visitors in the test's days and how many of them " +
-            "played the video, our own tests left out: SELECT properties.variant AS arm, " +
-            "count(DISTINCT person_id) AS visitors, count(DISTINCT if(person_id IN (SELECT " +
-            "person_id FROM events WHERE event = 'hero_video_play' AND properties.$host = " +
-            `'www.loveiq.org' AND timestamp >= toDateTime('${LANDING_PAIN_POINT_C_START_DAY} 00:00:00')), ` +
-            "person_id, NULL)) AS played FROM events WHERE event = " +
-            "'experiment_exposure' AND properties.experiment = 'landing-pain-point-ab' AND " +
-            "properties.variant IN ('video', 'pain_point_c') AND " +
-            `properties.$host = 'www.loveiq.org' AND timestamp >= toDateTime('${LANDING_PAIN_POINT_C_START_DAY} ` +
-            `00:00:00') AND timestamp < toDateTime('${LANDING_PAIN_POINT_C_LAST_DAY} 00:00:00') + ` +
-            "INTERVAL 1 DAY AND person_id NOT IN (SELECT person_id FROM events WHERE timestamp >= " +
-            `toDateTime('${LANDING_PAIN_POINT_C_START_DAY} 00:00:00') AND (match(toString(properties.$current_url), ` +
+            "One HogQL SELECT. For example, the visitors of each half of the running landing test and " +
+            "how many of them started the survey, our own tests left out: SELECT " +
+            "properties.landing_variant AS arm, count(DISTINCT person_id) AS visitors, " +
+            "count(DISTINCT if(event = 'survey_started', person_id, NULL)) AS n_started FROM events " +
+            "WHERE properties.landing_variant IN ('lp_shown', 'lp_skipped') AND " +
+            `properties.$host = 'www.loveiq.org' AND timestamp >= toDateTime('${LANDING_TEST_START_DAY} ` +
+            "00:00:00') AND person_id NOT IN (SELECT person_id FROM events WHERE timestamp >= " +
+            `toDateTime('${LANDING_TEST_START_DAY} 00:00:00') AND (match(toString(properties.$current_url), ` +
             "'[?&]variant=') OR toString(person.properties.email) LIKE '%@loveiq.org')) " +
             "GROUP BY arm",
         },

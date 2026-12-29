@@ -402,6 +402,39 @@ describe("rows and summaries", () => {
     expect(text).not.toContain("—");
   });
 
+  it("reads the half shown the landing page with its page, and names the skipped half", () => {
+    // The week the skip test began: everyone's page until 5 Jan 2027, then half and half.
+    const week = parseKpiWeek(
+      raw({
+        visits: { all: 1000, by_arm: { pain_point_c: 200, lp_shown: 390, lp_skipped: 410 } },
+        starts: {
+          all: 300,
+          google_ads: 200,
+          by_arm: { pain_point_c: 40, lp_shown: 78, lp_skipped: 164 },
+        },
+      })
+    );
+    expect(
+      kpi("visitors")
+        .values(week, ctx())
+        .map((x) => [x.segment, x.value])
+    ).toEqual([
+      ["All traffic", 1000],
+      ["Landing: pain points C", 590],
+      ["Landing: skipped", 410],
+    ]);
+    const landing = weeks.map(() => week);
+    const s = summarize(buildKpiRows(landing, contexts), landing, contexts).find(
+      (x) => x.kpi.id === "visit_to_start"
+    )!;
+    const text = kpiCallout(s, "2027-01-18", "kpi-weekly job")
+      .map((l) => l.map((x) => x.text).join(""))
+      .join("\n");
+    expect(text).toContain(
+      "By landing page: pain points C 20.0% (118 of 590), landing page skipped 40.0% (164 of 410)."
+    );
+  });
+
   it("names every landing page on the landing line, the pain-point page's B and C apart", () => {
     // The line used to name only the question card and the video page, so round 4's
     // pain-point page never showed on the page; version C (26 Nov 2026) is its own entry.

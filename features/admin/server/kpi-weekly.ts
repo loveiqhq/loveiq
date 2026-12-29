@@ -56,6 +56,7 @@ export const KPI_SEGMENTS = [
   "Landing: video",
   "Landing: pain points",
   "Landing: pain points C",
+  "Landing: skipped",
 ] as const;
 export type KpiSegment = (typeof KPI_SEGMENTS)[number];
 
@@ -64,14 +65,16 @@ export type KpiSegment = (typeof KPI_SEGMENTS)[number];
  * The video page is one segment across rounds 3 and 4: round 3's white_video and round 4's video
  * are the same page under a new cookie value, so the week round 4 began writes one row for it.
  * The pain-point page's version C (26 Nov 2026) is a segment of its own, as it is a test of its
- * own: pooled with B, the week C began would mix two hero questions.
+ * own: pooled with B, the week C began would mix two hero questions. It goes on as the half of
+ * "Skip the landing page" that sees the page; the other half, straight to the survey, is its own.
  * A segment writes rows only in weeks it had visits.
  */
 const LANDING_SEGMENTS: Array<[KpiSegment, string[]]> = [
   ["Landing: question card", ["white_card"]],
   ["Landing: video", ["white_video", "video"]],
   ["Landing: pain points", ["pain_point"]],
-  ["Landing: pain points C", ["pain_point_c"]],
+  ["Landing: pain points C", ["pain_point_c", "lp_shown"]],
+  ["Landing: skipped", ["lp_skipped"]],
 ];
 
 /** A segment's count: its arms' counts added up. */
@@ -743,6 +746,7 @@ const SPLIT_LABEL: Record<string, string> = {
   "Landing: video": "video",
   "Landing: pain points": "pain points",
   "Landing: pain points C": "pain points C",
+  "Landing: skipped": "landing page skipped",
 };
 
 function splitLine(s: KpiSummary): Span[] | null {
@@ -757,6 +761,7 @@ function splitLine(s: KpiSummary): Span[] | null {
         "Landing: video",
         "Landing: pain points",
         "Landing: pain points C",
+        "Landing: skipped",
       ],
     ],
   ];

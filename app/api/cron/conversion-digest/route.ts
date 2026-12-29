@@ -110,9 +110,10 @@ export const maxDuration = 60;
 export const WINDOW_DAYS = 30;
 
 /**
- * The day the landing A/B was called, and from which its result is worth repeating:
+ * The day the last landing A/B was called, and from which its result is worth repeating:
  * round 4 (the video page vs the new pain-point page, registry #12) on 21 Dec 2026, for
- * the new pain-point page, which every visitor gets from the release that ended it.
+ * the new pain-point page. Said only while no landing test runs (VERDICT_AXES): the running
+ * one's own lines take its place.
  *
  * The notice expires by ITSELF once this day falls out of the reporting window
  * — no second constant, no "remember to delete this". A result is news for as
@@ -137,10 +138,10 @@ const LANDING_CONCLUDED_ON = "2026-12-21";
 export const MIDWAY_QUESTION_INDEX = 30;
 
 /**
- * The landing test's deciding number counts a survey as started once it has a draft
- * at this question index or later (or has finished). One, not zero: V2's hero card
- * saves a draft at question one before its answerer reaches the survey, which V3's
- * visitors cannot do. Exported so the local preview reads the same threshold.
+ * The landing test's line counts a survey as started once it has a draft at this
+ * question index or later (or has finished). One, not zero: the landing page's question
+ * card saves a draft at question one before its answerer reaches the survey, which
+ * nobody who skips the page can do. Exported so the local preview reads the same threshold.
  */
 export const STARTED_QUESTION_INDEX = 1;
 
@@ -152,13 +153,12 @@ export const STARTED_QUESTION_INDEX = 1;
  * mistake the /admin dashboard made before it was corrected. A verdict on a test
  * nobody is running is not a verdict. `pricing` is the Pricing 3.0 test (A3 vs B3),
  * but only once the whole window lies after its current lists started (`verdictAxesFor`).
- * `landing` left when its round 4 (V3's video page vs V4's pain-point page) ended on
- * LANDING_PAIN_POINT_C_LAST_DAY and every visitor got the new pain-point page: its per-arm blocks
- * give way to one line saying so (LANDING_CONCLUDED_ON). A new landing test goes back in
- * here; its verdict waits like pricing for a window wholly after its first whole day
- * (LANDING_TEST_START_DAY, as rounds 3 and 4 did).
+ * `landing` is "Skip the landing page" (LANDING_VARIANT_ARMS); its verdict waits like
+ * pricing for a window wholly after its first whole day (LANDING_TEST_START_DAY, as rounds
+ * 3 and 4 did). When it ends, take it out: its per-arm blocks then give way to one line
+ * saying so (LANDING_CONCLUDED_ON).
  */
-const VERDICT_AXES: ExperimentAxis[] = ["pricing"];
+const VERDICT_AXES: ExperimentAxis[] = ["pricing", "landing"];
 
 /**
  * The cohorts behind a verdict span the whole window. Before the window lies wholly
@@ -518,7 +518,7 @@ interface DigestInput {
    * Treat these axes as live, retired arms included.
    *
    * Production omits it and gets VERDICT_AXES: Pricing 3.0's `pricing`, and `landing`
-   * for its round 4 (round 3 concluded at the 2026-11-10 sync).
+   * for "Skip the landing page".
    *
    * ONE field, not an axis list plus a retired-arms flag, because those two can
    * disagree and a message has to have a single answer to "what is running". An
@@ -538,8 +538,8 @@ interface DigestInput {
   liveAxesOverride?: ExperimentAxis[];
   /**
    * The landing pair the per-arm blocks compare, in reading order, and the day that
-   * comparison starts. Production omits both and gets round 4's live arms (V3's
-   * video page, then V4 C, the pain-point page's version C) from LANDING_TEST_START_DAY.
+   * comparison starts. Production omits both and gets the running test's arms (the half
+   * that sees the landing page, then the half that skips it) from LANDING_TEST_START_DAY.
    * A read of round 2 passes ["white_prev", "white"] and 2026-08-21.
    *
    * The day matters even with new arm values: the per-arm series take their x-axis
@@ -1171,18 +1171,12 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
       return `• *${label}* — ${row.visits} visits → ${row.starts} started the survey`;
     };
     /**
-     * Both directions, in one line. The step mismatch flatters V2; the all-page
-     * denominator penalises whichever arm sold reports, since a buyer re-reading
-     * theirs adds visit-days and can never add a start. Naming only the first — as a
-     * shorter version of this did — leaves the reader with a caveat that points one
-     * way when the real answer is that the direction is unknown.
-     *
-     * Names the arm rather than "the current design": that phrase was a second name
-     * for V2 in a message whose other lines already call it V2, and it is the phrase
-     * marketing's naming convention exists to retire.
+     * Why this gap decides nothing: one half opens on the survey, so it starts more
+     * surveys whatever they are worth, and a start (`survey_engine_mount`) needs analytics
+     * consent while a visit doesn't.
      */
     const caveat =
-      "Not a like-for-like comparison: V2's inline question puts its visitors straight into the survey, and the denominator counts every page rather than landing views — the two pull opposite ways, so treat the gap as unknown. The test is decided on survey starts per visit, below.";
+      "Not a like-for-like comparison: skipping the page opens more surveys by itself, and starts here only count visitors who accepted cookies. The test is decided on finished surveys per visit, below.";
     const hasAny = series.first.some((v) => v != null) || series.last.some((v) => v != null);
 
     if (landingIsLive && hasAny && series.labels.length > 1) {
@@ -1318,14 +1312,15 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
       );
     }
     /**
-     * The landing test's deciding number: survey starts per visit, per arm.
+     * The landing test's deciding number: finished surveys per visit, per arm (the 19 Nov
+     * 2026 sync's rule for landing tests), with the surveys started beside it.
      *
      * A start is a survey answered past question one (a draft at index 1 or later) or
-     * finished (finishing deletes the draft, so nobody counts twice). Both halves and
+     * finished (finishing deletes the draft, so nobody counts twice). Finished, started and
      * the visits are written by our server for every visitor, consent or not, and all
      * three carry the arm from the same cookie — unlike the chart above, whose starts
-     * need analytics consent. "Past question one" keeps the arms level: V2's hero card
-     * saves a draft at question one before its answerer reaches the survey.
+     * need analytics consent. "Past question one" keeps the arms level: the landing page's
+     * question card saves a draft at question one before its answerer reaches the survey.
      *
      * Counts and rates only. The verdict is taken once, at the decision date in the
      * experiment registry, not re-taken every morning.
@@ -1346,7 +1341,7 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
       // for the day, which reads as "nothing to decide on yet", not "we could not read it".
       landingStartBlocks.push(
         context(
-          "_Survey starts per visit is not available today — one of its data sources did not answer._"
+          "_Finished surveys per visit is not available today — one of its data sources did not answer._"
         )
       );
     } else if (landingIsLive && input.startsPastFirst) {
@@ -1366,17 +1361,16 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
         };
       });
       if (perArm.some((a) => a.visits > 0)) {
-        // Both halves of each count are printed, so a half that went missing shows as a
-        // zero beside the other instead of quietly lowering the total.
+        // Finished and started come from different rows: printed side by side, a read that
+        // went missing shows as a number that can't be, not as a quietly lower rate.
         const parts = perArm.map((a) => {
           const label = armLabel("landing", a.arm).short;
           if (a.visits === 0) return `${label} — no visits recorded yet`;
-          const starts = a.drafts + a.finished;
-          return `${label} ${starts} of ${a.visits} visits (${shareText(starts, a.visits)}: ${a.drafts} past question one, ${a.finished} finished)`;
+          return `${label} ${a.finished} of ${a.visits} visits (${shareText(a.finished, a.visits)}), ${a.drafts + a.finished} started`;
         });
         landingStartBlocks.push(
           section(
-            `*Survey starts per visit* — what this test is decided on: ${parts.join("  ·  ")}. A start is a survey answered past question one or finished, counted for every visitor. Counts and rates, not a verdict.`
+            `*Finished surveys per visit* — what this test is decided on: ${parts.join("  ·  ")}. Started means answered past question one. Every visitor counts, whatever they chose on cookies. Counts and rates, not a verdict.`
           )
         );
       }
@@ -1673,7 +1667,7 @@ export async function GET(request: Request) {
       fetchPaywallHits(windowStart, windowEnd),
       fetchEmailExperimentResults(windowStart, windowEnd),
       fetchUnitEconomics(ad, windowStart, windowEnd, WINDOW_DAYS),
-      // Drafts past question one: half of the landing test's deciding number.
+      // Surveys past question one, and the finished ones: the landing test's deciding number.
       fetchMidwayProgress(windowStart, windowEnd, STARTED_QUESTION_INDEX),
     ]);
 

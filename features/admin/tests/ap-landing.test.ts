@@ -62,6 +62,8 @@ import {
   LANDING_PAIN_POINT_START_DAY,
   LANDING_PAIN_POINT_C_LAST_DAY,
   LANDING_PAIN_POINT_C_START_DAY,
+  LANDING_TEST_ID,
+  LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 
 import { factsFixture, sub } from "./ap-fixtures";
@@ -147,8 +149,9 @@ describe("landing test windows", () => {
     expect(test("hero-first-run").from).toBe(LANDING_HERO_VIDEO_LAUNCH_DAY);
   });
 
-  it("lists version C's test first, then round 4's B, paused, then #6, ended with the video kept", () => {
+  it("lists the running test first, then version C's, round 4's B, paused, then #6, the video kept", () => {
     expect(LANDING_TESTS.map((t) => [t.key, t.name, t.arms])).toEqual([
+      ["skip", "LP skipped vs. pain-point page C", ["lp_shown", "lp_skipped"]],
       ["pain-point-c", "Pain-point page C vs. video page", ["video", "pain_point_c"]],
       ["pain-point", "Pain-point page vs. video page", ["video", "pain_point"]],
       ["hero", "Video page vs. question card", ["white_card", "white_video"]],
@@ -158,6 +161,13 @@ describe("landing test windows", () => {
         ["white_card", "white_video"],
       ],
     ]);
+    // Mark's card "Skip the Landing Page": from its first whole day, read over four weeks.
+    expect(test("skip")).toMatchObject({
+      code: `#${LANDING_TEST_ID}`,
+      from: LANDING_TEST_START_DAY,
+      to: null,
+      decision: "2027-02-03",
+    });
     // Sync 24 Nov 2026: C takes B's half from its first whole day, B keeps the days it ran.
     // Sync 25 Nov 2026: a follow-up test gets its own number, stacked on #10, same control.
     // 21 Dec 2026: ended on its last whole day before the switch, with the new page kept.
@@ -183,7 +193,7 @@ describe("landing test windows", () => {
     expect(test("hero-first-run").to).toBe("2026-10-13");
   });
 
-  it("shows queries that read #12 and #10 by their own versions, as the page does", () => {
+  it("shows queries that read each test by its own versions, as the page does", () => {
     const sql = Object.values(LANDING_FIELDS).map((f) => f.query.text.replace(/\s+/g, " "));
     const tests = sql.filter((q) => q.includes("test_runs AS"));
     const posthog = sql.filter((q) => q.includes("arrayJoin([if((run ="));
@@ -194,6 +204,15 @@ describe("landing test windows", () => {
         for (const arm of t.arms) expect(q).toContain(`('${t.code}', '${arm}', DATE '${t.from}'`);
       for (const q of posthog)
         expect(q).toContain(`run = '${t.code}' AND arm IN ('${t.arms[0]}', '${t.arms[1]}')`);
+    }
+    // The skipped half has visits like any other, and nothing to read on a page it doesn't open.
+    const skip = test("skip");
+    for (const q of tests)
+      for (const arm of skip.arms)
+        expect(q).toContain(`('${skip.code}', '${arm}', DATE '${skip.from}', (now()`);
+    for (const q of posthog) {
+      expect(q).toContain(`run = '${skip.code}' AND arm = 'lp_shown'`);
+      expect(q).not.toContain("lp_skipped");
     }
   });
 
@@ -471,6 +490,58 @@ describe("buildLanding", () => {
     expect(p.rows.map((r) => [r.testKey, r.label, r.status, r.visits])).toEqual([
       ["pain-point-c", "Control · Video page (V3)", "Ended", 70],
       ["pain-point-c", "Variant · Pain-point page C (V4 C)", "Winner", 75],
+    ]);
+  });
+
+  it("gives the half that skips the page its visits and finishers, and no page engagement", () => {
+    const p = buildLanding({
+      facts: factsFixture({
+        from: "2027-01-05",
+        to: "2027-01-12",
+        asOf: "2027-01-13",
+        visits: [
+          // The evening the switch went on: before the first counted day, in no row.
+          { day: "2027-01-05", arm: "lp_shown", src: null, n: 9 },
+          { day: "2027-01-06", arm: "lp_shown", src: null, n: 100 },
+          { day: "2027-01-06", arm: "lp_skipped", src: null, n: 104 },
+          // The page outside the test (robots, the switch off): in neither half.
+          { day: "2027-01-06", arm: "pain_point_c", src: null, n: 7 },
+        ],
+        starts: [],
+        subs: [
+          sub({ id: 1, day: "2027-01-06", at: "2027-01-06T10:00:00Z", arm: "lp_shown" }),
+          sub({ id: 2, day: "2027-01-06", at: "2027-01-06T10:00:00Z", arm: "lp_skipped" }),
+          sub({ id: 3, day: "2027-01-07", at: "2027-01-07T10:00:00Z", arm: "lp_skipped" }),
+        ],
+      }),
+      previous: null,
+      filters: parseFilters(
+        { period: "custom", from: "2027-01-05", to: "2027-01-12" },
+        "2027-01-13"
+      ),
+      today: "2027-01-13",
+      now: new Date("2027-01-13T12:00:00Z"),
+      // People of the skipped half do open the page, coming back from the survey.
+      armEngagement: {
+        skip: { ok: true, value: [ph("lp_shown", 90, 45), ph("lp_skipped", 40, 1)] },
+      },
+      engagement: null,
+    });
+    expect(p.rows.map((r) => [r.testKey, r.label, r.status, r.visits, r.subs])).toEqual([
+      ["skip", "Control · Pain-point page C (V4 C)", "Running", 100, 1],
+      ["skip", "Variant · LP skipped", "Running", 104, 2],
+    ]);
+    expect(p.rows[0]).toMatchObject({ bounce: 0.5, phSessions: 90 });
+    // One bounce in 40 would read as a page that loses nobody.
+    expect(p.rows[1]).toMatchObject({
+      bounce: null,
+      phSessions: null,
+      medianSeconds: null,
+      cta: null,
+      scroll: null,
+    });
+    expect(p.tests).toEqual([
+      `#${LANDING_TEST_ID} LP skipped vs. pain-point page C: Running since 6 Jan 2027; its decision is due 3 Feb 2027. Half the people who arrive go straight to the survey. They count as visits here before they're sent on, and have no bounce, time, CTA clicks or scroll: they haven't seen the page.`,
     ]);
   });
 
@@ -1077,9 +1148,9 @@ describe("what the page says about each test, dated", () => {
       );
       expect(t.outcome, t.key).not.toMatch(/\b(running|live|yet|day \d|watch|needed to call)\b/i);
     }
-    // No test runs: #12 ended on 21 Dec 2026, so none has a decision still to come.
-    expect(LANDING_TESTS.filter((x) => x.to === null)).toEqual([]);
-    expect(test("pain-point-c").decision).toBeUndefined();
+    // One test runs, the only one with a decision still to come.
+    expect(LANDING_TESTS.filter((x) => x.to === null).map((x) => x.key)).toEqual(["skip"]);
+    expect(LANDING_TESTS.filter((x) => x.decision).map((x) => x.key)).toEqual(["skip"]);
   });
 
   it("shows each test's line under the table, and a Paused pill and filter", () => {
@@ -1333,9 +1404,11 @@ describe("the landing cards' PostHog runs", () => {
         ),
       ].map(([, from, run]) => [from!, run!] as const);
       const cardRun = (day: string) => branches.find(([from]) => day >= from)?.[1] ?? "";
-      for (let day = "2026-10-01"; day <= "2026-12-31"; day = addDays(day, 1))
+      for (let day = "2026-10-01"; day <= "2027-01-31"; day = addDays(day, 1))
         expect(cardRun(day), `${k} on ${day}`).toBe(pageRun(day));
       expect(cardRun("2026-11-26"), k).toBe("");
+      // Between the tests everyone has the pain-point page: no test's days.
+      expect(cardRun("2027-01-05"), k).toBe("");
     }
   });
 });

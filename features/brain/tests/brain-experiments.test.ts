@@ -59,8 +59,8 @@ vi.mock("@features/admin/server/supabase", () => ({
     mockSupabaseFetch(path, init),
 }));
 /**
- * The splits being randomised. Production's list is empty since the landing test ended on
- * 21 Dec 2026 (pinned below); a test of a split running with nothing registered puts one in.
+ * The splits being randomised: empty here, so a test of a split running with nothing registered
+ * puts one in. Production's own list is pinned below.
  */
 const liveAxes = vi.hoisted(() => [] as ExperimentAxis[]);
 vi.mock("@features/admin/server/experiment-readouts", async (importOriginal) => ({
@@ -178,12 +178,12 @@ describe("experiments: the registry, read", () => {
     expect(text).not.toContain("At 5.9 a day per arm");
   });
 
-  it("says no test is randomised once the landing test has ended, and reads nothing live", async () => {
-    // Round 4 ended on 21 Dec 2026 with the new pain-point page for every visitor.
+  it("knows the landing split runs in production, and says so when no split does", async () => {
+    // "Skip the landing page": half of arrivals go straight to the survey.
     const real = await vi.importActual<typeof import("@features/admin/server/experiment-readouts")>(
       "@features/admin/server/experiment-readouts"
     );
-    expect(real.LIVE_AXES).toEqual([]);
+    expect(real.LIVE_AXES).toEqual(["landing"]);
     const load = vi.fn(async () => nobody());
     const text = await listExperiments(NOW, load);
     expect(text).toContain("RUNNING NOW\n- None. No test is being randomised right now.");

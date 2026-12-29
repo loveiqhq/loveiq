@@ -66,9 +66,9 @@
 
 ## Landing Page
 
-> Every visitor gets Marcus's new pain-point page at `features/landing/ui/painpoint/`
+> The landing page is Marcus's new pain-point page at `features/landing/ui/painpoint/`
 > (`pain_point_c`: Q10003, the privacy line under the film), the winner of round 4's 50/50 test
-> (`shared/experiments/landingVariant.ts`, ended `LANDING_TEST_LAST_DAY`) against the white
+> (`shared/experiments/landingVariant.ts`, ended `LANDING_PAIN_POINT_C_LAST_DAY`) against the white
 > design at `features/landing/ui/white/` with the presenter video in the hero (`video`, still
 > rendered for `?variant=video`); B (`pain_point`) was paused on 2026-11-26. Round 3's question-card page (`white_card`) still renders for
 > `?variant=white_card`. `features/landing/ui/white-v1/` is the white landing from before the
@@ -79,6 +79,7 @@
 
 | Task                     | Files                                                                                                                                                          |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Skip the landing page    | `proxy.ts` (`resolveLandingVariant`), `shared/experiments/landingVariant.ts`, switch `landing_skip_test`; its logo: `features/survey/ui/SurveyGuide.tsx`       |
 | Landing page composition | `features/landing/ui/white/LandingPageWhite.tsx` (arm A), `features/landing/ui/painpoint/LandingPagePainPoint.tsx` (arm B)                                     |
 | New page (arm B)         | `features/landing/ui/painpoint/` (`P*.tsx`; copy `painPointContent.ts`, classes `ppStyles.ts`, button `PCta.tsx`; image `public/images/painpoint/`)            |
 | Shared landing logic     | `features/landing/logic/landingPick.ts` (question 1's pick), `liveTakers.ts` (the live number), `faqHash.ts` (`faq_expanded`'s key)                            |

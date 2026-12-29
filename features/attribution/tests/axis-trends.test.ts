@@ -40,15 +40,14 @@ const plusDays = (day: string, n: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 describe("axis trend charts — which experiments may be drawn", () => {
-  it("charts Pricing 3.0 and nothing else: the landing test ended with round 4", () => {
+  it("charts Pricing 3.0 and the running landing test, and nothing else", () => {
     /**
      * This is the live-list assertion, and it is the one thing in this file that
      * must track production rather than a fixture — an axis quietly re-added here
      * without being randomised is a chart of a test nobody is running. Pricing 3.0
-     * (A3 vs B3) is live. The landing test left on 21 Dec 2026, when round 4 ended with
-     * the new pain-point page for every visitor; its cut stays for historical reads.
+     * (A3 vs B3) is live, and so is "Skip the landing page", cut at its own first day.
      */
-    expect([...CHART_AXES]).toEqual(["pricing"]);
+    expect([...CHART_AXES]).toEqual(["pricing", "landing"]);
     expect(AXIS_VALID_FROM.landing!.day).toBe(LANDING_TEST_START_DAY);
     const trends = buildAxisTrends(
       [
@@ -67,10 +66,10 @@ describe("axis trend charts — which experiments may be drawn", () => {
       ],
       "2026-09-30"
     );
-    // Landing rows reach nothing: the axis is off the list.
+    // An earlier round's rows reach nothing: retired arms, from before the running test.
     expect(trends.charted).toHaveLength(0);
     expect(trends.counts).toHaveLength(0);
-    expect(trends.skipped.map((s) => s.axis)).toEqual(["pricing"]);
+    expect(trends.skipped.map((s) => s.axis)).toEqual(["pricing", "landing"]);
   });
 
   it("drops rows for an axis that is not in the list it was given", () => {

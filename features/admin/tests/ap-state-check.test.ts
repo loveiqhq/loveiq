@@ -167,6 +167,13 @@ describe("staleLine", () => {
     );
   });
 
+  it("reads the skip-the-landing-page test as on: switched off, the line says so", () => {
+    const off = [{ key: "landing_skip_test", enabled: false, updated_at: "2027-01-20T09:00:00Z" }];
+    expect(staleLine(REGISTRY, off, "2026-12-12")).toBe(
+      "AP may be out of date: the skip-the-landing-page test was switched off (20 Jan 2027, 10:00)."
+    );
+  });
+
   it("says nothing of a switch with no row or a test the registry lacks: neither has a date", () => {
     const switches = LIVE.filter((s) => s.key !== "pay_to_start_checkout");
     expect(

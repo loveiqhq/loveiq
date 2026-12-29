@@ -50,9 +50,9 @@ import {
  *
  * `landing` concluded on 2026-09-19 in favour of V2 and left this list (the
  * axis-level retirement idiom, not the arm-level one: retiring only `white_prev`
- * would have left a one-armed "test" still being charted and given a verdict). It is
- * back for rounds 3 and 4, cut at each round's first day, and left again when round 4
- * ended (LANDING_PAIN_POINT_C_LAST_DAY) with the new pain-point page for every visitor.
+ * would have left a one-armed "test" still being charted and given a verdict). It was
+ * back for rounds 3 and 4, and is again for "Skip the landing page", cut at each one's
+ * first day; it leaves when the running test ends.
  * `pricing` is back since Pricing 3.0 (A3 vs B3), cut at its launch day too; both
  * cuts are in AXIS_VALID_FROM below.
  *
@@ -63,7 +63,7 @@ import {
  * empty list is expressible — `[] as const` would make ChartAxis `never` and
  * every signature below unusable.
  */
-export const CHART_AXES: readonly ExperimentAxis[] = ["pricing"];
+export const CHART_AXES: readonly ExperimentAxis[] = ["pricing", "landing"];
 export type ChartAxis = ExperimentAxis;
 
 export interface AxisFunnelRow {
@@ -85,14 +85,12 @@ export interface AxisFunnelRow {
 // than its data does. Entries are kept for concluded axes too — historical
 // per-arm reads still have to cut the same day.
 export const AXIS_VALID_FROM: Partial<Record<ChartAxis, { day: string; why: string } | null>> = {
-  // Round 3 of the landing test: question 1 in the hero (V2) vs the presenter video
-  // (V3). Its arms are new values, so earlier rows cannot pool into them; the cut is
-  // for the chart's own window. It starts at the condensed phone hero, not the launch:
-  // before it most phone visitors never reached the slot, in either arm.
-  // Round 2 (V2 vs V1, from 2026-08-21) is read with the `validFrom` option instead.
+  // "Skip the landing page". Its arms are new values, so earlier rows cannot pool into
+  // them; the cut is for the chart's own window: the test's first whole day, not the
+  // evening its switch goes on. An earlier round is read with the `validFrom` option instead.
   landing: {
     day: LANDING_TEST_START_DAY,
-    why: "the video and the question card only reached a phone's first screen on its first day",
+    why: "the test's switch goes on the evening before, so this is its first whole day",
   },
   // Pricing 3.0. A3/B3 are new arm names, but the launch re-priced every reader who
   // had not bought yet, so readers who finished before it carry a 3.0 arm too; and list
