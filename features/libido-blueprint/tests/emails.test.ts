@@ -136,16 +136,20 @@ describe("Libido Blueprint emails", () => {
   it("the paid email confirms the order, and that opening it straight away ended the right of withdrawal", () => {
     const e = reportPaidEmail({ name: null, amountText: "€6.99" });
     for (const part of [e.html.replace(/<[^>]+>/g, "").replace(/\s+/g, " "), e.text]) {
-      expect(part).toContain("the full report of the Libido Blueprint, €6.99 including VAT");
+      // Not "including VAT": a buyer outside the EU pays none.
+      expect(part).toContain(
+        "the full report of the Libido Blueprint, €6.99 with all taxes included"
+      );
       expect(part).toContain("Applied Psychometrics UG (haftungsbeschränkt), Hasenheide 62");
       expect(part).toContain(
         "you asked us to open it straight away, before the 14 days to withdraw"
       );
       expect(part).toContain("you knew this ends your right of withdrawal");
     }
-    for (const part of [e.html, e.text])
+    const tags = "?utm_source=email&utm_medium=purchase&utm_campaign=libido_report_paid";
+    for (const part of [e.html.replaceAll("&amp;", "&"), e.text])
       for (const page of ["terms", "subscription-terms"])
-        expect(part).toContain(`https://appliedpsychometrics.org/${page}`);
+        expect(part).toContain(`https://appliedpsychometrics.org/${page}${tags}`);
   });
 });
 

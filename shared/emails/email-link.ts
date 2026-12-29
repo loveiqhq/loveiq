@@ -35,6 +35,7 @@ export const EMAIL_LINKS = {
   creditReminder: { medium: "nurture", campaign: "credit_reminder" },
   // The Libido Blueprint's (features/libido-blueprint/server/emails.ts).
   libidoReportReady: { medium: "report", campaign: "libido_report_ready" },
+  libidoReportPaid: { medium: "purchase", campaign: "libido_report_paid" },
   libidoRetakeReminder: { medium: "nurture", campaign: "libido_retake_reminder" },
 } as const;
 
