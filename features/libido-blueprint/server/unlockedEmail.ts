@@ -15,13 +15,16 @@ export interface LibidoUnlockedEmail {
   responseId: string;
   /** The address the buyer typed on Stripe's page, lower case; may differ from the contact's. */
   stripeEmail: string | null;
-  /** What was paid, in cents, and its currency (upper case). */
+  /** What was paid, in the currency's smallest unit, and that currency (upper case). */
   amountCents: number;
   currency: string;
   /** The site the checkout was made on, for the email's links. */
   origin: string | null;
   isTest: boolean;
 }
+
+/** Stripe counts these whole and all others we can meet in hundredths (docs.stripe.com/currencies). */
+const WHOLE = /^(BIF|CLP|DJF|GNF|JPY|KMF|KRW|MGA|PYG|RWF|VND|VUV|XAF|XOF|XPF)$/;
 
 export async function sendLibidoUnlockedEmail(email: LibidoUnlockedEmail): Promise<void> {
   // The details screen's address first: it's the one the first email (with the link) went to.
@@ -31,7 +34,7 @@ export async function sendLibidoUnlockedEmail(email: LibidoUnlockedEmail): Promi
   const amountText = new Intl.NumberFormat("en-IE", {
     style: "currency",
     currency: email.currency || "EUR",
-  }).format(email.amountCents / 100);
+  }).format(email.amountCents / (WHOLE.test(email.currency) ? 1 : 100));
   await sendReportPaidEmail({
     to,
     name: contact?.name ?? null,

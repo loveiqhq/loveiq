@@ -236,6 +236,9 @@ export async function runLibidoFirstPaymentEffects({
 }): Promise<void> {
   const amountCents = payment.amount_paid_cents ?? session.amount_total ?? 0;
   const currency = (payment.currency || session.currency || "eur").toUpperCase();
+  // Outside the euro area Stripe can charge the price in the buyer's own currency: the email says
+  // that amount. Everything we count stays in euros.
+  const charged = session.presentment_details;
   const promotion = getStripeCheckoutPromotionSummary(session);
   const internalTag = isTest ? ":test_tube: [internal] " : "";
   const metadata = session.metadata ?? {};
@@ -253,8 +256,8 @@ export async function runLibidoFirstPaymentEffects({
       paymentId: payment.id,
       responseId: payment.response_id,
       stripeEmail: email,
-      amountCents,
-      currency,
+      amountCents: charged?.presentment_amount ?? amountCents,
+      currency: charged?.presentment_currency.toUpperCase() ?? currency,
       origin: metadata.origin || null,
       isTest,
     })
