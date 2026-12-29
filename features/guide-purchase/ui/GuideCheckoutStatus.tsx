@@ -5,16 +5,16 @@ import { gtagQueueSettled, trackReportPurchase } from "@features/analytics/clien
 import { trackGuide } from "@features/guides/ui/track";
 import { GUIDE_STATUS_API, type GuideStatusResponse } from "@features/guide-purchase/logic/api";
 import {
+  GUIDES,
   GUIDE_JOURNEY,
-  GUIDE_PATH,
   GUIDE_SESSION_ID_REGEX,
-  GUIDE_UNLOCK_PATH,
+  type GuideId,
 } from "@features/guide-purchase/logic/journey";
 import { STATUS_COPY } from "./unlockContent";
 import "./guide-unlock.css";
 
 /**
- * The page Stripe sends a guide buyer back to (success_url /mira/guide/checkout?session_id=…):
+ * The page Stripe sends a guide buyer back to (success_url, the guide's `checkoutPath`):
  * pay to start's return page (PayToStartStatusPage), its look and classes, for the guide.
  *
  *   verifying → asks the status route, which settles the session with Stripe itself
@@ -84,7 +84,7 @@ const replacePage = (path: string) =>
 
 const message = (text: string, retry = true): View => ({ kind: "message", text, retry });
 
-export function GuideCheckoutStatus() {
+export function GuideCheckoutStatus({ guide }: { guide: GuideId }) {
   const sessionId = useSyncExternalStore<string | null | undefined>(
     subscribeToNothing,
     readArrivalSession,
@@ -146,7 +146,7 @@ export function GuideCheckoutStatus() {
             // gtag.js loads late on a page Stripe just returned to, and until then the purchase
             // waits in this page's memory: leaving earlier loses the Ads sale.
             void gtagQueueSettled(GTAG_WAIT_MS).then(() => {
-              if (!cancelled) replacePage(GUIDE_PATH);
+              if (!cancelled) replacePage(GUIDES[guide].path);
             });
           }, REDIRECT_DELAY_MS);
           return;
@@ -182,14 +182,14 @@ export function GuideCheckoutStatus() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [sessionId]);
+  }, [guide, sessionId]);
 
   const shown: View = sessionId === null ? message(STATUS_COPY.missing) : view;
 
   return (
     <main id="main-content" className="checkout-page checkout-page--return gup">
       <div className="checkout-page__shell">
-        <a href={GUIDE_PATH} className="checkout-page__back">
+        <a href={GUIDES[guide].path} className="checkout-page__back">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
             <path d="M9.75 3.25 5 8l4.75 4.75" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -216,13 +216,16 @@ export function GuideCheckoutStatus() {
 
           {shown.kind === "complete" ? (
             <div className="checkout-return__actions">
-              <a href={GUIDE_PATH} className="checkout-submit checkout-submit--secondary">
+              <a href={GUIDES[guide].path} className="checkout-submit checkout-submit--secondary">
                 {STATUS_COPY.open}
               </a>
             </div>
           ) : shown.kind === "message" && shown.retry ? (
             <div className="checkout-return__actions">
-              <a href={GUIDE_UNLOCK_PATH} className="checkout-submit checkout-submit--secondary">
+              <a
+                href={GUIDES[guide].unlockPath}
+                className="checkout-submit checkout-submit--secondary"
+              >
                 {STATUS_COPY.tryAgain}
               </a>
             </div>

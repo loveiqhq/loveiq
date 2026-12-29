@@ -1,16 +1,19 @@
-# Body confidence guide purchase: runbook
+# Guide purchases: runbook
 
-The guide at `/mira/guide` sells for EUR 3.99 through Stripe Checkout (`features/guide-purchase`).
-A purchase is one row in `guide_purchase`; its token is the buyer's key, in an httpOnly cookie
-and in the private link we email (`/mira/guide/open?t=<token>`).
+Two guides sell for EUR 3.99 each through Stripe Checkout (`features/guide-purchase`): the body
+confidence guide (`/mira/guide`) and the Novelty and Play guide (`/guides/novelty-and-play/read`).
+A purchase is one row in `guide_purchase`, its `guide` saying which (`body_confidence` or
+`novelty_play`); its token is the buyer's key to that guide, in an httpOnly cookie and in the
+private link we email (`/mira/guide/open?g=<guide>&t=<token>`).
 
 Never paste a token into Slack, Notion or a ticket: it opens the guide for whoever holds it.
 
 ## Pause it, or switch it on
 
-The `guide_paywall` system flag. Off (also what a missing row reads as): the guide is free and whole, and the
-paywall sends readers to it. On: only buyers read it; anyone else who opens `/mira/guide` is
-sent to its landing page (`/guides/body-confidence`), which sells it (Mark, 8 Dec 2026).
+The `guide_paywall` system flag, one for both guides. Off (also what a missing row reads as): they
+are free and whole, and their paywalls send readers to them. On: only buyers read them; anyone else
+who opens one is sent to its landing page (`/guides/body-confidence`, `/guides/novelty-and-play`),
+which sells it (Mark, 8 Dec 2026).
 Non-production deploys always sell it.
 
 ```http
@@ -38,12 +41,12 @@ the old price gets `price_changed` and reloads before anyone pays.
 1. Find the row by their email:
 
    ```sql
-   select id, status, paid_at, stripe_session_id from guide_purchase
+   select id, guide, status, paid_at, stripe_session_id from guide_purchase
    where lower(customer_email) = lower('<email>') order by created_at desc;
    ```
 
-2. `status = 'paid'`: send them the link by hand, from the row's token:
-   `https://www.loveiq.org/mira/guide/open?t=<token>`. Opening it once sets the cookie in that
+2. `status = 'paid'`: send them the link by hand, from the row's guide and token:
+   `https://www.loveiq.org/mira/guide/open?g=<guide>&t=<token>`. Opening it once sets the cookie in that
    browser. Reply from `hello@loveiq.org`; never post the token anywhere else.
 3. `status = 'pending'` with a paid session in Stripe: the webhook hasn't landed. Resend the
    `checkout.session.completed` event from Stripe's dashboard; the row flips and the email goes out.
@@ -78,7 +81,6 @@ within 14 days of paying.
 
 ## Test it
 
-On staging (the flag is always on): open `/mira/guide`, follow a locked card to the paywall, pay
-with `4242 4242 4242 4242`, any future date and any CVC. The status page opens the whole guide,
-and the email's link opens it in a private window. `/mira/guide?preview=1` shows the whole guide
-without paying (never in production).
+On staging (the flag is always on): open a guide's landing page, press "Get my guide", pay with `4242 4242 4242 4242`, any future date and any CVC. The status page opens the whole guide,
+and the email's link opens it in a private window. `/mira/guide?preview=1` and
+`/guides/novelty-and-play/read?preview=1` show a guide without paying (never in production).

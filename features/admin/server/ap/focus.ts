@@ -4,7 +4,6 @@
  * costs and earns and the funnel rates (each by day, week or month), then each assessment's
  * scorecard.
  */
-import { GUIDE_PRODUCT_NAME } from "@features/guide-purchase/logic/journey";
 import type { AdCost } from "@features/brain/server/ingest/analytics";
 
 import { addDays, shortDate } from "./days";
@@ -260,7 +259,7 @@ export function buildFocus(input: {
    */
   zeroChoices?: ReadonlySet<number> | null;
   /**
-   * The body confidence guide's sales (readGuideSales) from the first day the Revenue tile reads
+   * The guides' sales (readGuideSales) from the first day the Revenue tile reads
    * (the period before's, when compared) to the range's end; null when they couldn't be read.
    */
   guide?: GuideSales | null;
@@ -311,8 +310,8 @@ export function buildFocus(input: {
   };
   const spark = (pick: (from: string, to: string) => number | null) =>
     trendBuckets(facts.from, facts.to).map((b) => pick(b.from, b.to));
-  // The body confidence guide (from 11 Dec 2026): its buyers take no survey, so its sales count in
-  // Revenue only as AP › Payment counts them, under All funnels with no source, device, tier or
+  // The guides (from 11 Dec 2026): their buyers take no survey, so their sales count in Revenue
+  // only as AP › Payment counts them, under All funnels with no source, device, tier or
   // visitor filter. Unreadable, Revenue leaves them out and the page says so, never a 0 for them.
   const guideCounts =
     on && facts.to >= GUIDE_ON_SALE_FROM && scope.funnel === "all" && !activeNarrowing(f).length;
@@ -886,9 +885,7 @@ export function buildFocus(input: {
     notes: [
       ...pageHead.notes,
       ...(guideUnread
-        ? [
-            `The ${GUIDE_PRODUCT_NAME.toLowerCase()}'s sales could not be read just now: Revenue leaves them out.`,
-          ]
+        ? ["The guides' sales could not be read just now: Revenue leaves them out."]
         : []),
     ],
     launched: on,

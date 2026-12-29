@@ -499,8 +499,9 @@ export default function PrivacyPolicyPage() {
                 These tools also run on the pages of Mira, our AI coach. There, PostHog and
                 Microsoft Clarity also see what you and Mira write in the chat, as it appears on the
                 page. Mira&apos;s notice says so, and so does the tick before a first chat without
-                an account. Mira also keeps her own log of steps; without an account, a random id in
-                a cookie on your browser links it and counts your free messages.
+                an account. Mira also keeps her own log of steps, and the parts of our guides you
+                use are counted in it. Without an account, a random id in a cookie on your browser
+                links it and counts your free messages.
               </p>
               <p className="mb-4">
                 The Libido Blueprint&apos;s pages are on appliedpsychometrics.org. There, Google

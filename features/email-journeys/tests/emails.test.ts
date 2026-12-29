@@ -523,6 +523,7 @@ describe("trial sends (scripts/email-trials.ts)", () => {
       "C3",
       "C4",
       "NL4",
+      "NL7",
     ]);
     for (const [i, t] of TRIALS.entries()) {
       const out = withTrialNotice(t, t.build(), i + 1, TRIALS.length);
@@ -568,8 +569,21 @@ describe("trial sends (scripts/email-trials.ts)", () => {
     expect(out.html).not.toContain("Tuesday");
   });
 
+  it("sends the Novelty and Play guide's email the same way, its button on that guide's page", () => {
+    const nl7 = TRIALS.find((t) => t.key === "nl7")!;
+    const out = withTrialNotice(nl7, nl7.build(), 1, 1);
+    expect(trialFrom(nl7)).toMatch(/^Marcus at LoveIQ </);
+    expect(out.subject).toBe(
+      "[Trial NL7] You said you want more excitement. So we made you a guide."
+    );
+    expect(out.text).toContain("newest test picked “More excitement, freshness, or playfulness”.");
+    expect(out.html).toContain(
+      'href="https://staging.loveiq.org/guides/novelty-and-play?utm_source=email&amp;utm_medium=newsletter&amp;utm_campaign=nl_loveiq_7&amp;utm_content=main"'
+    );
+  });
+
   it("keeps every journey email's trial on the usual sender and notice", () => {
-    for (const t of TRIALS.filter((t) => t.key !== "nl4")) {
+    for (const t of TRIALS.filter((t) => !t.fromName)) {
       expect(trialFrom(t), t.key).toBe(fromAddress());
       const out = withTrialNotice(t, t.build(), 1, 1);
       expect(out.html, t.key).toContain(

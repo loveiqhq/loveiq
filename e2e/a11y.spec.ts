@@ -26,9 +26,10 @@ const criticalRoutes = [
   "/sexual-archetype",
   "/sexual-archetype/initial",
   "/sexual-archetype/checkout",
-  // Mira's body confidence guide (2 Dec 2026): public and noindexed. Its menu, share panel
-  // and share sheet open on a click, so features/guides/tests check those by role.
+  // The guides (2 and 29 Dec 2026): out of search. Their menu, share panel and share sheet open
+  // on a click, so features/guides/tests check those by role.
   "/mira/guide",
+  "/guides/novelty-and-play/read",
 ];
 
 /**

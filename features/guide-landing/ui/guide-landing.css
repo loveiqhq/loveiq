@@ -477,6 +477,13 @@
   width: 484px;
   border-color: #cfd0f7;
 }
+/* Four weeks instead of six columns: the same track, the second stage from week 2. */
+.glp-roadmap--4 .glp-roadmap__week {
+  width: 141px;
+}
+.glp-roadmap--4 .glp-stage--2 {
+  margin-left: 147px;
+}
 .glp-stage__name {
   padding-left: 4px;
   font-size: 13.5px;
@@ -1243,6 +1250,11 @@
   font-weight: 700;
   letter-spacing: 1.2px;
   color: #6b6678;
+}
+/* A label in sentence case isn't tracked (Mark, 14 Dec 2026); the first guide's keep their capitals. */
+.sentence-labels .glp-offer__label,
+.sentence-labels .glp-preview__kicker {
+  letter-spacing: normal;
 }
 .glp-offer__list {
   margin: 0;

@@ -10,6 +10,9 @@ vi.mock("@features/analytics/client", () => analytics);
 const guideTrack = vi.hoisted(() => ({ trackGuide: vi.fn() }));
 vi.mock("@features/guides/ui/track", () => guideTrack);
 
+import NoveltyCheckoutRoute, {
+  metadata as noveltyMetadata,
+} from "@/app/guides/novelty-and-play/checkout/page";
 import GuideCheckoutRoute, { metadata } from "@/app/mira/guide/checkout/page";
 import {
   GuideCheckoutStatus,
@@ -93,7 +96,7 @@ afterEach(() => {
 describe("the guide's checkout status page", () => {
   it("verifies first, then takes the session out of the address and keeps it for this tab", async () => {
     fetchMock.mockReturnValue(new Promise(() => {}));
-    render(<GuideCheckoutStatus />);
+    render(<GuideCheckoutStatus guide="body_confidence" />);
     expect(copy()).toBe(STATUS_COPY.verifying);
     await flush();
     expect(fetchMock).toHaveBeenCalledWith(`/api/stripe/guide/status?session_id=${SESSION}`, {
@@ -108,7 +111,7 @@ describe("the guide's checkout status page", () => {
 
   it("on a paid session reports the purchase once, says so, and opens the guide", async () => {
     fetchMock.mockReturnValue(json({ state: "paid", purchase }));
-    render(<GuideCheckoutStatus />);
+    render(<GuideCheckoutStatus guide="body_confidence" />);
     await flush();
     expect(copy()).toContain("Payment complete.");
     expect(screen.getByRole("link", { name: STATUS_COPY.open }).getAttribute("href")).toBe(
@@ -122,7 +125,7 @@ describe("the guide's checkout status page", () => {
 
   it("tells the tools nothing of a sale whose buyer said no on the company's site, and opens the guide", async () => {
     fetchMock.mockImplementation(() => json({ state: "paid", purchase, measured: false }));
-    render(<GuideCheckoutStatus />);
+    render(<GuideCheckoutStatus guide="body_confidence" />);
     await flush();
     await wait(1_200);
     expect(analytics.trackReportPurchase).not.toHaveBeenCalled();
@@ -133,7 +136,7 @@ describe("the guide's checkout status page", () => {
     fetchMock
       .mockReturnValueOnce(json({ state: "processing" }))
       .mockReturnValueOnce(json({ state: "paid", purchase }));
-    render(<GuideCheckoutStatus />);
+    render(<GuideCheckoutStatus guide="body_confidence" />);
     await flush();
     expect(copy()).toBe(STATUS_COPY.received);
     await wait(2_000);
@@ -142,7 +145,7 @@ describe("the guide's checkout status page", () => {
 
   it("stops asking after 15 tries and says the email will follow", async () => {
     fetchMock.mockImplementation(() => json({ state: "processing" }));
-    render(<GuideCheckoutStatus />);
+    render(<GuideCheckoutStatus guide="body_confidence" />);
     await flush();
     for (let i = 0; i < 15; i += 1) await wait(2_000);
     expect(copy()).toBe(STATUS_COPY.slow);
@@ -160,7 +163,7 @@ describe("the guide's checkout status page", () => {
     for (const [body, text] of cases) {
       __resetArrivalSessionForTests();
       fetchMock.mockReturnValueOnce(json(body));
-      render(<GuideCheckoutStatus />);
+      render(<GuideCheckoutStatus guide="body_confidence" />);
       await flush();
       expect(copy(), JSON.stringify(body)).toBe(text);
       expect(screen.getByRole("link", { name: STATUS_COPY.tryAgain }).getAttribute("href")).toBe(
@@ -173,7 +176,7 @@ describe("the guide's checkout status page", () => {
 
   it("asks three times before saying it couldn't verify", async () => {
     fetchMock.mockImplementation(() => json({ error: "Unable to check payment." }, 500));
-    render(<GuideCheckoutStatus />);
+    render(<GuideCheckoutStatus guide="body_confidence" />);
     await flush();
     await wait(2_000);
     await wait(2_000);
@@ -188,7 +191,7 @@ describe("the guide's checkout status page", () => {
     ]) {
       __resetArrivalSessionForTests();
       setLocation(href);
-      render(<GuideCheckoutStatus />);
+      render(<GuideCheckoutStatus guide="body_confidence" />);
       await flush();
       expect(copy()).toBe(STATUS_COPY.missing);
       // A buyer who paid can land here without the session (a new tab, a lost link): the page
@@ -206,5 +209,29 @@ describe("the guide's checkout status page", () => {
     fetchMock.mockReturnValue(new Promise(() => {}));
     render(<GuideCheckoutRoute />);
     expect(copy()).toBe(STATUS_COPY.verifying);
+  });
+
+  it("leads the novelty and play guide's buyer to that guide, and a failed payment to its paywall", async () => {
+    setLocation(`https://www.loveiq.org/guides/novelty-and-play/checkout?session_id=${SESSION}`);
+    fetchMock.mockReturnValueOnce(json({ state: "paid", purchase }));
+    render(<NoveltyCheckoutRoute />);
+    await flush();
+    for (const name of [/Back to the guide/, STATUS_COPY.open]) {
+      expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
+        "/guides/novelty-and-play/read"
+      );
+    }
+    await wait(1_200);
+    expect(replace).toHaveBeenCalledWith("https://www.loveiq.org/guides/novelty-and-play/read");
+    cleanup();
+
+    __resetArrivalSessionForTests();
+    fetchMock.mockReturnValueOnce(json({ state: "failed" }));
+    render(<NoveltyCheckoutRoute />);
+    await flush();
+    expect(screen.getByRole("link", { name: STATUS_COPY.tryAgain }).getAttribute("href")).toBe(
+      "/guides/novelty-and-play/unlock"
+    );
+    expect(noveltyMetadata.robots).toEqual({ index: false, follow: false });
   });
 });

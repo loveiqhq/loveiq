@@ -1,7 +1,8 @@
 /**
- * The body confidence guide's KPI events (/mira/guide, Mark's board "MVP v2", 2 Dec 2026). The
- * page sends `{ type: "guide", name, detail? }` to POST /api/mira/event, which logs it in
- * mira_event as `guide_<name>` (one table with Mira's own events, hence the prefix). The detail
+ * The guides' KPI events (Mark's board "MVP v2", 2 Dec 2026; the novelty and play guide since 29
+ * Dec 2026). A page sends `{ type: "guide", name, detail?, guide? }` to POST /api/mira/event,
+ * which logs it in mira_event as `guide_<name>` (one table with Mira's own events, hence the
+ * prefix). The second guide's events name it; the first guide's carry no name. The detail
  * is an id or a number (server/events.ts guideEventProps checks it), never words: a message
  * typed to Mira, a city or an email never leaves the page.
  *
@@ -10,7 +11,8 @@
  * survey (specialist_section_view, match_start, match_step, match_submit; variant "v2-lead").
  */
 export const GUIDE_EVENTS = [
-  // A practice shown in the carousel (by the roadmap, the dots, the arrows or a swipe): "1".."7".
+  // A practice shown in the carousel (by the roadmap, the dots, the arrows or a swipe): "1".."7"
+  // (the second guide has 6).
   "practice_opened",
   // A step ticked done: "<practice>-<step>", e.g. "3-2". Unticking sends nothing.
   "practice_step_ticked",
@@ -18,8 +20,10 @@ export const GUIDE_EVENTS = [
   "practice_rated",
   // A practice's "Research-backed" note opened: "1".."7".
   "practice_research_opened",
-  // A part of "Why it happens" shown: "1".."4".
+  // A part of "Why it happens" shown: "1".."4" (the second guide has 5).
   "theory_part_opened",
+  // The second guide's "Change one thing tonight": an idea shown by a tap, "<part>-<idea>".
+  "quick_win",
   // Mira's card: a suggestion sent ("1".."6" of the board's six, "followup" for one of her
   // next suggestions, "intake" for her invitation's buttons and her questions' answers), or a
   // message typed and sent (no detail: never the words).

@@ -6,23 +6,20 @@ import {
 } from "@features/checkout/server/stripeCheckout";
 import type { GuideStatusResponse } from "@features/guide-purchase/logic/api";
 import {
-  GUIDE_PRODUCT_NAME,
+  GUIDES,
   GUIDE_SESSION_ID_REGEX,
+  guideCookieName,
   readGuideToken,
 } from "@features/guide-purchase/logic/journey";
 import { confirmGuideSession } from "@features/guide-purchase/server/confirm";
-import {
-  GUIDE_COOKIE,
-  guideCookieOptions,
-  type GuidePurchase,
-} from "@features/guide-purchase/server/purchase";
+import { guideCookieOptions, type GuidePurchase } from "@features/guide-purchase/server/purchase";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
 
 export const runtime = "nodejs";
 
 /**
- * What the guide's status page (/mira/guide/checkout) polls after Stripe sends the buyer back:
+ * What a guide's status page (GUIDES' checkoutPath) polls after Stripe sends the buyer back:
  * has this session paid? It settles the session itself, so a webhook that is late (or never
  * comes) does not hold the buyer on that page.
  *
@@ -46,7 +43,7 @@ function summaryOf(purchase: GuidePurchase, sessionId: string) {
     value: (purchase.amount_cents ?? 0) / 100,
     currency: (purchase.currency ?? "EUR").toUpperCase(),
     transaction_id: sessionId,
-    item_name: GUIDE_PRODUCT_NAME,
+    item_name: GUIDES[purchase.guide].name,
     isTest: purchase.is_test,
   };
 }
@@ -89,8 +86,10 @@ export async function GET(request: Request) {
       (settled.state === "paid" || settled.state === "processing") &&
       Date.now() - new Date(purchase.paid_at ?? purchase.created_at).getTime() <
         COOKIE_HANDOVER_MAX_AGE_MS &&
-      readGuideToken(request.headers.get("cookie")) !== purchase.token;
-    if (handOver) response.cookies.set(GUIDE_COOKIE, purchase.token, guideCookieOptions());
+      readGuideToken(request.headers.get("cookie"), purchase.guide) !== purchase.token;
+    if (handOver) {
+      response.cookies.set(guideCookieName(purchase.guide), purchase.token, guideCookieOptions());
+    }
     return response;
   } catch (error) {
     logger.error(

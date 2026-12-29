@@ -164,9 +164,42 @@ describe("confirmGuideSession", () => {
     });
   });
 
+  it("names the guide that was bought, in Slack, the email and both purchase events", async () => {
+    const novelty = row({ guide: "novelty_play" });
+    vi.mocked(findPurchaseById).mockResolvedValue(novelty);
+    vi.mocked(markPurchasePaid).mockResolvedValue({
+      ...novelty,
+      status: "paid",
+      amount_cents: 399,
+      customer_email: "buyer@example.com",
+    });
+    vi.mocked(findRecentPaidGuideDuplicate).mockResolvedValue(novelty);
+    vi.mocked(sendGuideConfirmationEmail).mockResolvedValue(false);
+    await confirm(checkoutSession());
+    expect(sendGuideConfirmationEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ guide: "novelty_play" })
+    );
+    const texts = mockNotifySlack.mock.calls.map(([input]) => input.text as string);
+    // #payments, the email that didn't go, the second payment.
+    expect(texts).toHaveLength(3);
+    for (const text of texts) {
+      expect(text).toContain("Novelty and Play guide");
+      expect(text).not.toContain("Body confidence");
+    }
+    for (const event of [sendGa4PurchaseEvent, sendPosthogPurchaseEvent]) {
+      expect(event).toHaveBeenCalledWith(
+        expect.objectContaining({
+          itemName: "Novelty and Play guide",
+          params: expect.objectContaining({ journey: "guide", guide: "novelty_play" }),
+        })
+      );
+    }
+  });
+
   it("runs the first payment's effects: the email, #payments and both purchase events", async () => {
     await confirm(checkoutSession());
     expect(sendGuideConfirmationEmail).toHaveBeenCalledWith({
+      guide: "body_confidence",
       amountText: "€3.99",
       email: "buyer@example.com",
       origin: "https://staging.loveiq.org",

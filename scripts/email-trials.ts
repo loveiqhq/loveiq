@@ -1,5 +1,5 @@
 /**
- * Trial sends of the email journeys' emails (features/email-journeys) and of newsletter email 4
+ * Trial sends of the email journeys' emails (features/email-journeys) and of the guides' emails
  * (features/newsletter): each one as a reader gets it, with sample data and a trial notice on
  * top, to team addresses only. Mark reviews a trial of every new or redesigned email before its
  * switch goes on (#all-loveiq, 6 Nov 2026).
@@ -11,9 +11,9 @@
  * address outside @loveiq.org. Links are sample links: they show the real shape and open no
  * real report. Tagged `stage=trial` with no submission, so no metric counts them.
  *
- * Images load from www.loveiq.org. An email whose images aren't on production yet (newsletter
- * email 4 until the guide goes live) needs EMAIL_IMAGE_BASE_URL set to a public copy of /public
- * for its trial, such as the staging commit on raw.githubusercontent.com.
+ * Images load from www.loveiq.org. An email whose images aren't on production yet needs
+ * EMAIL_IMAGE_BASE_URL set to a public copy of /public for its trial, such as the staging commit on
+ * raw.githubusercontent.com.
  */
 
 import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
@@ -50,17 +50,16 @@ import {
   restOfReportEmail,
 } from "@features/email-journeys/emails/core-archetype";
 import { getOfferDefinition } from "@features/pay-to-start/logic/offer";
-import { GUIDE_LANDING_PATH } from "@features/guide-purchase/logic/journey";
-import { bodyConfidenceEmail } from "@features/newsletter/emails/series";
-import { SENDER_NAME, SERIES } from "@features/newsletter/logic/catalog";
+import { GUIDES } from "@features/guide-purchase/logic/journey";
+import { SENDER_NAME } from "@features/newsletter/logic/catalog";
 import { MAIN_LINK, newsletterLink } from "@features/newsletter/logic/links";
+import { GUIDE_EMAILS } from "@features/newsletter/server/one-off";
 import { EMAIL_LINKS, tagEmailLink } from "@shared/emails/email-link";
 import { escapeHtml } from "@shared/format/html-escape";
 
 const SITE = "https://www.loveiq.org";
-/** The guide's landing page lives here until it's on production. */
+/** A guide's landing page lives here until it's on production. */
 const STAGING = "https://staging.loveiq.org";
-const NL4 = SERIES.find((s) => s.step === 4)!;
 const UNSUB = `${SITE}/unsubscribe?trial=1`;
 const report = (link: (typeof EMAIL_LINKS)[keyof typeof EMAIL_LINKS]) =>
   tagEmailLink(`${SITE}/report/trial-sample?from=email`, link);
@@ -406,25 +405,25 @@ export const TRIALS: Trial[] = [
         unsubscribeUrl: UNSUB,
       }),
   },
-  {
-    key: "nl4",
-    code: "NL4",
-    name: "Newsletter email 4 · Body Confidence Guide",
-    when: "Once, apart from the newsletter series: to everyone whose newest test picked “Feeling more confident in my own body”. Newsletter readers see this footer; everyone else gets only the unsubscribe link.",
+  ...GUIDE_EMAILS.map(({ def, guide, option, build }): Trial => ({
+    key: `nl${def.step}`,
+    code: `NL${def.step}`,
+    name: `Newsletter ${def.name.replace("Email", "email")}`,
+    when: `Once, apart from the newsletter series: to everyone whose newest test picked “${option}”. Newsletter readers see this footer; everyone else gets only the unsubscribe link.`,
     fromName: `${SENDER_NAME} at LoveIQ`,
     note: "Sample data (Alex). The button opens the guide’s landing page on staging until it goes live.",
     build: () =>
-      bodyConfidenceEmail({
+      build({
         siteUrl: SITE,
         firstName: "Alex",
         prefsUrl: `${SITE}/api/email-preferences/open?t=trial&from=topics`,
         unsubscribeUrl: `${SITE}/api/email-preferences/open?t=trial`,
-        guideUrl: newsletterLink(`${STAGING}${GUIDE_LANDING_PATH}`, NL4.stage, MAIN_LINK),
+        guideUrl: newsletterLink(`${STAGING}${GUIDES[guide].landingPath}`, def.stage, MAIN_LINK),
         testedAt: "2026-11-03T10:00:00.000Z",
         timeZone: "Europe/Berlin",
         nowMs: Date.now(),
       }),
-  },
+  })),
 ];
 
 /** Who a trial comes from: its own sender's name, as the newsletter's fromAs writes it, else LoveIQ. */

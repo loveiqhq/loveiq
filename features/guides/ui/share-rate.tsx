@@ -20,7 +20,10 @@ type ShareRate = {
   copied: boolean;
   copyLink: () => void;
   shared: (via: "whatsapp" | "email") => void;
-  /** This page's address, as it's shared (read when the panel shows: it needs the window). */
+  /**
+   * This guide's address, as it's shared (read when the panel shows: it needs the window): the
+   * second guide's own page is a buyer's, so its landing page goes out.
+   */
   url: () => string;
 };
 
@@ -65,7 +68,7 @@ export function ShareRateProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [shareOpen, closeShare]);
 
-  const url = () => `${window.location.origin}${window.location.pathname}`;
+  const url = () => `${window.location.origin}${window.location.pathname.replace(/\/read$/, "")}`;
   const value: ShareRate = {
     rating,
     rate: (stars) => {

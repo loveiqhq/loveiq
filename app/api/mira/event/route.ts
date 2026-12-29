@@ -21,7 +21,7 @@
  *   { type: "coaches", name, detail? }  the roster, "Find my challenge", Home's picks and search,
  *       and the guide's "Ask Mira about this" (features/mira/content/coaches.ts): each name with
  *       its own detail, an id or a number, never words (22 Nov 2026)
- *   { type: "guide", name, detail? }  the body confidence guide (/mira/guide, 2 Dec 2026):
+ *   { type: "guide", name, detail?, guide? }  the guides (2 Dec 2026; `guide` names the second one):
  *       practices opened, ticked and rated, the Mira preview's answers, resources, stars, shares
  *       and the specialist lead survey's steps, logged as guide_<name>. Each detail is an id or a
  *       number (features/guides/server/events.ts), never what was typed
@@ -38,6 +38,7 @@
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { GUIDE_IDS } from "@features/guide-purchase/logic/journey";
 import { GUIDE_EVENTS, guideEventName } from "@features/guides/events";
 import { guideEventProps } from "@features/guides/server/events";
 import { COACH_EVENTS, coachEventProps, coachIdFor, COACHES } from "@features/mira/content/coaches";
@@ -88,6 +89,7 @@ const schema = z.discriminatedUnion("type", [
     type: z.literal("guide"),
     name: z.enum(GUIDE_EVENTS),
     detail: z.string().max(24).optional(),
+    guide: z.enum(GUIDE_IDS).optional(),
   }),
   z.object({ type: z.literal("nps"), score: z.number().int().min(0).max(10).nullable() }),
   z.object({
@@ -224,7 +226,7 @@ export async function POST(request: Request) {
     case "guide": {
       // As the coaches': nothing is counted for someone stopped as under 18.
       if (await isMinor(account?.id ?? null)) return MINOR_REFUSED();
-      const props = guideEventProps(body.name, body.detail);
+      const props = guideEventProps(body.name, body.detail, body.guide);
       if (!props) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
       logMiraEvent(guideEventName(body.name), who, props);
       break;

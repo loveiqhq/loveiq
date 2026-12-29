@@ -12,6 +12,8 @@
  *   - invite_event             (by referrer or recipient email)
  *   - email_suppression        (by email)
  *   - booking_event            (by invitee email + by submission id) [Audit H2]
+ *   - guide_purchase           (by the buyer's email: exported; the row stays with its payment,
+ *     its address and attribution erased, as pay to start's)
  *   - app_user                 (by email; the identity root)
  *     - survey_submission      (via user_id)
  *       - survey_submission_answer + history + options
@@ -178,7 +180,16 @@ const PREPAID_BY_SUBMISSION_COLUMNS =
   "id,offer,plan,status,amount_cents,list_price_cents,currency,landing_variant," +
   "payment_id,consumed_submission_id,created_at,paid_at,consumed_at";
 
-async function pseudonymizePrepaid(path: string, ctx: string, result: DsrResult): Promise<number> {
+/**
+ * The guides' purchases (features/guide-purchase), by the buyer's address. Without the token: it
+ * opens the guide.
+ */
+const GUIDE_EXPORT_COLUMNS =
+  "id,guide,status,amount_cents,list_price_cents,currency,customer_email,utm_tracker," +
+  "stripe_session_id,stripe_payment_intent_id,created_at,paid_at";
+
+/** For pay to start's rows and the guides': both hold the payer's address and attribution. */
+async function pseudonymizePurchase(path: string, ctx: string, result: DsrResult): Promise<number> {
   return patchWhere(path, { customer_email: null, utm_tracker: null }, ctx, result);
 }
 
@@ -503,6 +514,13 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
   result.exportData!.prepaid_report_access = prepaid;
   result.rowsAffected.prepaid_report_access = prepaid.length;
 
+  const guides = await fetchRows<unknown>(
+    `/rest/v1/guide_purchase?customer_email=eq.${enc(emailNorm)}&select=${GUIDE_EXPORT_COLUMNS}`,
+    "guide"
+  );
+  result.exportData!.guide_purchase = guides;
+  result.rowsAffected.guide_purchase = guides.length;
+
   await exportMira(emailNorm, result);
   await exportLibido(emailNorm, result);
 
@@ -702,9 +720,14 @@ export async function deleteDataSubject(emailNorm: string): Promise<DsrResult> {
     "booking",
     result
   );
-  result.rowsAffected.prepaid_report_access_pseudonymized = await pseudonymizePrepaid(
+  result.rowsAffected.prepaid_report_access_pseudonymized = await pseudonymizePurchase(
     `/rest/v1/prepaid_report_access?customer_email=eq.${enc(emailNorm)}`,
     "prepaid",
+    result
+  );
+  result.rowsAffected.guide_purchase_pseudonymized = await pseudonymizePurchase(
+    `/rest/v1/guide_purchase?customer_email=eq.${enc(emailNorm)}`,
+    "guide",
     result
   );
   await deleteMira(emailNorm, result);

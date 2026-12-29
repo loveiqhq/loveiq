@@ -33,7 +33,7 @@ const SALES_JOIN = `from payment p
   join personal_report pr on pr.id = p.personal_report_id
   join survey_submission s on s.id = pr.survey_submission_id`;
 /**
- * The body confidence guide's sales (from 11 Dec 2026): its own table, as its buyers take no
+ * The guides' sales (from 11 Dec 2026): their own table, as their buyers take no
  * survey. Paid, not a staff address's test, over €0, on the Berlin day of the payment.
  */
 const GUIDE_SALES = `select g.amount_cents / 100.0 as amount,
@@ -44,8 +44,8 @@ const GUIDE_SALES = `select g.amount_cents / 100.0 as amount,
 /** A person: their account, or the survey alone when it has none. */
 const PERSON = "coalesce('u' || s.user_id, 's' || s.id)";
 
-const SALES_Q = `-- The range's sales by payment day: real ones (succeeded, not a test, over €0), the body
--- confidence guide's among them (from 11 Dec 2026), and the free unlocks beside them: E07's gift,
+const SALES_Q = `-- The range's sales by payment day: real ones (succeeded, not a test, over €0), the
+-- guides' among them (from 11 Dec 2026), and the free unlocks beside them: E07's gift,
 -- a €0 chosen on the Choose your price page, and any other.
 with report as (
   select p.amount, p.metadata->>'plan' as plan, p.metadata->>'priceOption' as pick
@@ -133,7 +133,7 @@ select count(distinct person) filter (where paid) as paying_people,
 const CHECKOUT_Q = `-- Paid checkouts (a Stripe payment page for a report over €0), on the day the page was reached:
 -- Stripe writes an unpaid one when it expires, 24 hours after it opened. From 1 May 2026. The
 -- report's only: pay to start's own purchase (journey pay_to_start; retired 27 Nov 2026) is left out,
--- and the body confidence guide's checkouts are in its own table.
+-- and the guides' checkouts are in their own table.
 with c as (
   select p.status,
          (p.status = 'succeeded' or p.payment_method_type is not null
@@ -159,8 +159,8 @@ const TYPES_Q = `-- The range's real sales by payment type (payment day), each s
 -- (its checkout names the pick: metadata->>'priceOption'), whichever half its survey was in;
 -- an upgrade is a full report bought on a report whose pre-unlock was paid before it. Pay to
 -- start is retired (27 Nov 2026): its own purchases and everything its readers bought on the
--- report afterwards, upgrades included, share one row. The body confidence guide (from 11 Dec
--- 2026) has its own table: a full refund turns its purchase to refunded.
+-- report afterwards, upgrades included, share one row. The guides (from 11 Dec 2026)
+-- have their own table: a full refund turns a purchase to refunded.
 with sold as (
   select case when p.metadata->>'journey' = 'pay_to_start'
                 or exists (select 1 from prepaid_report_access pa
@@ -185,7 +185,9 @@ with sold as (
      and ${PAID_DAY} between :from and :to
      and ${NOT_STAFF}
   union all
-  select 'Body confidence guide', case when g.status = 'paid' then 'succeeded' else g.status end,
+  select case g.guide when 'novelty_play' then 'Novelty and Play guide'
+              else 'Body confidence guide' end,
+         case when g.status = 'paid' then 'succeeded' else g.status end,
          g.amount_cents / 100.0, case when g.status = 'refunded' then g.amount_cents / 100.0 else 0 end
     from guide_purchase g
    where g.status in ('paid', 'refunded') and not g.is_test and g.amount_cents > 0
@@ -234,12 +236,13 @@ select case when j->>'gate_reveal_arm' in ('choose', 'choose_199', 'choose_399')
   left join personal_report r on r.survey_submission_id = f.id
  group by 1;
 
--- The body confidence guide's base: its checkouts opened in the range (a Stripe page reached,
--- paid or not; a staff address's paid test left out).
-select count(*) as guide_checkouts_opened
+-- Each guide's base: its checkouts opened in the range (a Stripe page reached, paid or not; a
+-- staff address's paid test left out).
+select g.guide, count(*) as checkouts_opened
   from guide_purchase g
  where not g.is_test and g.stripe_session_id is not null
-   and (g.created_at at time zone 'Europe/Berlin')::date between :from and :to;`;
+   and (g.created_at at time zone 'Europe/Berlin')::date between :from and :to
+ group by 1;`;
 
 /** The over-time periods: as the page, weeks up to about four months, from 1 May 2026. */
 const PERIODS_NOTE = `-- Per period at the page's grain (:grain: a day up to two weeks, a week up to about four months,
@@ -273,7 +276,7 @@ select period,
  order by 1;`;
 
 const OT_TABLE_Q = `${PERIODS_NOTE} Full-unlock sales and revenue by payment
--- day (the revenue with the body confidence guide's, from 11 Dec 2026), and the same days'
+-- day (the revenue with the guides', from 11 Dec 2026), and the same days'
 -- finishers as people (each once in a period) with those who paid, so far.
 with guide as (
   select date_trunc(:grain, day)::date as period, sum(amount) as guide_revenue
@@ -320,7 +323,7 @@ select period,
  order by 1;`;
 
 const METHODS_Q = `-- The range's real sales by how they were paid: Stripe Link, the card's brand, or another way
--- (Klarna, Amazon Pay). The body confidence guide's purchases don't record theirs: Not recorded.
+-- (Klarna, Amazon Pay). The guides' purchases don't record theirs: Not recorded.
 with m as (
   select case when p.payment_method_type = 'card' then coalesce(p.card_brand, 'card')
               else p.payment_method_type end as method,
@@ -660,7 +663,7 @@ const CHECKOUTS: FieldTable = {
   filters:
     "Period: the day the payment page was reached (an unpaid one is written 24 hours later). Source, device, tier, new or returning: the reader's survey and price quote.",
   watch:
-    "Every Stripe checkout over €0 for a report is a row: canceled (left unpaid), failed or succeeded. Pay to start's own purchase (metadata.journey pay_to_start, retired 27 Nov 2026) was written only once paid and claimed, never unpaid, so its checkouts are left out. The body confidence guide's checkouts are in its own table, on its row under Payment types.",
+    "Every Stripe checkout over €0 for a report is a row: canceled (left unpaid), failed or succeeded. Pay to start's own purchase (metadata.journey pay_to_start, retired 27 Nov 2026) was written only once paid and claimed, never unpaid, so its checkouts are left out. The guides' checkouts are in their own table, on their rows under Payment types.",
 };
 const SUBMISSION: FieldTable = {
   source: "production",
@@ -698,11 +701,11 @@ const GUIDE: FieldTable = {
   filters:
     "Period: the Berlin day it was paid (a checkout: the day it was opened). Its buyers take no survey, so the Free survey funnel and the source, device, tier and visitor filters leave it out.",
   watch:
-    "The body confidence guide, on sale from 11 Dec 2026: a sale is status paid, not is_test (a staff address), over €0. A full refund or an opened dispute turns it to refunded.",
+    "The guides, on sale from 11 Dec 2026 (guide says which): a sale is status paid, not is_test (a staff address), over €0. A full refund or an opened dispute turns it to refunded.",
 };
 
 const SALES_TABLES = [PAYMENT, REPORT, SUBMISSION, QUOTE, STAFF];
-/** The money figures that count the guide's sales too. */
+/** The money figures that count the guides' sales too. */
 const MONEY_TABLES = [...SALES_TABLES, GUIDE];
 const COHORT_TABLES = [SUBMISSION, REPORT, COHORT_PAYMENT, QUOTE, STAFF];
 
@@ -717,11 +720,11 @@ const PERSON_RULE =
 const PRE_RULE =
   "The Initial plan is the Core Archetype before the full report (the pre-unlock): on sale from the evening of 22 Oct 2026 on pay to start's €1.99 page (retired 27 Nov 2026; counted from 23 Oct, its first whole day, so a rate over a range starting earlier is blank, never 0%), from 27 Oct 2026 on the report's €1.99 page, from 26 Nov 2026 at a price half the readers choose (Choose your price), and since 9 Dec 2026 at a price every reader chooses. E07's €0 gift and a €0 choice are no sale.";
 const TYPES_RULE =
-  "Each sale is in one row: the pre-unlock at a fixed €1.99 or at a price the reader chose (the page that sold it decides; Choose your price for half the readers from 26 Nov 2026, for everyone since 9 Dec 2026), the full report bought on the report, the full report bought after a paid pre-unlock, and the body confidence guide (from 11 Dec 2026, whose buyers take no survey: left out under Free survey or a source, device, tier or visitor filter). A €0 choice is free, not a sale. So a full report bought after it counts as bought on the report, as after E07's gift. Pay to start is retired (27 Nov 2026): its purchases and what its readers bought later on their report keep a row of their own, shown only in a range that has them. A row not on sale over the range is blank, never 0.";
+  "Each sale is in one row: the pre-unlock at a fixed €1.99 or at a price the reader chose (the page that sold it decides; Choose your price for half the readers from 26 Nov 2026, for everyone since 9 Dec 2026), the full report bought on the report, the full report bought after a paid pre-unlock, and the guides (from 11 Dec 2026, one row each; their buyers take no survey: left out under Free survey or a source, device, tier or visitor filter). A €0 choice is free, not a sale. So a full report bought after it counts as bought on the report, as after E07's gift. Pay to start is retired (27 Nov 2026): its purchases and what its readers bought later on their report keep a row of their own, shown only in a range that has them. A row not on sale over the range is blank, never 0.";
 const BY_PAYMENT_DAY =
   "Counted on the payment day, so a sale can come from someone who finished the survey before the range.";
 const CHECKOUT_RULES =
-  "Counted from 1 May 2026, when paid checkout went live (earlier ones were the team's tests). An unpaid checkout is written when Stripe closes it a day later, so the last day can still change. Free (€0) unlocks are left out, and so are pay to start's own checkouts before the survey (pay to start was retired on 27 Nov 2026). The report's checkouts only: the body confidence guide's are on its own row under Payment types.";
+  "Counted from 1 May 2026, when paid checkout went live (earlier ones were the team's tests). An unpaid checkout is written when Stripe closes it a day later, so the last day can still change. Free (€0) unlocks are left out, and so are pay to start's own checkouts before the survey (pay to start was retired on 27 Nov 2026). The report's checkouts only: the guides' are on their own rows under Payment types.";
 const GATE_TEST_RULES =
   "Test #11 (17 Nov 2026, 10:01 to 26 Nov 2026, 20:23 Berlin): half the free finishers met Mark's new €1.99 page, which showed their Core Archetype before they paid; half met the €1.99 page. The price, the guarantee and what €1.99 opened were the same in both. It ended without a call: Marcus retired the Core Archetype page for the pre-unlock price test (#13, €1.99 against Choose your price), which took over the same split. Counted from the switch-on, 17 Nov 2026 at 10:01: readers who finished before it are left out. The code went out at 01:32 that night, but the page, its sheets and the half's stamp on the survey all began with the switch. A reader's half is the one stamped on their survey (utm_tracker's gate_reveal_arm), else the one their survey's session gives, as the report's server worked it out; without a session, the €1.99 page. Readers who paid before the survey (pay to start) never met a €1.99 page and are left out. A cohort figure: the test's finishers and what they did so far. From 26 Nov 2026 the price test that replaced it (#13) stamped its own halves (fixed, choose) under the same key, and from 9 Dec 2026 the Choose your price test (#1015) its own (choose_199, choose_399): those readers are in neither half.";
 const GATE_PRICE_RULES =
@@ -853,24 +856,24 @@ export const fields: FieldRegistry = {
   // ---- the tiles
   "payment.revenue": {
     label: "Revenue",
-    what: "Money from real sales in the range, by the day each was paid: the reports' and, from 11 Dec 2026, the body confidence guide's. It is what the business took in before Stripe's fees and refunds.",
+    what: "Money from real sales in the range, by the day each was paid: the reports' and, from 11 Dec 2026, the guides'. It is what the business took in before Stripe's fees and refunds.",
     good: "up",
     stat: "Sum",
     per: "per payment, in euros (whole on the tile)",
     formula: { num: "Sum of real sales (succeeded, not a test, over €0)" },
-    caveat: `${BY_PAYMENT_DAY} A sale refunded in full drops out, as does one whose dispute was lost; a part refund is not taken off. The guide's buyers take no survey, so Free survey and the source, device, tier and visitor filters leave its sales out. ${LEFT_OUT}`,
+    caveat: `${BY_PAYMENT_DAY} A sale refunded in full drops out, as does one whose dispute was lost; a part refund is not taken off. The guides' buyers take no survey, so Free survey and the source, device, tier and visitor filters leave their sales out. ${LEFT_OUT}`,
     tables: MONEY_TABLES,
     query: { lang: "SQL", text: SALES_Q },
     related: ["payment.sales", "payment.aov", "payment.type-revenue"],
   },
   "payment.sales": {
     label: "Paid sales",
-    what: "How many sales were made in the range, by payment day: reports and, from 11 Dec 2026, the body confidence guide. The line under it counts the €0 unlocks of the same days, none of them a sale: E07's gift, readers who chose €0 on the Choose your price page (from 26 Nov 2026), and any other free unlock.",
+    what: "How many sales were made in the range, by payment day: reports and, from 11 Dec 2026, the guides. The line under it counts the €0 unlocks of the same days, none of them a sale: E07's gift, readers who chose €0 on the Choose your price page (from 26 Nov 2026), and any other free unlock.",
     good: "up",
     stat: "Count",
     per: "per payment",
     formula: { num: "Real sales (succeeded, not a test, over €0)" },
-    caveat: `${BY_PAYMENT_DAY} An upgrade is a sale of its own, so one person can make two. The guide's buyers take no survey, so Free survey and the source, device, tier and visitor filters leave its sales out. Where the picks couldn't be read, the line counts the €0 unlocks together. ${LEFT_OUT}`,
+    caveat: `${BY_PAYMENT_DAY} An upgrade is a sale of its own, so one person can make two. The guides' buyers take no survey, so Free survey and the source, device, tier and visitor filters leave their sales out. Where the picks couldn't be read, the line counts the €0 unlocks together. ${LEFT_OUT}`,
     tables: MONEY_TABLES,
     query: { lang: "SQL", text: SALES_Q },
     related: ["payment.revenue", "payment.full", "payment.type-sales"],
@@ -933,7 +936,7 @@ export const fields: FieldRegistry = {
   },
   "payment.aov": {
     label: "Avg. order value",
-    what: "What a paid sale brings in on average in the range, the body confidence guide's sales included (from 11 Dec 2026).",
+    what: "What a paid sale brings in on average in the range, the guides' sales included (from 11 Dec 2026).",
     good: "up",
     stat: "Average",
     per: "per paid sale",
@@ -979,7 +982,7 @@ export const fields: FieldRegistry = {
   // ---- payment types
   "payment.type-sales": {
     label: "Sales",
-    what: "Paid sales of each payment type in the range: the pre-unlock at a fixed €1.99 or at a price the reader chose, the full report bought on the report, the full report bought after a pre-unlock, and the body confidence guide.",
+    what: "Paid sales of each payment type in the range: the pre-unlock at a fixed €1.99 or at a price the reader chose, the full report bought on the report, the full report bought after a pre-unlock, and each guide.",
     good: "up",
     stat: "Count",
     per: "per payment",
@@ -991,7 +994,7 @@ export const fields: FieldRegistry = {
   },
   "payment.type-shown": {
     label: "Paywall shown",
-    what: "The range's free-survey finishers who met the type's page: the €1.99 page in the fixed half (and before the price test), the Choose your price page in the choosing half and, since 9 Dec 2026, for every reader. For the full report after a pre-unlock, the pre-unlock buyers, who all meet the full report's plans. The body confidence guide records no page view: blank.",
+    what: "The range's free-survey finishers who met the type's page: the €1.99 page in the fixed half (and before the price test), the Choose your price page in the choosing half and, since 9 Dec 2026, for every reader. For the full report after a pre-unlock, the pre-unlock buyers, who all meet the full report's plans. The guides record no page view: blank.",
     good: "up",
     stat: "Count",
     per: "per finished survey",
@@ -1004,13 +1007,13 @@ export const fields: FieldRegistry = {
   },
   "payment.type-cvr": {
     label: "CVR",
-    what: "The type's sales as a share of those who could buy it: the fixed half's finishers for a pre-unlock at €1.99, the choosing half's for one at a chosen price (since 9 Dec 2026 every reader's), every free-survey finisher for the full report on the report, the pre-unlock buyers for the full report after one, and the checkouts opened for the body confidence guide, whose buyers take no survey.",
+    what: "The type's sales as a share of those who could buy it: the fixed half's finishers for a pre-unlock at €1.99, the choosing half's for one at a chosen price (since 9 Dec 2026 every reader's), every free-survey finisher for the full report on the report, the pre-unlock buyers for the full report after one, and the checkouts opened for a guide, whose buyers take no survey.",
     good: "up",
     stat: "Rate",
-    per: "per finished survey (the guide: per checkout opened)",
+    per: "per finished survey (a guide: per checkout opened)",
     formula: {
       num: "Sales of the type",
-      den: "Finishers, pre-unlock buyers or the guide's checkouts opened, of the range",
+      den: "Finishers, pre-unlock buyers or the guide's own checkouts opened, of the range",
     },
     caveat: `Sales count on the payment day and finishers on the finishing day, so a sale can come from someone who finished before the range: a guide, not a cohort. The fixed half's finishers count from 27 Oct 2026 at 14:38 UTC, when the free survey's €1.99 page went on; a pre-unlock sold on the Choose your price page is a choice, whichever half its survey was in. The guide's checkouts count on the day they were opened, paid or not: an unpaid one keeps no email, so a team member's unpaid try can't be told apart (a staff address's paid test is left out). ${TYPES_RULE}`,
     tables: MONEY_TABLES,
@@ -1059,7 +1062,7 @@ export const fields: FieldRegistry = {
     per: "per payment",
     formula: { num: "Sales refunded in full or in part" },
     caveat:
-      "From the payment records: a full refund turns the payment to refunded (it leaves the sales), a part refund keeps it with the amount refunded, and a dispute lost counts as a refund in full (an open one is still a sale); a body confidence guide refund is always in full. Refunds carry no source, device, tier or visitor, so a filter leaves them blank; so does a range they weren't read for. None so far.",
+      "From the payment records: a full refund turns the payment to refunded (it leaves the sales), a part refund keeps it with the amount refunded, and a dispute lost counts as a refund in full (an open one is still a sale); a guide's refund is always in full. Refunds carry no source, device, tier or visitor, so a filter leaves them blank; so does a range they weren't read for. None so far.",
     tables: [
       {
         ...PAYMENT,
@@ -1166,7 +1169,7 @@ export const fields: FieldRegistry = {
   },
   "payment.ot-revenue": {
     label: "Revenue",
-    what: "Money from every paid sale in each period, by payment day, to the cent: the body confidence guide's too, from 11 Dec 2026.",
+    what: "Money from every paid sale in each period, by payment day, to the cent: the guides' too, from 11 Dec 2026.",
     good: "up",
     stat: "Sum",
     per: "per payment, in euros",
@@ -1250,7 +1253,7 @@ export const fields: FieldRegistry = {
   },
   "payment.methods": {
     label: "Payment methods",
-    what: "The range's paid sales by how people paid: Stripe Link (saved details), the card's brand, or another way (a wallet such as Amazon Pay, or Klarna to pay later). A body confidence guide sale's method isn't recorded. The bar shows each method's share.",
+    what: "The range's paid sales by how people paid: Stripe Link (saved details), the card's brand, or another way (a wallet such as Amazon Pay, or Klarna to pay later). A guide sale's method isn't recorded. The bar shows each method's share.",
     stat: "Count",
     per: "per payment",
     formula: { num: "Real sales by payment method" },

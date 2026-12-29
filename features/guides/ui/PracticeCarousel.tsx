@@ -62,8 +62,9 @@ const THUMB =
 /**
  * The practices' roadmap and cards, as the board runs them: the roadmap's tiles and the arrows
  * and dots pick a practice; wide screens show its card with the next one peeking in at the
- * right and the one before, fainter, at the left; phones swipe through all seven. Steps tick and the thumbs rate in this tab only (the
- * board keeps them in memory); each tick, rating and research look is counted with its numbers.
+ * right and the one before, fainter, at the left; phones swipe through them all. Steps tick and
+ * the thumbs rate in this tab only (the board keeps them in memory); each tick, rating and
+ * research look is counted with its numbers.
  * A link to #practice-N (Mira's replies, her search) opens that practice and brings it into view.
  */
 export function PracticeCarousel({
@@ -123,9 +124,10 @@ export function PracticeCarousel({
       } catch {
         return; // not valid percent-encoding, so no practice's anchor
       }
-      const m = /^#practice-([1-7])$/.exec(hash);
+      const m = /^#practice-([1-9])$/.exec(hash);
       if (!m) return;
       const to = Number(m[1]) - 1;
+      if (to > last) return;
       setIndex(to);
       setStudyOpen(false);
       glide(to, false);
@@ -137,7 +139,7 @@ export function PracticeCarousel({
       cancelAnimationFrame(frame);
       window.removeEventListener("hashchange", fromHash);
     };
-  }, [glide]);
+  }, [glide, last]);
 
   // Once the practice shows, its card comes to the top; again when the fonts and the page are in
   // (desktop Safari sometimes skips a fresh load's jump: GuideHashScroll, 21 Nov 2026).
@@ -485,7 +487,9 @@ export function PracticeCarousel({
             </h3>
           </div>
         </div>
-        <div className="rmt grid grid-cols-[repeat(8,minmax(0,1fr))] gap-x-[6px] gap-y-[12px] mt-[8px]">
+        <div
+          className={`rmt grid ${weeks.length === 4 ? "rmt--4 grid-cols-[repeat(4,minmax(0,1fr))]" : "grid-cols-[repeat(8,minmax(0,1fr))]"} gap-x-[6px] gap-y-[12px] mt-[8px]`}
+        >
           {weeks.map((week) => (
             <span
               key={week}

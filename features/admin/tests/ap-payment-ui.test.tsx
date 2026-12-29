@@ -419,7 +419,7 @@ describe("the Payment page as drawn", () => {
     expect(types).toContain(
       "the pre-unlock on the €1.99 page (27 Oct to 9 Dec 2026) or at a price they choose (half the readers from 26 Nov 2026, everyone since 9 Dec 2026)"
     );
-    expect(types).toContain("and the body confidence guide (from 11 Dec 2026)");
+    expect(types).toContain("and the guides (from 11 Dec 2026)");
     expect(types).not.toMatch(/is on from 27 Oct|after the free survey/);
   });
 

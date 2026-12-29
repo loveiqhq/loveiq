@@ -555,7 +555,7 @@ describe("what the page says about today's emails", () => {
     expect(card.textContent).toContain("No newsletter issue yet");
     expect(card.textContent).not.toContain("Nothing sent yet");
     expect(card.textContent).toContain(
-      "Emails that stand on their own: the newsletter’s issues show here from their first send. The Body Confidence Guide’s buyer email is counted in All emails by template."
+      "Emails that stand on their own: the newsletter’s issues show here from their first send. The guides’ buyer email is counted in All emails by template."
     );
   });
 
@@ -625,15 +625,13 @@ describe("what the page says about today's emails", () => {
     expect((view.bar as { fixedNote: string }).fixedNote).toMatch(/Its funnel tabs split/);
   });
 
-  it("points to where the guide's buyer email and Mira's nudges are counted, and calls only the newsletter switched off", () => {
+  it("points to where the guides' buyer email and Mira's nudges are counted, and calls only the newsletter switched off", () => {
     view.payload = payload("overall");
     render(<ApEmails scope="overall" />);
     const card = screen.getByRole("heading", { name: "Every email" }).closest("section")!;
-    expect(card.textContent).toMatch(/1 more newsletter issue is built and switched off/);
+    expect(card.textContent).toMatch(/2 more newsletter issues are built and switched off/);
     expect(card.textContent).not.toMatch(/Mark’s rework/);
-    expect(card.textContent).toMatch(
-      /Body Confidence Guide’s buyer email \(sold from 11 Dec 2026\)/
-    );
+    expect(card.textContent).toMatch(/guides’ buyer email \(sold from 11 Dec 2026\)/);
     expect(
       within(card).getByRole("link", { name: "Mira › Nudge emails" }).getAttribute("href")
     ).toBe("/admin/ap/mira#nudges");

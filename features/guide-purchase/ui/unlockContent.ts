@@ -1,49 +1,50 @@
-import { GUIDE_GUARANTEE_DAYS, guideEuros } from "@features/guide-purchase/logic/journey";
+import {
+  GUIDE_GUARANTEE_DAYS,
+  GUIDES,
+  guideEuros,
+  type GuideId,
+} from "@features/guide-purchase/logic/journey";
+
+/** A line of a guide's "What's included"; `specialists`: only where its specialist finder shows. */
+type Feature = { text: string; specialists?: true };
+type WhyCard = { green?: string; lead?: string; emph: string; body: string };
+
+const MONEY_BACK: WhyCard = {
+  green: "Money-back guarantee.",
+  emph: "Zero risk.",
+  body: `If the guide isn’t right for you, reply to your confirmation email within ${GUIDE_GUARANTEE_DAYS} days and we’ll refund you in full.`,
+};
 
 /**
- * Every word on the guide's paywall (/mira/guide/unlock). The page is the EUR 1.99 report
- * gate's (features/report/ui/gate), so its parts say what the gate's say, for the guide. The
- * "What's included" lines are Mark's review's (7 Dec 2026), and the landing page's offer shows
- * the same list (features/guide-landing/content.ts). Mira is "your body confidence trained AI
- * companion" wherever she's named (Mark, 7 Dec). The guarantee line is his landing board's
- * (PGF-Landing, 4 Dec), the card's badge his review's (5 Dec); the rest is proposed wording,
- * Fatih's to change. Sales copy, none of the guide's own words: safe for the browser.
+ * What each guide's paywall (/mira/guide/unlock, /guides/novelty-and-play/unlock) says about that
+ * guide. The "What's included" lines are Mark's (the first guide's from his review of 7 Dec 2026,
+ * the second's from its landing board of 28 Dec), and the landing page's offer shows the same
+ * list. Mira is "your body confidence trained AI companion" wherever she's named (Mark, 7 Dec);
+ * the second guide comes without her. The rest is proposed wording. Sales copy, none of the
+ * guides' own words: safe for the browser.
  */
-export const UNLOCK_COPY = {
-  back: "Back to the guide",
-  badge: "Body confidence guide",
-  /** The guide's own title, its second line in the brand gradient. */
-  headline: { lead: "Your guide to", emph: "more body confidence in sex" },
-  card: {
-    badge: "Your personalised Guide",
-    title: "The full guide",
-    description: "Opens here straight away, and on any device from the link we email you.",
-    priceSuffix: "one time payment",
-    cta: "Unlock now",
-    guarantee: `${GUIDE_GUARANTEE_DAYS}-day money-back guarantee.`,
-    /** `specialists`: shown only where the guide shows its specialist finder. */
+export const UNLOCK_GUIDE_COPY: Record<
+  GuideId,
+  {
+    badge: string;
+    /** The guide's own title, its second line in the brand gradient. */
+    headline: { lead: string; emph: string };
+    features: readonly Feature[];
+    why: readonly WhyCard[];
+  }
+> = {
+  body_confidence: {
+    badge: GUIDES.body_confidence.name,
+    headline: { lead: "Your guide to", emph: "more body confidence in sex" },
     features: [
       { text: "The science on low body confidence, explained simply" },
       { text: "Seven step-by-step practices to more body confidence" },
       { text: "Our top books and talks on how to gain more body confidence" },
       { text: "A specialist and therapist finder", specialists: true },
       { text: "Mira, your body confidence trained AI companion" },
-    ] as ReadonlyArray<{ text: string; specialists?: true }>,
-  },
-  /**
-   * Under the offer. The guide opens only for buyers (Mark, 8 Dec 2026), and a buyer on another
-   * device has no cookie: their email's link opens it there too.
-   */
-  alreadyBought: "Already bought it? Use the link in your confirmation email.",
-  paymentsLabel: "Guaranteed Safe & Secure Checkout",
-  why: {
-    title: { lead: "Why get the ", emph: "full guide", tail: "?" },
-    cards: [
-      {
-        green: "Money-back guarantee.",
-        emph: "Zero risk.",
-        body: `If the guide isn’t right for you, reply to your confirmation email within ${GUIDE_GUARANTEE_DAYS} days and we’ll refund you in full.`,
-      },
+    ],
+    why: [
+      MONEY_BACK,
       {
         lead: "Built on ",
         emph: "the research",
@@ -59,8 +60,56 @@ export const UNLOCK_COPY = {
         emph: "your body confidence trained AI companion",
         body: "She comes with the guide. Ask her about a practice, or about what comes up while you try it.",
       },
-    ] as ReadonlyArray<{ green?: string; lead?: string; emph: string; body: string }>,
+    ],
   },
+  novelty_play: {
+    badge: GUIDES.novelty_play.name,
+    headline: { lead: "Your guide to", emph: "more novelty and play in sex" },
+    features: [
+      { text: "The science, in plain words" },
+      { text: "Six step-by-step practices" },
+      { text: "A four-week roadmap" },
+      { text: "Our top books and talks" },
+      { text: "A specialist finder", specialists: true },
+    ],
+    why: [
+      MONEY_BACK,
+      {
+        lead: "Built on ",
+        emph: "the research",
+        body: "The guide draws on peer-reviewed studies and leading books on desire, novelty and play, and names every source.",
+      },
+      {
+        lead: "Small steps, ",
+        emph: "from 5 minutes",
+        body: "Six practices, alone or with a partner, in an order that builds week by week.",
+      },
+    ],
+  },
+};
+
+/**
+ * What every guide's paywall says the same. The page is the EUR 1.99 report gate's
+ * (features/report/ui/gate), so its parts say what the gate's say, for the guide. The guarantee
+ * line is Mark's landing board's (PGF-Landing, 4 Dec), the card's badge his review's (5 Dec).
+ */
+export const UNLOCK_COPY = {
+  back: "Back to the guide",
+  card: {
+    badge: "Your personalised Guide",
+    title: "The full guide",
+    description: "Opens here straight away, and on any device from the link we email you.",
+    priceSuffix: "one time payment",
+    cta: "Unlock now",
+    guarantee: `${GUIDE_GUARANTEE_DAYS}-day money-back guarantee.`,
+  },
+  /**
+   * Under the offer. The guide opens only for buyers (Mark, 8 Dec 2026), and a buyer on another
+   * device has no cookie: their email's link opens it there too.
+   */
+  alreadyBought: "Already bought it? Use the link in your confirmation email.",
+  paymentsLabel: "Guaranteed Safe & Secure Checkout",
+  whyTitle: { lead: "Why get the ", emph: "full guide", tail: "?" },
   /** The sticky bar is the gate's own (GateStickyBar), its guarantee lines too; only its button reads here. */
   sticky: {
     cta: (priceCents: number) => `Unlock for ${guideEuros(priceCents)} now`,
@@ -86,7 +135,7 @@ export const UNLOCK_COPY = {
 
 export type UnlockNotice = keyof typeof UNLOCK_COPY.notices;
 
-/** The notice a `?open=` (from /mira/guide/open) or `?checkout=cancelled` asks for, or null. */
+/** The notice a `?open=` (from the email's link) or `?checkout=cancelled` asks for, or null. */
 export function unlockNoticeOf(query: {
   open?: string | string[];
   checkout?: string | string[];
@@ -99,8 +148,8 @@ export function unlockNoticeOf(query: {
 }
 
 /**
- * Every word on the page Stripe sends a buyer back to (/mira/guide/checkout), as pay to start's
- * return page says them, for the guide.
+ * Every word on the page Stripe sends a guide's buyer back to (its `checkoutPath`), as pay to
+ * start's return page says them.
  */
 export const STATUS_COPY = {
   title: "Checkout status",

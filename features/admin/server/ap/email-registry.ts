@@ -126,7 +126,7 @@ const ISSUES: Record<SeriesStep, Pick<EmailDef, "subject" | "goal" | "goalNote">
     subject: "You said you want more body confidence. So we built you a guide.",
     goal: "Buy the Body Confidence Guide",
     goalNote:
-      "A guide bought within 7 days with the address they took the test with. One paid with another address shows on Payment, on the guide’s row (From: …).",
+      "This guide bought within 7 days with the address they took the test with. One paid with another address shows on Payment, on the guide’s row (From: …).",
   },
   5: {
     subject: "The best books on desire",
@@ -137,6 +137,12 @@ const ISSUES: Record<SeriesStep, Pick<EmailDef, "subject" | "goal" | "goalNote">
     goal: "Open the State of Desire report",
     goalNote:
       "That report’s page knows no reader: its main call to action’s clicks stand in (CTR · main CTA).",
+  },
+  7: {
+    subject: "You said you want more excitement. So we made you a guide.",
+    goal: "Buy the Novelty and Play guide",
+    goalNote:
+      "This guide bought within 7 days with the address they took the test with. One paid with another address shows on Payment, on the guide’s row (From: …).",
   },
 };
 
@@ -543,8 +549,9 @@ export const EMAILS: EmailDef[] = [
   },
   // The LoveIQ newsletter's first six issues (features/newsletter), sent to readers who asked for
   // hints and insights in the survey, whatever their funnel, so tied to no assessment. Each is
-  // listed from its first send. On since 14 Dec 2026 but email 4, sent once, and email 6, built
-  // and switched off until the State of Desire page exists.
+  // listed from its first send. On since 14 Dec 2026 but email 4, sent once, and two built and
+  // switched off: email 6 until the State of Desire page exists, and the Novelty and Play guide's
+  // until that guide is sold.
   ...SERIES.map((s): EmailDef => ({
     key: s.stage,
     name: s.name,
@@ -559,7 +566,7 @@ export const EMAILS: EmailDef[] = [
     unsub: [s.stage],
     live: false,
     ...(s.step === 4 ? { ended: "sent once, 14 to 16 Dec 2026" } : {}),
-    ...(s.step === 6 ? { switchedOff: true as const } : {}),
+    ...(s.step >= 6 ? { switchedOff: true as const } : {}),
   })),
 ];
 

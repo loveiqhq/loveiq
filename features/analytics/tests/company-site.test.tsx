@@ -598,7 +598,7 @@ describe("the body confidence guide, sold from the report", () => {
     );
     await act(() => result.current.start("card", "libido-report"));
     // The purchase cookie is this site's, the guide LoveIQ's: the route hands the buyer over.
-    expect(assign.mock.calls).toEqual([["/api/stripe/guide"]]);
+    expect(assign.mock.calls).toEqual([["/api/stripe/guide?guide=body_confidence"]]);
     expect(localStorage).toHaveLength(0);
   });
 });

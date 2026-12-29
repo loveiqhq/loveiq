@@ -6,12 +6,12 @@ import { GateStickyBar } from "@features/report/ui/gate/GateStickyBar";
 import { PaymentLogos } from "@features/report/ui/PaymentLogos";
 import { trackGuide } from "@features/guides/ui/track";
 import {
-  BODY_CONFIDENCE_GUIDE,
+  GUIDES,
   GUIDE_GUARANTEE_DAYS,
-  GUIDE_PATH,
   guideEuros,
+  type GuideId,
 } from "@features/guide-purchase/logic/journey";
-import { UNLOCK_COPY, type UnlockNotice } from "./unlockContent";
+import { UNLOCK_COPY, UNLOCK_GUIDE_COPY, type UnlockNotice } from "./unlockContent";
 import { useGuideCheckout } from "./useGuideCheckout";
 import "@features/report/ui/paygate.css";
 import "@features/report/ui/gate/initial-unlock-gate.css";
@@ -28,46 +28,51 @@ export interface GuideUnlockQuote {
 }
 
 export interface GuideUnlockPageProps {
+  guide: GuideId;
   priceCents: number;
   /** Whether the guide shows its specialist finder: the card promises it only where it does. */
   specialists: boolean;
   /** Why the reader is here, when a link or a checkout sent them (unlockNoticeOf). */
   notice: UnlockNotice | null;
   /**
-   * The landing page's "Seven practices. Three stages." section (features/guide-landing
-   * PracticeStages), drawn on the server and handed in, so its words stay out of this page's code.
+   * The landing page's practices section (features/guide-landing PracticeStages), drawn on the
+   * server and handed in, so its words stay out of this page's code.
    */
   practices: ReactNode;
   quote: GuideUnlockQuote;
 }
 
 /**
- * The guide's paywall (/mira/guide/unlock): the EUR 1.99 report gate's page (InitialUnlockGate),
- * in its frame and classes, for the guide. Its hero, its price card, the payment logos, the
+ * A guide's paywall (its `unlockPath`): the EUR 1.99 report gate's page (InitialUnlockGate), in
+ * its frame and classes, for the guide. Its hero, its price card, the payment logos, the
  * landing page's practices section (Mark, 5 Dec 2026, in place of the gate's chapter map), why
  * get it, who stands behind it, and the gate's own sticky bar. Both buttons start the one
  * checkout (useGuideCheckout). It holds no paid copy.
  * Nothing flies in (the gate's ScrollAnimator stays the report's): the page reads at once.
  */
 export function GuideUnlockPage({
+  guide,
   priceCents,
   specialists,
   notice,
   practices,
   quote,
 }: GuideUnlockPageProps) {
-  const { start, state } = useGuideCheckout({ guide: BODY_CONFIDENCE_GUIDE, priceCents });
+  const { start, state } = useGuideCheckout({ guide, priceCents });
   // The paywall shown, with the notice that brought the reader (features/guides/events.ts).
   useEffect(() => trackGuide("unlock_view", notice ?? "none"), [notice]);
   const busy = state.status === "redirecting";
   const cardError = state.status === "error" && state.place === "card" ? state.message : null;
-  const features = UNLOCK_COPY.card.features.filter((f) => specialists || !f.specialists);
+  const copy = UNLOCK_GUIDE_COPY[guide];
+  const features = copy.features.filter((f) => specialists || !f.specialists);
 
   return (
-    <div className="iug-shell gup">
+    <div
+      className={guide === "body_confidence" ? "iug-shell gup" : "iug-shell gup sentence-labels"}
+    >
       <main id="main-content" className="iug-page">
         <header className="iug-header">
-          <a href={GUIDE_PATH} className="iug-header__back">
+          <a href={GUIDES[guide].path} className="iug-header__back">
             <Image src="/report/gate/back.svg" alt="" width={12} height={12} unoptimized />
             <span className="iug-header__back-label">{UNLOCK_COPY.back}</span>
           </a>
@@ -84,12 +89,12 @@ export function GuideUnlockPage({
                 height={11.5}
                 unoptimized
               />
-              {UNLOCK_COPY.badge}
+              {copy.badge}
             </p>
           </div>
           <h1 className="iug-hero__title">
-            <span className="iug-hero__lead">{UNLOCK_COPY.headline.lead}</span>{" "}
-            <em className="iug-hero__emph">{UNLOCK_COPY.headline.emph}</em>
+            <span className="iug-hero__lead">{copy.headline.lead}</span>{" "}
+            <em className="iug-hero__emph">{copy.headline.emph}</em>
           </h1>
         </div>
 
@@ -195,12 +200,12 @@ export function GuideUnlockPage({
 
           <section className="iug-why" aria-labelledby="gup-why-title">
             <h2 id="gup-why-title" className="rpg__section-title iug-why__title">
-              {UNLOCK_COPY.why.title.lead}
-              <em className="rpg-gradient">{UNLOCK_COPY.why.title.emph}</em>
-              {UNLOCK_COPY.why.title.tail}
+              {UNLOCK_COPY.whyTitle.lead}
+              <em className="rpg-gradient">{UNLOCK_COPY.whyTitle.emph}</em>
+              {UNLOCK_COPY.whyTitle.tail}
             </h2>
             <div className="rpg__why-grid">
-              {UNLOCK_COPY.why.cards.map(({ green, lead, emph, body }) => (
+              {copy.why.map(({ green, lead, emph, body }) => (
                 <article key={emph} className="rpg-why">
                   <h3 className="rpg-why__title">
                     {green ? <span className="rpg-why__green">{green} </span> : null}

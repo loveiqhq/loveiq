@@ -220,10 +220,10 @@ template counts every send by the `template` tag each one names (`resend_webhook
 keeps Amazon SES's events under its old name, read by `ap_email_templates`): sent, delivered, opened, clicked, bounced and spam complaints, by the day
 each email was sent, the team's own emails included and test addresses left out.
 
-Newsletter email 4 sells the body confidence guide. Its goal (`buy_guide`, from 14 Dec 2026,
-`20261214100000`) is a paid guide within 7 days of the send, bought with the address the reader
+Each guide's newsletter email 4 sells that guide. Its goal (`buy_guide`, from 14 Dec 2026,
+`20261229210000`) is that guide paid for within 7 days of the send, with the address the reader
 took the test with: a guide buyer takes no survey, so the address is the only link. On Payment,
-the guide's row names where its sales came from ("From: …"), each by the tracker its purchase
+each guide's row names where its sales came from ("From: …"), each by the tracker its purchase
 kept: a newsletter issue by its name, else the source AP reads for a survey finisher. A buyer who
 pays with another address counts there.
 

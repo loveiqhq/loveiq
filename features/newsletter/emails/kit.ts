@@ -229,7 +229,7 @@ export function statCompact(
   <tr><td style="padding:20px 22px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
       <td class="nl-stat-num" style="padding-right:18px; white-space:nowrap; vertical-align:middle;">
-        <div style="padding-bottom:2px; font-family:${SANS}; font-size:12px; line-height:16px; font-weight:700; color:${C.muted};">${e(lead)}</div>
+        ${lead && `<div style="padding-bottom:2px; font-family:${SANS}; font-size:12px; line-height:16px; font-weight:700; color:${C.muted};">${e(lead)}</div>`}
         ${gradientText(e(value), 40, { serif: true })}
       </td>
       <td class="nl-stat-text" width="100%" style="padding-left:18px; border-left:1px solid ${C.line}; vertical-align:middle; font-family:${SANS}; font-size:14px; line-height:22px; color:${C.body};">${textHtml}</td>
@@ -240,14 +240,14 @@ export function statCompact(
   );
 }
 
-/** BCG1: what the guide holds, two to a row (one on a phone), each with its tile. */
+/** BCG1: what the guide holds, two to a row (one on a phone), a last odd one the row wide. */
 export function featureGrid(
   siteUrl: string,
   title: string,
   items: Array<{ icon: NlImage; title: string; text: string }>
 ): string {
-  const cell = (it: { icon: NlImage; title: string; text: string }) =>
-    `<td class="nl-cell" width="246" valign="top" style="width:246px; padding:24px 0; border-top:1px solid ${C.line}; vertical-align:top;">
+  const cell = (it: { icon: NlImage; title: string; text: string }, wide = false) =>
+    `<td class="nl-cell" ${wide ? `colspan="3" width="520"` : `width="246"`} valign="top" style="width:${wide ? 520 : 246}px; padding:24px 0; border-top:1px solid ${C.line}; vertical-align:top;">
   <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
     <td width="44" style="width:44px; padding-right:18px; vertical-align:top;">${img(siteUrl, it.icon, 44, 44, "")}</td>
     <td style="vertical-align:top;">
@@ -260,9 +260,7 @@ export function featureGrid(
   const rows: string[] = [];
   for (let i = 0; i < items.length; i += 2) {
     const [a, b] = [items[i]!, items[i + 1]];
-    rows.push(
-      `<tr>${cell(a)}${gap}${b ? cell(b) : `<td class="nl-gap" width="246">&nbsp;</td>`}</tr>`
-    );
+    rows.push(`<tr>${b ? `${cell(a)}${gap}${cell(b)}` : cell(a, true)}</tr>`);
   }
   return row(
     `${blockTitle(title)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows.join("")}</table>`,
@@ -662,26 +660,36 @@ export function picks(siteUrl: string, title: string, items: Pick[], podcast = f
 }
 
 /**
- * C41 + C42: the Body Confidence Guide's offer card (email 4's board). The board sets its badge
+ * C41 + C42: a guide's offer card (email 4's boards). The board sets its badge
  * on the card's top edge; email apps can't overlap, so it opens the card instead. The button is
  * the series' pill in its usual ramp (the board's two-colour one is the look Mark asked to change
  * on the guide's paywall, 7 Dec 2026). The price and the guarantee are the guide's own. `items`
  * are trusted HTML.
  */
-export function guideOffer(siteUrl: string, href: string, items: string[]): string {
+export function guideOffer(
+  siteUrl: string,
+  href: string,
+  o: {
+    name: string;
+    lead: readonly [string, string];
+    items: string[];
+    /** Capitals on the first guide's label only: a later email's is in sentence case. */
+    capitals: boolean;
+  }
+): string {
   return row(
     `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f5f6ff" style="border:1.5px solid #baa2fa; border-radius:20px; background-color:#f5f6ff;">
   <tr><td class="panel-pad" style="padding:20px 22px 24px;">
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;"><tr>
-      <td height="24" bgcolor="#5c5ef2" style="height:24px; padding:0 13px; border-radius:9999px; background-color:#5c5ef2; background-image:linear-gradient(180deg,#6668f7,#5c5ef2); box-shadow:0 6px 12px -2px rgba(254,106,61,0.28); font-family:${JAKARTA}; font-size:12px; line-height:24px; font-weight:700; color:#ffffff; text-transform:uppercase; white-space:nowrap;">New guide</td>
+      <td height="24" bgcolor="#5c5ef2" style="height:24px; padding:0 13px; border-radius:9999px; background-color:#5c5ef2; background-image:linear-gradient(180deg,#6668f7,#5c5ef2); box-shadow:0 6px 12px -2px rgba(254,106,61,0.28); font-family:${JAKARTA}; font-size:12px; line-height:24px; font-weight:700; color:#ffffff; ${o.capitals ? "text-transform:uppercase; " : ""}white-space:nowrap;">New guide</td>
     </tr></table>
     ${space(16)}
-    <div style="font-family:${SERIF}; font-size:26px; line-height:32px; font-weight:700; color:#5558f0;">The Body Confidence Guide</div>
+    <div style="font-family:${SERIF}; font-size:26px; line-height:32px; font-weight:700; color:#5558f0;">${e(o.name)}</div>
     ${space(16)}
-    <p style="margin:0; font-family:${JAKARTA}; font-size:15px; line-height:24px; color:#4b5563;">Learn how to get out of your head and back into what you feel.<br>The leading research distilled into practices that work.</p>
+    <p style="margin:0; font-family:${JAKARTA}; font-size:15px; line-height:24px; color:#4b5563;">${e(o.lead[0])}<br>${e(o.lead[1])}</p>
     ${space(16)}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${checkRows(siteUrl, items, true)}</table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${checkRows(siteUrl, o.items, true)}</table>
     ${space(16)}
     ${pill(href, "Get my guide", { full: true, family: JAKARTA })}
     ${space(16)}

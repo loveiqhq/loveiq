@@ -4,11 +4,7 @@ import posthog from "posthog-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getGaMeasurementContext, track } from "@features/analytics/client";
 import { GUIDE_CHECKOUT_API, type GuideCheckoutResponse } from "@features/guide-purchase/logic/api";
-import {
-  GUIDE_CHECKOUT_PATH,
-  GUIDE_PATH,
-  type GuideId,
-} from "@features/guide-purchase/logic/journey";
+import { GUIDES, type GuideId } from "@features/guide-purchase/logic/journey";
 import { trackGuide } from "@features/guides/ui/track";
 import { onCompanySite } from "@shared/env/company-site";
 import { getCsrfToken } from "@shared/http/csrf-client";
@@ -27,9 +23,6 @@ export interface GuideCheckoutState {
 }
 
 const IDLE: GuideCheckoutState = { status: "idle", message: null, place: null };
-
-/** The guide's own page, by its full address: the report also sells it on the company's site. */
-const GUIDE_URL = siteUrl + GUIDE_PATH;
 
 /** A checkout call that hasn't answered in this long frees the buttons and says so. */
 const CHECKOUT_TIMEOUT_MS = 15_000;
@@ -105,6 +98,8 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
       setState({ status: "redirecting", message: null, place });
       trackGuide("buy_click", source);
       const euros = priceCents / 100;
+      // By its full address: the report also sells the guides on the company's site.
+      const guideUrl = siteUrl + GUIDES[guide].path;
       track("begin_checkout", {
         plan: "guide",
         guide,
@@ -153,7 +148,7 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
         }
         if (answer?.state === "unavailable") return fail(answer.message, "unavailable");
         if (response.status === 404) {
-          window.location.assign(GUIDE_URL);
+          window.location.assign(guideUrl);
           return;
         }
         if (!response.ok || !answer) {
@@ -161,11 +156,13 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
         }
 
         if (answer.state === "paid") {
-          window.location.assign(onCompanySite(location.hostname) ? GUIDE_CHECKOUT_API : GUIDE_URL);
+          window.location.assign(
+            onCompanySite(location.hostname) ? `${GUIDE_CHECKOUT_API}?guide=${guide}` : guideUrl
+          );
           return;
         }
         // Stripe's page; our own status page (a payment still settling) is no checkout begun.
-        if (new URL(answer.url).pathname !== GUIDE_CHECKOUT_PATH) {
+        if (new URL(answer.url).pathname !== GUIDES[guide].checkoutPath) {
           posthog.capture("checkout_started", {
             currency: "EUR",
             plan: "guide",

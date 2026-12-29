@@ -197,6 +197,60 @@ describe("POST /api/stripe/guide", () => {
     expect(setCookie(response).toLowerCase()).toContain("httponly");
   });
 
+  it("sells the novelty and play guide as its own purchase, with its own page and cookie", async () => {
+    const response = await post({ ...VALID, guide: "novelty_play" });
+    expect(createPendingPurchase).toHaveBeenCalledWith(
+      expect.objectContaining({ guide: "novelty_play", listPriceCents: 399 })
+    );
+    const [params] = sessionsCreate.mock.calls[0] as [
+      {
+        success_url: string;
+        cancel_url: string;
+        metadata: Record<string, string>;
+        line_items: Array<{ price_data: { product_data: { name: string } } }>;
+      },
+    ];
+    expect(params.success_url).toBe(
+      `${ORIGIN}/guides/novelty-and-play/checkout?session_id={CHECKOUT_SESSION_ID}`
+    );
+    expect(params.cancel_url).toBe(`${ORIGIN}/guides/novelty-and-play/unlock?checkout=cancelled`);
+    expect(params.metadata.guide).toBe("novelty_play");
+    expect(params.line_items[0]?.price_data.product_data.name).toBe("Novelty and Play guide");
+    expect(setCookie(response)).toMatch(/^__liq_gd_np=gde_/);
+  });
+
+  it("charges a buyer of one guide for the other: each has its own cookie", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ status: "paid" }));
+    const response = await post({ ...VALID, guide: "novelty_play" }, `__liq_gd=${TOKEN}`);
+    expect(await response.json()).toMatchObject({ state: "redirect" });
+    expect(createPendingPurchase).toHaveBeenCalledTimes(1);
+  });
+
+  it("never takes one guide's purchase for the other's, even in the wrong cookie", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ status: "paid" }));
+    await post({ ...VALID, guide: "novelty_play" }, `__liq_gd_np=${TOKEN}`);
+    expect(vi.mocked(createPendingPurchase).mock.calls[0]?.[0]).toMatchObject({
+      guide: "novelty_play",
+    });
+    expect(vi.mocked(createPendingPurchase).mock.calls[0]?.[0].token).not.toBe(TOKEN);
+  });
+
+  it("sends a payment still settling to its own guide's status page", async () => {
+    const slow = row({ guide: "novelty_play", stripe_session_id: "cs_test_slow" });
+    vi.mocked(findPurchaseByToken).mockResolvedValue(slow);
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "processing",
+      purchase: slow,
+      session: null,
+      firstFlip: false,
+    } as Awaited<ReturnType<typeof confirmGuideSession>>);
+    const response = await post({ ...VALID, guide: "novelty_play" }, `__liq_gd_np=${TOKEN}`);
+    expect(await response.json()).toEqual({
+      state: "redirect",
+      url: `${ORIGIN}/guides/novelty-and-play/checkout?session_id=cs_test_slow`,
+    });
+  });
+
   it("sells whatever odd tracking text a browser sends, without what would throw", async () => {
     const odd = "a\0😀\ud83d"; // Postgres refuses a NUL, Stripe's library half an emoji.
     const tracking = { gaClientId: odd, gaSessionId: odd, posthogDistinctId: odd };
@@ -370,18 +424,22 @@ describe("POST /api/stripe/guide", () => {
 
   it("tells #ops and answers 500 when the pending row cannot be written", async () => {
     vi.mocked(createPendingPurchase).mockResolvedValue(null);
-    expect((await post(VALID)).status).toBe(500);
+    expect((await post({ ...VALID, guide: "novelty_play" })).status).toBe(500);
     expect(mockNotifySlack).toHaveBeenCalledWith(
-      expect.objectContaining({ channel: "ops", kind: "guide_checkout_failure" })
+      expect.objectContaining({
+        channel: "ops",
+        kind: "guide_checkout_failure",
+        text: expect.stringContaining("Novelty and Play guide checkout FAILED"),
+      })
     );
     expect(sessionsCreate).not.toHaveBeenCalled();
   });
 });
 
 describe("GET /api/stripe/guide (a guide bought on the company's site)", () => {
-  const owned = (cookie?: string) =>
+  const owned = (cookie?: string, query = "") =>
     OWNED(
-      new Request("https://appliedpsychometrics.org/api/stripe/guide", {
+      new Request(`https://appliedpsychometrics.org/api/stripe/guide${query}`, {
         headers: cookie ? { cookie } : {},
       })
     );
@@ -390,7 +448,7 @@ describe("GET /api/stripe/guide (a guide bought on the company's site)", () => {
     const response = await owned(`__liq_gd=${TOKEN}`);
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(
-      `https://www.loveiq.org/mira/guide/open?t=${TOKEN}`
+      `https://www.loveiq.org/mira/guide/open?g=body_confidence&t=${TOKEN}`
     );
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
@@ -399,6 +457,16 @@ describe("GET /api/stripe/guide (a guide bought on the company's site)", () => {
   it("shows a browser without a purchase what the guide is", async () => {
     expect((await owned()).headers.get("location")).toBe(
       "https://www.loveiq.org/guides/body-confidence"
+    );
+  });
+
+  it("opens the guide the page asks for, by that guide's own cookie", async () => {
+    const novelty = "?guide=novelty_play";
+    expect((await owned(`__liq_gd_np=${TOKEN}`, novelty)).headers.get("location")).toBe(
+      `https://www.loveiq.org/mira/guide/open?g=novelty_play&t=${TOKEN}`
+    );
+    expect((await owned(`__liq_gd=${TOKEN}`, novelty)).headers.get("location")).toBe(
+      "https://www.loveiq.org/guides/novelty-and-play"
     );
   });
 
@@ -462,6 +530,26 @@ describe("GET /api/stripe/guide/status", () => {
     expect(await (await status("cs_test_abcdefghij")).json()).not.toHaveProperty("measured");
   });
 
+  it("names the guide that was bought and hands over its cookie", async () => {
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "paid",
+      purchase: row({
+        guide: "novelty_play",
+        status: "paid",
+        amount_cents: 399,
+        paid_at: new Date().toISOString(),
+      }),
+      session: null,
+      firstFlip: true,
+    } as Awaited<ReturnType<typeof confirmGuideSession>>);
+    // The other guide's cookie, even with this token in it, is not this purchase's.
+    const response = await status("cs_test_abcdefghij", `__liq_gd=${TOKEN}`);
+    expect(await response.json()).toMatchObject({
+      purchase: { item_name: "Novelty and Play guide" },
+    });
+    expect(setCookie(response)).toContain(`__liq_gd_np=${TOKEN}`);
+  });
+
   it("does not hand the cookie over hours after the payment", async () => {
     vi.mocked(confirmGuideSession).mockResolvedValue({
       state: "paid",
@@ -513,6 +601,21 @@ describe("GET /mira/guide/open (the email's link)", () => {
     expect(setCookie(response)).toContain(`__liq_gd=${TOKEN}`);
   });
 
+  it("opens the guide the purchase is for, and its paywall when it was refunded", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(
+      row({ guide: "novelty_play", status: "paid" })
+    );
+    const response = await open(`?t=${TOKEN}`);
+    expect(response.headers.get("location")).toBe(`${ORIGIN}/guides/novelty-and-play/read`);
+    expect(setCookie(response)).toContain(`__liq_gd_np=${TOKEN}`);
+    vi.mocked(findPurchaseByToken).mockResolvedValue(
+      row({ guide: "novelty_play", status: "refunded" })
+    );
+    expect((await open(`?t=${TOKEN}`)).headers.get("location")).toBe(
+      `${ORIGIN}/guides/novelty-and-play/unlock?open=refunded`
+    );
+  });
+
   it("never sets the cookie for a purchase that is not paid", async () => {
     for (const [state, reason] of [
       ["pending", "unpaid"],
@@ -534,6 +637,10 @@ describe("GET /mira/guide/open (the email's link)", () => {
     vi.mocked(findPurchaseByToken).mockResolvedValue(null);
     expect((await open(`?t=${TOKEN}`)).headers.get("location")).toBe(
       `${ORIGIN}/mira/guide/unlock?open=invalid`
+    );
+    // A link cut short still leads to the paywall of the guide its email was about.
+    expect((await open("?g=novelty_play&t=gde_cut")).headers.get("location")).toBe(
+      `${ORIGIN}/guides/novelty-and-play/unlock?open=invalid`
     );
   });
 

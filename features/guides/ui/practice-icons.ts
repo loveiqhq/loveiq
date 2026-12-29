@@ -1,6 +1,7 @@
 /**
- * The seven practices' icons, as drawn on Mark's board (MVP v2, PMASK): 24 px line icons, used as
- * CSS masks so each takes its stage's ink. Icons only, no words, so client code may import them.
+ * The practices' icons, as drawn on Mark's boards (PMASK; the first seven are the body confidence
+ * guide's, `touch` is both guides'): 24 px line icons, used as CSS masks so each takes its stage's
+ * ink. Icons only, no words, so client code may import them.
  */
 export const PRACTICE_ICON_MASKS = {
   notice:
@@ -12,6 +13,14 @@ export const PRACTICE_ICON_MASKS = {
   touch:
     "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M18%2011V6a2%202%200%200%200-4%200%22%3E%3C%2Fpath%3E%3Cpath%20d%3D%22M14%2010V4a2%202%200%200%200-4%200v2%22%3E%3C%2Fpath%3E%3Cpath%20d%3D%22M10%2010.5V6a2%202%200%200%200-4%200v8%22%3E%3C%2Fpath%3E%3Cpath%20d%3D%22M18%208a2%202%200%201%201%204%200v6a8%208%200%200%201-8%208h-2c-2.8%200-4.5-.86-6-2.34l-3.6-3.6a2%202%200%200%201%202.83-2.83L7%2015%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E",
   slow: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M16%2021v-2a4%204%200%200%200-4-4H6a4%204%200%200%200-4%204v2%22%3E%3C%2Fpath%3E%3Ccircle%20cx%3D%229%22%20cy%3D%227%22%20r%3D%224%22%3E%3C%2Fcircle%3E%3Cpath%20d%3D%22M22%2021v-2a4%204%200%200%200-3-3.87%22%3E%3C%2Fpath%3E%3Cpath%20d%3D%22M16%203.13a4%204%200%200%201%200%207.75%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E",
+  antic:
+    "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2022h14M5%202h14M17%2022v-4.17a2%202%200%200%200-.59-1.42L12%2012l-4.41%204.41A2%202%200%200%200%207%2017.83V22M7%202v4.17a2%202%200%200%200%20.59%201.42L12%2012l4.41-4.41A2%202%200%200%200%2017%206.17V2%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E",
+  wanted:
+    "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M20.8%204.6a5.5%205.5%200%200%200-7.8%200L12%205.7l-1-1.1a5.5%205.5%200%201%200-7.8%207.8l1%201L12%2021l7.8-7.6%201-1a5.5%205.5%200%200%200%200-7.8z%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E",
+  new: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%3E%3C%2Fcircle%3E%3Cpath%20d%3D%22m16.24%207.76-2.12%206.36-6.36%202.12%202.12-6.36z%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E",
+  script:
+    "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M16%203h5v5M4%2020%2021%203M21%2016v5h-5M15%2015l6%206M4%204l5%205%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E",
+  menu: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M8%206h13M8%2012h13M8%2018h13M3%206h.01M3%2012h.01M3%2018h.01%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E",
 } as const;
 
 export type PracticeIconId = keyof typeof PRACTICE_ICON_MASKS;

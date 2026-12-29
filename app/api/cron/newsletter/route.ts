@@ -4,10 +4,10 @@
  * Every 15 minutes. The LoveIQ newsletter's first six emails (features/newsletter/server/run.ts):
  * enrols new opt-ins (and, a batch a week, the earlier ones), then sends each reader the email
  * that is due: the welcome within the quarter hour, emails 2, 3, 5 and 6 on Tuesdays at 10:00 or
- * 20:00 in the reader's own time zone. Email 4 goes once, apart from the series, while its switch
- * is on (server/one-off.ts, Mark 8 Dec 2026). Each email has its own switch in system_flags
- * (email_nl_1 to email_nl_6, newsletter_backlog), all off until Mark approves the trials; with
- * every switch off a run enrols nothing and sends nothing. Production only. Protected by
+ * 20:00 in the reader's own time zone. Each guide's email 4 goes once, apart from the series, while
+ * its switch is on (server/one-off.ts, Mark 8 and 28 Dec 2026). Each email has its own switch in
+ * system_flags (email_nl_1 to email_nl_7, newsletter_backlog), off until Mark approves its trial;
+ * with every switch off a run enrols nothing and sends nothing. Production only. Protected by
  * `Authorization: Bearer ${CRON_SECRET}`.
  */
 
@@ -71,7 +71,7 @@ export async function GET(request: Request) {
     if (run.oneOff.error) {
       // Never a quiet "sent 0", which reads as done (features/newsletter/AGENT_README.md).
       status = "error";
-      logger.error({ run }, "newsletter: email 4's one-off send stopped on an error");
+      logger.error({ run }, "newsletter: a guide's one-off send stopped on an error");
     } else if (
       run.failed + run.oneOff.failed + (run.oneOff.retried ?? 0) > 0 &&
       run.sent + run.oneOff.sent === 0

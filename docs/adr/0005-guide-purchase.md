@@ -34,8 +34,11 @@ page share.
 
 ## Consequences
 
-- Admin Panel's revenue doesn't count guide sales yet: they live outside `payment`.
+- The guides' sales live outside `payment`. The admin counts them from `guide_purchase` (since
+  11 Dec 2026), one row per guide on Payment.
 - The token is a bearer key: whoever holds the link opens the guide. Refunds void it.
 - The guide's lookup fails open (the whole guide shows); a database outage gives the guide away
   rather than locking out buyers.
-- A second product would add its `guide` value and price; the table and flow already take it.
+- A second product adds its `guide` value; the table and flow already take it. The first to do so:
+  the Novelty and Play guide (29 Dec 2026), at the same price, with pages and a cookie of its own
+  (`GUIDES` in `features/guide-purchase/logic/journey.ts`) and no migration.

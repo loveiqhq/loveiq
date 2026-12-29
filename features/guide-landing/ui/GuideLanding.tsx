@@ -1,22 +1,16 @@
 import Image from "next/image";
 import Link from "next/link";
-import { GUIDE_GUARANTEE_DAYS, guideEuros } from "@features/guide-purchase/logic/journey";
-import { UNLOCK_COPY } from "@features/guide-purchase/ui/unlockContent";
+import {
+  GUIDES,
+  GUIDE_GUARANTEE_DAYS,
+  guideEuros,
+  type GuideId,
+} from "@features/guide-purchase/logic/journey";
+import { UNLOCK_COPY, UNLOCK_GUIDE_COPY } from "@features/guide-purchase/ui/unlockContent";
 import { ScrollStrip } from "@features/guides/ui/ScrollStrip";
 import { LoveIQMark } from "@shared/ui/branding/LoveIQBrand";
-import {
-  BOOKS,
-  FACES,
-  INCLUDED,
-  INSIDE,
-  NAV_LINKS,
-  SCIENCE_STEPS,
-  STATS,
-  STATS_SOURCE,
-  VOICES,
-  WATCHER_LINES,
-  faqItems,
-} from "../content";
+import { LANDING, NAV_LINKS } from "../content";
+import type { LandingCopy, RoadmapChip } from "../content/types";
 import { Deck, DeckProvider } from "./HeroDeck";
 import { BuyLink, LandingCheckoutProvider } from "./LandingCheckout";
 import { LandingFaq } from "./LandingFaq";
@@ -25,17 +19,23 @@ import { PracticeStages } from "./PracticeStages";
 import "./guide-landing.css";
 
 export interface GuideLandingProps {
+  guide: GuideId;
   priceCents: number;
   /** Whether the guide shows its specialist finder: the offer promises it only where it does. */
   specialists: boolean;
 }
 
 const MIRA_PHOTO = "/images/mira/mira.webp";
+const LANDING_IMAGES = "/images/guides/body-confidence/landing";
+
+/** The science section's three steps' icons, on both guides' boards. */
+const SCIENCE_ICONS = ["icon-papers", "icon-methods", "icon-books"] as const;
 
 /**
- * The body confidence guide's landing page (/guides/body-confidence): Mark's boards
+ * A guide's landing page (/guides/body-confidence, /guides/novelty-and-play): Mark's boards
  * PGF-Landing-v6x1-improved-statsD (1440) and PGF-Landing-mobile (390), one page for both, the
- * phone's changes in guide-landing.css. Its four buy buttons (the top bar's, the hero's, the offer
+ * phone's changes in guide-landing.css; the second guide's boards are the same page in its own
+ * words (../content). Its four buy buttons (the top bar's, the hero's, the offer
  * card's and the closing one) open the guide's checkout: the main one goes to the payment page,
  * not down to the offer (Mark, 9 Dec 2026). The practices' line and Mira's card lead to the
  * offer: Mira comes with the guide, behind its paywall (Mark, 7 Dec 2026). The page holds none
@@ -43,14 +43,15 @@ const MIRA_PHOTO = "/images/mira/mira.webp";
  */
 export function GuideLanding(props: GuideLandingProps) {
   return (
-    <LandingCheckoutProvider priceCents={props.priceCents}>
+    <LandingCheckoutProvider guide={props.guide} priceCents={props.priceCents}>
       <LandingPage {...props} />
     </LandingCheckoutProvider>
   );
 }
 
 /** The page itself, in the boards' order. */
-function LandingPage({ priceCents, specialists }: GuideLandingProps) {
+function LandingPage({ guide, priceCents, specialists }: GuideLandingProps) {
+  const copy = LANDING[guide];
   const price = guideEuros(priceCents);
   // The price is its own element, as the board draws it: the pill's 10px gap stands before it.
   const cta = (
@@ -59,10 +60,12 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
     </>
   );
   const guarantee = `${GUIDE_GUARANTEE_DAYS}-day money-back guarantee`;
-  const included = INCLUDED.filter((item) => specialists || !("specialists" in item));
+  const included = UNLOCK_GUIDE_COPY[guide].features.filter(
+    (item) => specialists || !item.specialists
+  );
 
   return (
-    <div className="glp">
+    <div className={guide === "body_confidence" ? "glp" : "glp sentence-labels"}>
       <header className="glp-header">
         <nav aria-label="Main" className="glp-w glp-nav">
           <Link href="/" className="glp-logo">
@@ -100,16 +103,11 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
 
       <main id="main-content">
         <section className="glp-hero">
-          <DeckProvider>
+          <DeckProvider cards={copy.mira ? 3 : 2}>
             <div className="glp-w glp-hero__grid">
               <div className="glp-hero__copy">
-                <h1 className="glp-h1">
-                  Your guide to <span className="glp-grad">more body confidence</span> in sex
-                </h1>
-                <p className="glp-hero__lede">
-                  A science-backed guide to getting out of your head and back into what you feel,
-                  with <strong>Mira</strong>, your body confidence trained AI companion.{" "}
-                </p>
+                <h1 className="glp-h1">{copy.title}</h1>
+                <p className="glp-hero__lede">{copy.lede}</p>
                 <div className="glp-hero__ctas">
                   <BuyLink className="glp-cta">
                     {cta}
@@ -128,7 +126,7 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
                 </p>
                 <div className="glp-hero__proof">
                   <div className="glp-faces">
-                    {FACES.map((src, i) => (
+                    {copy.faces.map((src, i) => (
                       <Image
                         key={src}
                         src={src}
@@ -139,11 +137,7 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
                       />
                     ))}
                   </div>
-                  <p className="glp-hero__proof-text">
-                    <strong>Nearly 1 in 2 women</strong> who took the LoveIQ test
-                    <br />
-                    want this exact change. You’re in good company.
-                  </p>
+                  <p className="glp-hero__proof-text">{copy.proof}</p>
                 </div>
                 <p className="glp-hero__privacy">
                   Your privacy comes first.{" "}
@@ -159,9 +153,9 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
                   <div className="glp-deck-stack">
                     <Deck
                       cards={[
-                        <TheoryCard key="theory" />,
-                        <RoadmapCard key="roadmap" />,
-                        <MiraCard key="mira" />,
+                        { kind: "theory", card: <TheoryCard copy={copy.theory} /> },
+                        { kind: "roadmap", card: <RoadmapCard roadmap={copy.roadmap} /> },
+                        ...(copy.mira ? [{ kind: "mira" as const, card: <MiraCard /> }] : []),
                       ]}
                     />
                   </div>
@@ -225,25 +219,21 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
           <div className="glp-w glp-stats__inner">
             <div>
               <h2 id="lp-stats" className="glp-h2 glp-stats__title">
-                <span>Body confidence is the change people want most.</span>
-                <span>And the problem is rarely the body itself.</span>
+                <span>{copy.stats.title[0]}</span>
+                <span>{copy.stats.title[1]}</span>
               </h2>
             </div>
             <div className="glp-stats__rows">
-              {STATS.map((stat) => (
+              {copy.stats.rows.map((stat) => (
                 <div key={stat.value} className="glp-stat">
-                  <p
-                    className={
-                      "word" in stat ? "glp-stat__num glp-stat__num--word" : "glp-stat__num"
-                    }
-                  >
+                  <p className={stat.word ? "glp-stat__num glp-stat__num--word" : "glp-stat__num"}>
                     {stat.value}
                   </p>
                   <p className="glp-stat__text">{stat.text}</p>
                 </div>
               ))}
             </div>
-            <p className="glp-stats__source">{STATS_SOURCE}</p>
+            <p className="glp-stats__source">{copy.stats.source}</p>
           </div>
         </section>
 
@@ -252,19 +242,13 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
             <div className="glp-feel__grid">
               <div className="glp-feel__copy">
                 <h2 id="lp-feel" className="glp-h2 glp-feel__title">
-                  The voice that joins you in bed
+                  {copy.feel.title}
                 </h2>
-                <p className="glp-feel__name">
-                  That voice has a name. Researchers call it <b>spectatoring</b>. We call it{" "}
-                  <b>the watcher</b>.
-                </p>
-                <p className="glp-feel__turn">
-                  It isn’t the truth about your body. It’s a habit,{" "}
-                  <span className="glp-grad-90">and you can learn to turn it down.</span>
-                </p>
+                <p className="glp-feel__name">{copy.feel.name}</p>
+                <p className="glp-feel__turn">{copy.feel.turn}</p>
               </div>
               <div className="glp-feel__bubbles">
-                {WATCHER_LINES.map((line) => (
+                {copy.feel.lines.map((line) => (
                   <p key={line} className="glp-bubble">
                     {line}
                   </p>
@@ -280,7 +264,7 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
               What you’ll understand in a 10-minute read
             </h2>
             <ul className="glp-inside__list">
-              {INSIDE.map((item) => (
+              {copy.inside.map((item) => (
                 <li key={item.title} className="glp-inside__item">
                   <span aria-hidden="true" className="glp-check">
                     <CheckMark size={14} />
@@ -295,33 +279,26 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
           </div>
         </section>
 
-        <PracticeStages />
+        <PracticeStages guide={guide} />
 
         <section aria-labelledby="lp-voices" className="glp-voices">
           <div className="glp-w">
             <div className="glp-voices__head">
               <div className="glp-voices__head-inner">
                 <h2 id="lp-voices" className="glp-h2 glp-voices__title">
-                  What people with extraordinary sex lives share:{" "}
-                  <span className="glp-grad-90 glp-italic">
-                    ease in their body, not a perfect one.
-                  </span>
+                  {copy.voices.title}
                 </h2>
               </div>
             </div>
             {/* A row that swipes on phones with nothing focusable inside: the row is the stop. */}
             <ScrollStrip className="glp-voices__grid">
-              {VOICES.map((voice) => (
-                <figure key={voice.who} className="glp-voice">
+              {copy.voices.items.map((voice) => (
+                <figure key={voice.context} className="glp-voice">
                   <div className="glp-voice__quote">
                     <span aria-hidden="true" className="glp-voice__mark">
                       “
                     </span>
-                    <blockquote>
-                      {voice.before}
-                      <strong>{voice.strong}</strong>
-                      {voice.after}
-                    </blockquote>
+                    <blockquote>{voice.quote}</blockquote>
                   </div>
                   <figcaption>
                     <span className="glp-voice__who">{voice.who}</span>
@@ -346,14 +323,14 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
             <div className="glp-science__grid">
               <div className="glp-science__left">
                 <ol className="glp-steps">
-                  {SCIENCE_STEPS.map((step, i) => (
+                  {copy.science.map((step, i) => (
                     <li key={step.title} className="glp-step">
-                      {i < SCIENCE_STEPS.length - 1 ? (
+                      {i < copy.science.length - 1 ? (
                         <span aria-hidden="true" className="glp-step__line" />
                       ) : null}
                       <span className="glp-step__icon">
                         <Image
-                          src={step.icon}
+                          src={`${LANDING_IMAGES}/${SCIENCE_ICONS[i]}.webp`}
                           alt=""
                           width={20}
                           height={20}
@@ -368,7 +345,7 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
                   ))}
                 </ol>
                 <div className="glp-books">
-                  {BOOKS.map((book) => (
+                  {copy.books.map((book) => (
                     <Image
                       key={book.src}
                       src={book.src}
@@ -386,10 +363,7 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
               </div>
               <div className="glp-science__right">
                 <figure className="glp-quote">
-                  <blockquote>
-                    “This guide turns the strongest research on attention and body image into{" "}
-                    <span className="glp-grad-90">steps people can actually follow</span>.”
-                  </blockquote>
+                  <blockquote>{copy.quote}</blockquote>
                   <figcaption>
                     <Image
                       src="/images/guides/body-confidence/dijana-galijasevic.webp"
@@ -415,22 +389,18 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
           <div className="glp-w glp-offer__grid">
             <div className="glp-offer__left">
               <h2 id="lp-offer" className="glp-h2">
-                From watching yourself to{" "}
-                <span className="glp-grad glp-italic">feeling it, starting tonight</span>
+                {copy.offer.title}
               </h2>
               <div className="glp-offer__card">
-                <h3 className="glp-offer__name">Body confidence guide</h3>
-                <p className="glp-offer__pitch">
-                  Learn to get out of your head and into what you feel, with a few minutes of
-                  practice a day.
-                </p>
+                <h3 className="glp-offer__name">{GUIDES[guide].name}</h3>
+                <p className="glp-offer__pitch">{copy.offer.pitch}</p>
                 <div className="glp-offer__price-row">
                   <div className="glp-offer__price-col">
                     <span className="glp-offer__price">{price}</span>
                   </div>
                   <span className="glp-offer__terms">One payment · no subscription</span>
                 </div>
-                <span className="glp-offer__label">WHAT’S INCLUDED</span>
+                <span className="glp-offer__label">{copy.offer.includedLabel}</span>
                 <ul className="glp-offer__list">
                   {included.map((item) => (
                     <li key={item.text} className="glp-offer__item">
@@ -446,11 +416,11 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
                   <ShieldCheck size={16} />
                   <span>{guarantee} · No questions asked</span>
                 </div>
-                {/* /mira/guide sends a reader without the purchase's cookie here (Mark, 8 Dec 2026). */}
+                {/* The guide sends a reader without the purchase's cookie here (Mark, 8 Dec 2026). */}
                 <p className="glp-offer__bought">{UNLOCK_COPY.alreadyBought}</p>
               </div>
             </div>
-            <PracticePreview />
+            <PracticePreview preview={copy.preview} />
           </div>
         </section>
 
@@ -463,7 +433,9 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
                 <span>actually ask.</span>
               </h2>
             </div>
-            <LandingFaq items={faqItems(price, GUIDE_GUARANTEE_DAYS, specialists)} />
+            <LandingFaq
+              items={copy.faq({ price, guaranteeDays: GUIDE_GUARANTEE_DAYS, specialists })}
+            />
             <div className="glp-help">
               <svg
                 aria-hidden="true"
@@ -480,12 +452,7 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
                 <path d="M12 8v5" />
                 <path d="M12 16h.01" />
               </svg>
-              <p>
-                <strong>When a guide isn’t enough.</strong> If thoughts about your body cause
-                distress well beyond sex, if sex is painful, or if closeness feels unsafe because of
-                something in the past, a professional can help more than a guide can. The guide
-                shows you where to start.
-              </p>
+              <p>{copy.help}</p>
             </div>
           </div>
         </section>
@@ -493,13 +460,9 @@ function LandingPage({ priceCents, specialists }: GuideLandingProps) {
         <section aria-labelledby="lp-cta" className="glp-final">
           <div className="glp-w glp-final__inner">
             <h2 id="lp-cta" className="glp-final__title">
-              Ready to feel at home
-              <br />
-              <span>in your body?</span>
+              {copy.final.title}
             </h2>
-            <p className="glp-final__lede">
-              Start with the first practice tonight. It takes two minutes.
-            </p>
+            <p className="glp-final__lede">{copy.final.lede}</p>
             <BuyLink className="glp-final__cta">
               {cta}
               <CtaArrow />
@@ -631,68 +594,48 @@ function CardHead({
   );
 }
 
-function TheoryCard() {
+function TheoryCard({ copy }: { copy: LandingCopy["theory"] }) {
   return (
     <div className="glp-card__body">
       <CardHead kind="theory" title="The theory" from="#fe6839" to="#bf66d9">
         <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
         <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
       </CardHead>
-      <p className="glp-theory__claim">
-        It’s not your body. <span className="glp-grad">It’s your attention.</span>
-      </p>
+      <p className="glp-theory__claim">{copy.claim}</p>
       <span className="glp-theory__time">10 min read</span>
       <div className="glp-theory__text">
-        <p>
-          During sex, part of your mind can step outside to check how you look. Researchers call
-          this spectatoring. It isn’t vanity. It’s a habit of attention, and like any habit, it can
-          be retrained.
-        </p>
-        <p>
-          When your attention is on how you look, it isn’t on what you feel, and arousal quickly
-          fades. Most advice says to simply love your body. If that doesn’t work for you, it becomes
-          one more thing to feel bad about.
-        </p>
-        <p>
-          In this chapter you’ll learn where the habit comes from, why it turns your arousal down,
-          and the point where you can step out of the loop.
-        </p>
+        {copy.paragraphs.map((text) => (
+          <p key={text}>{text}</p>
+        ))}
       </div>
     </div>
   );
 }
 
-const WEEKS = ["Week 1", "Week 2", "Week 3", "Week 4", "Week 5"] as const;
+const STAGE_INK = ["#b4501f", "#8a3fb0", "#5558c8"] as const;
 
 /** A practice on the roadmap card: its stage's colour, icon, name and time. */
 function Chip({
   stage,
   name,
   time,
-  current = false,
-  children,
-}: {
-  stage: 1 | 2 | 3;
-  name: string;
-  time: string;
-  current?: boolean;
-  children: React.ReactNode;
-}) {
-  const ink = ["#b4501f", "#8a3fb0", "#5558c8"][stage - 1];
+  icon,
+  current,
+}: RoadmapChip & { /** Counted from 0. */ stage: number; current: boolean }) {
   return (
-    <div className={`glp-chip glp-chip--${stage}${current ? " glp-chip--current" : ""}`}>
+    <div className={`glp-chip glp-chip--${stage + 1}${current ? " glp-chip--current" : ""}`}>
       <svg
         aria-hidden="true"
         width="18"
         height="18"
         viewBox="0 0 24 24"
         fill="none"
-        stroke={ink}
+        stroke={STAGE_INK[stage]}
         strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        {children}
+        {icon}
       </svg>
       <span className="glp-chip__text">
         <span className="glp-chip__name">{name}</span>
@@ -702,7 +645,7 @@ function Chip({
   );
 }
 
-function RoadmapCard() {
+function RoadmapCard({ roadmap }: { roadmap: LandingCopy["roadmap"] }) {
   return (
     <div className="glp-card__body">
       <CardHead kind="roadmap" title="Your roadmap" from="#fe6839" to="#f7a07a">
@@ -711,47 +654,25 @@ function RoadmapCard() {
         <circle cx="17" cy="12" r="2" />
         <circle cx="21" cy="18" r="2" />
       </CardHead>
-      <div className="glp-roadmap">
+      <div className={roadmap.weeks.length === 4 ? "glp-roadmap glp-roadmap--4" : "glp-roadmap"}>
         <div className="glp-roadmap__track">
           <div className="glp-roadmap__weeks">
-            {WEEKS.map((week) => (
+            {roadmap.weeks.map((week) => (
               <span key={week} className="glp-roadmap__week">
                 {week}
               </span>
             ))}
           </div>
-          <div className="glp-stage glp-stage--1">
-            <span className="glp-stage__name">Get out of your head</span>
-            <div className="glp-stage__chips">
-              <Chip stage={1} name="Notice the watcher" time="2 min a day" current>
-                <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
-                <circle cx="12" cy="12" r="3" />
-              </Chip>
-              <Chip stage={1} name="Body scan" time="10 to 15 min">
-                <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10" />
-              </Chip>
+          {roadmap.stages.map((stage, i) => (
+            <div key={stage.name} className={`glp-stage glp-stage--${i + 1}`}>
+              <span className="glp-stage__name">{stage.name}</span>
+              <div className="glp-stage__chips">
+                {stage.chips.map((chip, k) => (
+                  <Chip key={chip.name} stage={i} {...chip} current={i === 0 && k === 0} />
+                ))}
+              </div>
             </div>
-          </div>
-          <div className="glp-stage glp-stage--2">
-            <span className="glp-stage__name">Make peace with your body</span>
-            <div className="glp-stage__chips">
-              <Chip stage={2} name="What my body does for me" time="15 min">
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
-              </Chip>
-              <Chip stage={2} name="Kindness for body worry" time="10 min">
-                <path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10Z" />
-              </Chip>
-            </div>
-          </div>
-          <div className="glp-stage glp-stage--3">
-            <span className="glp-stage__name">Make intimacy yours</span>
-            <div className="glp-stage__chips">
-              <Chip stage={3} name="Your conditions" time="10 min">
-                <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
-              </Chip>
-            </div>
-          </div>
+          ))}
         </div>
       </div>
     </div>
@@ -872,24 +793,21 @@ function MiraCard() {
 }
 
 /** The offer's right side: a practice page from the guide, blurred under a lock. */
-function PracticePreview() {
+function PracticePreview({ preview }: { preview: LandingCopy["preview"] }) {
   return (
     <div className="glp-preview">
       <div aria-hidden="true" className="glp-preview__page">
-        <span className="glp-preview__kicker">STAGE 1 · PRACTICE 2</span>
-        <span className="glp-preview__name">Body scan</span>
+        <span className="glp-preview__kicker">{preview.kicker}</span>
+        <span className="glp-preview__name">{preview.name}</span>
         <div className="glp-preview__tags">
-          <span className="glp-preview__tag glp-preview__tag--1">10–15 min</span>
-          <span className="glp-preview__tag glp-preview__tag--2">Daily for 2 weeks</span>
-          <span className="glp-preview__tag glp-preview__tag--3">Alone</span>
+          {preview.tags.map((tag, i) => (
+            <span key={tag} className={`glp-preview__tag glp-preview__tag--${i + 1}`}>
+              {tag}
+            </span>
+          ))}
         </div>
-        <p className="glp-preview__desc">
-          A slow sweep of attention through your body, from your toes to your head, noticing
-          sensation without judging it. It trains the exact switch sex needs.
-        </p>
-        <div className="glp-preview__when">
-          Try this when your body feels like something you look at
-        </div>
+        <p className="glp-preview__desc">{preview.desc}</p>
+        <div className="glp-preview__when">{preview.when}</div>
         <div className="glp-preview__lines">
           <div className="glp-preview__line glp-preview__line--1" />
           <div className="glp-preview__line glp-preview__line--2" />
@@ -918,7 +836,7 @@ function PracticePreview() {
             <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
           </svg>
         </span>
-        <p className="glp-preview__lock-text">All seven practices are in your guide</p>
+        <p className="glp-preview__lock-text">{preview.lock}</p>
       </div>
     </div>
   );

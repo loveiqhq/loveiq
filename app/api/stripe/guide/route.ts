@@ -10,10 +10,12 @@ import {
 import type { GuideCheckoutResponse } from "@features/guide-purchase/logic/api";
 import {
   BODY_CONFIDENCE_GUIDE,
-  GUIDE_CHECKOUT_PATH,
-  GUIDE_LANDING_PATH,
+  GUIDES,
+  GUIDE_IDS,
   GUIDE_PRICE_CENTS,
+  guideCookieName,
   readGuideToken,
+  type GuideId,
 } from "@features/guide-purchase/logic/journey";
 import {
   buildGuideSessionParams,
@@ -23,7 +25,6 @@ import { confirmGuideSession } from "@features/guide-purchase/server/confirm";
 import { buildGuideOpenUrl } from "@features/guide-purchase/server/emails/confirmation";
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
 import {
-  GUIDE_COOKIE,
   createPendingPurchase,
   findPurchaseByToken,
   generateGuideToken,
@@ -43,10 +44,10 @@ import { siteUrl } from "@shared/seo/site-url";
 export const runtime = "nodejs";
 
 /**
- * The body confidence guide's checkout: the paywall's "Unlock" buttons (/mira/guide/unlock).
- * There is no account, so the buyer is anchored by an opaque token in an httpOnly cookie and a
- * pending `guide_purchase` row (features/guide-purchase); Stripe collects the email. Paying is
- * confirmed by the webhook, the status page or this route, whichever comes first.
+ * A guide's checkout: its paywall's "Unlock" buttons and its landing page's. There is no account,
+ * so the buyer is anchored by an opaque token in an httpOnly cookie and a pending `guide_purchase`
+ * row (features/guide-purchase); Stripe collects the email. Paying is confirmed by the webhook, the
+ * status page or this route, whichever comes first.
  *
  * A browser that already holds a token never pays twice: paid sends it to the guide, an open
  * session is handed back (closed instead when its price is no longer the one on sale, or the
@@ -59,7 +60,7 @@ const RATE_LIMIT = { bucket: "guide-checkout", limit: 10, windowMs: 60_000 };
 const NO_STORE = { "Cache-Control": "no-store, no-cache, must-revalidate" };
 
 const bodySchema = z.object({
-  guide: z.literal(BODY_CONFIDENCE_GUIDE),
+  guide: z.enum(GUIDE_IDS),
   /** The price the page showed: a mismatch means the price changed under it. */
   displayedPriceCents: z.number().int().positive(),
   gaClientId: z.string().max(64).nullable().optional(),
@@ -78,7 +79,8 @@ function reply(body: GuideCheckoutResponse, status = 200) {
 /**
  * From the company's site to a guide bought there (useGuideCheckout's "paid"): the purchase cookie
  * is that host's and the guide is on LoveIQ, so this goes on to the email's private link, which
- * opens it. A redirect, because no page script may read the token.
+ * opens it. A redirect, because no page script may read the token. `?guide=` names the guide, the
+ * body confidence guide without it.
  */
 export async function GET(request: Request) {
   const rateLimit = await checkRateLimit(getClientIp(request), {
@@ -88,18 +90,20 @@ export async function GET(request: Request) {
   if (!rateLimit.allowed) {
     return NextResponse.json({ error: "Please try again later." }, { status: 429 });
   }
-  const token = readGuideToken(request.headers.get("cookie"));
+  const asked = z.enum(GUIDE_IDS).safeParse(new URL(request.url).searchParams.get("guide"));
+  const guide = asked.success ? asked.data : BODY_CONFIDENCE_GUIDE;
+  const token = readGuideToken(request.headers.get("cookie"), guide);
   return NextResponse.redirect(
-    token ? buildGuideOpenUrl(siteUrl, token) : siteUrl + GUIDE_LANDING_PATH,
+    token ? buildGuideOpenUrl(siteUrl, guide, token) : siteUrl + GUIDES[guide].landingPath,
     { status: 303, headers: { ...NO_STORE, "Referrer-Policy": "no-referrer" } }
   );
 }
 
-async function alertCheckoutFailure(detail: string): Promise<void> {
+async function alertCheckoutFailure(guide: GuideId, detail: string): Promise<void> {
   await notifySlack({
     channel: "ops",
     kind: "guide_checkout_failure",
-    text: `:rotating_light: Body confidence guide checkout FAILED: buyers may be unable to pay. ${escapeSlack(detail)}`,
+    text: `:rotating_light: ${GUIDES[guide].name} checkout FAILED: buyers may be unable to pay. ${escapeSlack(detail)}`,
     username: "ops_alerts",
   }).catch(() => undefined);
 }
@@ -151,15 +155,17 @@ export async function POST(request: Request) {
   const origin = company ? siteUrl : visited;
   // The company's site promises that no analytics tool hears of a visitor who hasn't said yes.
   const measured = !company || parsed.data.gaConsent === true;
+  const { guide } = parsed.data;
 
   try {
     let reuse: GuidePurchase | null = null;
-    const existingToken = readGuideToken(request.headers.get("cookie"));
-    const existing = existingToken ? await findPurchaseByToken(existingToken) : null;
+    const existingToken = readGuideToken(request.headers.get("cookie"), guide);
+    const found = existingToken ? await findPurchaseByToken(existingToken) : null;
+    const existing = found?.guide === guide ? found : null;
 
     if (existing?.status === "paid") {
       const response = reply({ state: "paid" });
-      response.cookies.set(GUIDE_COOKIE, existing.token, guideCookieOptions());
+      response.cookies.set(guideCookieName(guide), existing.token, guideCookieOptions());
       return response;
     }
     if (existing?.status === "pending" && existing.stripe_session_id) {
@@ -189,7 +195,7 @@ export async function POST(request: Request) {
           // Paid with a method that is still settling: the status page waits for it.
           return reply({
             state: "redirect",
-            url: `${origin}${GUIDE_CHECKOUT_PATH}?session_id=${encodeURIComponent(sessionId)}`,
+            url: `${origin}${GUIDES[guide].checkoutPath}?session_id=${encodeURIComponent(sessionId)}`,
           });
         case "open":
           return reply({ state: "redirect", url: settled.session!.url! });
@@ -215,20 +221,20 @@ export async function POST(request: Request) {
       reuse ??
       (await createPendingPurchase({
         currency: "EUR",
-        guide: BODY_CONFIDENCE_GUIDE,
+        guide,
         listPriceCents: GUIDE_PRICE_CENTS,
         token,
         utmTracker,
       }));
     if (!purchase) {
-      await alertCheckoutFailure("Recording the pending purchase failed.");
+      await alertCheckoutFailure(guide, "Recording the pending purchase failed.");
       return NextResponse.json({ error: "Unable to process request." }, { status: 500 });
     }
 
     // One clock for the idempotency minute and the expiry, so both fall in the same minute.
     const nowMs = Date.now();
     const params = buildGuideSessionParams({
-      guide: BODY_CONFIDENCE_GUIDE,
+      guide,
       priceCents: GUIDE_PRICE_CENTS,
       purchaseId: purchase.id,
       origin,
@@ -251,7 +257,7 @@ export async function POST(request: Request) {
 
     if (!session.url) {
       logger.error({ sessionId: session.id }, "guide purchase: session without a hosted URL");
-      await alertCheckoutFailure("Stripe returned a session without a checkout URL.");
+      await alertCheckoutFailure(guide, "Stripe returned a session without a checkout URL.");
       return NextResponse.json({ error: "Unable to process request." }, { status: 500 });
     }
 
@@ -264,7 +270,7 @@ export async function POST(request: Request) {
     });
 
     const response = reply({ state: "redirect", url: session.url });
-    response.cookies.set(GUIDE_COOKIE, token, guideCookieOptions());
+    response.cookies.set(guideCookieName(guide), token, guideCookieOptions());
     return response;
   } catch (error) {
     const sanitized =
@@ -279,6 +285,7 @@ export async function POST(request: Request) {
         : { name: "UnknownError" };
     logger.error({ err: sanitized }, "guide purchase: checkout failed");
     await alertCheckoutFailure(
+      guide,
       `${sanitized.name}${"message" in sanitized ? `: ${sanitized.message}` : ""}`
     );
     return NextResponse.json({ error: "Unable to process request." }, { status: 500 });

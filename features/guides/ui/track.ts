@@ -2,16 +2,24 @@
 
 import { useEffect, useRef } from "react";
 import { miraApi } from "@features/mira/ui/api";
+import { GUIDES, NOVELTY_PLAY_GUIDE } from "@features/guide-purchase/logic/journey";
 import type { GuideEvent } from "@features/guides/events";
 
 /**
  * Counts one of the guide's moments (features/guides/events.ts) through Mira's event route, as
  * the coaches' `track` does. The detail is an id or a number, never words. Fire and forget:
- * miraApi never throws, and a lost count never stops the page.
+ * miraApi never throws, and a lost count never stops the page. The second guide's pages all sit
+ * under its landing page's address, which says whose event it is.
  */
 export function trackGuide(name: GuideEvent, detail?: string | number): void {
+  const second = window.location.pathname.startsWith(GUIDES[NOVELTY_PLAY_GUIDE].landingPath);
   void miraApi("/api/mira/event", {
-    body: { type: "guide", name, ...(detail === undefined ? {} : { detail: String(detail) }) },
+    body: {
+      type: "guide",
+      name,
+      ...(detail === undefined ? {} : { detail: String(detail) }),
+      ...(second ? { guide: NOVELTY_PLAY_GUIDE } : {}),
+    },
   });
 }
 

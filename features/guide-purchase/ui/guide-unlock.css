@@ -101,6 +101,11 @@
   line-height: 16px;
   text-transform: uppercase;
 }
+/* Sentence case on a new guide (Mark, 14 Dec 2026); the first one's keeps its capitals. */
+.sentence-labels .gup-trust__label {
+  letter-spacing: normal;
+  text-transform: none;
+}
 .gup-quote {
   display: flex;
   flex-direction: column;

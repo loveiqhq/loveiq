@@ -5,14 +5,14 @@ import { SERIES, SERIES_ORDER, nextStep, seriesEmail, waitingFor } from "../logi
 
 describe("the series' order", () => {
   // Mark, 8 Dec 2026: email 4 goes once, to the readers it fits (server/one-off.ts).
-  it("is emails 1, 2, 3, 5 and 6: email 4 goes once, apart from it", () => {
+  it("is emails 1, 2, 3, 5 and 6: each guide's email 4 goes once, apart from it", () => {
     expect(SERIES_ORDER).toEqual([1, 2, 3, 5, 6]);
     expect(seriesEmail(4)).toMatchObject({
       stage: "nl_loveiq_4",
       flag: "email_nl_4",
       oneOff: true,
     });
-    expect(SERIES.filter((s) => s.oneOff).map((s) => s.step)).toEqual([4]);
+    expect(SERIES.filter((s) => s.oneOff).map((s) => s.step)).toEqual([4, 7]);
   });
 
   it("names each reader's next email by the last they got, and none after email 6", () => {

@@ -25,6 +25,24 @@ export const H2_BASE =
 export const H2 = `${H2_BASE} text-[44px]`;
 export const H2_LINE = `m-0 font-serif font-semibold text-[30px] leading-[1.25] ${GRAD_TEXT}`;
 
+/** A part's heading and its running text. */
+export const H3 = "m-0 font-serif font-medium text-[28px] leading-[1.25] text-ap-ink text-balance";
+export const BODY = "m-0 text-[16px] leading-[1.75] text-ap-body";
+
+/** A part's 20px line icons. */
+export const ICON = {
+  className: "flex-none",
+  width: 20,
+  height: 20,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "#795fc8",
+  strokeWidth: 1.8,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+} as const;
+
 /** The three stages' colours: dot (bars, active dots), ink (titles, icons) and tint (bands). */
 export const STAGE_DOT = ["#fe6839", "#bf66d9", "#958ef6"] as const;
 export const STAGE_INK = ["#b4532a", "#7a4f9a", "#5a5fb8"] as const;

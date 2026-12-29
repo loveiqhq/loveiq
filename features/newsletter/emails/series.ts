@@ -46,6 +46,7 @@ import {
   textFooter,
   titledParas,
   banner,
+  type NlImage,
 } from "./kit";
 
 const TAGLINE = "A science-led psychometric research and insights platform";
@@ -443,7 +444,7 @@ export function pedalsEmail(
   });
 }
 
-// ── Email 4 · Body Confidence Guide · Promotional ────────────────────────────────────────
+// ── Email 4 · The guides · Promotional ───────────────────────────────────────────────────
 
 /** A word or line set in bold, in the card's ink, as email 4's board sets it. */
 const bold = (html: string) => `<b style="color:#161021;">${html}</b>`;
@@ -469,7 +470,7 @@ function testDay(testedAt: string | null, timeZone: string, nowMs: number): stri
   }
 }
 
-export interface BodyConfidenceEmailInput extends Common {
+export interface GuideEmailInput extends Common {
   guideUrl: string;
   /** When the reader said yes to our emails in the test (newsletter_subscriber.opted_in_at). */
   testedAt: string | null;
@@ -479,18 +480,35 @@ export interface BodyConfidenceEmailInput extends Common {
   nowMs: number;
 }
 
+/** What one guide's email says; `**…**` is set in bold. */
+interface GuideEmailCopy {
+  subject: string;
+  preview: string;
+  /** Its two lines, where the board's balanced headline (text-wrap: balance) breaks. */
+  headline: readonly [string, string];
+  /** "… told us you'd like to <wish>." */
+  wish: string;
+  goodNews: string;
+  stat: { lead: string; value: string; html: string; text: string };
+  why: readonly [string, string];
+  features: ReadonlyArray<{ icon: NlImage; title: string; text: string }>;
+  quote: string;
+  offer: {
+    name: string;
+    lead: readonly [string, string];
+    points: ReadonlyArray<readonly [string, string]>;
+    capitals: boolean;
+  };
+  footnotes: readonly [string, string];
+}
+
 /**
- * Email 4, the Body Confidence Guide's promotional email, as Mark's board draws it (NL-Email4-Promo,
- * canvas "Body Confidence Guide"; "create the Email that is included in the Artifact", 7 Dec 2026).
- * It says what the landing page and the paywall say: Mira is "your body confidence trained AI
- * companion" (Mark, 7 Dec), and the price and the guarantee are the guide's own. Where the board
- * has a placeholder or a claim we can't stand behind, the email says: the reader's own test day;
- * "Nearly 1 in 2", as the landing page does (45%; "1 in 2" alone rounds it up, Mark 3 Dec); the
- * library's real size; "How to improve it, step by step" for "permanently improve". The board's
- * "*Test-taker price" footnote has no price to explain, so it isn't here.
+ * A guide's promotional email, as Mark's boards draw them (NL-Email4-Promo, 7 Dec 2026, and
+ * NP-Email4-Promo, 28 Dec 2026). It says what the guide's landing page and paywall say, at the
+ * guide's own price and guarantee. The boards' "*Test-taker price" footnote has no price to
+ * explain, so it isn't here.
  */
-export function bodyConfidenceEmail(c: BodyConfidenceEmailInput): KitEmail {
-  const subject = "You said you want more body confidence. So we built you a guide.";
+function guideEmail(c: GuideEmailInput, copy: GuideEmailCopy): KitEmail {
   const day = testDay(c.testedAt, c.timeZone, c.nowMs);
   const told = (wish: string) =>
     day
@@ -498,119 +516,211 @@ export function bodyConfidenceEmail(c: BodyConfidenceEmailInput): KitEmail {
       : `When you took the LoveIQ test, you told us you’d like to ${wish}.`;
   const thanks =
     "Thank you for the trust and honesty. We took it seriously, and wrote a guide for exactly this.";
-  const goodNews =
-    "The underlying problem is a habit of where you point your attention, and attention can be trained.";
-  const resources = Object.values(LIBRARY).flat().length + PAPERS.length - TOP3.length;
-  const features = [
-    {
-      icon: "tileTheory",
-      title: "The theory",
-      text: "Why low body confidence happens, distilled from 100+ scientific papers.",
-    },
-    {
-      icon: "tilePractices",
-      title: "7 practices",
-      text: "Short, step-by-step exercises to do alone or with a partner, from 2 minutes a day.",
-    },
-    { icon: "tileMira", title: "Mira", text: "Your body confidence trained AI companion." },
-    {
-      icon: "tileReading",
-      title: "Further reading",
-      text: `Our top 3 books, plus ${resources} more resources.`,
-    },
-  ] as const;
+  const rich = (line: string) => line.replace(/\*\*(.+?)\*\*/g, (_, words: string) => bold(words));
+  const plain = (line: string) => line.replaceAll("**", "");
+  const { stat, why, features, offer } = copy;
   const quoted = {
-    words:
-      "“This guide turns the strongest research on attention and body image into steps people can actually follow.”",
+    words: copy.quote,
     name: "Dr. Dijana Galijašević",
     role: "Business Ethics & Social Science · HHL & ESADE",
   };
-  const offer = [
-    [
-      "Why low body confidence happens.",
-      "The leading research on body confidence explained in plain words.",
-    ],
-    [
-      "How to improve it, step by step.",
-      "Easy-to-try practices, with the research explaining why they work.",
-    ],
-    ["Works alone or together.", "Partner steps are always optional."],
-  ] as const;
-  const footnotes = [
-    `1) ${SOD_NOTE} (to 14 Oct 2026) · multiple choice`,
-    "2) Brotto & Basson (2014), Behaviour Research and Therapy",
-  ];
-  const study =
-    "In a controlled study, women with low desire who practised bringing their attention back to body sensations reported more desire and arousal in just a few weeks.";
-  const spectatoring =
-    ": watching yourself from the outside during sex instead of feeling it. When your attention is on how you look, it isn’t on what you feel.";
   return build(c, {
-    subject,
-    preview: "With just 2 minutes a day to more body confidence in sex.",
+    subject: copy.subject,
+    preview: copy.preview,
     minutes: null,
-    footnotes,
+    footnotes: copy.footnotes.map((line, i) => `${i + 1}) ${line}`),
     signer: "Your LoveIQ team",
     rows: [
-      // Two lines, where the board's balanced headline (text-wrap: balance) breaks.
       opening(
-        ["Your guide to more", "body confidence in sex"],
+        [...copy.headline],
         [
-          `${hi(c.firstName)}<br>${told(bold("feel more confident in your own body"))} ${thanks}<br><br>The good news: ${bold(goodNews)} <br>The guide will show you how.`,
+          `${hi(c.firstName)}<br>${told(bold(copy.wish))} ${thanks}<br><br>The good news: ${bold(copy.goodNews)} <br>The guide will show you how.`,
         ],
         16,
         "24px 40px 20px"
       ),
-      statCompact(
-        "Nearly",
-        "1 in 2",
-        `women want to feel more confident in their bodies.&nbsp;<b>The&nbsp;</b>${bold("most-wanted change of all")}.${note(1)}`,
-        "0 40px 28px"
-      ),
-      titledParas("Why it works", [
-        `Sex researchers call it ${bold("spectatoring")}${spectatoring}`,
-        `${bold("Attention can be trained.")} ${study}${note(2)}`,
-      ]),
+      statCompact(stat.lead, stat.value, `${stat.html}${note(1)}`, "0 40px 28px"),
+      titledParas("Why it works", [rich(why[0]), `${rich(why[1])}${note(2)}`]),
       featureGrid(c.siteUrl, "What you get", [...features]),
       quote(
         c.siteUrl,
         { portrait: "portraitDijana", alt: "Portrait of Dr. Dijana Galijašević", ...quoted },
         "4px 42px 74px"
       ),
-      guideOffer(
-        c.siteUrl,
-        c.guideUrl,
-        offer.map(
+      guideOffer(c.siteUrl, c.guideUrl, {
+        ...offer,
+        items: offer.points.map(
           ([head, line]) =>
             `<strong style="font-weight:700; color:#161021;">${e(head)}</strong><br>${e(line)}`
-        )
-      ),
+        ),
+      }),
       signOff(undefined, { signer: "Your LoveIQ team", padding: "0 40px 40px" }),
     ],
     text: [
-      "Your guide to more body confidence in sex",
+      copy.headline.join(" "),
       "",
       hiText(c.firstName),
-      `${told("feel more confident in your own body")} ${thanks}`,
+      `${told(copy.wish)} ${thanks}`,
       "",
-      `The good news: ${goodNews} The guide will show you how.`,
+      `The good news: ${copy.goodNews} The guide will show you how.`,
       "",
-      "Nearly 1 in 2 women want to feel more confident in their bodies. The most-wanted change of all. (1)",
+      `${stat.text} (1)`,
       "",
       "WHY IT WORKS",
-      `Sex researchers call it spectatoring${spectatoring}`,
-      `Attention can be trained. ${study} (2)`,
+      plain(why[0]),
+      `${plain(why[1])} (2)`,
       "",
       "WHAT YOU GET",
       ...features.map((f) => `- ${f.title}: ${f.text}`),
       "",
       `${quoted.words} ${quoted.name} · ${quoted.role}`,
       "",
-      "NEW GUIDE: The Body Confidence Guide",
-      "Learn how to get out of your head and back into what you feel. The leading research distilled into practices that work.",
-      ...offer.map(([head, line]) => `- ${head} ${line}`),
+      `NEW GUIDE: ${offer.name}`,
+      offer.lead.join(" "),
+      ...offer.points.map(([head, line]) => `- ${head} ${line}`),
       "",
       `Get my guide: ${c.guideUrl}`,
       `${guideEuros(GUIDE_PRICE_CENTS)}, paid once · ${GUIDE_GUARANTEE_DAYS}-day money-back guarantee`,
+    ],
+  });
+}
+
+/**
+ * The Body Confidence Guide's email. Where its board has a placeholder or a claim we can't stand
+ * behind, it says: Mira is "your body confidence trained AI companion" (Mark, 7 Dec); "Nearly 1 in
+ * 2", as the landing page does (45%; "1 in 2" alone rounds it up, Mark 3 Dec); the library's real
+ * size; "How to improve it, step by step" for "permanently improve".
+ */
+export function bodyConfidenceEmail(c: GuideEmailInput): KitEmail {
+  const resources = Object.values(LIBRARY).flat().length + PAPERS.length - TOP3.length;
+  return guideEmail(c, {
+    subject: "You said you want more body confidence. So we built you a guide.",
+    preview: "With just 2 minutes a day to more body confidence in sex.",
+    headline: ["Your guide to more", "body confidence in sex"],
+    wish: "feel more confident in your own body",
+    goodNews:
+      "The underlying problem is a habit of where you point your attention, and attention can be trained.",
+    stat: {
+      lead: "Nearly",
+      value: "1 in 2",
+      html: `women want to feel more confident in their bodies.&nbsp;<b>The&nbsp;</b>${bold("most-wanted change of all")}.`,
+      text: "Nearly 1 in 2 women want to feel more confident in their bodies. The most-wanted change of all.",
+    },
+    why: [
+      "Sex researchers call it **spectatoring**: watching yourself from the outside during sex instead of feeling it. When your attention is on how you look, it isn’t on what you feel.",
+      "**Attention can be trained.** In a controlled study, women with low desire who practised bringing their attention back to body sensations reported more desire and arousal in just a few weeks.",
+    ],
+    features: [
+      {
+        icon: "tileTheory",
+        title: "The theory",
+        text: "Why low body confidence happens, distilled from 100+ scientific papers.",
+      },
+      {
+        icon: "tilePractices",
+        title: "7 practices",
+        text: "Short, step-by-step exercises to do alone or with a partner, from 2 minutes a day.",
+      },
+      { icon: "tileMira", title: "Mira", text: "Your body confidence trained AI companion." },
+      {
+        icon: "tileReading",
+        title: "Further reading",
+        text: `Our top 3 books, plus ${resources} more resources.`,
+      },
+    ],
+    quote:
+      "“This guide turns the strongest research on attention and body image into steps people can actually follow.”",
+    offer: {
+      name: "The Body Confidence Guide",
+      lead: [
+        "Learn how to get out of your head and back into what you feel.",
+        "The leading research distilled into practices that work.",
+      ],
+      points: [
+        [
+          "Why low body confidence happens.",
+          "The leading research on body confidence explained in plain words.",
+        ],
+        [
+          "How to improve it, step by step.",
+          "Easy-to-try practices, with the research explaining why they work.",
+        ],
+        ["Works alone or together.", "Partner steps are always optional."],
+      ],
+      capitals: true,
+    },
+    footnotes: [
+      `${SOD_NOTE} (to 14 Oct 2026) · multiple choice`,
+      "Brotto & Basson (2014), Behaviour Research and Therapy",
+    ],
+  });
+}
+
+/**
+ * The Novelty and Play guide's email, without its board's Mira tile (Mark, 28 Dec 2026: no Mira for
+ * now). Where the board says more than its study found, it says what the study found: the couples of
+ * Coulter & Malouff rated their relationship, not their sex life, and a change can help, it isn't
+ * certain to.
+ */
+export function noveltyPlayEmail(c: GuideEmailInput): KitEmail {
+  return guideEmail(c, {
+    subject: "You said you want more excitement. So we made you a guide.",
+    preview: "Small practical pointers that bring back anticipation, curiosity and play.",
+    headline: ["Your guide to more", "novelty and play in sex"],
+    wish: "bring more excitement, freshness or playfulness into your sex life",
+    goodNews:
+      "It doesn’t have to mean the attraction is gone. Often the routine has become predictable, and routines can change.",
+    stat: {
+      lead: "",
+      value: "4 in 10",
+      html: `men want more excitement, freshness or playfulness.&nbsp;<b>It’s&nbsp;</b>${bold("their most-wanted change")}.`,
+      text: "4 in 10 men want more excitement, freshness or playfulness. It’s their most-wanted change.",
+    },
+    why: [
+      "Researchers call it **habituation**: your brain gets used to what it can predict. When sex follows the same route every time, your attention can drift, even when it’s still pleasant.",
+      "**Something new can help bring it back.** In a controlled study, couples who did new, exciting things together for 90 minutes a week reported more excitement and satisfaction with their relationship after four weeks, and were still above where they started four months later.",
+    ],
+    features: [
+      {
+        icon: "tileTheory",
+        title: "The theory",
+        text: "Why sex starts to feel routine, distilled from 15+ research papers.",
+      },
+      {
+        icon: "tilePractices",
+        title: "6 practices",
+        text: "Short, step-by-step practices to do alone or with a partner, from 5 minutes.",
+      },
+      {
+        icon: "tileReading",
+        title: "Further reading",
+        text: "Our top 3 books, plus podcasts, talks and people to follow.",
+      },
+    ],
+    quote:
+      "“This guide turns the strongest research on novelty, play and desire into steps people can actually follow.”",
+    offer: {
+      name: "The Novelty and Play guide",
+      lead: [
+        "Learn how to bring back anticipation, curiosity and play.",
+        "The leading research, and practices built on it.",
+      ],
+      points: [
+        [
+          "Why sex starts to feel routine.",
+          "The leading research on novelty and desire, explained in plain words.",
+        ],
+        [
+          "How to bring the excitement back.",
+          "Easy-to-try practices, with the research explaining why they may help.",
+        ],
+        ["Works alone or together.", "Every practice has a solo version."],
+      ],
+      capitals: false,
+    },
+    footnotes: [
+      "LoveIQ live survey, question 16001 · 2,312 respondents (881 men), to 21 Oct 2026 · multiple choice",
+      "Coulter & Malouff (2013), Couple and Family Psychology: Research and Practice",
     ],
   });
 }

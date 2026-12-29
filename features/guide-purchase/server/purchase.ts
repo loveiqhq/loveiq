@@ -3,12 +3,7 @@ import { supabaseRestUrl } from "@shared/env/supabase-urls";
 import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
-import {
-  GUIDE_COOKIE_DEV,
-  GUIDE_COOKIE_PROD,
-  GUIDE_TOKEN_REGEX,
-  type GuideId,
-} from "@features/guide-purchase/logic/journey";
+import { GUIDE_TOKEN_REGEX, type GuideId } from "@features/guide-purchase/logic/journey";
 
 /**
  * A guide's purchase: one `guide_purchase` row per checkout (supabase/migrations/
@@ -24,8 +19,6 @@ import {
  */
 
 const isProduction = process.env.NODE_ENV === "production";
-
-export const GUIDE_COOKIE = isProduction ? GUIDE_COOKIE_PROD : GUIDE_COOKIE_DEV;
 
 /** A year: the guide is the buyer's to keep, and the email's link sets it again anywhere. */
 export const GUIDE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
@@ -58,7 +51,7 @@ export type GuidePurchaseStatus = "pending" | "paid" | "refunded" | "expired";
 export interface GuidePurchase {
   id: number;
   token: string;
-  guide: string;
+  guide: GuideId;
   status: GuidePurchaseStatus;
   stripe_session_id: string | null;
   stripe_payment_intent_id: string | null;
@@ -234,23 +227,24 @@ export async function findRecentPaidGuideDuplicate({
   since,
 }: {
   customerEmail: string;
-  guide: string;
+  guide: GuideId;
   excludeId: number;
   since: Date;
 }): Promise<GuidePurchase | null> {
   return findOne(
-    `/rest/v1/guide_purchase?customer_email=eq.${encodeURIComponent(customerEmail)}&guide=eq.${encodeURIComponent(guide)}&id=neq.${excludeId}&status=eq.paid` +
+    `/rest/v1/guide_purchase?customer_email=eq.${encodeURIComponent(customerEmail)}&guide=eq.${guide}&id=neq.${excludeId}&status=eq.paid` +
       `&paid_at=gt.${encodeURIComponent(since.toISOString())}&select=${SELECT}&limit=1`
   );
 }
 
 /**
- * Whether this token opens the guide: its row is paid. A malformed token is false without a
- * request; a failed lookup throws, so the page decides what an outage means.
+ * Whether this token opens this guide: its row is paid, and it is the guide that was bought. A
+ * malformed token is false without a request; a failed lookup throws, so the page decides what an
+ * outage means.
  */
-export async function hasPaidGuide(token: string): Promise<boolean> {
-  if (!GUIDE_TOKEN_REGEX.test(token)) return false;
-  return (await findPurchaseByToken(token))?.status === "paid";
+export async function hasPaidGuide(token: string, guide: GuideId): Promise<boolean> {
+  const purchase = await findPurchaseByToken(token);
+  return purchase?.status === "paid" && purchase.guide === guide;
 }
 
 /**

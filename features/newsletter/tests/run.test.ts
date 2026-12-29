@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = {};
 let nextId = 100;
+/** The run's own time, which the fake database stamps on a claim. */
+let now = 0;
 const reads: string[] = [];
 const switches = new Set<string>();
 const suppressed = new Set<string>();
@@ -110,7 +112,12 @@ async function fakeFetch(path: string, opts: { method?: string; body?: string } 
     const rows = (db[table] ??= []);
     // resolution=ignore-duplicates, return=representation: a taken key inserts nothing.
     if (rows.some((r) => key.every((k) => r[k] === row[k]))) return json([], 201);
-    const inserted = { id: nextId++, ...DEFAULTS[table], ...row };
+    const inserted = {
+      id: nextId++,
+      claimed_at: new Date(now).toISOString(),
+      ...DEFAULTS[table],
+      ...row,
+    };
     rows.push(inserted);
     return json([inserted], 201);
   }
@@ -200,7 +207,10 @@ const FRI = Date.parse("2026-12-04T13:00:00.000Z");
 const TUE = Date.parse("2026-12-08T09:15:00.000Z");
 const TUE_PM = Date.parse("2026-12-08T19:15:00.000Z");
 
-const run = (nowMs: number, outOfTime = () => false) => runNewsletter({ resend, nowMs, outOfTime });
+const run = (nowMs: number, outOfTime = () => false) => {
+  now = nowMs;
+  return runNewsletter({ resend, nowMs, outOfTime });
+};
 
 /** Person n: their account and their finished survey, which said yes to 16015. */
 function person(n: number, over: { optedInAt?: number; restricted?: boolean } = {}): void {
@@ -310,6 +320,7 @@ describe("runNewsletter: the switches", () => {
       "email_nl_4",
       "email_nl_5",
       "email_nl_6",
+      "email_nl_7",
       "newsletter_backlog",
     ]) {
       switches.add(k);
@@ -785,10 +796,10 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
       answer_option: null,
       survey_submission_answer_options: options.map((o) => ({ answer_option: { option_text: o } })),
     });
-  const bought = (n: number, status: string) =>
+  const bought = (n: number, status: string, guide = "body_confidence") =>
     db.guide_purchase!.push({
       id: 300 + n,
-      guide: "body_confidence",
+      guide,
       status,
       customer_email: `Reader${n}@Example.com`,
     });
@@ -1132,5 +1143,56 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
     expect(db.email_journey_send).toEqual([]);
     broken.delete("guide_purchase");
     expect((await run(THU + 30 * MIN)).oneOff).toEqual({ sent: 1, failed: 0, error: false });
+  });
+
+  // Mark, 28 Dec 2026: "to everyone who said in the test they want more excitement, freshness or
+  // playfulness". The same send as the body confidence guide's, with its own switch and claim.
+  describe("the Novelty and Play guide's", () => {
+    const NOVELTY = "More excitement, freshness, or playfulness";
+
+    it("goes once to each person who picked more excitement, to its own landing page, but not to who bought that guide", async () => {
+      switches.add("email_nl_7");
+      person(1);
+      picked(1, ["More pleasure or easier orgasms", NOVELTY]);
+      person(2);
+      picked(2); // body confidence only
+      person(3);
+      picked(3, [NOVELTY]);
+      bought(3, "paid", "novelty_play");
+      person(4); // has the other guide
+      picked(4, [NOVELTY]);
+      bought(4, "paid");
+      expect((await run(THU)).oneOff).toEqual({ sent: 2, failed: 0, error: false });
+      await run(THU + 15 * MIN);
+      const subject = "You said you want more excitement. So we made you a guide.";
+      expect(sent.map((s) => [s.to, stageOf(s), s.subject])).toEqual([
+        ["reader4@example.com", "nl_loveiq_7", subject],
+        ["reader1@example.com", "nl_loveiq_7", subject],
+      ]);
+      expect(/<a class="btn" href="([^"]+)"/.exec(sent[0]!.html)![1]!.replace(/&amp;/g, "&")).toBe(
+        `${SITE}/guides/novelty-and-play?utm_source=email&utm_medium=newsletter&utm_campaign=nl_loveiq_7&utm_content=main`
+      );
+    });
+
+    it("comes a week after the other guide's to who picked both", async () => {
+      switches.add("email_nl_4").add("email_nl_7");
+      person(1);
+      picked(1, [BODY, NOVELTY]);
+      for (const wait of [0, 15 * MIN, DAY, 6 * DAY]) await run(THU + wait);
+      expect(sent.map(stageOf)).toEqual(["nl_loveiq_4"]);
+      await run(THU + 7 * DAY);
+      expect(sent.map(stageOf)).toEqual(["nl_loveiq_4", "nl_loveiq_7"]);
+    });
+
+    it("still goes while the other guide's purchases can't be read", async () => {
+      switches.add("email_nl_4").add("email_nl_7");
+      person(1);
+      picked(1);
+      person(2);
+      picked(2, [NOVELTY]);
+      broken.add("guide=eq.body_confidence");
+      expect((await run(THU)).oneOff).toEqual({ sent: 1, failed: 0, error: true });
+      expect(sent.map((s) => s.to)).toEqual(["reader2@example.com"]);
+    });
   });
 });

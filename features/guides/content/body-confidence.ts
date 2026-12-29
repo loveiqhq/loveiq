@@ -56,7 +56,7 @@ export const HERO = {
   kicker: "You’re not alone",
   figureLabel: "9 of 20 people highlighted: almost half",
   /** People lit in the figure's 20: 45%, the survey's share. */
-  figureLit: 9,
+  figureLit: [9, 0],
   stat: "Almost half ",
   statTail: "of women",
   text: [

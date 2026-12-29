@@ -15,13 +15,11 @@ vi.mock("@shared/observability/logger", () => ({
 }));
 
 import {
-  GUIDE_COOKIE_DEV,
-  GUIDE_COOKIE_PROD,
   GUIDE_TOKEN_REGEX,
+  guideCookieName,
   readGuideToken,
 } from "@features/guide-purchase/logic/journey";
 import {
-  GUIDE_COOKIE,
   GUIDE_COOKIE_MAX_AGE_SECONDS,
   createPendingPurchase,
   findPurchaseById,
@@ -106,17 +104,30 @@ afterEach(() => {
 
 describe("readGuideToken", () => {
   it("reads the token from either name outside production", () => {
-    expect(readGuideToken(`a=1; ${GUIDE_COOKIE_DEV}=${TOKEN}`)).toBe(TOKEN);
-    expect(readGuideToken(`${GUIDE_COOKIE_PROD}=${TOKEN}; b=2`)).toBe(TOKEN);
+    expect(readGuideToken(`a=1; __liq_gd=${TOKEN}`, "body_confidence")).toBe(TOKEN);
+    expect(readGuideToken(`__Host-liq_gd=${TOKEN}; b=2`, "body_confidence")).toBe(TOKEN);
+  });
+
+  it("keeps each guide's purchase in its own cookie: buying one never loses the other", () => {
+    const other = `gde_${"n".repeat(32)}`;
+    const both = `__liq_gd=${TOKEN}; __liq_gd_np=${other}`;
+    expect(readGuideToken(both, "body_confidence")).toBe(TOKEN);
+    expect(readGuideToken(both, "novelty_play")).toBe(other);
+    expect(readGuideToken(`__liq_gd=${TOKEN}`, "novelty_play")).toBeNull();
+    expect(readGuideToken(`__Host-liq_gd_np=${other}`, "novelty_play")).toBe(other);
   });
 
   it("ignores other cookies, malformed values and an empty header", () => {
-    expect(readGuideToken(null)).toBeNull();
-    expect(readGuideToken("")).toBeNull();
-    expect(readGuideToken(`__liq_pp=rpp_${"a".repeat(32)}`)).toBeNull();
-    expect(readGuideToken(`${GUIDE_COOKIE_DEV}=gde_short`)).toBeNull();
-    expect(readGuideToken(`${GUIDE_COOKIE_DEV}=${TOKEN}x`)).toBeNull();
-    expect(readGuideToken(`${GUIDE_COOKIE_DEV}=%E0%A4%A`)).toBeNull();
+    for (const header of [
+      null,
+      "",
+      `__liq_pp=rpp_${"a".repeat(32)}`,
+      "__liq_gd=gde_short",
+      `__liq_gd=${TOKEN}x`,
+      "__liq_gd=%E0%A4%A",
+    ]) {
+      expect(readGuideToken(header, "body_confidence")).toBeNull();
+    }
   });
 });
 
@@ -135,7 +146,8 @@ describe("token and cookie", () => {
   });
 
   it("uses the plain cookie name outside production (no __Host- on http)", () => {
-    expect(GUIDE_COOKIE).toBe("__liq_gd");
+    expect(guideCookieName("body_confidence")).toBe("__liq_gd");
+    expect(guideCookieName("novelty_play")).toBe("__liq_gd_np");
   });
 });
 
@@ -328,23 +340,29 @@ describe("expiry and refunds", () => {
 describe("hasPaidGuide", () => {
   it("is true only for a paid row of a well-formed token", async () => {
     routeFetch(() => respond([row({ status: "paid" })]));
-    expect(await hasPaidGuide(TOKEN)).toBe(true);
+    expect(await hasPaidGuide(TOKEN, "body_confidence")).toBe(true);
     routeFetch(() => respond([row({ status: "pending" })]));
-    expect(await hasPaidGuide(TOKEN)).toBe(false);
+    expect(await hasPaidGuide(TOKEN, "body_confidence")).toBe(false);
     routeFetch(() => respond([row({ status: "refunded" })]));
-    expect(await hasPaidGuide(TOKEN)).toBe(false);
+    expect(await hasPaidGuide(TOKEN, "body_confidence")).toBe(false);
     routeFetch(() => respond([]));
-    expect(await hasPaidGuide(TOKEN)).toBe(false);
+    expect(await hasPaidGuide(TOKEN, "body_confidence")).toBe(false);
+  });
+
+  it("opens only the guide that was bought", async () => {
+    routeFetch(() => respond([row({ status: "paid", guide: "novelty_play" })]));
+    expect(await hasPaidGuide(TOKEN, "novelty_play")).toBe(true);
+    expect(await hasPaidGuide(TOKEN, "body_confidence")).toBe(false);
   });
 
   it("is false for a malformed token without asking the database", async () => {
     routeFetch(() => respond([row({ status: "paid" })]));
-    expect(await hasPaidGuide("gde_x")).toBe(false);
+    expect(await hasPaidGuide("gde_x", "body_confidence")).toBe(false);
     expect(calls).toHaveLength(0);
   });
 
   it("throws when the lookup fails, so the page decides", async () => {
     routeFetch(() => respond(null, false));
-    await expect(hasPaidGuide(TOKEN)).rejects.toThrow();
+    await expect(hasPaidGuide(TOKEN, "body_confidence")).rejects.toThrow();
   });
 });
