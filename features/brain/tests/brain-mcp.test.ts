@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { addDays } from "@features/admin/server/ap/days";
+import { LANDING_TEST_START_DAY, LANDING_VARIANT_ARMS } from "@shared/experiments/landingVariant";
 import { reportingDay } from "@shared/time/reporting-day";
 
 vi.mock("@shared/observability/logger", () => ({
@@ -9628,6 +9629,23 @@ describe("query_product_analytics — counting what visitors did, from PostHog",
     expect(desc("query_product_analytics")).toContain("BOTH halves of the rate");
     // The filter that keeps local builds out and the days before deploy_env existed in.
     expect(desc("query_product_analytics")).toContain("properties.$host = 'www.loveiq.org'");
+  });
+
+  it("reads the running landing test by its halves, never by who was shown the landing page", () => {
+    // Half the people never open the landing page, so experiment_exposure, which only that page
+    // sends, has the other half and the few who came back from the survey.
+    const tool = TOOLS.find((t) => t.name === "query_product_analytics")!;
+    const guide = tool.description;
+    expect(guide).toContain("THE RUNNING LANDING TEST");
+    for (const half of LANDING_VARIANT_ARMS) expect(guide).toContain(`'${half}'`);
+    expect(guide).toContain(`from toDateTime('${LANDING_TEST_START_DAY} 00:00:00')`);
+    expect(guide).toMatch(/split by properties\.landing_variant, never by experiment_exposure/);
+    expect(guide).toContain("finished surveys per visit");
+    // The query it offers to copy does the same.
+    const example = JSON.stringify(tool.inputSchema);
+    expect(example).toContain("properties.landing_variant IN ('lp_shown', 'lp_skipped')");
+    expect(example).toContain(LANDING_TEST_START_DAY);
+    expect(example).not.toContain("experiment_exposure");
   });
 });
 

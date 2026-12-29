@@ -537,7 +537,9 @@ function EngagementTable({ data }: { data: LandingPayload }) {
       : null;
   const gtc = "minmax(220px, 2fr) repeat(7, minmax(80px, 1fr))";
   const tests = [...new Set(rows.map((r) => r.testKey))];
-  const unreadArms = rows.filter((r) => r.phSessions === null).length;
+  // The half that skips the page has nothing to read on it, however many visits it has.
+  const skipped = rows.some((r) => r.arm === "lp_skipped");
+  const unreadArms = rows.filter((r) => r.phSessions === null && r.arm !== "lp_skipped").length;
   return (
     <Card labelledBy="h-engage">
       <SectionHead
@@ -654,6 +656,11 @@ function EngagementTable({ data }: { data: LandingPayload }) {
       {unreadArms > 0 && (
         <p className="m-0 text-xs text-ap-muted">
           A version shows no figures where PostHog saw too few of its visits (under 30).
+        </p>
+      )}
+      {skipped && (
+        <p className="m-0 text-xs text-ap-muted">
+          LP skipped has no figures: that half goes straight to the survey.
         </p>
       )}
     </Card>

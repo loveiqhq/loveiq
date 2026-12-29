@@ -513,17 +513,16 @@ export function armReader(
  * the EUR 1.99 gate went on (2026-10-27 14:38 UTC): every free survey finished since joins
  * the gate's cohort, quoted on A3, so the split draws no new readers (registry #5,
  * completed; docs/runbooks/PRE_UNLOCK.md step 3). `armReader` still reads its arms for
- * /admin. The landing test ran again from its round 3 (V2's question card vs V3's hero
- * video, 50/50 by cookie) to the end of round 4 (LANDING_PAIN_POINT_C_LAST_DAY, registry #12): since
- * then every visitor gets the new pain-point page, so the landing axis is no split any more.
- * A new landing test goes back in here with new arm values, which `tallyAxis` compares alone
- * (every earlier stamp reads as not attributable), cut at its start (`liveArmReader`). Round 2
+ * /admin. The landing test is "Skip the landing page" (50/50 by cookie): its arms are new
+ * values, so `tallyAxis` compares only them (every earlier stamp, and the page people get
+ * outside the test, reads as not attributable), cut at its start (`liveArmReader`). Take it out
+ * when the test ends, as after round 4 (LANDING_PAIN_POINT_C_LAST_DAY, registry #12). Round 2
  * (V1 vs V2) stays in `concluded` below. Every other axis left on 2026-08-31. The forced
  * paywall was REMOVED from the product, so nothing stamps an arm at all. The 2.x price test
  * was settled by dropping the higher-priced arm; its A/B rows are retired arms, never pooled
  * into 3.0's, which is why 3.0 took new letters.
  */
-export const LIVE_AXES: ExperimentAxis[] = [];
+export const LIVE_AXES: ExperimentAxis[] = ["landing"];
 
 /**
  * `armReader`, plus the landing test's start (LANDING_TEST_START_AT, the current round's

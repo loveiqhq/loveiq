@@ -19,6 +19,8 @@ import {
   LANDING_PAIN_POINT_START_DAY,
   LANDING_PAIN_POINT_C_LAST_DAY,
   LANDING_PAIN_POINT_C_START_DAY,
+  LANDING_TEST_ID,
+  LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 import { PRICE_TEST_END_AT, PRICE_TEST_START_AT } from "@features/checkout/server/reportPurchase";
 import { countryCodesByTier } from "@features/pricing/logic/reportPricing";
@@ -2057,10 +2059,10 @@ function buildExperiments(
   const revOf = (xs: SubFact[]) => round2(xs.reduce((n, x) => n + x.revenue, 0));
 
   // The landing tests: visits per arm are counted, and each test is decided as the registry
-  // has it: the pain-point page tests (#10, #12) by finished surveys per visit, as the 19 Nov
-  // 2026 sync set, #6 by survey starts per visit. Visits carry no source, device, tier or
-  // visitor history: under such a filter the visitor-based figures and the test are blank,
-  // rather than filtered counts over every visit. An ended test reads its own days.
+  // has it: the running test and the pain-point page tests (#10, #12) by finished surveys per
+  // visit, as the 19 Nov 2026 sync set, #6 by survey starts per visit. Visits carry no source,
+  // device, tier or visitor history: under such a filter the visitor-based figures and the test
+  // are blank, rather than filtered counts over every visit. An ended test reads its own days.
   const landingTest = (
     test: string,
     note: string,
@@ -2116,6 +2118,17 @@ function buildExperiments(
       });
     }
   };
+  // Running: the pain-point page (the control) against no landing page, straight to the survey.
+  landingTest(
+    landingTestName("skip"),
+    `#${LANDING_TEST_ID} · Running since ${day(LANDING_TEST_START_DAY)}`,
+    [
+      ["lp_shown", landingVersionName("lp_shown")],
+      ["lp_skipped", landingVersionName("lp_skipped")],
+    ],
+    LANDING_TEST_START_DAY,
+    "finished"
+  );
   // #12: the video page (the control) against version C of the pain-point page (sync 24 Nov
   // 2026), a new test stacked on #10 with the same control (sync 25 Nov 2026). Ended: the new
   // pain-point page was kept on 21 Dec 2026, ahead but not proven, and went to every visitor.

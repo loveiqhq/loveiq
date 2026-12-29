@@ -418,7 +418,7 @@ describe("conversion-digest handler", () => {
     const blocks = await landingLiveBlocks();
     const landing = blocks.find((b) => JSON.stringify(b).includes("Landing page \u2192 survey"));
     // ...and points at the number the test is actually decided on.
-    expect(JSON.stringify(landing)).toContain("decided on survey starts per visit");
+    expect(JSON.stringify(landing)).toContain("decided on finished surveys per visit");
   });
 
   it("embeds a signed chart URL for the arm comparison", async () => {
@@ -535,7 +535,11 @@ describe("conversion-digest handler", () => {
     // can fail to load an image and the caption is the accessible text.
     const flat = blockText(blocks);
     expect(flat).toContain("*Landing page → survey*");
-    expect(flat).toContain("Not a like-for-like comparison");
+    // Skipping the page starts more surveys whatever they're worth, and a start needs the
+    // cookie banner's yes while a visit doesn't.
+    expect(flat).toContain(
+      "Not a like-for-like comparison: skipping the page opens more surveys by itself, and starts here only count visitors who accepted cookies."
+    );
     expect(flat).toMatch(/\d+\/\d+ started/);
   });
 
@@ -701,8 +705,7 @@ describe("conversion-digest handler", () => {
     expect(funnelCaption(arg.blocks)).toContain("Biggest drop: of ");
     expect(flat).toContain("*Visits that reach the survey*");
     expect(flat).toContain("Break-even");
-    // The landing test ended with round 4 (21 Dec 2026), so no per-page block is drawn.
-    expect(flat).not.toContain("*Landing page → survey*");
+    expect(flat).toContain("*Landing page → survey*");
     // The friction table's footnote is guarded in friction-metrics.test.ts: that
     // section needs a database this suite does not mock, so it is absent here.
     for (const jargon of ["visitor-days", "visit-days", "no end date", "trailing", "per-arm"]) {
@@ -1834,72 +1837,70 @@ describe("conversion-digest handler", () => {
     expect(arg.text).not.toContain("ever paid");
   });
 
-  it("says the landing test is over in the message it really sends, and compares no pages", async () => {
+  it("compares the running test's two halves in the message it really sends, and no earlier page", async () => {
     /**
      * THE TEST THE OTHER LANDING TESTS CANNOT BE.
      *
      * Every one of them goes through `landingLiveBlocks()`, which reads ROUND 2 so
      * the block-building code stays covered. That leaves nobody asserting what the
-     * handler really sends: since round 4 ended (21 Dec 2026) every visitor gets the new
-     * pain-point page, so production compares no landing pages at all and says so once.
+     * handler really sends: since "Skip the landing page" began, the half that sees the
+     * landing page against the half that goes straight to the survey.
      *
-     * Asserted on the real path, with fixtures that would happily draw round 2's
-     * charts: makeStartFunnel() and makeAxisRows() carry V1 and V2, and the midway
-     * fixture below carries both plus an unattributed bucket.
-     *
-     * The morning after the switch.
+     * Asserted on the real path, with rows it must leave out: the page outside the test
+     * (robots, the switch off) and round 4's video page.
      */
-    vi.setSystemTime(new Date("2026-12-22T07:05:00.000Z"));
-    mockFetchMidwayProgress.mockResolvedValue({
-      // Above the fixture's 510 finishers, so the funnel keeps the midway row.
-      overall: { sessions: 1000, reached: 620 },
-      daily: Array.from({ length: 14 }, (_, i) =>
-        new Date(Date.UTC(2026, 8, 19) + i * 86_400_000).toISOString().slice(0, 10)
-      ).flatMap((day) => [
-        { day, arm: "white_prev", sessions: 30, reached: 16 },
-        { day, arm: "white", sessions: 34, reached: 21 },
+    vi.setSystemTime(new Date("2027-01-09T09:05:00.000Z"));
+    const days = ["2027-01-06", "2027-01-07", "2027-01-08"];
+    mockFetchLandingStartFunnel.mockResolvedValue({
+      daily: days.flatMap((day) => [
+        { day, arm: "lp_shown", visits: 60, starts: 8 },
+        { day, arm: "lp_skipped", visits: 64, starts: 19 },
+        { day, arm: "pain_point_c", visits: 30, starts: 2 },
+        { day, arm: "video", visits: 5, starts: 1 },
       ]),
       totals: [
-        { arm: "white", sessions: 476, reached: 294 },
-        { arm: "white_prev", sessions: 420, reached: 224 },
-        { arm: "unknown", sessions: 104, reached: 61 },
+        { arm: "lp_shown", visits: 180, starts: 24 },
+        { arm: "lp_skipped", visits: 192, starts: 57 },
+        { arm: "pain_point_c", visits: 90, starts: 6 },
+        { arm: "video", visits: 15, starts: 3 },
       ],
+    });
+    const drafts = [
+      { day: "2027-01-06", arm: "lp_shown", sessions: 40, reached: 39, finished: 16 },
+      { day: "2027-01-06", arm: "lp_skipped", sessions: 80, reached: 74, finished: 15 },
+      { day: "2027-01-06", arm: "pain_point_c", sessions: 900, reached: 800, finished: 600 },
+    ];
+    mockFetchMidwayProgress.mockResolvedValue({
+      overall: { sessions: 1020, reached: 913, finished: 631 },
+      daily: drafts,
+      totals: drafts.map(({ day: _day, ...t }) => t),
       midwayIndex: 30,
       firstArmDay: "2026-09-19",
     });
     await GET(request());
     const arg = mockNotifySlack.mock.calls[0]![0] as { blocks: SlackBlock[] };
-    const json = JSON.stringify(arg.blocks);
+    const text = blockText(arg.blocks);
 
-    // One line says the test is over and which page everyone gets; no per-page block.
-    expect(json).toContain(
-      `_Landing page test concluded 2026-12-21. ${armLabel("landing", "pain_point_c").short} now gets every visitor._`
-    );
-    expect(json).not.toContain("Landing page → survey");
-    // Nothing of any round's arms: no counts, no chart legending them, no verdict.
-    expect(json).not.toContain(armLabel("landing", "video").short);
-    expect(json).not.toContain(armLabel("landing", "white_prev").short);
-    expect(json).not.toContain(armLabel("landing", "white").short);
-    expect(json).not.toContain(armLabel("landing", "white_card").short);
-    expect(json).not.toContain(armLabel("landing", "white_video").short);
-    expect(json).not.toContain("visits →");
-    expect(json).not.toContain("genuinely ahead");
-    expect(json).not.toContain("no clear winner yet");
-    expect(landingChartPayloads(arg.blocks), "no chart may legend a landing arm").toHaveLength(0);
-
-    // No per-landing midway split. The funnel's own midway row stays: it was never split
-    // by arm.
-    expect(json).toContain("Midway (question 30)");
-    expect(json).not.toContain("Midway progress");
-    expect(json).not.toContain("surveys reached question");
+    const shown = armLabel("landing", "lp_shown").short;
+    const skipped = armLabel("landing", "lp_skipped").short;
+    expect(text).toContain("*Finished surveys per visit* — what this test is decided on");
+    expect(text).toContain(`${shown} 16 of 180 visits (8.9%), 39 started`);
+    expect(text).toContain(`${skipped} 15 of 192 visits (7.8%), 74 started`);
+    // The numbers' lines are held to plain words too: elsewhere the test hasn't begun.
+    for (const jargon of ["visitor-days", "visit-days", "trailing", "per-arm"])
+      expect(text, jargon).not.toContain(jargon);
+    // The last test is over and no longer news: one landing test is named, the running one.
+    expect(text).not.toContain("Landing page test concluded");
+    for (const arm of ["pain_point_c", "video", "white", "white_prev", "white_card"])
+      expect(text, arm).not.toContain(armLabel("landing", arm).short);
   });
 
   /**
-   * The line the landing test is decided on. Built for round 4 with round 3's rows
-   * (its arm B, the likeliest mix-up) still in every source, so a regression that read
-   * the wrong arms, or dropped a half of the count, shows up as a wrong number.
+   * The line the landing test is decided on (finished surveys per visit, the 19 Nov 2026 sync).
+   * Round 3's rows (its arm B) are still in every source, so a regression that read the wrong
+   * arms, or dropped a half of the count, shows up as a wrong number.
    */
-  describe("survey starts per visit, the landing test's deciding number", () => {
+  describe("finished surveys per visit, the landing test's deciding number", () => {
     // From the round's first day: the per-arm counts start there.
     const days = Array.from({ length: 14 }, (_, i) =>
       new Date(Date.parse(`${LANDING_TEST_START_DAY}T00:00:00Z`) + i * 86_400_000)
@@ -1968,24 +1969,23 @@ describe("conversion-digest handler", () => {
     const shown = armLabel("landing", "lp_shown").short;
     const skipped = armLabel("landing", "lp_skipped").short;
 
-    it("counts drafts past question one plus finished surveys over visits, per live arm", async () => {
+    it("counts finished surveys over visits, with the starts beside them, per live arm", async () => {
       const text = await build();
-      expect(text).toContain("*Survey starts per visit* — what this test is decided on");
-      // LP shown: 20 drafts + 4 finished of 280 visits; LP skipped: 25 + 6 of 308.
-      expect(text).toContain(`${shown} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
-      expect(text).toContain(
-        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
-      );
+      expect(text).toContain("*Finished surveys per visit* — what this test is decided on");
+      expect(text).not.toContain("Survey starts per visit");
+      // LP shown: 4 finished of 280 visits, with 20 drafts past question one; LP skipped: 6, 25.
+      expect(text).toContain(`${shown} 4 of 280 visits (1.4%), 24 started`);
+      expect(text).toContain(`${skipped} 6 of 308 visits (1.9%), 31 started`);
       // Round 3's arm B is in every source and in none of the counts.
       expect(text).not.toContain(armLabel("landing", "white_video").short);
     });
 
     it("says the number is unavailable when a read fails, instead of leaving it out", async () => {
       const failedDrafts = await build({ startsPastFirst: null });
-      expect(failedDrafts).toContain("Survey starts per visit is not available today");
+      expect(failedDrafts).toContain("Finished surveys per visit is not available today");
       expect(failedDrafts).not.toContain("what this test is decided on");
       const failedCohorts = await build({ cohorts: null });
-      expect(failedCohorts).toContain("Survey starts per visit is not available today");
+      expect(failedCohorts).toContain("Finished surveys per visit is not available today");
     });
 
     /**
@@ -2008,25 +2008,19 @@ describe("conversion-digest handler", () => {
 
     it("reads finished surveys from the migrated function once, not twice", async () => {
       const text = await build({ startsPastFirst: withFinished });
-      expect(text).toContain(`${shown} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
-      expect(text).toContain(
-        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
-      );
+      expect(text).toContain(`${shown} 4 of 280 visits (1.4%), 24 started`);
+      expect(text).toContain(`${skipped} 6 of 308 visits (1.9%), 31 started`);
     });
 
     it("takes the finishers from the function, so it needs no cohort and ignores a different one", async () => {
       const noCohorts = await build({ startsPastFirst: withFinished, cohorts: null });
       expect(noCohorts).not.toContain("not available today");
-      expect(noCohorts).toContain(
-        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
-      );
+      expect(noCohorts).toContain(`${skipped} 6 of 308 visits (1.9%), 31 started`);
       const otherCohorts = await build({
         startsPastFirst: withFinished,
         cohorts: [{ axis: "landing" as const, arm: "lp_skipped", n: 99, conversions: 0 }],
       });
-      expect(otherCohorts).toContain(
-        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
-      );
+      expect(otherCohorts).toContain(`${skipped} 6 of 308 visits (1.9%), 31 started`);
     });
 
     it("counts each landing page from the round's start, not over the whole window", async () => {
@@ -2062,10 +2056,8 @@ describe("conversion-digest handler", () => {
           ),
         },
       });
-      expect(text).toContain(`${shown} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
-      expect(text).toContain(
-        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
-      );
+      expect(text).toContain(`${shown} 4 of 280 visits (1.4%), 24 started`);
+      expect(text).toContain(`${skipped} 6 of 308 visits (1.9%), 31 started`);
     });
 
     it("counts from the start on the production path too, where finished surveys are counted", async () => {
@@ -2114,10 +2106,8 @@ describe("conversion-digest handler", () => {
           ),
         },
       });
-      expect(text).toContain(`${shown} 24 of 280 visits (8.6%: 20 past question one, 4 finished)`);
-      expect(text).toContain(
-        `${skipped} 31 of 308 visits (10.1%: 25 past question one, 6 finished)`
-      );
+      expect(text).toContain(`${shown} 4 of 280 visits (1.4%), 24 started`);
+      expect(text).toContain(`${skipped} 6 of 308 visits (1.9%), 31 started`);
     });
 
     it("says when the test starts, not that nobody visited, on the morning before it does", async () => {
@@ -2205,17 +2195,17 @@ describe("conversion-digest handler", () => {
     it("says an arm has no visits rather than printing 0% beside it", async () => {
       const text = await build({ startFunnel: startFunnel(0) });
       expect(text).toContain(`${skipped} — no visits recorded yet`);
-      expect(text).toContain(`${shown} 24 of 280 visits`);
+      expect(text).toContain(`${shown} 4 of 280 visits`);
       expect(text).not.toMatch(/\(0%/);
     });
   });
 
   it("says round 4 concluded while its days are in the window, and stops once they are not", async () => {
     /**
-     * The notice belongs to a landing axis that is NOT live: since 21 Dec 2026, when round
-     * 4 ended with the new pain-point page for every visitor. Present while the window still
-     * holds days the test ran, gone once it does not. Move LANDING_CONCLUDED_ON and these
-     * dates when the next landing test ends.
+     * The notice belongs to a landing axis that is NOT live, as from 21 Dec 2026, when round 4
+     * ended with the new pain-point page for every visitor, until the next landing test shipped.
+     * Present while the window still holds days the test ran, gone once it does not. Move
+     * LANDING_CONCLUDED_ON and these dates when the running test ends.
      */
     const build = async () => {
       const now = new Date();
