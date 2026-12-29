@@ -1,5 +1,5 @@
 import { sendReportPaidEmail } from "./emails";
-import { contactFor } from "./store";
+import { contactFor, reportPathOf } from "./store";
 
 /**
  * The email once a payment opens the full Libido Blueprint report: the reader's news, and the written
@@ -10,8 +10,7 @@ import { contactFor } from "./store";
  * The email itself is `sendReportPaidEmail` in server/emails.ts (behind LIBIDO_BLUEPRINT_EMAILS). It goes
  * to the details screen's address (libido_blueprint_contact by `responseId`), where the first email with
  * the link went, and to the buyer's if they typed another on Stripe's page: the order is theirs, the
- * reader's name isn't. Not the private link: only its sha256 is stored, so the email can say where the
- * report is but not open it.
+ * reader's name and the private link aren't.
  */
 export interface LibidoUnlockedEmail {
   responseId: string;
@@ -27,10 +26,16 @@ const WHOLE = /^(BIF|CLP|DJF|GNF|JPY|KMF|KRW|MGA|PYG|RWF|VND|VUV|XAF|XOF|XPF)$/;
 
 /** Resolves to whether it went to anyone. */
 export async function sendLibidoUnlockedEmail(email: LibidoUnlockedEmail): Promise<boolean> {
-  const contact = await contactFor(email.responseId);
-  const to = contact ? [{ to: contact.email, name: contact.name }] : [];
+  const [contact, reportPath] = await Promise.all([
+    contactFor(email.responseId),
+    // The order has to be confirmed with or without the link.
+    reportPathOf(email.responseId).catch(() => null),
+  ]);
+  const to: { to: string; name: string | null; reportPath: string | null }[] = contact
+    ? [{ to: contact.email, name: contact.name, reportPath }]
+    : [];
   if (email.stripeEmail && email.stripeEmail !== contact?.email.toLowerCase())
-    to.push({ to: email.stripeEmail, name: null });
+    to.push({ to: email.stripeEmail, name: null, reportPath: null });
   const amount = email.amountCents / (WHOLE.test(email.currency) ? 1 : 100);
   const amountText = new Intl.NumberFormat("en-IE", {
     style: "currency",

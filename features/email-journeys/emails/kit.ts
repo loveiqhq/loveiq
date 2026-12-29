@@ -114,16 +114,19 @@ export function accentHeading(before: string, accent: string, after = ""): strin
  * A heading whose last words are upright gradient text a weight up: "Your result is ready. Open
  * it for free." (I1 €0 first, Mark, 18 Dec 2026). accentHeading's accent is italic.
  */
-export function gradientEndHeading(before: string, accent: string): string {
+export function gradientEndHeading(
+  before: string,
+  accent: string,
+  gradient = TEXT_GRADIENT
+): string {
   return row(
-    `<h1 style="${H1_STYLE}">${e(before)}<span style="font-weight:600; ${gradientTextStyle("#c167cf")}">${e(accent)}</span></h1>`,
+    `<h1 style="${H1_STYLE}">${e(before)}<span style="font-weight:600; ${gradientTextStyle("#c167cf", gradient)}">${e(accent)}</span></h1>`,
     "32px 40px 20px"
   );
 }
 
 /** Paragraphs of body copy. Each item is trusted HTML: callers escape what they put in. */
-export function paragraphs(items: string[], size = 17): string {
-  const lh = size >= 17 ? 27 : 24;
+export function paragraphs(items: string[], size = 17, lh = size >= 17 ? 27 : 24): string {
   return row(
     items
       .map(
@@ -546,15 +549,22 @@ export function pricePanel({ kicker, line, was, now, chip }: PricePanel): string
 </table>`);
 }
 
+/** Who an email is from, and where the reader can write to. */
+export interface Sender {
+  team: string;
+  support: string;
+}
+const LOVEIQ: Sender = { team: "Your LoveIQ team", support: "hello@loveiq.org" };
+
 /** "Something not working?" and the sign-off, above the card's end. */
-export function signOff(): string {
+export function signOff({ team, support }: Sender = LOVEIQ): string {
   return row(
     `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
   <tr><td style="padding-top:24px; border-top:1px solid ${C.line};">
-    <p style="margin:0 0 16px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">Something not working? Write to <a href="mailto:hello@loveiq.org" style="color:${C.linkViolet}; font-weight:600;">hello@loveiq.org</a> and we&rsquo;ll sort it out.</p>
+    <p style="margin:0 0 16px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">Something not working? Write to <a href="mailto:${support}" style="color:${C.linkViolet}; font-weight:600;">${support}</a> and we&rsquo;ll sort it out.</p>
     <div style="font-family:${SERIF}; font-style:italic; font-size:17px; line-height:24px; color:${C.body};">With kindness,</div>
-    <div style="font-family:${SERIF}; font-size:17px; line-height:24px; font-weight:600; color:${C.ink};">Your LoveIQ team</div>
+    <div style="font-family:${SERIF}; font-size:17px; line-height:24px; font-weight:600; color:${C.ink};">${e(team)}</div>
   </td></tr>
 </table>`,
     "8px 40px 40px"
@@ -573,12 +583,24 @@ export interface ShellOptions {
   /** "You get this email because you finished the LoveIQ test." */
   reason: string;
   unsubscribeUrl?: string;
+  /** Another sender's logo, in place of LoveIQ's. */
+  logo?: string;
+  /** More for the <head>: styles of its own. */
+  head?: string;
 }
 
 /** Hidden preview text, padded so the body's first words never trail into the preview. */
 function preheader(text: string): string {
   const pad = "&#8199;&#65279;&#847; ".repeat(60);
   return `<div style="display:none; max-height:0; max-width:0; overflow:hidden; opacity:0; mso-hide:all; font-size:1px; line-height:1px; color:${C.page};">${e(text)}${pad}</div>`;
+}
+
+function loveIqLogo(siteUrl: string): string {
+  const mark = `${getEmailImageBaseUrl(siteUrl)}${EMAIL_LOGO_PATH}`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+            <td style="vertical-align:middle;"><img src="${e(mark)}" width="28" height="28" alt="LoveIQ" style="display:block; border:0; width:28px; height:28px; border-radius:7px;"></td>
+            <td style="vertical-align:middle; padding-left:10px; font-family:${SERIF}; font-size:20px; font-weight:700; line-height:20px;"><span style="color:${C.ink};">Love</span><span style="color:#c167cf; background:${TEXT_GRADIENT}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">IQ</span></td>
+          </tr></table>`;
 }
 
 export function shell({
@@ -588,8 +610,9 @@ export function shell({
   rows,
   reason,
   unsubscribeUrl,
+  logo = loveIqLogo(siteUrl),
+  head = "",
 }: ShellOptions): string {
-  const logo = `${getEmailImageBaseUrl(siteUrl)}${EMAIL_LOGO_PATH}`;
   const unsubscribe = unsubscribeUrl
     ? `<div style="padding-top:6px;"><a href="${e(unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe from these emails</a></div>`
     : "";
@@ -613,7 +636,7 @@ export function shell({
     .choice { display: block !important; width: 100% !important; box-sizing: border-box; }
     .choice-gap { display: block !important; width: 100% !important; height: 12px !important; }
   }
-</style>
+</style>${head}
 </head>
 <body style="margin:0; padding:0; background-color:${C.page}; -webkit-font-smoothing:antialiased;">
 ${preheader(previewText)}
@@ -625,10 +648,7 @@ ${preheader(previewText)}
         <tr><td height="4" bgcolor="${C.violet}" style="height:4px; font-size:0; line-height:0; background-color:${C.violet}; background-image:${GRADIENT};">&nbsp;</td></tr>
         ${CARD_TOP}
         <tr><td class="px" style="padding:28px 40px 0;">
-          <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-            <td style="vertical-align:middle;"><img src="${e(logo)}" width="28" height="28" alt="LoveIQ" style="display:block; border:0; width:28px; height:28px; border-radius:7px;"></td>
-            <td style="vertical-align:middle; padding-left:10px; font-family:${SERIF}; font-size:20px; font-weight:700; line-height:20px;"><span style="color:${C.ink};">Love</span><span style="color:#c167cf; background:${TEXT_GRADIENT}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">IQ</span></td>
-          </tr></table>
+          ${logo}
         </td></tr>
         ${rows.join("\n")}
       </table>
@@ -663,12 +683,16 @@ export function textSteps(list: Step[], title = "WHERE YOU ARE NOW"): string[] {
   ];
 }
 
-export function textFooter(reason: string, unsubscribeUrl?: string): string[] {
+export function textFooter(
+  reason: string,
+  unsubscribeUrl?: string,
+  { team, support }: Sender = LOVEIQ
+): string[] {
   return [
-    "Questions? Reply to this email or write to hello@loveiq.org.",
+    `Questions? Reply to this email or write to ${support}.`,
     "",
     "With kindness,",
-    "Your LoveIQ team",
+    team,
     "",
     "-- ",
     "Applied Psychometrics UG · Berlin",

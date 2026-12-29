@@ -234,7 +234,7 @@ describe("confirmLibidoSession: paid", () => {
     );
   });
 
-  // Without the confirmation the buyer's right to withdraw runs on (server/emails.ts, reportPaidEmail).
+  // Without the confirmation the buyer's right to withdraw runs on (emails/journey.ts, reportPaidEmail).
   it.each([
     ["reached nobody", () => Promise.resolve(false)],
     ["failed", () => Promise.reject(new Error("ses down"))],

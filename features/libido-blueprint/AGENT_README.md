@@ -60,6 +60,12 @@ before building on any core file.
   D13 ("Wanting more") also fires for a desire that feels too high without a gap with the partner; those
   readers get its rows marked `:high`, their own name and their own studies. Without a partner, a row
   marked `:single` stands in for the couple's.
+- `emails/journey.ts` — every email's words, on Mark's boards of 29 Dec 2026; `emails/kit.ts` — their
+  look, on LoveIQ's email kit with the company's logo, fonts and blocks; `server/emails.ts` sends them.
+  A subject or preview never names the topic, no email says what a reader answered or what their report
+  found, and prices come from the paywall's own limits (`tests/journey-emails.test.ts` holds all of
+  them to it). Their pictures lie under `public/libido-blueprint/`: the company's site hands the app
+  nothing else.
 - `scripts/libido-blueprint/load-licensed-text.ts` — fills `libido_blueprint_text` from a local JSON copy of
   Sanjin's sheet, so the wording never enters the repo.
 - `tests/` — the spec's Checks sheet (Mia) to three decimals, the show/skip rules, band edges and the
@@ -72,7 +78,7 @@ before building on any core file.
   `/libido-blueprint…` on `www.loveiq.org` there. Its landing and methodology pages are that site's own
   (`/libido-test`, in the appliedpsychometrics-website repo). So a link to anything of LoveIQ's
   (its privacy policy, assessments, the guide) carries its full address (`siteUrl`). The terms are the
-  company's (`companyOrigin`), and so are the emails' links (`testOrigin`, `server/emails.ts`). The hosts are in `shared/env/company-site.ts`.
+  company's (`companyOrigin`), and so are the emails' links and pictures (`testOrigin`, `emails/kit.ts`). The hosts are in `shared/env/company-site.ts`.
 - On the company's site nothing that measures loads before the visitor's yes in the cookie banner,
   because that site's privacy policy promises it: PostHog, GA4, Clarity and the ad's stored tags
   wait (`whenAnalyticsAllowed`), Google Ads and the tag manager never load, taking the yes back

@@ -19,7 +19,7 @@ export const LIBIDO_SESSION_TTL_SECONDS = 60 * 60;
 /**
  * The text beside Stripe's required terms checkbox: the guide's and pay to start's wording, for the
  * report. Consent to immediate access ends the statutory 14-day right of withdrawal for digital
- * content, so it is given at checkout; reportPaidEmail (emails.ts) then confirms it in writing, and
+ * content, so it is given at checkout; reportPaidEmail (emails/journey.ts) then confirms it in writing, and
  * only with that has the right ended. Needs the terms URL in Stripe's public details, which the
  * other two checkouts already need. The terms are the company's own, whose site the test is on.
  */

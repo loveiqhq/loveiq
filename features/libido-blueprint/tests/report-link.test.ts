@@ -6,16 +6,20 @@ import { createHash, createHmac } from "node:crypto";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { supabaseFetch } from "@features/admin/server/supabase";
 import { LIBIDO_REPORT_PATH_REGEX } from "@features/libido-blueprint/logic/payment";
 import {
   reportCounter,
   reportLink,
   reportPathAgain,
+  reportPathOf,
   reportStepsId,
 } from "@features/libido-blueprint/server/store";
 import { makeToken } from "@features/mira/server/nudges";
 import { signingKey } from "@shared/auth/signing-key";
 import { generateUnsubscribeToken } from "@shared/emails/unsubscribe-token";
+
+vi.mock("@features/admin/server/supabase", () => ({ supabaseFetch: vi.fn() }));
 
 const ID = "5f0e2b1c-3a4d-4e5f-8a9b-0c1d2e3f4a5b";
 const OTHER = "0b7c3f8e-2d4a-4c1e-9f3b-5a6d7e8f9a0b";
@@ -74,6 +78,20 @@ describe("the same link in a later email", () => {
     // The secret changed since: the link sent then still opens it, but we can't make it again.
     vi.stubEnv("UNSUBSCRIBE_SECRET", "another-secret-altogether");
     expect(reportPathAgain({ id: ID, report_token_hash: hash })).toBeNull();
+  });
+});
+
+describe("the link of one report by its id", () => {
+  it("is null when there's no such report or it can't be looked up", async () => {
+    const { path, hash } = reportLink(ID);
+    vi.mocked(supabaseFetch)
+      .mockResolvedValueOnce(Response.json([{ id: ID, report_token_hash: hash }]))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }));
+    expect(await reportPathOf(ID)).toBe(path);
+    expect(vi.mocked(supabaseFetch).mock.calls[0]![0]).toContain(`&id=eq.${ID}&`);
+    expect(await reportPathOf(ID)).toBeNull();
+    expect(await reportPathOf(ID)).toBeNull();
   });
 });
 
