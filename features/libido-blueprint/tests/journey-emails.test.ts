@@ -3,7 +3,9 @@
  * the company's own logo, pictures and small labels, prices from the code that charges them, and
  * nothing of the reader's answers.
  */
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -17,6 +19,7 @@ import { stateOfDesireEmail } from "@features/libido-blueprint/emails/state-of-d
 import { HELD_BACK } from "@features/libido-blueprint/logic/heldBack";
 import { FOLLOW_UPS, type FollowUp } from "@features/libido-blueprint/logic/journey";
 import { reportTextsFromRows } from "@features/libido-blueprint/server/store";
+import { LIBIDO_TRIALS, trialFrom, withTrialNotice } from "../../../scripts/email-trials";
 
 const REPORT = `https://appliedpsychometrics.org/libido-blueprint/report/${"a".repeat(32)}`;
 const TEST = "https://appliedpsychometrics.org/libido-blueprint";
@@ -25,15 +28,14 @@ const OUT = "https://appliedpsychometrics.org/api/libido-blueprint/unsubscribe?t
 const BOOKING = "https://calendar.example/mark-and-marcus";
 
 /** The private rows U3's sample is written from, in made-up words of the same shape. */
-const texts = reportTextsFromRows(
-  [
-    ["C07-INTRO", "What does it for you, beside other {women_men}."],
-    ["C07-SRC-MIND-MORE", "A thought does more for you than for most {women_men}."],
-    ["C07-RES-MIND-1", "First thing the studies say."],
-    ["C07-RES-MIND-2", "Second thing the studies say."],
-    ["C07-PTR-MIND-TOUCH", "A tip for you."],
-  ].map(([key, text]) => ({ key: `report:${key}`, text: text!, labels: null }))
-);
+const ROWS = [
+  ["C07-INTRO", "What does it for you, beside other {women_men}."],
+  ["C07-SRC-MIND-MORE", "A thought does more for you than for most {women_men}."],
+  ["C07-RES-MIND-1", "First thing the studies say."],
+  ["C07-RES-MIND-2", "Second thing the studies say."],
+  ["C07-PTR-MIND-TOUCH", "A tip for you."],
+].map(([key, text]) => ({ key: `report:${key}`, text: text!, labels: null }));
+const texts = reportTextsFromRows(ROWS);
 const followUp = (key: FollowUp, more: Partial<FollowUpParams> = {}) =>
   FOLLOW_UP_EMAILS[key]({
     name: "Mia",
@@ -456,5 +458,85 @@ describe("the paid email", () => {
       "https://appliedpsychometrics.org/subscription-terms",
     ]);
     for (const href of others) expect(href).toContain("&amp;utm_campaign=libido_report_paid");
+  });
+});
+
+describe("on a phone", () => {
+  const all = LIBIDO_TRIALS.map((t) => t.key);
+  const built = (key: string) => LIBIDO_TRIALS.find((t) => t.key === key)!.build();
+
+  // At 375 pixels "report" stood alone between the two halves of I4's title.
+  it("breaks a title where the board does on a wide screen only", () => {
+    const { html, text } = built("i4");
+    expect(html).toContain('report <br class="wide">is still waiting.</h1>');
+    expect(text).toContain("The rest of your report is still waiting.");
+  });
+
+  it("never splits “turn-offs” at its hyphen", () => {
+    let seen = 0;
+    for (const key of all.filter((k) => k !== "u3")) {
+      const { html, text } = built(key);
+      const shown = html.replace(/<(style|title)[\s\S]*?<\/\1>/g, "");
+      const whole =
+        shown.match(/<span style="white-space:nowrap;">turn-o(?:n|ff)s?<\/span>/gi) ?? [];
+      const split = shown
+        .replace(/<span style="white-space:nowrap;">[^<]*<\/span>/g, "")
+        .replace(/<[^>]*>/g, " ")
+        .match(/turn-o/gi);
+      expect(split, key).toBeNull();
+      expect(text, key).not.toContain("nowrap");
+      // Its picture's address has the word too.
+      expect(html, key).not.toMatch(/="[^"]*<span/);
+      seen += whole.length;
+    }
+    expect(seen).toBeGreaterThan(5);
+  });
+});
+
+describe("trial sends (scripts/email-trials.ts --libido)", () => {
+  // A trial goes out before the pictures are on the live site (Mark reviews it first).
+  it("takes pictures and fonts from EMAIL_IMAGE_BASE_URL, as LoveIQ's emails do", () => {
+    vi.stubEnv("EMAIL_IMAGE_BASE_URL", "https://pictures.example");
+    const { html } = reportReadyEmail({ name: null, reportUrl: REPORT });
+    const files = [...html.matchAll(/(?: src=|url\()"([^"]+)"/g)].map(([, file]) => file!);
+    expect(files.some((file) => file.endsWith(".png"))).toBe(true);
+    expect(files.some((file) => file.endsWith(".woff2"))).toBe(true);
+    for (const file of files) expect(file).toMatch(/^https:\/\/pictures\.example\//);
+    expect(html).toContain(`href="${REPORT}`);
+  });
+
+  it("covers every email in its order, from the company, with the notice on top", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "libido-trials-")), "rows.json");
+    writeFileSync(file, JSON.stringify(ROWS));
+    vi.stubEnv("LIBIDO_TEXTS", file);
+    const sent = LIBIDO_TRIALS.map((t, i) => {
+      const { subject, html, text } = withTrialNotice(t, t.build(), i + 1, LIBIDO_TRIALS.length);
+      expect(trialFrom(t), t.key).toBe(
+        `${t.key === "u4" ? "Mark and Marcus from " : ""}Applied Psychometrics <hello@appliedpsychometrics.org>`
+      );
+      expect(html, t.key).toContain(
+        `Trial ${i + 1}/${LIBIDO_TRIALS.length} · ${t.code} · ${t.name}`
+      );
+      expect(html, t.key).not.toContain("<!-- loveiq:card-top -->");
+      expect(text, t.key).toContain(t.when);
+      return `${/^\[Trial (.+?)\]/.exec(subject)?.[1]} · ${t.when}`;
+    });
+    expect(sent).toEqual([
+      "Libido I1 · At once, when the survey is in.",
+      "Libido I2 · 3 hours after the survey, while the report is locked.",
+      "Libido I3 · 1 day after the survey, while the report is locked.",
+      "Libido I4 · 2 days after the survey, while the report is locked.",
+      "Libido U2 · 3 days after the survey, while the report is locked.",
+      "Libido U3 · 4 days after the survey, while the report is locked.",
+      "Libido U4 · 5 days after the survey, while the report is locked.",
+      "Libido U5 · 6 days after the survey, while the report is locked.",
+      "Libido U6 · 7 days after the survey, while the report is locked.",
+      "Libido C1 · At once, when the full report is paid.",
+      "Libido C2 · 1 day after the payment.",
+      "Libido C3 · 3 days after the payment.",
+      "Libido C4 · 5 days after the payment.",
+      "Libido SD · 10 to 70 minutes after the survey, to a reader who ticked for the code.",
+      "Libido RT · On the day the reader asked to be reminded.",
+    ]);
   });
 });

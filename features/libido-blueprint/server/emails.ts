@@ -28,7 +28,7 @@ export const libidoEmailsEnabled = (): boolean =>
  * it, so an answer goes to our own inbox (replyTo). Setup: docs/runbooks/SECURITY.md, "DNS
  * email-authentication records".
  */
-const FROM = "Applied Psychometrics <hello@appliedpsychometrics.org>";
+export const FROM = "Applied Psychometrics <hello@appliedpsychometrics.org>";
 /** U4 is Mark's and Marcus's own invitation, from the same address. */
 export const FROM_FOUNDERS = `Mark and Marcus from ${FROM}`;
 

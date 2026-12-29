@@ -66,6 +66,16 @@ before building on any core file.
   found, and prices come from the paywall's own limits (`tests/journey-emails.test.ts` holds all of
   them to it). Their pictures lie under `public/libido-blueprint/`: the company's site hands the app
   nothing else.
+- `scripts/email-trials.ts --libido` — a trial of each to team addresses, for Mark's yes before its switch
+  goes on. `LIBIDO_TEXTS` names the private rows' file (U3's sample is written from them), and the live
+  site's settings give it the live addresses. Until this is on production the pictures come from a pushed
+  commit: `EMAIL_IMAGE_BASE_URL=https://raw.githubusercontent.com/loveiqhq/loveiq/<commit>/public`.
+
+  ```bash
+  NODE_ENV=production DEPLOY_ENV=production NEXT_PUBLIC_SITE_URL=https://www.loveiq.org \
+    LIBIDO_TEXTS=<file> npx tsx scripts/email-trials.ts --to mo@loveiq.org --libido --send
+  ```
+
 - `scripts/libido-blueprint/load-licensed-text.ts` — fills `libido_blueprint_text` from a local JSON copy of
   Sanjin's sheet, so the wording never enters the repo.
 - `tests/` — the spec's Checks sheet (Mia) to three decimals, the show/skip rules, band edges and the

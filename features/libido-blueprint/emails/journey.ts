@@ -309,7 +309,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
     subject: "The rest of your report is still waiting",
     previewText: `You decide what it’s worth, from ${MIN_PRICE}. It’s one tap away.`,
     blocks: [
-      title("The rest of your report is\u00a0still\u00a0waiting."),
+      title("The rest of your report\nis still waiting."),
       lead(
         `${hi}\n${yesterday ? "Yesterday we" : "We"} wrote that you decide what your full report is worth to you.\nIt’s still waiting: pay what feels fair, from ${MIN_PRICE}.`
       ),
