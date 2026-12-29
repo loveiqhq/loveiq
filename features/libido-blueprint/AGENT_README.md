@@ -49,7 +49,10 @@ before building on any core file.
   opens at its top.
 - `app/api/libido-blueprint/route.ts` — the submit: off unless `LIBIDO_BLUEPRINT_ENABLED=true`, scores on the
   server, keeps the details apart (`libido_blueprint_contact`), ties a retake to the same email's
-  earlier report, and answers with the private report link (only its token's sha256 is stored).
+  earlier report, and answers with the private report link. The link's token is a signature over the
+  report's id (`reportLink`, `shared/auth/signing-key.ts`) and only its sha256 is stored: a later
+  email makes the same link again and sends it only while the hash still matches (`reportPathAgain`),
+  so an erased report's link never goes out.
 - `logic/report.ts` — the report: Sanjin's Engine · Final ported line by line (reasons, pattern,
   myth, chapters 2 to 13, rule-outs, guides, the paywall's count). Texts come in from the private
   `report:` rows; `tests/report-parity.test.ts` checks every word against the engine's answer key

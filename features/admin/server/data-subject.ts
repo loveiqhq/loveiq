@@ -62,10 +62,11 @@
  *   - The Libido Blueprint (features/libido-blueprint, DPIA §8): libido_blueprint_contact (by
  *     email, one details row per survey), and through its response_id each survey's
  *     libido_blueprint_response (answers, scores, AI paragraphs), libido_blueprint_request and
- *     libido_blueprint_payment rows. Erasure empties the survey row (answers, scores, AI
- *     paragraphs, the link's hash, the retake link) and deletes the requests and details, the
- *     details last, as they are how a run finds the rest. The payments stay for accounting, like
- *     `payment`, pointing at a row with nothing personal left in it.
+ *     libido_blueprint_payment rows, and its report's libido_blueprint_step rows (by an id made
+ *     from the report's own, reportStepsId). Erasure empties the survey row (answers, scores, AI
+ *     paragraphs, the link's hash, the retake link) and deletes the requests, steps and details,
+ *     the details last, as they are how a run finds the rest. The payments stay for accounting,
+ *     like `payment`, pointing at a row with nothing personal left in it.
  *
  * Skipped (intentional, see above):
  *   - payment, payment_item, payment_webhook_event
@@ -75,6 +76,7 @@
 
 import { createHash } from "crypto";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
+import { reportStepsId } from "@features/libido-blueprint/server/store";
 import { deleteAccount } from "@features/mira/server/store";
 import logger from "@shared/observability/logger";
 
@@ -369,7 +371,7 @@ async function libidoSurveys(
   return null;
 }
 
-/** The Libido Blueprint: each survey's details, answers and report, requests and payments. */
+/** The Libido Blueprint: each survey's details, answers and report, requests, payments and steps. */
 async function exportLibido(emailNorm: string, result: DsrResult): Promise<void> {
   const ids = (await libidoSurveys(emailNorm, result))?.map((s) => s.response_id);
   if (!ids) return;
@@ -378,21 +380,25 @@ async function exportLibido(emailNorm: string, result: DsrResult): Promise<void>
     "libido-contact"
   );
   const inIds = `in.(${ids.join(",")})`;
-  for (const [table, key] of [
-    ["libido_blueprint_response", "id"],
-    ["libido_blueprint_request", "response_id"],
-    ["libido_blueprint_payment", "response_id"],
+  for (const [table, filter] of [
+    ["libido_blueprint_response", `id=${inIds}`],
+    ["libido_blueprint_request", `response_id=${inIds}`],
+    ["libido_blueprint_payment", `response_id=${inIds}`],
+    ["libido_blueprint_step", libidoSteps(ids)],
   ] as const) {
     result.exportData![table] = ids.length
-      ? await fetchRows(`/rest/v1/${table}?${key}=${inIds}&select=*`, table)
+      ? await fetchRows(`/rest/v1/${table}?${filter}&select=*`, table)
       : [];
   }
 }
 
+/** What our own count keeps of these surveys' reports: opened, paywall and prices reached. */
+const libidoSteps = (ids: string[]) => `visitor_id=in.(${ids.map(reportStepsId).join(",")})`;
+
 /**
  * The Libido Blueprint, erased: each survey row emptied (its payments stay for accounting and
- * point at it), then its requests, then its details. The details go last: they are how a run
- * finds the rest, so a run that stops early can be run again.
+ * point at it), then its requests, its report's steps and its details. The details go last: they are
+ * how a run finds the rest, so a run that stops early can be run again.
  */
 async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void> {
   const surveys = await libidoSurveys(emailNorm, result);
@@ -409,7 +415,8 @@ async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void>
       `Slack's survey channel: delete the "State of Desire ticked" line with this address (${ticks}) by hand`
     );
   }
-  const inIds = `in.(${surveys.map((s) => s.response_id).join(",")})`;
+  const ids = surveys.map((s) => s.response_id);
+  const inIds = `in.(${ids.join(",")})`;
   // A therapist request, taken back or not, put the name and address in #expert-talks (Mark, 23 Dec
   // 2026). Read before the requests go: they are what tells which surveys asked.
   const short = (ids: string[]) => ids.map((id) => id.slice(0, 8)).join(", ");
@@ -427,7 +434,7 @@ async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void>
   } catch (err) {
     logger.warn({ err }, "DSR: Libido Blueprint therapist request lookup failed");
     result.warnings.push(
-      `#expert-talks: couldn't check for a post; search the channel for Libido Blueprint survey ${short(surveys.map((s) => s.response_id))}`
+      `#expert-talks: couldn't check for a post; search the channel for Libido Blueprint survey ${short(ids)}`
     );
   }
   const before = result.ok;
@@ -447,19 +454,13 @@ async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void>
     "libido-response",
     result
   );
-  if (result.ok) {
-    result.rowsAffected.libido_blueprint_request = await deleteWhere(
-      `/rest/v1/libido_blueprint_request?response_id=${inIds}`,
-      "libido-request",
-      result
-    );
-  }
-  if (result.ok) {
-    result.rowsAffected.libido_blueprint_contact = await deleteWhere(
-      `/rest/v1/libido_blueprint_contact?response_id=${inIds}`,
-      "libido-contact",
-      result
-    );
+  for (const [table, filter] of [
+    ["libido_blueprint_request", `response_id=${inIds}`],
+    ["libido_blueprint_step", libidoSteps(ids)],
+    ["libido_blueprint_contact", `response_id=${inIds}`],
+  ] as const) {
+    if (!result.ok) break;
+    result.rowsAffected[table] = await deleteWhere(`/rest/v1/${table}?${filter}`, table, result);
   }
   result.ok = before && result.ok;
 }

@@ -154,7 +154,8 @@ description, the recipients, the risks, the open points to settle before launch 
   bought there, reaches either only with it. Our own counts of how far people get, from
   the start page to the free report's prices (`libido_blueprint_step`), take every visitor, with the
   link's tags or the hostname of the site it was on; a finished survey keeps those too. The report's
-  steps carry an id made from its link instead of the browser's ([DPIA.md](DPIA.md) §8.2, 9). The
+  steps carry an id made from its link instead of the browser's ([DPIA.md](DPIA.md) §8.2, 9), and a
+  person's export and erasure take them (since 2026-12-29). The
   events we name carry no answers. What could give one away goes to PostHog only: the question's id,
   the report's pages, the guide offered, which finding was pressed (a reason, a tile, a card), and
   that Mira met an answer with support words. PostHog's recordings and autocapture

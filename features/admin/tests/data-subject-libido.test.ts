@@ -14,6 +14,7 @@ vi.mock("@shared/observability/logger", () => ({
 }));
 
 import { deleteDataSubject, exportDataSubject } from "@features/admin/server/data-subject";
+import { reportStepsId } from "@features/libido-blueprint/server/store";
 
 const R1 = "11111111-2222-4333-8444-555555555555";
 const R2 = "66666666-7777-4888-9999-aaaaaaaaaaaa";
@@ -23,6 +24,9 @@ const CONTACTS = [
   { response_id: R2, email: "mia@example.com", name: "Mia", state_of_desire_opt_in_at: null },
 ];
 const TICKED = "2026-12-21T15:30:00+00:00";
+vi.stubEnv("UNSUBSCRIBE_SECRET", "a-secret-for-the-report-links");
+/** Their reports' steps, found from the ids alone: the count keeps no link and no address. */
+const STEPS = `visitor_id=in.(${reportStepsId(R1)},${reportStepsId(R2)})`;
 const ok = (rows: unknown, count = 0) =>
   new Response(JSON.stringify(rows), {
     status: 200,
@@ -70,7 +74,7 @@ beforeEach(() => {
 });
 
 describe("DSAR export covers the Libido Blueprint (Art. 15)", () => {
-  it("exports every survey's details, answers and report, requests and payments", async () => {
+  it("exports every survey's details, answers and report, requests, payments and steps", async () => {
     const result = await exportDataSubject("mia@example.com");
     expect(result.ok).toBe(true);
     expect(result.exportData?.libido_blueprint_contact).toEqual(CONTACTS);
@@ -78,6 +82,7 @@ describe("DSAR export covers the Libido Blueprint (Art. 15)", () => {
       "libido_blueprint_response",
       "libido_blueprint_request",
       "libido_blueprint_payment",
+      "libido_blueprint_step",
     ]) {
       expect(result.exportData?.[table], table).toEqual([{ from: `/rest/v1/${table}` }]);
     }
@@ -85,6 +90,7 @@ describe("DSAR export covers the Libido Blueprint (Art. 15)", () => {
     expect(paths).toContain(`/rest/v1/libido_blueprint_response?id=${IDS}&select=*`);
     expect(paths).toContain(`/rest/v1/libido_blueprint_request?response_id=${IDS}&select=*`);
     expect(paths).toContain(`/rest/v1/libido_blueprint_payment?response_id=${IDS}&select=*`);
+    expect(paths).toContain(`/rest/v1/libido_blueprint_step?${STEPS}&select=*`);
   });
 
   it("says so when the details can't be read, instead of exporting nothing", async () => {
@@ -96,7 +102,7 @@ describe("DSAR export covers the Libido Blueprint (Art. 15)", () => {
 });
 
 describe("DSAR erasure covers the Libido Blueprint (Art. 17)", () => {
-  it("deletes the details and requests, empties each survey and its link, and keeps the payments", async () => {
+  it("deletes the details, requests and steps, empties each survey and its link, and keeps the payments", async () => {
     const result = await deleteDataSubject("mia@example.com");
     expect(result.ok).toBe(true);
     const writes = calls().filter((c) => c.method !== "GET");
@@ -111,6 +117,9 @@ describe("DSAR erasure covers the Libido Blueprint (Art. 17)", () => {
         method: "DELETE",
         path: `/rest/v1/libido_blueprint_contact?response_id=${IDS}`,
       })
+    );
+    expect(writes).toContainEqual(
+      expect.objectContaining({ method: "DELETE", path: `/rest/v1/libido_blueprint_step?${STEPS}` })
     );
     expect(writes).toContainEqual({
       method: "PATCH",

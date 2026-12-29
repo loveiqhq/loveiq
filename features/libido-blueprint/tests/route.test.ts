@@ -25,6 +25,7 @@ import { notifySlack } from "@shared/observability/slack";
 import { postJourneyMessage } from "@shared/observability/slack-bot";
 import { POST } from "@/app/api/libido-blueprint/route";
 import { supabaseFetch } from "@features/admin/server/supabase";
+import { reportPathAgain } from "@features/libido-blueprint/server/store";
 import { DESIRE_SHEET_COPY_VERSION } from "@features/survey/surveySheetsCopy";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
@@ -59,7 +60,7 @@ beforeEach(() => {
   vi.mocked(supabaseFetch).mockImplementation(async (url, init) => {
     const u = String(url);
     if (u.includes("/libido_blueprint_text")) return json([]);
-    return init?.method ? json("r1") : json(earlier);
+    return init?.method ? json("saved") : json(earlier);
   });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -190,8 +191,18 @@ describe("POST /api/libido-blueprint", () => {
     const row = saved().p_response;
     expect(row.report_token_hash).toBe(createHash("sha256").update(token).digest("hex"));
     expect(JSON.stringify(row)).not.toContain(token);
+    expect(row.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(row.report_version).toBe("spec 1.5 · texts not loaded");
     expect(row.previous_response_id).toBeNull();
+  });
+
+  it("makes the link from the id it saves, so a later email can carry it again", async () => {
+    vi.stubEnv("UNSUBSCRIBE_SECRET", "a-secret-for-the-report-links");
+    const { reportUrl } = await (await post({ answers: MIA, consent: true, consentAgo })).json();
+    expect(reportUrl).toBe(reportPathAgain(saved().p_response));
+    vi.mocked(supabaseFetch).mockClear();
+    const next = await (await post({ answers: MIA, consent: true, consentAgo })).json();
+    expect(next.reportUrl).not.toBe(reportUrl);
   });
 
   it("keeps the details apart: email in lower case, the opt-in's terms only with a yes", async () => {
@@ -256,7 +267,9 @@ describe("POST /api/libido-blueprint", () => {
     expect(JSON.stringify(line.blocks)).toContain("mia@example.com");
     // A lock screen and a failed post's record show the text: it names the survey, not the address.
     // Its id also keeps two people's lines apart, or the webhook drops the second as a repeat.
-    expect(line.text).toBe("Libido Blueprint · State of Desire ticked, survey r1");
+    expect(line.text).toBe(
+      `Libido Blueprint · State of Desire ticked, survey ${saved().p_response.id.slice(0, 8)}`
+    );
     await new Promise((r) => setTimeout(r, 20));
     expect(notifySlack).not.toHaveBeenCalled();
 
@@ -267,7 +280,7 @@ describe("POST /api/libido-blueprint", () => {
     expect(notifySlack).toHaveBeenCalledWith({
       channel: "survey",
       kind: "libido_state_of_desire",
-      ...line,
+      ...vi.mocked(postJourneyMessage).mock.calls[1]![0],
     });
 
     // No tick, no line.

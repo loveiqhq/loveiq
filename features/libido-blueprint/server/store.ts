@@ -4,10 +4,11 @@
  * repo), finished surveys with their private report link (libido_blueprint_response), and the details
  * screen kept apart from the answers (libido_blueprint_contact).
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { DESIRE_SHEET_COPY_VERSION } from "@features/survey/surveySheetsCopy";
+import { signingKey } from "@shared/auth/signing-key";
 import { reportingDay } from "@shared/time/reporting-day";
 import { sanitizeUtmSource } from "@shared/url/utm";
 
@@ -139,17 +140,41 @@ export function reportTextsFromRows(rows: readonly TextDbRow[]): ReportTexts & {
   return { blocks, rarity, version, evidence: evidence.map(([, row]) => row), mythEvidence };
 }
 
-/** A private report link's token, and the hash that is all we keep of it. */
-export function newReportToken(): { token: string; hash: string } {
-  const token = randomBytes(24).toString("base64url");
-  return { token, hash: hashToken(token) };
-}
 export const hashToken = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
 
 /**
+ * A private report link's token: a signature over the report's id, with a key only the server holds.
+ * Without a secret to sign with it's random, so no later email can carry it again.
+ */
+const reportToken = (id: string): string =>
+  createHmac("sha256", signingKey("libido-report-link/v1") ?? randomBytes(32))
+    .update(id)
+    .digest()
+    .subarray(0, 24)
+    .toString("base64url");
+
+/** A report's private link (its path), and the hash of its token, which is all we keep of it. */
+export function reportLink(id: string): { path: string; hash: string } {
+  const token = reportToken(id);
+  return { path: `/libido-blueprint/report/${token}`, hash: hashToken(token) };
+}
+
+/**
+ * The same link for a later email, or null when it doesn't open the report any more: its hash went
+ * when the survey was erased, or the server's secret has changed since (a link sent before still works).
+ */
+export function reportPathAgain(report: {
+  id: string;
+  report_token_hash: string | null;
+}): string | null {
+  const { path, hash } = reportLink(report.id);
+  return hash === report.report_token_hash ? path : null;
+}
+
+/**
  * Who a report not paid for yet is in our own count of how far readers get (libido_blueprint_step,
- * logic/steps.ts): an id made from its link, which we don't keep, so that the row holds nothing that
+ * logic/steps.ts): an id made from its link, which no table keeps, so that the row holds nothing that
  * names the reader or their answers, and its survey's day. Someone who comes back counts once, beside
  * the survey they finished. Null once paid.
  */
@@ -158,16 +183,22 @@ export function reportCounter(
   report: Pick<StoredResponse, "created_at" | "unlocked_at">
 ): { visitor_id: string; day: string } | null {
   if (report.unlocked_at) return null;
-  const h = hashToken(`steps|${token}`);
-  return {
-    // The table's id is a UUID, so the hash is written as one (version 4).
-    visitor_id: `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`,
-    day: reportingDay(new Date(report.created_at)),
-  };
+  return { visitor_id: stepsId(token), day: reportingDay(new Date(report.created_at)) };
 }
+
+/** The table's id is a UUID, so the hash is written as one (version 4). */
+function stepsId(token: string): string {
+  const h = hashToken(`steps|${token}`);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** The same id from the report's own, for an export or erasure (features/admin/server/data-subject.ts). */
+export const reportStepsId = (id: string): string => stepsId(reportToken(id));
 
 /** One finished survey: the answers, the server's result, when consent was given, the private link. */
 export interface Survey {
+  /** Made before it is saved, because its link is made from it (reportLink). */
+  id: string;
   answers: Answers;
   result: LibidoResult;
   consentAt: string;
@@ -187,17 +218,18 @@ export interface Contact {
 }
 
 /**
- * Stores a finished survey and, apart from its answers, the details screen; returns its id. One call
+ * Stores a finished survey and, apart from its answers, the details screen. One call
  * writes both rows or neither (libido_blueprint_save): answers without their details could never be
  * found for the person who asks to see or erase them. The email is stored trimmed and in lower case.
  * A State of Desire tick is stamped with its time and the version of the box's words, which are the
  * main survey's sheet's.
  */
-export async function saveSurvey(s: Survey, c: Contact): Promise<string> {
+export async function saveSurvey(s: Survey, c: Contact): Promise<void> {
   const res = await supabaseFetch("/rest/v1/rpc/libido_blueprint_save", {
     method: "POST",
     body: JSON.stringify({
       p_response: {
+        id: s.id,
         spec_version: SPEC_VERSION,
         consent_version: CONSENT_VERSION,
         consent_at: s.consentAt,
@@ -223,7 +255,6 @@ export async function saveSurvey(s: Survey, c: Contact): Promise<string> {
     }),
   });
   if (!res.ok) throw new Error(`libido_blueprint_save failed: ${res.status}`);
-  return (await res.json()) as string;
 }
 
 /** The details screen's address and name for this report, or null. */

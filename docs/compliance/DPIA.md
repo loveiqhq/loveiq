@@ -1132,9 +1132,10 @@ and its emails carry the Applied Psychometrics name.
    (`libido_blueprint_step`). The survey's steps carry what brought the visit: the link's
    `utm_source`, `utm_medium` and `utm_campaign`, or without a source the hostname of the site the
    link was on. The report's carry its survey's day and an id made from the report's link
-   (`reportCounter`, `server/store.ts`): we don't keep the link, so our own tables can't lead from
-   such a row to the answers, but someone who has the link could, so it is pseudonymous, not
-   anonymous. And the analytics tools in 8.3. On the company's site Google Analytics and Clarity
+   (`reportCounter`, `server/store.ts`): our tables hold neither the link nor the key it is made
+   with, so on their own they can't lead from such a row to the answers. Someone who has the link or
+   that key could, so it is pseudonymous, not anonymous, and an export and an erasure take these rows
+   too. And the analytics tools in 8.3. On the company's site Google Analytics and Clarity
    wait for the visitor's yes in the cookie banner; PostHog records the survey and the report
    without it. It gets the answers too, and copies of our tables and of Stripe.
 
@@ -1159,7 +1160,8 @@ and the device keep nothing, PostHog what was tapped before it, under no name (L
   reason paragraphs (`ai`, with the model and the time).
 - With the answers: the consent wording's version (`consent_version`, `libido-consent-2026-12-23`)
   and when "I agree" was pressed (`consent_at`); a sha256 of the report link's token, never the
-  token; the report's rules version; `unlocked_at`; what brought the visit that finished the survey
+  token, which our server makes from the row's id with a key that isn't in the database
+  (`reportLink`), so that a later email can carry the link again; the report's rules version; `unlocked_at`; what brought the visit that finished the survey
   (`utm_source`, `utm_medium`, `utm_campaign`, as in purpose 9), so the team sees which ad's surveys
   are finished and paid; and for a retake, a link to the newest earlier report under the same email
   (`previous_response_id`).
@@ -1441,7 +1443,8 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   others on 2026-12-29 (8.9).
 - **LB2, a report link in the wrong hands (MEDIUM)**: the link is the only key, with no expiry and
   no revocation. The email isn't verified, so a mistyped address gets the link and can read the
-  report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
+  report. In place: 24 bytes that nobody can work out without our server's key, only their hash
+  kept, so a copy of the database opens no report; the report page sends no referrer and
   isn't indexed; never sent to Stripe or Slack; AP-Analytics, the count of AI robots' visits and the
   company brain leave the token out (2026-12-25); at most 3 emails a day to one mailbox; a plain
   subject ("Your report is ready", "You asked us to remind you"). Residual: medium, and LB3.
@@ -1510,9 +1513,11 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
 
 1. **Export and erasure (done 19 Dec 2026)**: the staff data-subject tool
    (`features/admin/server/data-subject.ts`) finds a person's surveys by the email on their details
-   and exports the details, answers and report, requests and payments. Erasure empties each survey
-   row (answers, scores, AI paragraphs, the link's hash, the retake link) and deletes its requests
-   and details; the payments stay for accounting, like `payment`. It can't reach Slack or PostHog, so
+   and exports the details, answers and report, requests, payments and the report's steps in our own
+   count (since 29 Dec 2026). Erasure empties each survey row (answers, scores, AI paragraphs, the
+   link's hash, the retake link) and deletes its requests, steps and details; the payments stay for
+   accounting, like `payment`. Once `UNSUBSCRIBE_SECRET` has been changed, the steps of reports made
+   before that can't be found any more. It can't reach Slack or PostHog, so
    its answer says when a State of Desire line or a therapist request is to be deleted there by hand,
    and to delete the address's person in PostHog, with the events and recordings (since 2026-12-27).
    PostHog's copies of the tables follow with their next full refresh (14).
