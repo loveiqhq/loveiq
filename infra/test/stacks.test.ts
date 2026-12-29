@@ -1192,14 +1192,19 @@ describe("the Libido Blueprint on appliedpsychometrics.org (the LoveIQ app, on t
       "/api/funnel-event",
       "/api/csp-report",
       "/clarity-init.js",
-      "/fonts/lora-normal-latin.6b102ab3.woff2",
-      "/fonts/manrope-latin.e310b55a.woff2",
       "/_next/image",
     ])
       expect([path, originOf(ap, answers(path)?.TargetOriginId ?? "")?.DomainName]).toEqual([
         path,
         APP,
       ]);
+  });
+
+  it("serves every font the app's pages can ask for", () => {
+    const css = readFileSync(`${__dirname}/../../app/fonts.css`, "utf8");
+    const fonts = [...css.matchAll(/url\("(\/fonts\/[^"]+)"\)/g)].map((m) => m[1]);
+    expect(fonts.length).toBeGreaterThan(20);
+    expect(fonts.filter((path) => !answers(path))).toEqual([]);
   });
 
   it("keeps the rest of the app, its admin and its crons, off this address, and the site's own files on it", () => {
