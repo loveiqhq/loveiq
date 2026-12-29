@@ -26,8 +26,8 @@ import {
   LANDING_HERO_RESTART_DAY,
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
-  LANDING_TEST_LAST_DAY,
-  LANDING_TEST_START_DAY,
+  LANDING_PAIN_POINT_C_LAST_DAY,
+  LANDING_PAIN_POINT_C_START_DAY,
 } from "@shared/experiments/landingVariant";
 
 // ---------------------------------------------------------------------------------------------
@@ -385,8 +385,8 @@ const WEEK = "date_trunc(:grain, DAY)::date";
  * visits, starts and finishers.
  */
 const EXP = `tests (test, arm, control, first_day, last_day) AS (VALUES
-  ('Pain-point page C vs. video page', 'video', true, DATE '${LANDING_TEST_START_DAY}', DATE '${LANDING_TEST_LAST_DAY}'),
-  ('Pain-point page C vs. video page', 'pain_point_c', false, DATE '${LANDING_TEST_START_DAY}', DATE '${LANDING_TEST_LAST_DAY}'),
+  ('Pain-point page C vs. video page', 'video', true, DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'),
+  ('Pain-point page C vs. video page', 'pain_point_c', false, DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'),
   ('Pain-point page vs. video page', 'video', true, DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}'),
   ('Pain-point page vs. video page', 'pain_point', false, DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}'),
   ('Video page vs. question card', 'white_card', true, DATE '${LANDING_HERO_RESTART_DAY}', DATE '${LANDING_HERO_LAST_DAY}'),

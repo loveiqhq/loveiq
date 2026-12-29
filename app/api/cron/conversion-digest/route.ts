@@ -153,7 +153,7 @@ export const STARTED_QUESTION_INDEX = 1;
  * nobody is running is not a verdict. `pricing` is the Pricing 3.0 test (A3 vs B3),
  * but only once the whole window lies after its current lists started (`verdictAxesFor`).
  * `landing` left when its round 4 (V3's video page vs V4's pain-point page) ended on
- * LANDING_TEST_LAST_DAY and every visitor got the new pain-point page: its per-arm blocks
+ * LANDING_PAIN_POINT_C_LAST_DAY and every visitor got the new pain-point page: its per-arm blocks
  * give way to one line saying so (LANDING_CONCLUDED_ON). A new landing test goes back in
  * here; its verdict waits like pricing for a window wholly after its first whole day
  * (LANDING_TEST_START_DAY, as rounds 3 and 4 did).

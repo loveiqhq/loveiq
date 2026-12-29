@@ -54,14 +54,25 @@
  *   - `"pain_point_c"` — arm C, the pain-point page asking Q10003, privacy line under the film
  * `"pain_point"` (B) is paused: never assigned any more, its cookie re-rolled like an
  * earlier round's, and still rendered for `?variant=pain_point`. The experiment id stays
- * the same, as A does. C's readouts start at LANDING_TEST_START_DAY.
+ * the same, as A does. C's readouts start at LANDING_PAIN_POINT_C_START_DAY.
  *
  * ROUND 4 ENDED (called on 2026-12-21 for C, the new pain-point page): over 27 Nov to 19 Dec,
  * 6.2% of its visits finished the survey against the video page's 5.3% (+15%, 76% confidence:
  * ahead, not proven; the #all-loveiq readout of 20 Dec 2026). From the release that followed,
  * every visitor gets `"pain_point_c"`, crawlers included, and nobody is dealt `"video"` any
  * more. `"video"` stays valid for stored rows and still renders for `?variant=video`. The
- * test's days are LANDING_TEST_START_DAY to LANDING_TEST_LAST_DAY.
+ * test's days are LANDING_PAIN_POINT_C_START_DAY to LANDING_PAIN_POINT_C_LAST_DAY.
+ *
+ * ROUND 5, "SKIP THE LANDING PAGE" (Mark's card; Marcus's proposal at the 2026-12-18 sync): does
+ * the landing page earn its place? Of the people who arrive, half see it and half go straight to
+ * the survey's wizard:
+ *   - `"lp_shown"`   — the control: the page `"pain_point_c"` renders, unchanged
+ *   - `"lp_skipped"` — proxy.ts answers `/` with a temporary redirect to /survey
+ * Two new values again, for round 3's reason: round 4's one-year cookies must not park a
+ * returning visitor in one half. The switch `landing_skip_test` starts and stops it; off,
+ * everyone gets `"pain_point_c"`, as crawlers always do. All three render the same page: the
+ * skipped half still reaches it through the wizard's logo and "Return to site". Its readouts
+ * start at LANDING_TEST_START_DAY.
  *
  * The variant flows through the funnel for attribution:
  *   - `LandingPageTracker` sets it as a GA4 user property and PostHog
@@ -84,15 +95,19 @@ export type LandingVariant =
   | "white_video"
   | "video"
   | "pain_point"
-  | "pain_point_c";
+  | "pain_point_c"
+  | "lp_shown"
+  | "lp_skipped";
 
 /**
  * Bumped every round so GA4 and PostHog keep the tests apart: `landing-white-ab` is
  * round 1 (dark vs white), `landing-white-rebuild-ab` round 2 (V2 vs V1),
  * `landing-hero-video-ab` round 3 (question card vs video), `landing-pain-point-ab`
- * round 4 (video page vs the new pain-point page).
+ * round 4 (video page vs the new pain-point page), `landing-skip-ab` round 5 (the landing page
+ * vs straight to the survey). Round 5's skipped half never loads the landing page, so it sends
+ * no `experiment_exposure`: split it by `landing_variant` instead.
  */
-export const LANDING_VARIANT_EXPERIMENT = "landing-pain-point-ab";
+export const LANDING_VARIANT_EXPERIMENT = "landing-skip-ab";
 
 /**
  * The day round 3 started assigning arms on production (Berlin day). Its readouts
@@ -127,30 +142,18 @@ export const LANDING_PAIN_POINT_START_DAY = "2026-11-18";
  * B's last whole day in the readouts: the day before C went live. C took B's half early on
  * 26 Nov 2026 (its first visit 01:42 Berlin), leaving B 7 visits that day against the video
  * page's 83, so that day is in neither readout: A against B is read from
- * LANDING_PAIN_POINT_START_DAY to this day, A against C from LANDING_TEST_START_DAY. It never
- * moves again.
+ * LANDING_PAIN_POINT_START_DAY to this day, A against C from LANDING_PAIN_POINT_C_START_DAY. It
+ * never moves again.
  */
 export const LANDING_PAIN_POINT_LAST_DAY = "2026-11-25";
 
 /**
- * The first whole (Berlin) reporting day of the last landing comparison (#12), where its
- * readouts start: version C (the pain-point page asking Q10003) against the
- * video page. A against B kept its own days (LANDING_PAIN_POINT_START_DAY to
- * LANDING_PAIN_POINT_LAST_DAY); round 3's restart is LANDING_HERO_RESTART_DAY.
- * The axis trend and the conversion digest's landing blocks and verdict start here, and
- * the /admin readout at LANDING_TEST_START_AT. The brain's experiments tool reads a test
- * from its registry entry's own start date. Set for a production deploy on Thu 2026-11-26:
- * if the release reaches production later, move this to the first whole day after its
- * deploy, with the moment below and LANDING_PAIN_POINT_LAST_DAY.
+ * The first whole (Berlin) reporting day of version C's test (#12), where its readouts start:
+ * the pain-point page asking Q10003 against the video page. A against B kept its own days
+ * (LANDING_PAIN_POINT_START_DAY to LANDING_PAIN_POINT_LAST_DAY); round 3's restart is
+ * LANDING_HERO_RESTART_DAY.
  */
-export const LANDING_TEST_START_DAY = "2026-11-27";
-
-/**
- * The /admin readout's cut: the start of LANDING_TEST_START_DAY in Berlin (CET, UTC+1, in
- * November). Not the deploy's own moment, which is not known when this is written: a cut a
- * few hours late loses a few hours of readers, a cut too early would count B's.
- */
-export const LANDING_TEST_START_AT = "2026-11-26T23:00:00Z";
+export const LANDING_PAIN_POINT_C_START_DAY = "2026-11-27";
 
 /**
  * The test's last whole (Berlin) day, registry #12's end. On 2026-12-21 the new pain-point page
@@ -160,7 +163,29 @@ export const LANDING_TEST_START_AT = "2026-11-26T23:00:00Z";
  * not. If the release goes live after 22 Dec, this may move up to the day before it, never onto
  * the day it went live.
  */
-export const LANDING_TEST_LAST_DAY = "2026-12-21";
+export const LANDING_PAIN_POINT_C_LAST_DAY = "2026-12-21";
+
+/**
+ * The running test's first whole (Berlin) reporting day: the day after the switch
+ * `landing_skip_test` goes on, planned for the evening of Tue 2027-01-05. The axis trend and the
+ * conversion digest's landing blocks and verdict start here, and the /admin readout at
+ * LANDING_TEST_START_AT. The brain's experiments tool reads a test from its registry entry's own
+ * start date. If the switch goes on another day, move this to the first whole day after it, with
+ * the moment below. No last day while it runs.
+ */
+export const LANDING_TEST_START_DAY = "2027-01-06";
+
+/**
+ * The /admin readout's cut: the start of LANDING_TEST_START_DAY in Berlin (CET, UTC+1, in
+ * January).
+ */
+export const LANDING_TEST_START_AT = "2027-01-05T23:00:00Z";
+
+/**
+ * The running test's registry number (admin_experiment.id), as AP and the brain name it. 0 until
+ * the test is registered: set it here, and nowhere else, before the release.
+ */
+export const LANDING_TEST_ID = 0;
 
 /**
  * Sticky assignment cookie. `__Host-` prefix in production (requires Secure +
@@ -185,20 +210,28 @@ export function isLandingVariant(value: string | null | undefined): value is Lan
     value === "white_video" ||
     value === "video" ||
     value === "pain_point" ||
-    value === "pain_point_c"
+    value === "pain_point_c" ||
+    value === "lp_shown" ||
+    value === "lp_skipped"
   );
 }
 
 /**
- * The two arms of the last test (#12), in reading order (A, then C). It ended on
- * LANDING_TEST_LAST_DAY: since then every visitor is dealt `pain_point_c` (proxy.ts), and
- * `video` is history like `pain_point` (B, paused on 2026-11-26), `control`, `white`,
- * `white_prev`, `white_card` and `white_video`: valid on stored rows and for `?variant=`.
+ * The running test's two halves, in reading order (the control first). Every other value is
+ * history, valid on stored rows and for `?variant=`; `pain_point_c` is also what crawlers get, and
+ * everyone while the test's switch is off (proxy.ts).
  */
 export const LANDING_VARIANT_ARMS = [
-  "video",
-  "pain_point_c",
+  "lp_shown",
+  "lp_skipped",
 ] as const satisfies readonly LandingVariant[];
+
+/** Whether a stored value is a half of the running test: a cookie holding any other is dealt again. */
+export function isLiveLandingArm(
+  value: string | null | undefined
+): value is (typeof LANDING_VARIANT_ARMS)[number] {
+  return (LANDING_VARIANT_ARMS as readonly string[]).includes(value ?? "");
+}
 
 /**
  * Normalize any raw value to a variant. Defaults to `"white"`: it renders the question-card

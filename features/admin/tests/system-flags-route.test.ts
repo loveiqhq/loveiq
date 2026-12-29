@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockVerifyAdminSession = vi.fn();
@@ -157,5 +158,25 @@ describe("the micro-rewards switch", () => {
     expect(await on.json()).toMatchObject({ ok: true, flag: { key: "survey_2_micro_rewards" } });
     const off = await toggle("survey_2_micro_rewards", false);
     expect(off.status).toBe(200);
+  });
+});
+
+/**
+ * Mark's card "Skip the Landing Page": half of the people who arrive go straight to the survey, so
+ * the switch starts and stops the test with no deploy. The admin only turns a switch that has a
+ * row, so the migration that seeds it (off) is part of the switch.
+ */
+describe("the skip-the-landing-page switch", () => {
+  it("landing_skip_test can be switched on (and off) by an admin", async () => {
+    const on = await toggle("landing_skip_test", true);
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ ok: true, flag: { key: "landing_skip_test" } });
+    const off = await toggle("landing_skip_test", false);
+    expect(off.status).toBe(200);
+  });
+
+  it("is seeded off, under the name the code reads", () => {
+    const sql = readFileSync("supabase/migrations/20261230120000_landing_skip_test.sql", "utf8");
+    expect(sql).toMatch(/\('landing_skip_test', false,/);
   });
 });

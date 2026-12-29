@@ -1,4 +1,5 @@
 import { getPricingBucketsForPlan } from "@features/pricing/logic/reportPricing";
+import { LANDING_VARIANT_ARMS } from "@shared/experiments/landingVariant";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,6 +16,16 @@ describe("arm labels", () => {
     // Marketing's own convention (2026-08-27), so "V2" in a meeting and
     // "Landing Page V2" in Slack are unambiguously the same arm, and the
     // parenthetical says which is which without the reader knowing dates.
+    // "Skip the landing page": the half that sees it (V4 C) against the half that goes straight
+    // to the survey, under the name Mark's card gives it.
+    expect(armLabel("landing", "lp_shown").short).toBe("LP shown (V4 C)");
+    expect(armLabel("landing", "lp_shown").long).toBe(
+      "Landing page shown: V4 C, the pain-point page"
+    );
+    expect(armLabel("landing", "lp_skipped").short).toBe("LP skipped");
+    expect(armLabel("landing", "lp_skipped").long).toBe(
+      "Landing page skipped: straight to the survey"
+    );
     // Round 4: V3 itself (video) against V4, Marcus's new pain-point page.
     expect(armLabel("landing", "video").long).toBe("Landing Page V3: video in the hero");
     expect(armLabel("landing", "video").short).toBe("Landing Page V3 (Video in Hero)");
@@ -50,6 +61,8 @@ describe("arm labels", () => {
     expect(armLabel("landing", "control").short.toLowerCase()).not.toContain("first");
     // "homepage" is not the term the team uses; every landing label says so.
     for (const arm of [
+      "lp_shown",
+      "lp_skipped",
       "video",
       "pain_point",
       "pain_point_c",
@@ -101,6 +114,8 @@ describe("arm labels", () => {
         "video",
         "pain_point",
         "pain_point_c",
+        "lp_shown",
+        "lp_skipped",
         "control",
         "dark",
         "A",
@@ -111,7 +126,7 @@ describe("arm labels", () => {
       ]) {
         const label = armLabel(axis, arm);
         if (label.short === "Unknown") continue;
-        for (const code of ["white_prev", "white_card", "white_video", "pain_point"]) {
+        for (const code of ["white_prev", "white_card", "white_video", "pain_point", "lp_"]) {
           expect(label.long).not.toContain(code);
           expect(label.short).not.toContain(code);
         }
@@ -140,14 +155,12 @@ describe("arm labels", () => {
   });
 
   it("excludes retired arms from the active set used for charts", () => {
-    // Round 4's two arms in reading order (A, then C). The test ended on 21 Dec 2026, which the
-    // axis lists say, not these labels: #12's readouts still compare the two. B (pain_point)
-    // is paused, round 3's arms retired with it, V1 on 2026-09-19, and `white` (V2 before
-    // round 3) is no one's.
-    expect(activeArms("landing")).toEqual(["video", "pain_point_c"]);
-    expect(armLabel("landing", "pain_point").retired).toBe(true);
-    expect(isKnownArm("landing", "pain_point")).toBe(true);
-    for (const arm of ["white_card", "white_video"]) {
+    // "Skip the landing page", in reading order: the control, then the half that skips it, and
+    // the same two the proxy deals. Round 4's arms ended with it on 21 Dec 2026, B (pain_point)
+    // before them, round 3's on 11 Nov, V1 on 2026-09-19, and `white` (V2 before round 3) is no
+    // one's.
+    expect(activeArms("landing")).toEqual([...LANDING_VARIANT_ARMS]);
+    for (const arm of ["video", "pain_point", "pain_point_c", "white_card", "white_video"]) {
       expect(armLabel("landing", arm).retired).toBe(true);
       expect(isKnownArm("landing", arm)).toBe(true);
     }
@@ -172,6 +185,12 @@ describe("arm labels", () => {
     // …but it is still KNOWN, so historical rows keep a plain-English label.
     expect(isKnownArm("survey", "dark")).toBe(true);
     expect(armLabel("survey", "dark").short).toBe("Dark survey");
+  });
+
+  it("keeps the page everyone gets outside the test out of the comparison, and says it is served", () => {
+    // `pain_point_c`: crawlers' page, and everyone's while the test's switch is off.
+    expect(armLabel("landing", "pain_point_c")).toMatchObject({ retired: true, served: true });
+    expect(armLabel("landing", "video").served).toBeUndefined();
   });
 
   it("recognises retired arms as known, so they are labelled not dropped", () => {
@@ -259,9 +278,16 @@ describe("arm colours", () => {
     expect(activeArms("landing")).not.toContain("pain_point");
   });
 
+  it("draws the shown half in its page's emerald and the skipped half in the pair's blue", () => {
+    expect(armColor("landing", "lp_shown")).toBe(armColor("landing", "pain_point_c"));
+    expect(armColor("landing", "lp_skipped")).toBe("#2563eb");
+  });
+
   it("names every landing arm differently, so no two pool under one name", () => {
     // The admin explorer groups by display name: two arms sharing one would merge.
     const names = [
+      "lp_shown",
+      "lp_skipped",
       "video",
       "pain_point",
       "pain_point_c",

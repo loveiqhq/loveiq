@@ -384,7 +384,7 @@ function experimentRows(journey: SubmissionJourney): ExperimentRow[] {
     });
   } else {
     const landing = armLabel("landing", journey.arms.landing);
-    rows.push(armRow(AXIS_TITLES.landing, landing.short, landing.retired));
+    rows.push(armRow(AXIS_TITLES.landing, landing.short, landing.retired && !landing.served));
   }
 
   if (journey.arms.pricing) {
