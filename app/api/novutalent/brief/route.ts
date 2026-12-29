@@ -1,6 +1,6 @@
 /**
  * A client's brief from novutalent.com/start, the "Start a search" form: one email to the novutalent
- * team (hr@novutalent.com, a Google Group in novutalent's own Workspace) with every answer, and the
+ * team (hr@novutalent.com, a mailbox in novutalent's own Workspace) with every answer, and the
  * client as Reply-To, so a reply goes straight to them.
  *
  * Strict gates:
