@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { legalPageToMarkdown } from "../../../scripts/lib/legal-page-text.mjs";
 import { CONSENT_MAX_AGE_MS } from "@features/libido-blueprint/logic/draft";
 import { ITEMS } from "@features/libido-blueprint/logic/items";
+import { LINK_COOKIE_MAX_AGE } from "@features/mira/email-link";
 
 /**
  * The consent links to this page (Mark's draft of 17 Dec 2026, "proposed update for the Libido
@@ -103,6 +104,11 @@ describe("the privacy policy on the Libido Blueprint", () => {
     expect(text).not.toMatch(/consent you give before the first question|you agree to that before/);
     // disable_persistence.
     expect(text).toContain("PostHog then keeps nothing on your device");
+    // HELD_BACK_COOKIE, which proxy.ts sets.
+    expect(text).toContain(
+      "If you tap an answer in one of our emails, it also keeps that answer until we have it, for an hour at most."
+    );
+    expect(LINK_COOKIE_MAX_AGE).toBe(60 * 60);
     // No switch per person: the next visit to the report is recorded like the first.
     expect(text).toContain(
       "If you object to PostHog's recording, we delete what PostHog holds about you. It would record your next visit to your report again, so we can delete your answers and your report too, if you want that."

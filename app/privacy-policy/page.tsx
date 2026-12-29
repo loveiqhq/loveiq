@@ -535,7 +535,8 @@ export default function PrivacyPolicyPage() {
                 Without a yes to cookies, these pages keep only two cookies: one with your choice
                 and one that protects our forms. PostHog then keeps nothing on your device. If you
                 pause the survey or start a purchase, your browser also keeps what it needs to pick
-                that up again.
+                that up again. If you tap an answer in one of our emails, it also keeps that answer
+                until we have it, for an hour at most.
               </p>
               <p className="mb-4">
                 PostHog records what you see and tap in the survey and your report: the questions,

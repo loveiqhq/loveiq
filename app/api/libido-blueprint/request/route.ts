@@ -9,6 +9,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { HELD_BACK_COOKIE, heldBackPath } from "@features/libido-blueprint/logic/heldBack";
 import { LIBIDO_TOKEN_REGEX } from "@features/libido-blueprint/logic/payment";
 import {
   libidoBlueprintEnabled,
@@ -76,7 +77,9 @@ export async function POST(request: Request) {
     if (!stored) return NextResponse.json({ error: "Not found." }, { status: 404 });
     if (asked.kind === "held_back") {
       await saveHeldBack(stored.id, asked.answer);
-      return NextResponse.json({ ok: true });
+      const response = NextResponse.json({ ok: true });
+      response.cookies.delete({ name: HELD_BACK_COOKIE, path: heldBackPath(asked.token) });
+      return response;
     }
     const { kind, on, remindOn } = asked;
     // These cards are on the paid pages: nothing is asked for before payment.

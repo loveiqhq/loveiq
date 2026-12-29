@@ -24,7 +24,7 @@ import { POST } from "@/app/api/libido-blueprint/request/route";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { scoreLibidoBlueprint } from "@features/libido-blueprint/logic/score";
 import { libidoReportPayload } from "@features/libido-blueprint/server/reportView";
-import { responseByToken } from "@features/libido-blueprint/server/store";
+import { heldBackAnswer, responseByToken } from "@features/libido-blueprint/server/store";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -180,6 +180,17 @@ describe("What held you back? (U6)", () => {
     expect((await post({ kind: "held_back", answer: "other" })).status).toBe(200);
   });
 
+  it("ends the tap behind the answer once it is kept, so a reload can't send it again", async () => {
+    const cookies = async () =>
+      (await post({ kind: "held_back", answer: "privacy" })).headers.getSetCookie();
+    expect(await cookies()).toEqual([
+      `lb_answer=; Path=/libido-blueprint/report/${TOKEN}/why; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
+    ]);
+    // Not kept: the next load of the page tries again.
+    write = new Response("nope", { status: 500 });
+    expect(await cookies()).toEqual([]);
+  });
+
   it.each([
     ["no answer", { kind: "held_back" }],
     ["an answer we don't offer", { kind: "held_back", answer: "Too much money" }],
@@ -199,6 +210,20 @@ describe("What held you back? (U6)", () => {
     expect((await post({ kind: "held_back", answer: "result_off" })).status).toBe(500);
     // The log names the request, never what was answered.
     expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toContain("result_off");
+  });
+});
+
+describe("the answer we have (heldBackAnswer)", () => {
+  it("is read for the page alone, and none is no answer", async () => {
+    vi.mocked(supabaseFetch).mockResolvedValueOnce(json([{ answer: "privacy" }]));
+    expect(await heldBackAnswer("r1")).toBe("privacy");
+    expect(String(vi.mocked(supabaseFetch).mock.lastCall![0])).toBe(
+      "/rest/v1/libido_blueprint_request?response_id=eq.r1&kind=eq.held_back&select=answer"
+    );
+    vi.mocked(supabaseFetch).mockResolvedValueOnce(json([]));
+    expect(await heldBackAnswer("r1")).toBeNull();
+    vi.mocked(supabaseFetch).mockResolvedValueOnce(json({}, 503));
+    await expect(heldBackAnswer("r1")).rejects.toThrow("503");
   });
 });
 

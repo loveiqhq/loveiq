@@ -1179,7 +1179,10 @@ and the device keep nothing, PostHog what was tapped before it, under no name (L
 - On the device: Pause's draft, and during checkout the report's address in the tab (Flow below);
   the answer to the cookie banner (`cookieyes-consent`, which the company's site shares) and
   `__Host-csrf`, a day's protection against forged requests. Anything an analytics tool stores
-  waits for the yes to cookies, PostHog's in the survey and the report too.
+  waits for the yes to cookies, PostHog's in the survey and the report too. Proposed on 2026-12-29:
+  the answer tapped in the email "What held you back?", on its way to us (`lb_answer` cookie,
+  httpOnly, an hour at most, sent only to that report's answer page and ended once the answer is
+  kept), so the answer stays out of page addresses, which Google Analytics and Clarity read.
 - Rate-limit keys in our own Redis: the IP address, and a hash of the email's mailbox for the email
   cap. They expire within a minute to a day.
 
@@ -1276,8 +1279,8 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   the start page and the short guide still wait for the yes to cookies. The way back to the consent
   screen, an age under 18 and "Start over" end the recording until the next "I agree".
 - Before the yes these pages keep the banner's answer and the form protection's cookie on the
-  device, nothing else; a paused survey, a purchase begun and the auto-advance switch keep what they
-  need. A no after a yes removes the tools' cookies and storage, our visitor id and the visit's tags
+  device, nothing else; a paused survey, a purchase begun, an answer tapped in an email and the
+  auto-advance switch keep what they need. A no after a yes removes the tools' cookies and storage, our visitor id and the visit's tags
   (`clearDeclinedCookies`). "Cookie settings" is on the consent screen and the report's last page.
 - PostHog (on every environment) and, on production, Google Analytics get the named events: the
   short guide's cards, the consent screen seen and agreed, that a question was answered or skipped

@@ -190,7 +190,10 @@ before building on any core file.
   (`logic/heldBack.ts`) open `/libido-blueprint/report/<token>/why`, whose script stores the one that
   was tapped (`ui/LibidoHeldBack.tsx`). Loading that page stores nothing, because mail scanners open
   every link. It is the requests table's one row a reader gives before paying (kind `held_back`), and
-  the report's own `requests` leave it out.
+  the report's own `requests` leave it out. Google Analytics and Clarity never get the answer: the
+  page is masked, and `proxy.ts` (`moveLinkSecret`) moves the link's `?r=` into a cookie for that
+  page alone before it opens. The cookie is the tap we don't have yet: the request route ends it once
+  the answer is kept, so a reload can't send it over a later one.
 - Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen and consent time), for
   7 days after consent; Start over and a sent survey clear it. Continue asks for consent again and
   the State of Desire tick isn't kept: on a shared device the next person gave neither. For the same

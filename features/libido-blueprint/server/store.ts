@@ -370,6 +370,16 @@ export async function saveRequest(
 export const saveHeldBack = (responseId: string, answer: UnlockReason): Promise<void> =>
   writeRequest(responseId, "held_back", { answer });
 
+/** The answer we have, for its page alone: the report never gets it (responseByToken). */
+export async function heldBackAnswer(responseId: string): Promise<UnlockReason | null> {
+  const res = await supabaseFetch(
+    `/rest/v1/libido_blueprint_request?response_id=eq.${responseId}&kind=eq.held_back&select=answer`
+  );
+  if (!res.ok) throw new Error(`libido_blueprint_request read failed: ${res.status}`);
+  const [row] = (await res.json()) as { answer: UnlockReason }[];
+  return row?.answer ?? null;
+}
+
 async function writeRequest(responseId: string, kind: string, row: object): Promise<void> {
   const res = await supabaseFetch(
     "/rest/v1/libido_blueprint_request?on_conflict=response_id,kind",
