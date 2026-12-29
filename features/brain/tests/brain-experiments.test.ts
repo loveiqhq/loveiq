@@ -217,7 +217,7 @@ describe("experiments: the registry, read", () => {
 
   it("reads a running test live from its own start, in /admin's words", async () => {
     rows = [row()];
-    // Round 4's arm A: a live arm, so the live readout counts it.
+    // The half shown the landing page: a live arm, so the live readout counts it.
     const arms: Array<[string, boolean]> = [
       ...Array.from({ length: 40 }, (): [string, boolean] => ["lp_shown", false]),
       ...Array.from({ length: 5 }, (): [string, boolean] => ["lp_shown", true]),
@@ -501,7 +501,7 @@ describe("experiments: the registry, read", () => {
   });
 
   describe("how many people a running test needs, and when it gets them", () => {
-    /** `n` people in each landing arm of round 4, `a` and `b` of them bought. */
+    /** `n` people in each half of the landing test, `a` and `b` of them bought. */
     const split = (n: number, a: number, b: number) =>
       outcomes([
         ...Array.from({ length: n }, (_, i): [string, boolean] => ["lp_shown", i < a]),

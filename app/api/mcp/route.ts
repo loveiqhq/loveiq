@@ -2136,8 +2136,8 @@ export const TOOLS = [
       `${LANDING_PAIN_POINT_C_LAST_DAY} only (from toDateTime('${LANDING_PAIN_POINT_C_START_DAY} 00:00:00') to ` +
       `before toDateTime('${LANDING_PAIN_POINT_C_LAST_DAY} 00:00:00') + INTERVAL 1 DAY, read in the ` +
       "project's Berlin time). On 2026-12-21 the new pain-point page was kept, ahead but not " +
-      "proven, and from the release that followed every visitor gets 'pain_point_c': after " +
-      `${LANDING_PAIN_POINT_C_LAST_DAY} the event is still sent but compares nothing. ` +
+      "proven, and with the release that followed it became the landing page: after " +
+      `${LANDING_PAIN_POINT_C_LAST_DAY} this event went on until the running test's release, and compares nothing. ` +
       "Before it, 'pain_point' (the pain-point page as released, " +
       `asking question 01002 beside its film) ran against 'video' from ${LANDING_PAIN_POINT_START_DAY} ` +
       `to ${LANDING_PAIN_POINT_LAST_DAY}, its last whole day: it was paused for version C early on 2026-11-26. ` +
@@ -2158,8 +2158,9 @@ export const TOOLS = [
       "a start that failed ('abandoned': the visitor left while it was starting). " +
       "Added 2026-10-13: landing_card_answer (a tap on question 1's card, properties.location " +
       "'hero' or 'footer', properties.value the point picked, 1 to 7, and from 2026-11-26 " +
-      "properties.question the survey question it answers: '10003' on 'pain_point_c', '01002' " +
-      "everywhere else and on every earlier event), cta_click with properties.element " +
+      "properties.question the survey question it answers: '10003' on 'pain_point_c', 'lp_shown' " +
+      "and 'lp_skipped', '01002' everywhere else and on every earlier event), cta_click with " +
+      "properties.element " +
       "'question_card' (that card's Continue; without it, the button beside it), " +
       "section_seen (properties.section, once per section per page: how far down a visitor " +
       "got) and cta_seen 'sticky_bar'. Round 4's new page adds cta_click locations " +

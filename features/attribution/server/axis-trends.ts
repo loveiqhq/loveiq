@@ -44,9 +44,8 @@ import {
 
 /**
  * The axes that are actively randomised. Deliberately NOT derived from
- * AXIS_TITLES, which also contains the CONCLUDED paywall, survey-theme and
- * landing axes — a keys() loop over that is exactly how a dead experiment gets
- * charted.
+ * AXIS_TITLES, which also contains the CONCLUDED paywall and survey-theme axes — a
+ * keys() loop over that is exactly how a dead experiment gets charted.
  *
  * `landing` concluded on 2026-09-19 in favour of V2 and left this list (the
  * axis-level retirement idiom, not the arm-level one: retiring only `white_prev`
