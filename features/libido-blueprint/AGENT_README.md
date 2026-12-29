@@ -186,6 +186,11 @@ before building on any core file.
   says so. "Find the right therapist" is answered by a person: the press posts the name and email in
   the private #expert-talks, and taking it back posts that too (`server/therapistRequest.ts`; needs
   `SLACK_EXPERT_TALKS_CHANNEL_ID`, else an alert says which survey's request nobody saw).
+- "What held you back?" (U6, the last email to a reader who hasn't bought): its eight answers
+  (`logic/heldBack.ts`) open `/libido-blueprint/report/<token>/why`, whose script stores the one that
+  was tapped (`ui/LibidoHeldBack.tsx`). Loading that page stores nothing, because mail scanners open
+  every link. It is the requests table's one row a reader gives before paying (kind `held_back`), and
+  the report's own `requests` leave it out.
 - Pause keeps a draft on the device only (`logic/draft.ts`: answers, screen and consent time), for
   7 days after consent; Start over and a sent survey clear it. Continue asks for consent again and
   the State of Desire tick isn't kept: on a shared device the next person gave neither. For the same

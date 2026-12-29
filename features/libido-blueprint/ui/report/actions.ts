@@ -5,6 +5,7 @@
  * can be kept once the emails are on. The report is found by its own address, nothing else.
  */
 import { track } from "@features/analytics/client";
+import type { UnlockReason } from "@features/unlock-feedback/logic/reasons";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { siteUrl } from "@shared/seo/site-url";
@@ -17,16 +18,20 @@ export const EXPLORE_ASSESSMENTS = `${siteUrl}/?utm_source=libido_blueprint&utm_
 
 type RequestBody =
   | { kind: "retake_reminder"; on: boolean; remindOn?: string }
-  | { kind: "stress_guide" | "therapist" | "novelty_guide"; on: boolean };
+  | { kind: "stress_guide" | "therapist" | "novelty_guide"; on: boolean }
+  | { kind: "held_back"; answer: UnlockReason };
 
-/**
- * Stores one request for the report on this page; false when it couldn't be (no link, offline, no
- * answer in 15 seconds). Leaving the page doesn't stop it.
- */
+/** Stores one request for the report on this page; false when it couldn't be (postRequest, or no link). */
 export async function sendRequest(body: RequestBody): Promise<boolean> {
   const path = safeReportPath(window.location.pathname);
-  if (!path) return false;
-  const token = path.slice(path.lastIndexOf("/") + 1);
+  return !!path && postRequest(path.slice(path.lastIndexOf("/") + 1), body);
+}
+
+/**
+ * Stores one request for the report behind a private link's token; false when it couldn't be (offline,
+ * refused, no answer in 15 seconds). Leaving the page doesn't stop it.
+ */
+export async function postRequest(token: string, body: RequestBody): Promise<boolean> {
   const res = await fetchWithTimeout("/api/libido-blueprint/request", {
     timeoutMs: 15_000,
     keepalive: true,

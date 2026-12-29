@@ -57,7 +57,7 @@ describe("the Libido Blueprint's address", () => {
       expect(JSON.stringify(block?.images)).toContain(`${site}/og.jpg`);
     expect(JSON.stringify(metadata)).not.toMatch(/loveiq/i);
     // Next hands a page its layout's preview whole, so a page that sets its own would lose it.
-    for (const page of ["page", "checkout/page", "report/[token]/page"])
+    for (const page of ["page", "checkout/page", "report/[token]/page", "report/[token]/why/page"])
       expect(
         readFileSync(join(process.cwd(), `app/libido-blueprint/${page}.tsx`), "utf8")
       ).not.toMatch(/openGraph|twitter|description:/);

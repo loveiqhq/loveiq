@@ -88,7 +88,7 @@ describe("fetchLibidoBlueprint", () => {
         "utm_source,utm_campaign," +
         "libido_blueprint_contact(email,newsletter_optin,state_of_desire_opt_in_at)," +
         "libido_blueprint_payment(is_test,status,amount_paid_cents)," +
-        "libido_blueprint_request(kind,cancelled_at)" +
+        "libido_blueprint_request(kind,cancelled_at,answer)" +
         `&created_at=gte.${since}&created_at=lt.${until}&order=created_at.asc,id.asc`
     );
     // A checkout started in the days, or paid in them.
@@ -221,9 +221,10 @@ describe("fetchLibidoBlueprint", () => {
             state_of_desire_opt_in_at: "2026-12-01T23:30:00+00:00",
           },
           libido_blueprint_request: [
-            { kind: "novelty_guide", cancelled_at: null },
-            { kind: "therapist", cancelled_at: "2026-12-03T09:00:00+00:00" },
-            { kind: "retake_reminder", cancelled_at: null },
+            { kind: "novelty_guide", cancelled_at: null, answer: null },
+            { kind: "therapist", cancelled_at: "2026-12-03T09:00:00+00:00", answer: null },
+            { kind: "retake_reminder", cancelled_at: null, answer: null },
+            { kind: "held_back", cancelled_at: null, answer: "privacy" },
           ],
         }),
         // A run whose details weren't stored is nobody's but a reader's.
@@ -246,6 +247,7 @@ describe("fetchLibidoBlueprint", () => {
       newsletter: true,
       stateOfDesire: true,
       requests: ["novelty_guide", "retake_reminder"],
+      heldBack: "privacy",
       source: null,
       campaign: null,
       wentToCheckout: false,
@@ -256,6 +258,7 @@ describe("fetchLibidoBlueprint", () => {
       stateOfDesire: false,
       retake: false,
       requests: [],
+      heldBack: null,
     });
     expect(r?.checkouts).toEqual<LibidoCheckout[]>([
       {
@@ -305,6 +308,7 @@ const survey = (day: string, over: Partial<LibidoSurvey> = {}): LibidoSurvey => 
   newsletter: false,
   stateOfDesire: false,
   requests: [],
+  heldBack: null,
   source: null,
   campaign: null,
   wentToCheckout: false,
@@ -365,6 +369,7 @@ const READS: LibidoReads = {
     // An ad's test finished on another day than its visit, and refunded since.
     survey("2026-12-09", {
       retake: true,
+      heldBack: "other",
       source: "instagram",
       campaign: "c9",
       wentToCheckout: true,
@@ -374,17 +379,19 @@ const READS: LibidoReads = {
       unlockedAt: "2026-12-18T10:00:00Z",
       newsletter: true,
       requests: ["novelty_guide", "stress_guide"],
+      heldBack: "privacy",
     }),
     survey("2026-12-14", {
       unlockedAt: "2026-12-14T12:00:00Z",
       requests: ["therapist", "novelty_guide"],
+      heldBack: "privacy",
       wentToCheckout: true,
       paidCents: 1999,
     }),
     // The period before: one unlocked by its own age, one only later, two never.
     survey("2026-12-02", { unlockedAt: "2026-12-02T10:00:00Z" }),
     survey("2026-12-03", { unlockedAt: "2026-12-15T10:00:00Z" }),
-    survey("2026-12-05"),
+    survey("2026-12-05", { heldBack: "too_expensive" }),
     survey("2026-12-06", { requests: ["novelty_guide"] }),
   ],
   checkouts: [
@@ -575,6 +582,19 @@ describe("buildLibidoBlueprintPage", () => {
     ]);
   });
 
+  it("tables what held readers back, every answer, the range's own only", () => {
+    expect(build().heldBack.rows.map((r) => [r.label, ...r.values])).toEqual([
+      ["It was more than I wanted to pay", 0, 0],
+      ["My free chapters told me what I wanted to know", 0, 0],
+      ["The free chapters didn’t feel valuable enough", 0, 0],
+      ["I wasn’t sure what the full report includes", 0, 0],
+      ["My result didn’t quite feel like me", 0, 0],
+      ["Paying for something this personal felt uncomfortable", 2, 2 / 3],
+      ["The full report felt like too much of a time commitment", 0, 0],
+      ["Something else", 1, 1 / 3],
+    ]);
+  });
+
   it("tables the company site's cookie answers, with their share of the first ones", () => {
     expect(build().cookies.rows.map((r) => [r.label, ...r.values])).toEqual([
       ["Answers", 8, null],
@@ -604,7 +624,8 @@ describe("buildLibidoBlueprintPage", () => {
   it("says why there is nothing, on a database without the tables", () => {
     const page = build(null);
     expect(page).toMatchObject({ missing: MISSING, compare: null, tiles: [] });
-    const tables = [page.reach, page.sources, page.prices, page.requests, page.cookies];
+    const tables = [page.reach, page.sources, page.prices, page.requests, page.heldBack];
+    expect(page.cookies.rows).toEqual([]);
     expect(tables.flatMap((t) => t.rows)).toEqual([]);
   });
 
@@ -612,9 +633,14 @@ describe("buildLibidoBlueprintPage", () => {
     const page = build();
     const keys = [
       ...page.tiles.map((t) => `libido.${t.key}`),
-      ...[page.reach, page.sources, page.prices, page.requests, page.cookies].flatMap((t) =>
-        t.columns.flatMap((c) => (c.info ? [c.info] : []))
-      ),
+      ...[
+        page.reach,
+        page.sources,
+        page.prices,
+        page.requests,
+        page.heldBack,
+        page.cookies,
+      ].flatMap((t) => t.columns.flatMap((c) => (c.info ? [c.info] : []))),
     ];
     expect(keys.filter((k) => !FIELDS[k])).toEqual([]);
   });

@@ -23,6 +23,7 @@ describe("the follow-ups", () => {
       libido_rest_of_report: [72, "survey"],
       libido_chapter_teaser: [96, "survey"],
       libido_still_yours: [144, "survey"],
+      libido_what_held_you_back: [168, "survey"],
       libido_back_into_report: [24, "payment"],
     });
   });
