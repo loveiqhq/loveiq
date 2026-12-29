@@ -7,13 +7,49 @@ import { existsSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  FOLLOW_UP_EMAILS,
   reportPaidEmail,
   reportReadyEmail,
   retakeReminderEmail,
+  type FollowUpParams,
 } from "@features/libido-blueprint/emails/journey";
+import { FOLLOW_UPS, type FollowUp } from "@features/libido-blueprint/logic/journey";
+import { reportTextsFromRows } from "@features/libido-blueprint/server/store";
 
 const REPORT = `https://appliedpsychometrics.org/libido-blueprint/report/${"a".repeat(32)}`;
 const TEST = "https://appliedpsychometrics.org/libido-blueprint";
+const OUT = "https://appliedpsychometrics.org/api/libido-blueprint/unsubscribe?token=t&src=s";
+
+/** The private rows U3's sample is written from, in made-up words of the same shape. */
+const texts = reportTextsFromRows(
+  [
+    ["C07-INTRO", "What does it for you, beside other {women_men}."],
+    ["C07-SRC-MIND-MORE", "A thought does more for you than for most {women_men}."],
+    ["C07-RES-MIND-1", "First thing the studies say."],
+    ["C07-RES-MIND-2", "Second thing the studies say."],
+    ["C07-PTR-MIND-TOUCH", "A tip for you."],
+  ].map(([key, text]) => ({ key: `report:${key}`, text: text!, labels: null }))
+);
+const followUp = (key: FollowUp, more: Partial<FollowUpParams> = {}) =>
+  FOLLOW_UP_EMAILS[key]({
+    name: "Mia",
+    reportUrl: REPORT,
+    unsubscribeUrl: OUT,
+    yesterday: true,
+    texts,
+    ...more,
+  });
+/** The story each follow-up's button opens the report at (ui/report/ReportStories.tsx). */
+const STORY: Record<FollowUp, string> = {
+  libido_full_report: "unlock",
+  libido_choose_price: "unlock",
+  libido_price_reminder: "unlock",
+  libido_rest_of_report: "unlock",
+  libido_chapter_teaser: "turn_ons",
+  libido_still_yours: "unlock",
+  libido_back_into_report: "turn_ons",
+};
+const NAMES = Object.keys(FOLLOW_UPS) as FollowUp[];
 
 // As on the live site: every link and picture is on the company's own address.
 beforeEach(() => {
@@ -41,6 +77,12 @@ const EMAILS = {
     email: (name: string | null) => retakeReminderEmail({ name }),
     opens: TEST,
   },
+  ...Object.fromEntries(
+    NAMES.map((key) => [
+      key,
+      { email: (name: string | null) => followUp(key, { name }), opens: REPORT },
+    ])
+  ),
 };
 const ALL = Object.entries(EMAILS);
 const words = (html: string) =>
@@ -112,6 +154,84 @@ describe("every Libido Blueprint email", () => {
       expect(html).toContain("Hi there,");
       expect(subject + html + text).not.toMatch(/<b>x|evil\.com/);
     }
+  });
+});
+
+describe("the follow-ups", () => {
+  it.each(NAMES)("%s: every link into the report is its own, and names a story", (key) => {
+    const { html, text } = followUp(key);
+    const links = [...html.matchAll(/ href="(https[^"]+)"/g)].map(([, href]) => href!);
+    const into = links.filter((href) => href !== OUT.replace("&", "&amp;"));
+    expect(into.length).toBeGreaterThanOrEqual(3);
+    for (const href of into) {
+      const url = new URL(href.replaceAll("&amp;", "&"));
+      expect(url.origin + url.pathname).toBe(REPORT);
+      expect(url.search).toBe(`?utm_source=email&utm_medium=nurture&utm_campaign=${key}`);
+      expect(url.hash).toMatch(/^#(unlock|turn_ons|reason_1|next_step)$/);
+    }
+    expect(into[0]).toMatch(new RegExp(`#${STORY[key]}$`));
+    // The way out, in both parts, and why it came.
+    expect(html).toContain(`<a href="${OUT.replace("&", "&amp;")}"`);
+    expect(text).toContain(`Unsubscribe: ${OUT}`);
+    for (const part of [html, text])
+      expect(part).toContain(
+        "because you asked for our hints and insights when you took the test."
+      );
+  });
+
+  it("say yesterday only when it was", () => {
+    for (const key of ["libido_choose_price", "libido_price_reminder"] as const)
+      for (const yesterday of [true, false]) {
+        const { html, text } = followUp(key, { yesterday });
+        for (const part of [words(html), text]) expect(/\byesterday\b/i.test(part)).toBe(yesterday);
+      }
+  });
+
+  it("name the paywall's own lowest price", async () => {
+    vi.resetModules();
+    vi.doMock("@features/report/logic/choosePrice", async (original) => ({
+      ...(await original<object>()),
+      CHOOSE_PRICE_CUSTOM_MIN_CENTS: 199,
+    }));
+    const { FOLLOW_UP_EMAILS: emails } = await import("@features/libido-blueprint/emails/journey");
+    for (const key of NAMES) {
+      const { html, text } = emails[key]({
+        name: null,
+        reportUrl: REPORT,
+        unsubscribeUrl: OUT,
+        yesterday: true,
+        texts,
+      });
+      for (const part of [html, text]) {
+        expect(part).not.toContain("€0.50");
+        if (key !== "libido_back_into_report") expect(part).toContain("€1.99");
+      }
+    }
+    vi.doUnmock("@features/report/logic/choosePrice");
+  });
+
+  it("show a card of the report's own words, marked as a sample", () => {
+    const { html, text } = followUp("libido_chapter_teaser");
+    expect(words(html)).toContain("Sample report");
+    expect(text).toContain("A card from a sample report:");
+    for (const part of [words(html), text])
+      for (const line of [
+        "What does it for you, beside other women.",
+        "A thought does more for you than for most women.",
+        "First thing the studies say.",
+        "Second thing the studies say.",
+        "A tip for you.",
+      ])
+        expect(part).toContain(line);
+  });
+
+  it("send no sample with a hole in it", () => {
+    expect(() => followUp("libido_chapter_teaser", { texts: undefined })).toThrow("C07-INTRO");
+    const blocks = new Map(texts.blocks);
+    blocks.delete("C07-RES-MIND-2");
+    expect(() => followUp("libido_chapter_teaser", { texts: { ...texts, blocks } })).toThrow(
+      "C07-RES-MIND-2"
+    );
   });
 });
 

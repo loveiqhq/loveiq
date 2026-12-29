@@ -138,6 +138,28 @@ describe("the stories", () => {
     expect(footer.getByText("What turns you off")).toBeInTheDocument();
   });
 
+  it("opens at the story a link names, whatever its number is for this reader", () => {
+    const openAt = (hash: string, unlocked: boolean) => {
+      window.location.hash = hash;
+      const { unmount } = render(<LibidoReportStories payload={testPayload("Mia", unlocked)} />);
+      const at = screen.getByText(/^\d+ of 16$|^Close$/).textContent;
+      unmount();
+      return [at, window.location.hash];
+    };
+    expect(openAt("#next_step", true)).toEqual(["14 of 16", "#14"]);
+    expect(openAt("#turn_ons", false)).toEqual(["7 of 16", "#7"]);
+    // Paid, the paywall is no page to read.
+    expect(openAt("#unlock", true)).toEqual(["7 of 16", "#7"]);
+    // A chapter this report doesn't have: from the start.
+    expect(openAt("#reason_9", true)).toEqual(["1 of 16", "#1"]);
+  });
+
+  it("opens the paywall from an email's link", () => {
+    window.location.hash = "#unlock";
+    render(<LibidoReportStories payload={testPayload("Mia", false)} />);
+    expect(window.location.hash).toBe("#6");
+  });
+
   it("ends where the cookie banner begins: unanswered, it lay over Next and Unlock (25 Dec 2026)", () => {
     render(<LibidoReportStories payload={testPayload("Mia", false)} />);
     const page = screen.getByRole("main");

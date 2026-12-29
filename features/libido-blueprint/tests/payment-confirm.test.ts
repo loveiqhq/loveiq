@@ -155,7 +155,11 @@ beforeEach(() => {
     })
   );
   vi.mocked(setPaymentSession).mockResolvedValue(true);
-  vi.mocked(contactFor).mockResolvedValue({ email: "mia@example.com", name: "Mia" });
+  vi.mocked(contactFor).mockResolvedValue({
+    email: "mia@example.com",
+    name: "Mia",
+    newsletter_optin: false,
+  });
   vi.mocked(unlockResponse).mockResolvedValue(undefined);
   vi.mocked(paidPaymentOf).mockResolvedValue(null);
   vi.mocked(relockUnlessPaid).mockResolvedValue(true);

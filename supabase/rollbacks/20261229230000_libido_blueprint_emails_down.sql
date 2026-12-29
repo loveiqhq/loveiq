@@ -1,7 +1,16 @@
--- Rollback for 20261229210000_libido_blueprint_emails. Roll the code back first: it saves a survey under
--- the id its link was made from.
+-- Rollback for 20261229230000_libido_blueprint_emails. Roll the code back first: it saves a survey under
+-- the id its link was made from. A missing switch reads as off. The Libido rows in email_journey_send
+-- stay (NOT VALID), so that applying this again emails nobody twice.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DELETE FROM public.system_flags
+ WHERE key IN ('email_libido_i2', 'email_libido_i3', 'email_libido_i4', 'email_libido_u2',
+               'email_libido_u3', 'email_libido_u5', 'email_libido_c2');
+
+ALTER TABLE public.email_journey_send DROP CONSTRAINT email_journey_send_target_check;
+ALTER TABLE public.email_journey_send ADD CONSTRAINT email_journey_send_target_check
+  CHECK (target ~ '^(session|sub|prepaid):[A-Za-z0-9-]{1,64}$') NOT VALID;
 
 -- The save as 20261225230000 wrote it.
 CREATE OR REPLACE FUNCTION public.libido_blueprint_save(p_response jsonb, p_contact jsonb)

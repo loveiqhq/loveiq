@@ -210,7 +210,8 @@ export function outlineButton(href: string, label: string): string {
 </table>`;
 }
 
-export type StepState = "done" | "next" | "todo";
+/** `now` is the step the reader is on: it wears the ring, which the next step wears without one. */
+export type StepState = "done" | "now" | "next" | "todo";
 
 export interface Step {
   state: StepState;
@@ -230,12 +231,12 @@ export function badge(style: string, content: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="${style}">${content}</td></tr></table>`;
 }
 
-function stepDisc(state: StepState, n: number): string {
+function stepDisc(look: "done" | "ring" | "plain", n: number): string {
   const base = `width:36px; height:36px; border-radius:9999px; text-align:center; vertical-align:middle; font-family:${SERIF}; font-size:16px; font-weight:600; line-height:36px;`;
   const disc =
-    state === "done"
+    look === "done"
       ? badge(`${base} background-color:${C.doneDisc}; color:#ffffff;`, "&#10003;")
-      : state === "next"
+      : look === "ring"
         ? badge(
             `${base} width:32px; height:32px; line-height:32px; border:2px solid ${C.pink}; background-color:#fcf9ff; color:#3a2a55;`,
             String(n)
@@ -253,6 +254,7 @@ function chipHtml(text: string, bg: string, ink: string): string {
 
 /** "Where you are now": the reader's progress, one row per step. */
 export function steps(list: Step[], title = "Where you are now"): string {
+  const ringed = list.some((s) => s.state === "now") ? "now" : "next";
   const rows = list
     .map((s, i) => {
       const done = s.state === "done";
@@ -270,7 +272,7 @@ export function steps(list: Step[], title = "Where you are now"): string {
   <td style="padding:16px 0; ${border}">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
       <tr>
-        ${stepDisc(s.state, i + 1)}
+        ${stepDisc(done ? "done" : s.state === ringed ? "ring" : "plain", i + 1)}
         <td style="padding-left:16px; vertical-align:middle;">
           <div style="font-family:${SANS}; font-size:15px; line-height:22px; font-weight:700; color:${titleInk};">${e(s.title)}</div>
           <div style="font-family:${SANS}; font-size:14px; line-height:20px; color:${detailInk};">${e(s.detail)}</div>
@@ -517,8 +519,8 @@ export function smallNote(html: string, align: "left" | "center" = "center"): st
 export interface PricePanel {
   kicker: string;
   line: string;
-  /** The list price, struck through. */
-  was: string;
+  /** The list price, struck through. Without one the price itself is drawn smaller. */
+  was?: string;
   /** The price the reader pays. */
   now: string;
   /** "€10 credit applied". */
@@ -540,7 +542,7 @@ export function pricePanel({ kicker, line, was, now, chip }: PricePanel): string
         <div style="font-family:${SANS}; font-size:15px; line-height:22px; color:${C.body};">${e(line)}</div>
       </td>
       <td class="stack stack-start" valign="middle" align="right" style="vertical-align:middle; text-align:right; white-space:nowrap;">
-        <del style="font-family:${SANS}; font-size:16px; line-height:34px; color:#8a8594; text-decoration:line-through;">${e(was)}</del>&nbsp;&nbsp;<span style="font-family:${SERIF}; font-size:34px; line-height:34px; font-weight:600; ${gradientTextStyle("#c167cf")}">${e(now)}</span>
+        ${was ? `<del style="font-family:${SANS}; font-size:16px; line-height:34px; color:#8a8594; text-decoration:line-through;">${e(was)}</del>&nbsp;&nbsp;` : ""}<span style="font-family:${SERIF}; font-size:${was ? 34 : 26}px; line-height:34px; font-weight:600; ${gradientTextStyle("#c167cf")}">${e(now)}</span>
         <div style="height:6px; line-height:6px; font-size:0;">&nbsp;</div>
         ${chipHtml(chip, C.creditBg, C.creditInk)}
       </td>

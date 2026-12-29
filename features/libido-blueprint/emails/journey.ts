@@ -8,25 +8,36 @@
 import { eur } from "@features/email-journeys/emails/facts";
 import { e, hiLine, type KitEmail } from "@features/email-journeys/emails/kit";
 import { CHOOSE_PRICE_CUSTOM_MIN_CENTS } from "@features/report/logic/choosePrice";
-import { EMAIL_LINKS, tagEmailLink } from "@shared/emails/email-link";
+import { EMAIL_LINKS, tagEmailLink, type EmailLink } from "@shared/emails/email-link";
 import { COMPANY_SITE } from "@shared/env/company-site";
 
 import { SURVEY_MINUTES } from "../logic/items";
+import type { FollowUp } from "../logic/journey";
+import type { ReportTexts } from "../logic/report";
+import type { ScreenKey } from "../server/reportView";
 import {
   body,
+  chapterMap,
   companyEmail,
   cta,
   hiddenTurnOn,
   inside,
   invite,
+  keepThis,
   lead,
+  offer,
+  picks,
   progress,
   questions,
   smallPrint,
   testOrigin,
   title,
+  titleAccent,
   titleEnd,
+  whyUnlock,
+  type Block,
 } from "./kit";
+import { sampleCard } from "./sample-card";
 
 /** The lowest price the paywall takes. */
 const MIN_PRICE = eur(CHOOSE_PRICE_CUSTOM_MIN_CENTS);
@@ -45,7 +56,12 @@ export function greetingName(name: string | null | undefined): string | null {
 }
 
 /** I1: the private link, once the survey is in. */
-export function reportReadyEmail(a: { name: string | null; reportUrl: string }): KitEmail {
+export function reportReadyEmail(a: {
+  name: string | null;
+  reportUrl: string;
+  /** For a reader our hints and insights go to, here and in C1. */
+  unsubscribeUrl?: string;
+}): KitEmail {
   const name = greetingName(a.name);
   return companyEmail({
     subject: name ? `${name}, your report is ready` : "Your report is ready",
@@ -77,6 +93,7 @@ export function reportReadyEmail(a: { name: string | null; reportUrl: string }):
       inside(),
     ],
     reason: "You get this email because you finished the test.",
+    unsubscribeUrl: a.unsubscribeUrl,
   });
 }
 
@@ -92,6 +109,7 @@ export function reportPaidEmail(a: {
   name: string | null;
   amountText: string;
   reportUrl: string | null;
+  unsubscribeUrl?: string;
 }): KitEmail {
   const name = greetingName(a.name);
   const tag = (url: string) => tagEmailLink(url, EMAIL_LINKS.libidoReportPaid);
@@ -109,7 +127,10 @@ export function reportPaidEmail(a: {
     ],
     [order, consent, terms.map((t) => `Our ${t.label}: ${t.url}`).join("\n")]
   );
-  const reason = "You get this email because you bought the full report.";
+  const foot = {
+    reason: "You get this email because you bought the full report.",
+    unsubscribeUrl: a.unsubscribeUrl,
+  };
   if (!a.reportUrl)
     return companyEmail({
       subject: "Your full report is open",
@@ -122,7 +143,7 @@ export function reportPaidEmail(a: {
         ),
         receipt,
       ],
-      reason,
+      ...foot,
     });
   const news = "our full report is open. Here’s where to start";
   return companyEmail({
@@ -145,7 +166,7 @@ export function reportPaidEmail(a: {
       questions(),
       receipt,
     ],
-    reason,
+    ...foot,
   });
 }
 
@@ -171,3 +192,181 @@ export function retakeReminderEmail(a: { name: string | null }): KitEmail {
     reason: "We send this once, because you asked for it in your report.",
   });
 }
+
+export interface FollowUpParams {
+  name: string | null;
+  reportUrl: string;
+  unsubscribeUrl: string;
+  /** The day the email speaks of was yesterday: the survey's for I3, I3's own for I4. */
+  yesterday: boolean;
+  /** For U3 only: the rows its sample is written from. */
+  texts?: ReportTexts;
+}
+
+/** A follow-up: every link opens the report at a story, by name (ui/report/ReportStories.tsx). */
+const followUp =
+  (
+    link: EmailLink,
+    write: (
+      a: FollowUpParams & { hi: string; at: (story: ScreenKey) => string }
+    ) => Pick<KitEmail, "subject"> & { previewText: string; blocks: Block[] }
+  ) =>
+  (a: FollowUpParams): KitEmail => {
+    const name = greetingName(a.name);
+    return companyEmail({
+      ...write({
+        ...a,
+        name,
+        hi: hiLine(name),
+        at: (story) => tagEmailLink(`${a.reportUrl}#${story}`, link),
+      }),
+      reason:
+        "You get this email because you asked for our hints and insights when you took the test.",
+      unsubscribeUrl: a.unsubscribeUrl,
+    });
+  };
+
+const whereYouAre = () =>
+  progress([
+    { state: "done", title: "Take the survey", detail: "Done, your answers are in" },
+    { state: "now", title: "Read your free report", detail: "Open now, no payment needed" },
+    {
+      state: "next",
+      title: "Unlock the full report",
+      detail: "Turn-ons, turn-offs, what’s behind them and your next step",
+    },
+  ]);
+
+/** By the email's name in logic/journey.ts, in the order they go out. */
+export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail> = {
+  /** I2 */
+  libido_full_report: followUp(EMAIL_LINKS.libidoFullReport, ({ hi, at }) => ({
+    subject: "Here’s what the full report opens for you",
+    previewText: "What’s behind your answers, and one next step that fits you.",
+    blocks: [
+      titleAccent("Here’s what ", "the full report", " opens\u00a0for\u00a0you"),
+      lead(
+        `${hi}\nYour free chapters are open. The full report goes further, and you choose what you pay for it, from ${MIN_PRICE}.`,
+        "You will unlock **every other chapter in full**: your turn-ons and turn-offs, what’s behind them, what you can stop worrying about, and your next step."
+      ),
+      hiddenTurnOn(),
+      cta(at("unlock"), "Unlock my full report", [`You choose the price, from ${MIN_PRICE}`]),
+      chapterMap(),
+    ],
+  })),
+
+  /** I3 */
+  libido_choose_price: followUp(EMAIL_LINKS.libidoChoosePrice, ({ name, hi, at, yesterday }) => ({
+    subject: `${name ? `${name}, you` : "You"} decide what your full report is worth`,
+    previewText: `Pay what feels fair, from ${MIN_PRICE}.`,
+    blocks: [
+      title("You decide what\u00a0it’s\u00a0worth"),
+      lead(
+        `${hi}\n${yesterday ? "Yesterday you" : "You"} answered some very personal questions. **The rest of your report has been waiting ever since**, and we’d rather you read it than leave it there.`,
+        `So **you decide what your full report is worth to you**. Money can be tight these days, so **it starts at ${MIN_PRICE}**.`
+      ),
+      body(
+        "Your free chapters show how your libido works and where your desire goes. The full report shows what’s behind it: your turn-ons and turn-offs, the reasons, and one next step that fits you.",
+        "It reads a pattern, not a verdict."
+      ),
+      hiddenTurnOn(),
+      cta(at("unlock"), "Choose my price"),
+      whereYouAre(),
+      chapterMap(),
+      whyUnlock(),
+    ],
+  })),
+
+  /** I4 */
+  libido_price_reminder: followUp(EMAIL_LINKS.libidoPriceReminder, ({ hi, at, yesterday }) => ({
+    subject: "The rest of your report is still waiting",
+    previewText: `You decide what it’s worth, from ${MIN_PRICE}. It’s one tap away.`,
+    blocks: [
+      title("The rest of your report is\u00a0still\u00a0waiting."),
+      lead(
+        `${hi}\n${yesterday ? "Yesterday we" : "We"} wrote that you decide what your full report is worth to you.\nIt’s still waiting: pay what feels fair, from ${MIN_PRICE}.`
+      ),
+      hiddenTurnOn(),
+      cta(at("unlock"), "Choose my price"),
+      whereYouAre(),
+    ],
+  })),
+
+  /** U2 */
+  libido_rest_of_report: followUp(EMAIL_LINKS.libidoRestOfReport, ({ hi, at }) => ({
+    subject: "Your free chapters are only the start",
+    previewText: "Every other chapter in full, at a price you choose.",
+    blocks: [
+      titleAccent("Your free chapters are ", "only\u00a0the\u00a0start"),
+      lead(
+        `${hi}\nYour free chapters show how your libido works and where your desire goes right now. The full report shows why: what switches it on and off, what might be behind it, and what you can stop worrying about.`
+      ),
+      questions(),
+      offer(MIN_PRICE),
+      cta(at("unlock"), "Unlock my full report", ["No subscription"]),
+    ],
+  })),
+
+  /** U3 */
+  libido_chapter_teaser: followUp(EMAIL_LINKS.libidoChapterTeaser, ({ hi, at, texts }) => ({
+    subject: "The chapter you haven’t read yet",
+    previewText: "How your full report reads, with a card from a sample report.",
+    blocks: [
+      title("A look inside your full report"),
+      lead(
+        `${hi}\nThis is how your full report reads. Here’s a card from the **What turns you on** chapter of a sample report. Yours is written from your answers.`
+      ),
+      sampleCard(texts),
+      cta(at("turn_ons"), "Read the full chapter", [
+        `The full report opens at a price you choose, from ${MIN_PRICE}`,
+      ]),
+    ],
+  })),
+
+  /** U5 */
+  libido_still_yours: followUp(EMAIL_LINKS.libidoStillYours, ({ hi, at }) => ({
+    subject: "The rest of your report is still yours",
+    previewText: `From ${MIN_PRICE}, whenever you’re ready. No deadline.`,
+    blocks: [
+      titleAccent("The rest of ", "your report", " is\u00a0still\u00a0yours"),
+      lead(
+        `${hi}\nYou choose what you pay for your full report, from ${MIN_PRICE}. There’s no deadline.`
+      ),
+      offer(MIN_PRICE),
+      cta(at("unlock"), "Choose my price"),
+      whyUnlock(),
+    ],
+  })),
+
+  /** C2: three chapters every paid report has. */
+  libido_back_into_report: followUp(EMAIL_LINKS.libidoBackIntoReport, ({ hi, at }) => ({
+    subject: "Have you read the part about you yet?",
+    previewText: "Your full report is open. Three good places to go next.",
+    blocks: [
+      title("Pick up where you left off"),
+      lead(`${hi}\nYour full report is open. These three chapters are good places to go next.`),
+      picks("Three chapters you should read", [
+        {
+          part: "Full report · The why",
+          question: "What switches your libido on?",
+          chapter: "What turns you on",
+          href: at("turn_ons"),
+        },
+        {
+          part: "Full report · The why",
+          question: "What might be behind your desire right now?",
+          chapter: "What’s behind it",
+          href: at("reason_1"),
+        },
+        {
+          part: "Full report · What to do",
+          question: "What’s one next step that fits you?",
+          chapter: "Your next step",
+          href: at("next_step"),
+        },
+      ]),
+      cta(at("turn_ons"), "Continue reading"),
+      keepThis("Your link brings you back to your report."),
+    ],
+  })),
+};

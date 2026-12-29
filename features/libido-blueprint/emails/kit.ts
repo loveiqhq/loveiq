@@ -9,6 +9,7 @@ import {
   C,
   SANS,
   SERIF,
+  accentHeading,
   button,
   e,
   gradientEndHeading,
@@ -16,6 +17,7 @@ import {
   heading,
   joinText,
   paragraphs,
+  pricePanel,
   row,
   sectionTitle,
   shell,
@@ -29,6 +31,7 @@ import {
   GRADIENT,
 } from "@features/email-journeys/emails/kit";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
+import { buildUnsubscribeUrl } from "@shared/emails/unsubscribe-token";
 import { fontFaces } from "@shared/emails/web-fonts";
 import { COMPANY_SITE } from "@shared/env/company-site";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
@@ -39,7 +42,15 @@ const SENDER: Sender = { team: "Your Applied Psychometrics team", support: SUPPO
 
 /** Where the test lives: on the company's site once live, on the app's own address elsewhere. */
 export const testOrigin = () => (isProductionSite() ? COMPANY_SITE : getEmailSiteUrl());
-const picture = (file: string) => `${testOrigin()}/libido-blueprint/images/email/${file}`;
+export const picture = (file: string) => `${testOrigin()}/libido-blueprint/images/email/${file}`;
+
+/** Out of every email that sells or informs, from the one named. Undefined without a secret to sign it. */
+export function unsubscribeUrl(address: string, email: string): string | undefined {
+  const secret = process.env.UNSUBSCRIBE_SECRET;
+  return secret
+    ? buildUnsubscribeUrl(address, testOrigin(), secret, email, "/api/libido-blueprint/unsubscribe")
+    : undefined;
+}
 
 export interface Block {
   html: string;
@@ -47,14 +58,19 @@ export interface Block {
   text?: string | string[];
 }
 
-/** Copy written once for both parts: "**bold**" and line breaks. */
-const rich = (copy: string) =>
+/** Copy written once for both parts: "**bold**", line breaks, and "\u00a0" where words stay together. */
+export const rich = (copy: string) =>
   e(copy)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replaceAll("\n", "<br>");
-const plain = (copy: string) => copy.replaceAll("**", "");
+export const plain = (copy: string) => copy.replaceAll("**", "").replaceAll("\u00a0", " ");
 
-export const title = (words: string): Block => ({ html: heading(words), text: words });
+export const title = (words: string): Block => ({ html: heading(words), text: plain(words) });
+/** With some of its words in italics and gradient. */
+export const titleAccent = (before: string, accent: string, after = ""): Block => ({
+  html: accentHeading(before, accent, after),
+  text: plain(before + accent + after),
+});
 /** On two lines, the second in the buttons' gradient. */
 export const titleEnd = (first: string, second: string): Block => ({
   html: gradientEndHeading(first, second, GRADIENT).replace("<span", "<br><span"),
@@ -62,9 +78,9 @@ export const titleEnd = (first: string, second: string): Block => ({
 });
 
 /** The greeting and the first words. */
-export const lead = (copy: string): Block => ({
-  html: paragraphs([rich(copy)]),
-  text: plain(copy),
+export const lead = (...copy: string[]): Block => ({
+  html: paragraphs(copy.map(rich)),
+  text: copy.map(plain).join("\n\n"),
 });
 export const body = (...copy: string[]): Block => ({
   html: paragraphs(copy.map(rich), 16, 26),
@@ -149,8 +165,8 @@ export function inside(): Block {
 }
 
 /**
- * The report's chapters as the paywall's own map lists them for everyone (ui/LibidoSheets.tsx), so
- * the list says nothing about the reader it is sent to.
+ * The report's chapters under Mark's names, the same list for everyone, so it says nothing about the
+ * reader it is sent to. The survey's own map (ui/LibidoSheets.tsx) words two of them differently.
  */
 export const REPORT_PARTS = [
   {
@@ -178,17 +194,27 @@ export const REPORT_PARTS = [
   },
 ];
 
-function chapterList(): string {
-  const chapter = (name: string, first: boolean) => `
+const FREE = `<span style="display:inline-block; padding:1px 5px; border:1px solid #a8cfc0; border-radius:4px; background-color:${C.card}; font-family:${SANS}; font-size:10px; line-height:12px; font-weight:700; color:#2f7a60;">Free</span>`;
+export const lock = (size: number, alt = "") =>
+  `<img src="${e(picture("icon-lock.png"))}" width="${size}" height="${size}" alt="${e(alt)}" style="display:inline-block; border:0; width:${size}px; height:${size}px; vertical-align:middle;">`;
+
+/** `marked`: each chapter says whether it is free or still locked. */
+function chapterList(marked = false): string {
+  const chapter = (name: string, first: boolean, free: boolean) => `
 <tr><td style="padding:0 0 3px;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${first ? "#e6dcfa" : C.card}; border-radius:8px; background-color:${first ? C.lilac : C.card};"><tr>
-    <td height="26" style="height:26px; padding:0 ${first ? 8 : 12}px; font-family:${SANS}; font-size:12px; line-height:16px; font-weight:${first ? 600 : 500}; color:${C.ink};">${first ? `<span style="font-size:8px; color:#a78bfa;">&#9679;</span>&nbsp; ` : ""}${e(name)}</td>
+    <td height="26" style="height:26px; padding:0 ${first ? 8 : 12}px; font-family:${SANS}; font-size:12px; line-height:16px; font-weight:${first ? 600 : 500}; color:${C.ink};">${first ? `<span style="font-size:8px; color:#a78bfa;">&#9679;</span>&nbsp; ` : ""}${e(name)}</td>${
+      marked
+        ? `
+    <td align="right" style="padding-right:8px; line-height:16px;">${free ? FREE : lock(11)}</td>`
+        : ""
+    }
   </tr></table>
 </td></tr>`;
   const parts = REPORT_PARTS.map(
     (part, i) =>
-      `<tr><td style="padding:${i ? 20 : 11}px 6px 6px; font-family:${SANS}; font-size:11px; line-height:13px; font-weight:700; color:${C.partRed};">${e(part.label)}</td></tr>` +
-      part.chapters.map((name, j) => chapter(name, i + j === 0)).join("")
+      `<tr><td style="padding:${i && !marked ? "20px 6px 18px" : "11px 6px 6px"}; font-family:${SANS}; font-size:11px; line-height:13px; font-weight:700; color:${C.partRed};">${e(part.label)}</td></tr>` +
+      part.chapters.map((name, j) => chapter(name, i + j === 0, i === 0)).join("")
   );
   return `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1.5px solid #e6dcfa; border-radius:18px; background-color:${C.card}; box-shadow:0 22px 54px -20px rgba(103,60,120,0.3);">
@@ -196,6 +222,28 @@ function chapterList(): string {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${parts.join("")}</table>
   </td></tr>
 </table>`;
+}
+
+/** The chapters, and beside them what is open now and what the full report adds. */
+export function chapterMap(): Block {
+  const point = (mark: string, words: string) => `
+<div style="padding-top:20px; line-height:16px;">${mark}</div>
+<div style="padding-top:8px; font-family:${SANS}; font-size:15px; line-height:22px; color:${C.body};">${rich(words)}</div>`;
+  const open = "Open now: **your profile and the next three chapters**.";
+  const more = "At the price you choose, read **every other chapter in full**.";
+  return {
+    html: row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  <tr>
+    <td class="stack" width="266" valign="top" style="width:266px;">${chapterList(true)}</td>
+    <td class="stack below" valign="middle" style="padding-left:28px; vertical-align:middle;">
+      <div style="font-family:${SERIF}; font-size:28px; line-height:34px; letter-spacing:-0.3px; color:${C.ink};">Your report,<br><span style="font-size:22px; line-height:30px;">in 3 parts</span></div>
+      <div style="height:4px; line-height:4px; font-size:0;">&nbsp;</div>${point(FREE, open)}${point(lock(16), more)}
+    </td>
+  </tr>
+</table>`),
+    text: ["Your report, in 3 parts", `- ${plain(open)}`, `- ${plain(more)}`],
+  };
 }
 
 /** A heading in the middle of an email, its second line partly in gradient. */
@@ -207,9 +255,9 @@ const QUESTIONS: { q: string; more?: string; height: number }[] = [
   {
     q: "Start with how your libido works.",
     more: "Your profile, your turn-on and turn-off dials, and where your desire goes right now.",
-    height: 163,
+    height: 175,
   },
-  { q: "What switches your libido on, and what switches it off?", height: 87 },
+  { q: "What switches your libido on, and what switches it off?", height: 99 },
   { q: "What might be behind it?", height: 62 },
   { q: "What can you stop worrying about?", height: 62 },
   { q: "What’s one next step that fits you?", height: 62 },
@@ -251,6 +299,102 @@ ${bigHeading("The questions", "your report", " answers.")}
   };
 }
 
+const REASONS = [
+  {
+    title: "Your turn-ons and turn-offs, ",
+    accent: "explained.",
+    ink: "color:#bf66d9;",
+    body: "The three that switch your libido on, the three that switch it off, and what each one means for you.",
+  },
+  {
+    title: "",
+    accent: "Built on published research.",
+    ink: gradientTextStyle(
+      C.partRed,
+      "linear-gradient(105deg,#fe6839 0%,#d05976 45%,#bf66d9 100%)"
+    ),
+    body: "Your report lists the studies it draws on in its last chapter, Sources.",
+  },
+  {
+    title: "Learn ",
+    accent: "what you can stop worrying about.",
+    ink: gradientTextStyle(
+      C.partRed,
+      "linear-gradient(105deg,#bf66d9 0%,#d05976 60%,#fe6839 100%)"
+    ),
+    body: "What your answers don’t point to, what’s in the way, and one next step that fits you.",
+  },
+];
+
+export const whyUnlock = (): Block => ({
+  html: row(
+    bigHeading("Why unlock your", "Full Report", "?") +
+      REASONS.map(
+        (r) => `
+<div style="height:24px; line-height:24px; font-size:0;">&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line}; border-radius:20px; background-color:${C.card}; box-shadow:0 2px 5px rgba(20,15,33,0.05);">
+  <tr><td class="panel-pad" style="padding:22px 24px;">
+    <div style="font-family:${SERIF}; font-size:23px; line-height:30px; font-weight:600; letter-spacing:-0.2px; color:${C.ink};">${e(r.title)}<em style="font-weight:400; ${r.ink}">${e(r.accent)}</em></div>
+    <div style="padding-top:10px; font-family:${SANS}; font-size:16px; line-height:24px; font-weight:300; color:${C.body};">${e(r.body)}</div>
+  </td></tr>
+</table>`
+      ).join("")
+  ),
+  text: [
+    "Why unlock your full report?",
+    ...REASONS.map((r) => `- ${r.title}${r.accent} ${r.body}`),
+  ],
+});
+
+export const offer = (from: string): Block => ({
+  html: pricePanel({
+    kicker: "Your full report",
+    line: "Every chapter in full",
+    now: `from ${from}`,
+    chip: "You choose the price",
+  }),
+  text: `Your full report: every chapter in full, from ${from}. You choose the price.`,
+});
+
+/** Chapters worth opening next, each with its own link. */
+export function picks(
+  heading: string,
+  list: { part: string; question: string; chapter: string; href: string }[]
+): Block {
+  return {
+    html: row(
+      sectionTitle(heading) +
+        list
+          .map(
+            (p, i) => `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="${i ? "margin-top:12px; " : ""}border:1px solid ${C.line}; border-radius:20px; background-color:${C.card}; box-shadow:0 2px 5px rgba(20,15,33,0.05);">
+  <tr><td style="padding:18px 20px;">
+    <div style="font-family:${SANS}; font-size:12px; line-height:15px; font-weight:700; color:${C.pink};">${e(p.part)}</div>
+    <div style="padding-top:6px; font-family:${SERIF}; font-size:18px; line-height:24px; font-weight:500; color:${C.ink};">${e(p.question)}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:6px;"><tr>
+      <td style="font-family:${SANS}; font-size:13px; line-height:20px; color:${C.muted};">${e(p.chapter)}</td>
+      <td align="right" style="font-family:${SANS}; font-size:14px; line-height:20px; white-space:nowrap;"><a href="${e(p.href)}" target="_blank" rel="noopener noreferrer" aria-label="Read: ${e(p.chapter)}" style="font-weight:700; color:${C.deepViolet}; text-decoration:none;">Read&nbsp;&rarr;</a></td>
+    </tr></table>
+  </td></tr>
+</table>`
+          )
+          .join("")
+    ),
+    text: [heading, ...list.map((p) => `- ${p.question} ${p.chapter}: ${p.href}`)],
+  };
+}
+
+export const keepThis = (words: string): Block => ({
+  html: row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#faf6f4" style="background-color:#faf6f4; border:1px solid #f2e7dd; border-radius:20px;">
+  <tr><td style="padding:20px 24px;">
+    <div style="font-family:${SERIF}; font-style:italic; font-size:17px; line-height:24px; color:#794f00;">Keep this email</div>
+    <div style="padding-top:6px; font-family:${SANS}; font-size:14px; line-height:22px; color:${C.body};">${e(words)}</div>
+  </td></tr>
+</table>`),
+  text: `Keep this email. ${words}`,
+});
+
 /** The test's public page: what a reader passes on to someone else, never their own report's link. */
 const TEST_PAGE = `${COMPANY_SITE}/libido-test`;
 
@@ -282,6 +426,8 @@ const PHONE = `<style>
     .big { font-size: 30px !important; line-height: 36px !important; }
     .question { height: auto !important; padding-bottom: 16px !important; }
     .question-top { height: 8px !important; }
+    .below { padding-top: 28px !important; }
+    .wide { display: none !important; }
   }
 </style>`;
 
@@ -291,6 +437,8 @@ export function companyEmail(a: {
   blocks: Block[];
   /** "You get this email because …" */
   reason: string;
+  /** For a reader who gets our hints and insights: the footer's way out of them. */
+  unsubscribeUrl?: string;
 }): KitEmail {
   return {
     subject: a.subject,
@@ -300,9 +448,13 @@ export function companyEmail(a: {
       previewText: a.previewText,
       rows: [...a.blocks.map((b) => b.html), signOff(SENDER)],
       reason: a.reason,
+      unsubscribeUrl: a.unsubscribeUrl,
       logo: `<img src="${e(picture("lockup.png"))}" width="148" height="38" alt="Applied Psychometrics" style="display:block; border:0; width:148px; height:38px;">`,
       head: `\n${fontFaces(testOrigin())}\n${PHONE}`,
     }),
-    text: joinText([...a.blocks.map((b) => b.text), textFooter(a.reason, undefined, SENDER)]),
+    text: joinText([
+      ...a.blocks.map((b) => b.text),
+      textFooter(a.reason, a.unsubscribeUrl, SENDER),
+    ]),
   };
 }

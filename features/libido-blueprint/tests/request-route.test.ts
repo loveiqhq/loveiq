@@ -177,7 +177,7 @@ describe("a therapist request reaches the people who match by hand (Mark, 23 Dec
     expect(blocks).toContain("Mia &lt;!here&gt;");
     const read = vi.mocked(supabaseFetch).mock.calls.map(([url]) => String(url));
     expect(read).toContain(
-      "/rest/v1/libido_blueprint_contact?select=email,name&response_id=eq.r1&limit=1"
+      "/rest/v1/libido_blueprint_contact?select=email,name,newsletter_optin&response_id=eq.r1&limit=1"
     );
   });
 

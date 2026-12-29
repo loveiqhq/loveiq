@@ -27,6 +27,8 @@ const TICKED = "2026-12-21T15:30:00+00:00";
 vi.stubEnv("UNSUBSCRIBE_SECRET", "a-secret-for-the-report-links");
 /** Their reports' steps, found from the ids alone: the count keeps no link and no address. */
 const STEPS = `visitor_id=in.(${reportStepsId(R1)},${reportStepsId(R2)})`;
+/** Which of our emails went to them about these reports, and to another buyer of one. */
+const SENDS = `target=in.(libido:${R1},libido:${R1}-payer,libido:${R2},libido:${R2}-payer)`;
 const ok = (rows: unknown, count = 0) =>
   new Response(JSON.stringify(rows), {
     status: 200,
@@ -91,6 +93,7 @@ describe("DSAR export covers the Libido Blueprint (Art. 15)", () => {
     expect(paths).toContain(`/rest/v1/libido_blueprint_request?response_id=${IDS}&select=*`);
     expect(paths).toContain(`/rest/v1/libido_blueprint_payment?response_id=${IDS}&select=*`);
     expect(paths).toContain(`/rest/v1/libido_blueprint_step?${STEPS}&select=*`);
+    expect(paths).toContain(`/rest/v1/email_journey_send?${SENDS}&select=*`);
   });
 
   it("says so when the details can't be read, instead of exporting nothing", async () => {
@@ -120,6 +123,13 @@ describe("DSAR erasure covers the Libido Blueprint (Art. 17)", () => {
     );
     expect(writes).toContainEqual(
       expect.objectContaining({ method: "DELETE", path: `/rest/v1/libido_blueprint_step?${STEPS}` })
+    );
+    expect(writes).toContainEqual(
+      expect.objectContaining({ method: "DELETE", path: `/rest/v1/email_journey_send?${SENDS}` })
+    );
+    // The details are how a second run finds the rest, so they go last.
+    expect(writes.findIndex((c) => c.path.includes("libido_blueprint_contact"))).toBeGreaterThan(
+      writes.findIndex((c) => c.path.includes("email_journey_send?target"))
     );
     expect(writes).toContainEqual({
       method: "PATCH",
