@@ -280,6 +280,30 @@ describe("a guide's refunds and disputes", () => {
     expect(restorePurchaseByPaymentIntent).not.toHaveBeenCalled();
   });
 
+  it("names the guide that was bought in every alert", async () => {
+    routeSupabase();
+    const bought = purchase({ guide: "novelty_play" });
+    vi.mocked(findPurchaseByPaymentIntent).mockResolvedValue(bought);
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "failed",
+      purchase: bought,
+      session: null,
+      firstFlip: false,
+    });
+    for (const event of [
+      checkoutEvent("checkout.session.async_payment_failed", { journey: "guide" }),
+      refundEvent(399),
+      disputeEvent("charge.dispute.created", "needs_response"),
+      disputeEvent("charge.dispute.closed", "won"),
+    ]) {
+      mockNotifySlack.mockClear();
+      await processStripeWebhookEvent({ event, stripe });
+      const texts = mockNotifySlack.mock.calls.map(([input]) => input.text).join("\n");
+      expect(texts).toContain("Novelty and Play guide");
+      expect(texts).not.toMatch(/body confidence/i);
+    }
+  });
+
   it("leaves a refund that is neither a report's, pay to start's nor a guide's unprocessed", async () => {
     vi.mocked(findPurchaseByPaymentIntent).mockResolvedValue(null);
     const captured = routeSupabase();

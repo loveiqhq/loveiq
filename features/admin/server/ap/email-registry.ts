@@ -126,7 +126,7 @@ const ISSUES: Record<SeriesStep, Pick<EmailDef, "subject" | "goal" | "goalNote">
     subject: "You said you want more body confidence. So we built you a guide.",
     goal: "Buy the Body Confidence Guide",
     goalNote:
-      "A guide bought within 7 days with the address they took the test with. One paid with another address shows on Payment, on the guide’s row (From: …).",
+      "This guide bought within 7 days with the address they took the test with. One paid with another address shows on Payment, on the guide’s row (From: …).",
   },
   5: {
     subject: "The best books on desire",
@@ -142,7 +142,7 @@ const ISSUES: Record<SeriesStep, Pick<EmailDef, "subject" | "goal" | "goalNote">
     subject: "You said you want more excitement. So we made you a guide.",
     goal: "Buy the Novelty and Play guide",
     goalNote:
-      "A guide bought within 7 days with the address they took the test with. One paid with another address shows on Payment, on the guide’s row (From: …).",
+      "This guide bought within 7 days with the address they took the test with. One paid with another address shows on Payment, on the guide’s row (From: …).",
   },
 };
 

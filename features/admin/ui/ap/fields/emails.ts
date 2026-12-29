@@ -138,6 +138,7 @@ export const PER_READER = `with
         when 'buy_guide' then (select min(gp.paid_at) from app_user u
             join guide_purchase gp on lower(btrim(gp.customer_email)) = lower(btrim(u.email))
            where u.id = p.user_id and gp.status = 'paid' and gp.is_test = false and coalesce(gp.amount_cents, 0) > 0
+             and gp.guide = case p.stage when 'nl_loveiq_4' then 'body_confidence' when 'nl_loveiq_7' then 'novelty_play' end
              and gp.paid_at >= p.sent_at and gp.paid_at < p.sent_at + interval '${GOAL_DAYS} days')
       end as goal_at
       from per_reader p),

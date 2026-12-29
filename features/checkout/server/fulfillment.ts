@@ -51,7 +51,7 @@ import {
   voidEntitlementByPaymentIntent,
   type Entitlement,
 } from "@features/pay-to-start/server/entitlement";
-import { GUIDE_JOURNEY } from "@features/guide-purchase/logic/journey";
+import { GUIDE_JOURNEY, GUIDES } from "@features/guide-purchase/logic/journey";
 import { confirmGuideSession } from "@features/guide-purchase/server/confirm";
 import {
   findPurchaseByPaymentIntent,
@@ -1271,7 +1271,7 @@ async function syncCheckoutSessionPayment({
     return;
   }
 
-  // The body confidence guide: no account and no report, settled on its own purchase row.
+  // A guide: no account and no report, settled on its own purchase row.
   if (session.metadata?.journey === GUIDE_JOURNEY) {
     await syncGuideCheckoutSession({ event, eventStatus, session, stripe });
     return;
@@ -2078,7 +2078,7 @@ async function syncRefundEvent({ charge, event }: { charge: Stripe.Charge; event
   if (!existingPayment?.id) {
     // A pay-to-start payment whose survey has not claimed it has no payment row yet.
     if (await syncPayToStartRefundBeforeClaim({ charge, event })) return;
-    // The body confidence guide never writes a payment row either.
+    // A guide never writes a payment row either.
     if (await syncGuideRefund({ charge, event })) return;
     await upsertWebhookEventRecord({
       event,
@@ -2698,7 +2698,7 @@ async function syncPayToStartDisputeBeforeClaim({
 }
 
 /**
- * A body confidence guide session (journey "guide"). Confirming it does everything: it flips the
+ * A guide's session (journey "guide"). Confirming it does everything: it flips the
  * purchase to paid (or expired, or refunded) and runs the one-time effects once. A throw goes on
  * to the caller, so Stripe sends the event again.
  */
@@ -2720,7 +2720,7 @@ async function syncGuideCheckoutSession({
     await notifySlack({
       channel: "ops",
       kind: "guide_async_payment_failed",
-      text: `:credit_card: Body confidence guide: a delayed payment failed for purchase #${purchase.id}, so the guide stays locked.`,
+      text: `:credit_card: ${GUIDES[purchase.guide].name}: a delayed payment failed for purchase #${purchase.id}, so the guide stays locked.`,
       username: "ops_alerts",
     }).catch(() => undefined);
   }
@@ -2738,7 +2738,7 @@ async function syncGuideCheckoutSession({
 }
 
 /**
- * A refund on a body confidence guide purchase. A full refund locks the guide again; a partial
+ * A refund on a guide's purchase. A full refund locks the guide again; a partial
  * one keeps it open, as a partial refund keeps a report open. False when it is not a guide's.
  */
 async function syncGuideRefund({
@@ -2767,7 +2767,7 @@ async function syncGuideRefund({
   await notifySlack({
     channel: "ops",
     kind: "guide_refund",
-    text: `:money_with_wings: ${isPartialRefund ? "Partial refund" : "Refund"} on the body confidence guide, purchase #${purchase.id}, ${(charge.currency ?? "eur").toUpperCase()} ${amount?.toFixed(2) ?? "?"}: ${
+    text: `:money_with_wings: ${isPartialRefund ? "Partial refund" : "Refund"}: ${GUIDES[purchase.guide].name}, purchase #${purchase.id}, ${(charge.currency ?? "eur").toUpperCase()} ${amount?.toFixed(2) ?? "?"}: ${
       isPartialRefund ? "it still opens the guide." : "it no longer opens the guide."
     }`,
     username: "ops_alerts",
@@ -2775,7 +2775,7 @@ async function syncGuideRefund({
   return true;
 }
 
-/** A dispute on a body confidence guide purchase. False when it is not a guide's. */
+/** A dispute on a guide's purchase. False when it is not a guide's. */
 async function syncGuideDispute({
   dispute,
   event,
@@ -2805,8 +2805,8 @@ async function syncGuideDispute({
     kind: outcome === "opened" ? "stripe_dispute_opened" : "stripe_dispute_resolved",
     text:
       outcome === "opened"
-        ? `:rotating_light: Dispute opened on the body confidence guide, purchase #${purchase.id}; it no longer opens the guide. Reason: ${escapeSlack(dispute.reason ?? "unknown")}`
-        : `Dispute resolved (${won ? ":trophy: WON" : `:no_entry: ${escapeSlack(dispute.status)}`}) on the body confidence guide, purchase #${purchase.id}: ${won ? "it opens the guide again." : "it stays locked."}`,
+        ? `:rotating_light: Dispute opened: ${GUIDES[purchase.guide].name}, purchase #${purchase.id}; it no longer opens the guide. Reason: ${escapeSlack(dispute.reason ?? "unknown")}`
+        : `Dispute resolved (${won ? ":trophy: WON" : `:no_entry: ${escapeSlack(dispute.status)}`}): ${GUIDES[purchase.guide].name}, purchase #${purchase.id}: ${won ? "it opens the guide again." : "it stays locked."}`,
     username: "ops_alerts",
   }).catch(() => undefined);
   return true;
