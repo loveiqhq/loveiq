@@ -1369,9 +1369,8 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   our side: none of the 1,005 words shown in these rows was in them, nor anything of a person looked
   up by their email with the table unlocked, nor after a change of table on the page. That check
   ran on a local address, where PostHog records no requests. Elsewhere it records each request's
-  address, and the explorer's carries the filters and the unlock token: for these tables it is cut
-  at the "?" before it leaves the browser (`instrumentation-client.ts`), checked on 2026-12-29 on a
-  real host name.
+  address, and the explorer's carries the filters and the unlock token: both are blanked before it
+  leaves the browser (`instrumentation-client.ts`), checked on 2026-12-29 on a real host name.
 - The tick names only the report, so a look at one person's answers is for their own request or for
   a fault in their report, never for research before the balancing (8.7, 4). These tables have no
   switch for someone who restricts processing (Art. 18). While a LoveIQ reader has theirs set, the
@@ -1400,8 +1399,8 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   for a statistical purpose, for need, for an interest that substantially outweighs the person's, and
   for what names the person to be stored apart from the answers; PostHog files them under the email
   address. A supervisory authority may ask for an explicit yes instead, for the answers and for the
-  script's reading of the browser's details (§ 25 TDDDG). The DPO signs or refuses the balancing
-  before launch (8.7, 15).
+  script's reading of the browser's details (§ 25 TDDDG). The DPO approved the balancing on
+  2026-12-29 (8.7, 15).
 - **Objection (Art. 21)**: met in part. Staff delete the person in PostHog, but the next visit to the
   report is recorded again unless the report goes too, as there is no switch per report. The policy
   says so (§7.4). A visitor who gave no email can't be found (Storage limitation).
@@ -1438,8 +1437,8 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   Residual: the server's own access; the payments, which the first two keep (8.3); since 2026-12-27
   the shared team password, which opens the explorer; and since the same day PostHog, where the
   answers of everyone who takes the survey sit next to the email address, for everyone who can open
-  it or ask Jarvis. The DPO accepted that for visitors who allow cookies (8.9); for the others it
-  waits for the balancing (8.7, 15).
+  it or ask Jarvis. The DPO accepted that, for visitors who allow cookies on 2026-12-27 and for the
+  others on 2026-12-29 (8.9).
 - **LB2, a report link in the wrong hands (MEDIUM)**: the link is the only key, with no expiry and
   no revocation. The email isn't verified, so a mistyped address gets the link and can read the
   report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
@@ -1575,14 +1574,14 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
 14. **PostHog's copies of our database and of Stripe**: they stay on, and the Libido Blueprint's
     tables join them (Eman, 2026-12-27; on 2026-12-26 both were to stop before launch). The policy
     says so (§7.4), on Art. 6(1)(f) and, for the answers, Art. 9(2)(j) with § 27 BDSG, because the
-    consent names only the report. So the answers' table isn't switched on in PostHog before the DPO
-    has signed the balancing (15). When someone switches the tables on: as full refreshes, so an
+    consent names only the report. The DPO's balancing covers the answers' table too (15). When
+    someone switches the tables on, after the launch: as full refreshes, so an
     erased person leaves the copy as well (LoveIQ's tables add rows only, so there a deleted row stays
     until a full refresh), and the details with their columns picked by hand, because the database
     refuses the name.
-15. **PostHog's recording without a consent (holds the launch)**: before the first visitor is recorded
-    on production, the DPO signs that our interest substantially outweighs theirs (§ 27(1) BDSG), for
-    the recording and for the copy of the answers (14), or it waits for a yes. What would strengthen
+15. **PostHog's recording without a consent (settled 2026-12-29)**: the DPO approved the balancing,
+    that our interest substantially outweighs the visitors' (§ 27(1) BDSG), for the recording and for
+    the copy of the answers (14). It doesn't cover research (4). What would strengthen
     it, none of it built: PostHog knowing people by a random number instead of the email address, an
     end date for the taps, a switch that stops the recording of one report. Eman was offered the first
     two and keeps both as on loveiq.org: the email address, and no end date (2026-12-27).
@@ -1629,7 +1628,7 @@ Changed on 2026-12-27, raising LB1, LB3 and LB6: after the visitor's yes PostHog
 the answers tapped, which takes back the third change of 2026-12-25, and Mira's support words; and its
 copies of our database and of Stripe stay on and take in the Libido Blueprint's tables (8.3; 8.7, 14).
 Eman decided this as the controller. The DPO agreed the same day, with the policy's new lines (3.7, 7.4
-and 9), and the answers' table stays off until the balancing of 8.7, 15 is signed. The policy's lines on
+and 9), and the answers' table was to stay off until the balancing of 8.7, 15. The policy's lines on
 the support words and on what a person saw (7.4), and the cookie settings' line on the reply, came
 later that day; the DPO agreed to them too. Lowering LB3 the same day: Google no longer gets the
 question ids, the report's pages or the guide offered, and a payer's browser is no longer tied to the
@@ -1640,13 +1639,16 @@ report whatever the visitor answered on cookies (8.3), without a consent of its 
 decided both as the controller; a line naming PostHog in the tick had been written, and he took it
 out. As DPO he agreed the same day to the words of the banner, the settings and the policy (3.7, 7.4),
 and then to the sentences rewritten once that line was gone: the banner's and the settings' on a no,
-and the policy's on the ground, on objecting and on the copies. The balancing isn't signed (8.7, 15),
-and nothing goes live before it is.
+and the policy's on the ground, on objecting and on the copies. The balancing was still open (8.7, 15).
 
 Changed once more on 2026-12-27, raising LB1: the admin's raw data explorer lists the answers, the
 details, the requests and the steps, masked as LoveIQ's rows are (8.3, Staff access). Eman decided it
 as the controller and agreed to it as DPO the same day. Condition 1 still holds: Clarity gets none of
 it on the admin either.
+
+On 2026-12-29 the DPO approved the balancing of 8.7, 15: after a no to cookies, too, PostHog records
+the survey and the report and keeps the answers. Condition 4 stands: research needs a balancing of its
+own.
 
 ## 9. Sign-off
 

@@ -162,7 +162,7 @@ description, the recipients, the risks, the open points to settle before launch 
   by its email address (Eman, 2026-12-27). The company site's pages about the test (activity 15:
   `/libido-test`, `/challenges`, `/glossary`) send to the same project, 244778, with the pick on the
   landing page's sample question. In the survey and the report PostHog rests on our legitimate
-  interest and § 27 BDSG, once the DPO has signed the balancing ([DPIA.md](DPIA.md) §8.7, 15); the
+  interest and § 27 BDSG, by the balancing the DPO approved ([DPIA.md](DPIA.md) §8.7, 15); the
   rest rests on the banner's yes, which names the answers (Art. 9(2)(a)).
   Clarity stops before the first question and gets none of the report's words (since 2026-12-23).
   Every event on a report page holds its address with the token; on production Google Analytics and
@@ -459,6 +459,7 @@ Detailed implementation lives in `docs/runbooks/SECURITY.md` and the residual-ri
 
 ## 7. Change log
 
+- 2026-12-29: activity 32, the Libido Blueprint: the DPO approved the balancing (§ 27(1) BDSG) for PostHog's recording of the survey and the report without a yes to cookies, and for its copy of the answers (DPIA §8.7, 15, and §8.9). Research needs its own.
 - 2026-12-27: activity 32, the Libido Blueprint: the admin's raw data explorer and data catalog list the answers, the details, the requests and the steps, masked as LoveIQ's rows are (Eman, as the controller and as data protection officer). The licensed wording is never listed, and the team's Drive copy and Jarvis still leave all of it out. Unlocking a table and exporting one are logged. These rows stay out of PostHog's and Clarity's recordings of the admin. DPIA §8.3, §8.5 (LB1), §8.7 (8) and §8.9 updated.
 - 2026-12-27: activity 32, the Libido Blueprint: PostHog records the survey, from "I agree" on, and the report whatever the visitor answered on cookies (Eman). Whoever only opens a report's link is recorded too. Without a yes to cookies PostHog keeps nothing on the device. The cookie banner and the privacy policy say so, the tick before the first question doesn't (Eman). So it rests on our legitimate interest and, for the answers, on § 27 BDSG, and the DPO signs that balancing before launch, for PostHog's copy of the answers too (DPIA §8.7, 15). Whoever answered CookieYes on the company's site, a no included, is asked once more. The full report's purchase always reaches PostHog; Google Analytics and Clarity still wait for the banner's yes.
 - 2026-12-27: activity 32, the Libido Blueprint, sends PostHog what LoveIQ's survey sends it (Eman): after the visitor's yes the questions and the answers tapped, under the email address once the survey is finished. The company site's banner says so, and a yes given to CookieYes there no longer counts. PostHog's copies of our production database and of Stripe stay on and take in the Libido Blueprint's tables, without the licensed wording and the name; on 2026-12-26 they were to stop before launch. The privacy policy (§7.4) names the copies for the first time, for LoveIQ too. Activity 15: the pages about the test send to LoveIQ's PostHog project. Google no longer gets question ids, report pages or the guide offered. PostHog also gets Mira's support words, for an answer about self-harm or abuse. The DPO agreed the same day (DPIA §8.9).

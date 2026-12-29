@@ -85,7 +85,7 @@ before building on any core file.
 - PostHog gets this survey as it gets LoveIQ's (Eman, 27 Dec 2026): the questions, the tapped
   answers and the report, under the email once it's sent, whatever the visitor answered on cookies.
   The banner, its settings and the privacy policy say so, the tick before the first question
-  doesn't, and the DPO signs the balancing before launch (DPIA §8.7, 15). It starts at "I agree"
+  doesn't, and the DPO approved that (29 Dec 2026; DPIA §8.7, 15). It starts at "I agree"
   (`recordTest`), on a report and on the page after its checkout as they open, and ends on the way
   back to the consent. A full report's purchase always goes to it. Without a yes to cookies it keeps
   nothing on the device, so a report's reader is `report-` and the first eight letters of the link
