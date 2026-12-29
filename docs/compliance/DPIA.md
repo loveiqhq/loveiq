@@ -158,7 +158,7 @@ named, reachable person to wanting help with their sex life.
 | Erasure (Art. 17)                 | ✅ DSAR delete endpoint                                                    | `/api/admin/data-subject` action=delete (F-01), then refresh the team export (R3.8) and delete by hand whatever its warnings name (R3.9; §8.7) |
 | Restriction (Art. 18)             | ✅ `app_user.processing_restricted_at` column + nurture-cron filter (T-09) | Admin UI for setting it is a follow-up                                                                                                         |
 | Portability (Art. 20)             | ✅ DSAR export JSON                                                        | F-01                                                                                                                                           |
-| Objection (Art. 21)               | ✅ Unsubscribe one-click + suppression list                                | `/api/unsubscribe` → our suppression list (`email_suppression`)                                                                                |
+| Objection (Art. 21)               | ✅ Unsubscribe one-click + suppression list                                | `/api/unsubscribe`, `/api/libido-blueprint/unsubscribe` → our suppression list (`email_suppression`)                                           |
 | Automated decisions (Art. 22)     | ✅ Not solely automated decision-making with legal/significant effect      | Self-knowledge product; no Art. 22 mechanism required                                                                                          |
 | Withdrawal of consent (Art. 7(3)) | ✅ Unsubscribe + DSAR delete                                               | `/api/unsubscribe` + `/api/admin/data-subject` action=delete; an expert call-back by email (LAWFUL_BASIS A27)                                  |
 
@@ -1080,7 +1080,7 @@ the account (ON DELETE CASCADE).
 
 ## 8. The Libido Blueprint survey (staging, before launch)
 
-Drafted 2026-12-19 from the code, updated 2026-12-26, before launch. The DPO's opinion is in 8.9.
+Drafted 2026-12-19 from the code, updated 2026-12-29, before launch. The DPO's opinion is in 8.9.
 How it works:
 [`features/libido-blueprint/AGENT_README.md`](../../features/libido-blueprint/AGENT_README.md).
 Nothing runs on production yet: its pages and routes answer 404 unless `LIBIDO_BLUEPRINT_ENABLED` is
@@ -1115,7 +1115,8 @@ and its emails carry the Applied Psychometrics name.
 5. Three emails, off until `LIBIDO_BLUEPRINT_EMAILS` is `true`: the private link after the survey, the
    confirmation when a payment opens the report (with the link again for the reader, without it for a
    buyer who paid under another address), and the retake reminder a reader asked for, on the day they
-   chose (`server/emails.ts`; the last from a daily job, `/api/cron/libido-reminders`).
+   chose (`server/emails.ts`; the last from a daily job, `/api/cron/libido-reminders`). The follow-ups
+   are purpose 10.
 6. Requests on the report's last pages (`libido_blueprint_request`): that reminder, "notify me" for a
    guide, and help finding a therapist. Nothing sends the "notify me" emails yet: they go when the
    guides are ready. The team looks for a therapist by hand (Mark, 2026-12-23): each request posts
@@ -1124,6 +1125,10 @@ and its emails carry the Applied Psychometrics name.
 7. The newsletter switch and the State of Desire tick ("I am interested in the study. Email me a
    5€ off code."), kept with their wording's version. Each tick posts the person's email address in
    Slack, so Mark can send the code by hand (his decision, 2026-12-21). No newsletter goes out yet.
+   Proposed on 2026-12-29 and off (`email_libido_sd`, `server/stateOfDesire.ts`): once that study is
+   sold somewhere and its coupon exists, an email with a code of the person's own. It goes once per
+   person, also after an unsubscribe, because they asked for it. Slack then gets the address only when
+   that email can't go.
 8. Research and published statistics, once what identifies the person is removed. Only the privacy
    policy says so (§5a): the consent screen no longer mentions it (Mark, 2026-12-23). No code does
    this yet (8.7).
@@ -1139,6 +1144,27 @@ and its emails carry the Applied Psychometrics name.
    too. And the analytics tools in 8.3. On the company's site Google Analytics and Clarity
    wait for the visitor's yes in the cookie banner; PostHog records the survey and the report
    without it. It gets the answers too, and copies of our tables and of Stripe.
+10. Follow-up emails, from Mark's boards of 2026-12-29: proposed, built and all off, each behind a
+    switch of its own (`email_libido_i2`, `i3`, `i4`, `u2` to `u6`, `c2` to `c4`; `logic/journey.ts`). An
+    hourly job (`/api/cron/libido-emails`, `server/journey.ts`) sends them only to readers who switched
+    on "free Applied Psychometrics hints and insights" on the last screen.
+    - A reader who doesn't buy gets up to eight in the week after the survey: what the full report
+      opens, two about choosing a price, the rest of the report, a sample chapter, an invitation to a
+      call with Mark and Marcus, "still yours", and the question what held them back.
+    - A buyer gets up to three in the five days after the payment, about the report that was paid for,
+      not the newest one: a way back into it, and two that invite somebody else to take the test.
+    - Who gets one follows from time, the payment and that yes, never from an answer. No email says what
+      a person answered or what their report found.
+    - Each has a one-click unsubscribe, which stops all of them and LoveIQ's marketing. A payment ends
+      the offers. A bounce, a spam complaint, an erasure or a LoveIQ reader's restriction ends all of
+      them.
+    - Two in ten readers, drawn by the report's id, are left out of each new email but one, so we can
+      see whether it sells anything.
+    - What held them back: each of the eight answers is a link to a page of the report, whose script
+      keeps the one that was tapped. Opening the link alone keeps nothing, since mail scanners open
+      every link. The team reads the answers as counts, to improve the survey and the report.
+    - AP's Emails page counts, per email, how many were sent, opened and clicked, and how many of their
+      readers paid within 7 days: totals only.
 
 **Data subjects**: adults (18+) who take the survey and give an email, those who pay for the full
 report, and whoever opens a report by its link (8.3). An age under 18 ends the survey: our database
@@ -1175,7 +1201,15 @@ and the device keep nothing, PostHog what was tapped before it, under no name (L
   details: Stripe has those. Each Stripe webhook's own object is kept in `payment_webhook_event`,
   with the buyer's details in it.
 - Requests (`libido_blueprint_request`): the kind, the reminder's day, when each was made or
-  cancelled, and when the reminder's email went.
+  cancelled, and when the reminder's email went. Proposed on 2026-12-29: the answer to "What held you
+  back?" (kind `held_back`), one of eight fixed answers with its time and no words of the person's
+  own. A later answer replaces it.
+- Emails (`email_journey_send`): which emails a report got or was kept back from, when, how the send
+  went and Amazon's id for it, under the report's id, never the address. By Amazon's id
+  `resend_webhook_event` holds that email's delivery, opens and clicks: its name, the event and the
+  time, never the link that was clicked.
+- An unsubscribe (`email_suppression`, one list with LoveIQ's): the address and the email it came from
+  (`libido_full_report`, for one), so a row there can tell that this address took the test.
 - On the device: Pause's draft, and during checkout the report's address in the tab (Flow below);
   the answer to the cookie banner (`cookieyes-consent`, which the company's site shares) and
   `__Host-csrf`, a day's protection against forged requests. Anything an analytics tool stores
@@ -1206,10 +1240,13 @@ and the device keep nothing, PostHog what was tapped before it, under no name (L
    row in one step (`libido_blueprint_save`: both or neither, so no answers stay behind that a
    request for them couldn't find), and answers with the private link
    `/libido-blueprint/report/<token>`. If the person ticked State of Desire, one line with their
-   email address goes to Slack (8.3).
-4. With the emails on, the link goes to the address typed, at most 3 emails a day to one mailbox. A
-   retake reminder goes once, on its day, while the report is open. It links to the survey, never to
-   the report.
+   email address goes to Slack (8.3), until the code goes by email (purpose 7).
+4. With the emails on, the link goes to the address typed. Nobody checks that the address is the
+   reader's, so one mailbox gets at most 3 of these emails a day, and at most 3 follow-ups or codes: a
+   measure against misuse. A retake reminder goes once, on its day, while the report is open. It links
+   to the survey, never to the report. The follow-ups carry the report's link again, made from its id
+   with our server's key and sent only while the stored hash still matches, so an erased report's link
+   never goes out. The two invitations carry the test's own address instead.
 5. The report page finds the response by the token's sha256, and sends only the free part until a
    payment sets `unlocked_at`.
 6. The price sheet keeps the report's address in the tab (sessionStorage) and starts a Stripe
@@ -1225,7 +1262,7 @@ and the device keep nothing, PostHog what was tapped before it, under no name (L
 
 | Recipient                                                    | Role                                                | What it receives                                                                                                                                                                                                                                                                                              | Where, and transfer basis                            |
 | ------------------------------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Amazon Web Services EMEA SARL (hosting, database, SES)       | Processor                                           | everything above; the three emails, with each open and click (the link in the first two holds the token)                                                                                                                                                                                                      | Frankfurt (`eu-central-1`); a US group: DPF and SCCs |
+| Amazon Web Services EMEA SARL (hosting, database, SES)       | Processor                                           | everything above; our emails, with each open and click (the report's link in them holds the token, a tapped answer's link the answer)                                                                                                                                                                         | Frankfurt (`eu-central-1`); a US group: DPF and SCCs |
 | Anthropic                                                    | Processor (as §7.3)                                 | during the survey, each answer to AI.1 and AI.2 with whether the person has a partner; after payment, per reason page, a card of our own sentences picked by the answers, with "a woman", "a man" or "a person" (on a new try also the model's last version and the rules it broke); never a name or an email | as §7.3: stored in the USA, routed globally; SCCs    |
 | Stripe                                                       | Processor                                           | what the buyer types on Stripe's page, the amount, the product name "Libido Blueprint: your full report", and the metadata below                                                                                                                                                                              | USA: SCCs (its DPA)                                  |
 | Slack                                                        | Processor                                           | the #payments and #ops lines below, the email address of a person who ticked State of Desire, and the name and email of one who asks for a therapist                                                                                                                                                          | USA: SCCs (its DPA)                                  |
@@ -1238,7 +1275,8 @@ and the device keep nothing, PostHog what was tapped before it, under no name (L
 session ids with the analytics consent flag. The PaymentIntent's is `journey` and `paymentId`. Never
 the report's token, a name, an email, an IP address, the campaign (since 2026-12-26) or the browser's
 PostHog id (since 2026-12-27). Stripe's page takes the terms (18+, the Terms and the Digital Content
-Terms, and the loss of the right of withdrawal) and creates an invoice.
+Terms, and the loss of the right of withdrawal) and creates an invoice. For a State of Desire code
+(purpose 7) Stripe gets the coupon, the code and its end, never whose it is.
 
 **What Slack gets**: nothing for a finished survey, unless the person ticked State of Desire. Then
 the survey channel gets one line with their email address, so Mark can send the code they asked for
@@ -1251,7 +1289,9 @@ promotion code when they differ, and the first 8 characters of the payment's id;
 marked internal. #ops: a failed checkout, Stripe Radar's elevated or highest risk with its score, a
 redeemed promotion code, a report paid twice, refunds, disputes with Stripe's reason, a paid session
 without a payment row (its session id and amount), a report that couldn't be locked again, a delayed
-payment that failed, a confirmation email that reached nobody. #payments and #ops never get a name, an email or a report link.
+payment that failed, a confirmation email that reached nobody, and an unsubscribe: the address masked
+(`a***@example.com`) and the email it came from. #payments and #ops never get a name, a whole email
+address or a report link.
 
 **Analytics**
 
@@ -1348,7 +1388,12 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   (`features/analytics/server/posthog.ts`). A partner may pay, so neither the address paid with nor
   the paying browser's id goes with it (since 2026-12-27); without the survey's address nothing is
   sent.
-- Our own per-email record (`email_message_event`) skips these emails: they carry no `stage` tag.
+- The page behind "What held you back?" (proposed, 2026-12-29) belongs to the report: PostHog records it
+  whatever the visitor answered on cookies, and gets the answer as an event (`libido_held_back`).
+  Google and Clarity don't: the page is masked, and `proxy.ts` takes the answer out of the address
+  before any script runs.
+- The record LoveIQ keeps per email and reader (`email_message_event`) skips these emails: they name
+  no LoveIQ submission. What we keep of them is in 8.2 (Emails).
 - Pressing the Body Confidence guide's buy button on the report is counted with the guide's other
   events in `mira_event` (`place: libido-report`), under the browser's random Mira id, or the Mira
   account when signed in: it shows that this person has a Libido Blueprint report, and nothing in it.
@@ -1357,7 +1402,8 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
 
 - AP-Analytics' Libido Blueprint page (`features/admin/server/ap/libido-blueprint.ts`, behind the
   admin sign-in) shows counts by day. It reads the email only to leave the team's runs out, and
-  never a name or an answer.
+  never a name or a survey answer. The answers to "What held you back?" show there as totals, and so do
+  the emails on AP's Emails page.
 - AP's raw data explorer and data catalog list the answers with their scores and AI texts, the
   details, the requests and the steps since 2026-12-27, as they list LoveIQ's rows (Eman; 8.9), and
   never the licensed wording. Masked, an email reads as a code that is new every day, and the name
@@ -1383,8 +1429,9 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   whole explorer is closed, these tables included. For someone who took only this test it is done by
   hand: the GDPR tool's export, kept closed, then its erasure here (recital 67).
 - Jarvis's live-data tool refuses the answers, the details, the requests and the licensed wording,
-  and the team export (R3.8) leaves them out (`LIBIDO_PRIVATE_TABLES`, 8.7). Both keep the payments:
-  Stripe ids, price and status, never a name or an email.
+  and the team export (R3.8) leaves them out (`LIBIDO_PRIVATE_TABLES`, 8.7). Both keep the payments
+  (Stripe ids, price and status) and which emails a report got, by the report's id: never a name or an
+  email address.
 - PostHog's five members can open the recordings, the events and its copies. Whoever uses Jarvis can
   read the events with its PostHog tool, tapped answers included, with the email address masked. The
   same holds for LoveIQ's survey.
@@ -1396,7 +1443,10 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   age or older." and "I agree that Applied Psychometrics processes my answers, including answers
   about my sex life and my mood, worry and stress, to create my report. I can withdraw my consent
   at any time.", and the terms by continuing. The payment, its emails and the paid report: contract
-  (Art. 6(1)(b)).
+  (Art. 6(1)(b)). Proposed on 2026-12-29: the follow-ups rest on the yes to hints and insights
+  (Art. 6(1)(a), § 7 UWG; open: 8.7, 16), the answer to "What held you back?" and the counts per email
+  on our legitimate interest in improving the report and the emails (Art. 6(1)(f)), as LoveIQ's do
+  (A6, A15).
 - **PostHog in the survey and the report** has no consent: Eman wants it out of the tick, as it is in
   LoveIQ's survey (2026-12-27). So it rests on our legitimate interest in seeing how both are used and
   improving them (Art. 6(1)(f)) and, for the answers and the report, on Art. 9(2)(j) with § 27 BDSG
@@ -1430,8 +1480,9 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   yes (2026-12-23). They go live before launch. The lines on PostHog (§7.4) are new since 2026-12-27
   and name its copies for LoveIQ's data too, which no policy did before. That PostHog records the test
   after a no as well is said in the cookie banner, in its settings and in the policy, not at the tick.
+  The lines on the follow-ups (§3.7, §5, §7.4, §7.7) are proposed since 2026-12-29 (8.9).
 - **Rights**: staff export and erase on request (8.7, 1); there is no page to withdraw on, so the
-  policy gives the addresses to write to (8.7, 2).
+  policy gives the addresses to write to (8.7, 2). Each follow-up has its own way out of all of them.
 
 ### 8.5 Risks and measures
 
@@ -1451,7 +1502,9 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   kept, so a copy of the database opens no report; the report page sends no referrer and
   isn't indexed; never sent to Stripe or Slack; AP-Analytics, the count of AI robots' visits and the
   company brain leave the token out (2026-12-25); at most 3 emails a day to one mailbox; a plain
-  subject ("Your report is ready", "You asked us to remind you"). Residual: medium, and LB3.
+  subject and preview that never name the topic ("Your report is ready", "You asked us to remind you").
+  Raised by the follow-ups (proposed, 2026-12-29): up to eight more emails with the link go to the same
+  unverified address, only after a yes to hints. Residual: medium, and LB3.
 - **LB3, analytics see the answers, the report and a working link (HIGH before, MEDIUM after; Eman,
   19 Dec 2026: the link stays as the main report's; the DPO accepted the answers in PostHog, 8.9)**:
   PostHog records the survey and the report pages, and every event on a report page carries the
@@ -1496,6 +1549,14 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   they answered; the therapist request only in the private channel, which Jarvis never indexes, with
   no name or email in its notification text or in our logs; an erasure tells staff to delete either by
   hand, and taking a request back asks for the same. Residual: a post stays until someone deletes it.
+  The State of Desire code by email (purpose 7, off) would keep most addresses out of Slack.
+- **LB10, follow-ups to somebody who never took the test (MEDIUM; proposed, 2026-12-29)**: nobody checks
+  that the address is the reader's, so one mistyped, or typed on purpose, gets up to eight emails in a
+  week about a test on desire, with a link to the report. In place: only with the hints switch on; a
+  subject and preview that never name the topic; one click stops them all; each email once, and at most
+  3 a day to one mailbox, against misuse; no answer and no finding in them; nothing after a bounce or a
+  spam complaint. Residual: medium. What would settle it: a link that confirms the address before the
+  first follow-up (8.7, 16).
 
 ### 8.6 Retention
 
@@ -1507,6 +1568,10 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
   (`ON DELETE CASCADE`).
 - The draft: 7 days from the last "I agree" (8.2, Flow). The tab's note for checkout: until the tab
   closes.
+- The answer to "What held you back?" and which emails a report got: until the person asks, and erased
+  with the rest. What stays of an email then is Amazon's id with its opens and clicks, which leads to
+  nobody on our side. The cookie with a tapped answer: an hour at most.
+- An unsubscribe: until an erasure, so that nothing goes out by mistake.
 - Rate-limit keys: a minute to a day.
 - The State of Desire line and a therapist request in Slack: until someone deletes them.
 - Anthropic: 30 days; flagged requests up to 2 years (§7.3).
@@ -1517,9 +1582,10 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
 
 1. **Export and erasure (done 19 Dec 2026)**: the staff data-subject tool
    (`features/admin/server/data-subject.ts`) finds a person's surveys by the email on their details
-   and exports the details, answers and report, requests, payments and the report's steps in our own
-   count (since 29 Dec 2026). Erasure empties each survey row (answers, scores, AI paragraphs, the
-   link's hash, the retake link) and deletes its requests, steps and details; the payments stay for
+   and exports the details, answers and report, requests, payments and, since 29 Dec 2026, the report's
+   steps in our own count and which emails it got. Erasure empties each survey row (answers, scores, AI
+   paragraphs, the link's hash, the retake link) and deletes its requests, steps, emails and details,
+   and the address's row on the suppression list; the payments stay for
    accounting, like `payment`. Once `UNSUBSCRIBE_SECRET` has been changed, the steps of reports made
    before that can't be found any more, and its answer says so. It can't reach Slack or PostHog, so
    its answer says when a State of Desire line or a therapist request is to be deleted there by hand,
@@ -1563,18 +1629,19 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
    had wrong put right (the model does get sentences built from answers and scores). Mark said yes on
    2026-12-23. Mark's other answers of that day changed the research basis (4) and the therapist
    request (10). It goes live first.
-10. **Promises without a sender**: the newsletter switch and the "notify me" requests for the guides
-    have no email yet (the retake reminder has one since 22 Dec 2026). A therapist request is
+10. **Promises without a sender**: the "notify me" requests for the guides have no email yet, and the
+    newsletter switch has its follow-ups, all off (16), but no newsletter (the retake reminder has its
+    email since 22 Dec 2026). A therapist request is
     answered by a person (Mark, 2026-12-23): the #expert-talks post carries the name and email,
     never an answer or a result, names only the survey in its notification text, and ends with "How
     we match": write from a work email with a plain subject, ask the reader what they need, and tell
     a therapist about them only once they've said yes. A therapist who then gets their details is a
     controller of their own. The policy rests the requests on explicit consent (a "therapist"
-    request hints at health). State of Desire codes go out by hand, from the Slack line;
-    AP-Analytics counts the ticks, not the codes sent.
+    request hints at health). State of Desire codes go out by hand, from the Slack line, until
+    their email is on (8.2, 7); AP-Analytics counts the ticks.
 11. **Emails (done 19 Dec 2026)**: they skip an address that bounced hard or marked our mail as
     spam, as transactional mail does (`isUndeliverable`); an unsubscribe from marketing doesn't stop
-    them.
+    them. It does stop the follow-ups (16).
 12. **The report link**: no expiry or revocation; deleting the response is the only way. The DPO
     accepts it (8.9, condition 7).
 13. **Medical device question**: the survey uses the PHQ-2 and GAD-2, so §7.16's question applies
@@ -1594,6 +1661,20 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
     it, none of it built: PostHog knowing people by a random number instead of the email address, an
     end date for the taps, a switch that stops the recording of one report. Eman was offered the first
     two and keeps both as on loveiq.org: the email address, and no end date (2026-12-27).
+16. **The follow-up emails (proposed on 2026-12-29; they hold their own switches, not the launch)**. Before
+    the first of them goes on, the DPO decides:
+    - whether one yes at the survey's end is enough. Nobody checks that the address is the reader's
+      (single opt-in, as LoveIQ's newsletter). The other way is a link that confirms it first.
+    - whether the switch's words cover them: "Would you like to receive free Applied Psychometrics hints
+      and insights?" and "Insights on desire, intimacy and new tests. We see which emails are opened, to
+      improve them." Most of the follow-ups also offer the full report, which costs money, and we record
+      clicks as well as opens.
+    - the privacy policy's new lines (8.9).
+
+    The invitation to a call needs two more things before its switch goes on. Its booking page is Google
+    Calendar's, so Google joins the recipients in 8.3, the ROPA and the policy, with what a reader types
+    there. And nobody records or transcribes a call, with a meeting tool or a bot, unless the reader said
+    yes to that first.
 
 ### 8.8 Review
 
@@ -1658,6 +1739,12 @@ it on the admin either.
 On 2026-12-29 the DPO approved the balancing of 8.7, 15: after a no to cookies, too, PostHog records
 the survey and the report and keeps the answers. Condition 4 stands: research needs a balancing of its
 own.
+
+Proposed on 2026-12-29 and waiting for the DPO: the follow-up emails (8.2, 10; 8.7, 16), which raise LB2
+and add LB10; the answer to "What held you back?" with its cookie; the State of Desire code by email
+(8.2, 7), which lowers LB9; and the privacy policy's lines on all of them (3.7, 5, 7.4 and 7.7, and one
+word in 7.3, so that LoveIQ's promise of a free report isn't read as this survey's). Every switch stays
+off until the DPO's yes.
 
 ## 9. Sign-off
 
