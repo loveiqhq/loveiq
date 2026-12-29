@@ -15,6 +15,8 @@ import {
   LANDING_PAIN_POINT_START_DAY,
   LANDING_PAIN_POINT_C_LAST_DAY,
   LANDING_PAIN_POINT_C_START_DAY,
+  LANDING_TEST_ID,
+  LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -385,6 +387,55 @@ describe("Traffic page builder", () => {
     expect(c.lift).toBeCloseTo(1);
   });
 
+  it("reads the running test by finished surveys per visit, the landing page its control", () => {
+    const finisher = (id: number, arm: string) =>
+      sub({ id, day: "2027-01-06", at: "2027-01-06T10:00:00Z", arm });
+    const p = traffic({
+      filters: parseFilters(
+        { period: "custom", from: "2027-01-05", to: "2027-01-07" },
+        "2027-01-08"
+      ),
+      facts: factsFixture({
+        from: "2027-01-05",
+        to: "2027-01-07",
+        asOf: "2027-01-08",
+        visits: [
+          // Counted from its first whole day: not the evening the switch went on.
+          { day: "2027-01-05", arm: "lp_skipped", src: null, n: 50 },
+          { day: "2027-01-06", arm: "lp_shown", src: null, n: 100 },
+          { day: "2027-01-06", arm: "lp_skipped", src: null, n: 100 },
+        ],
+        starts: [
+          start({ day: "2027-01-06", arm: "lp_shown", n: 22 }),
+          start({ day: "2027-01-06", arm: "lp_skipped", n: 60 }),
+        ],
+        subs: [
+          ...Array.from({ length: 20 }, (_, i) => finisher(i + 1, "lp_shown")),
+          ...Array.from({ length: 10 }, (_, i) => finisher(i + 21, "lp_skipped")),
+        ],
+      }),
+      today: "2027-01-08",
+    });
+    const note = `#${LANDING_TEST_ID} · Running since 6 Jan 2027`;
+    expect(
+      p.experiments.arms.map((a) => [
+        a.test,
+        a.arm,
+        a.control,
+        a.visitors,
+        a.note,
+        a.ended ?? false,
+      ])
+    ).toEqual([
+      ["LP skipped vs. pain-point page C", "Pain-point page C (V4 C)", true, 100, note, false],
+      ["LP skipped vs. pain-point page C", "LP skipped", false, 100, note, false],
+    ]);
+    const skipped = p.experiments.arms[1]!;
+    expect(skipped.metric).toBe("Finished surveys per visit (10 of 100)");
+    // Skipping the page opens far more surveys and finishes half as many: the finishers decide.
+    expect(skipped.lift).toBeCloseTo(-0.5);
+  });
+
   it("still decides #6 by survey starts per visit, its own metric", () => {
     const p = traffic({
       filters: parseFilters(
@@ -447,7 +498,7 @@ describe("Traffic page builder", () => {
     // Version C's name was missing from these lists, so the query read its test as a price test.
     const flat = (key: string) => fields[key]!.query.text.replace(/\s+/g, " ");
     const landing =
-      "'Pain-point page C vs. video page', 'Pain-point page vs. video page', 'Video page vs. question card'";
+      "'LP skipped vs. pain-point page C', 'Pain-point page C vs. video page', 'Pain-point page vs. video page', 'Video page vs. question card'";
     for (const key of ["traffic.expVisitors", "traffic.lift"]) {
       expect(flat(key)).toContain(
         `WHEN w.test IN (${landing}) THEN f.j->>'landing_variant' = w.arm`
@@ -457,10 +508,13 @@ describe("Traffic page builder", () => {
       );
     }
     expect(flat("traffic.lift")).toContain(
-      "CASE WHEN test IN ('Pain-point page C vs. video page', 'Pain-point page vs. video page') THEN submissions WHEN test = 'Video page vs. question card' THEN starts"
+      "CASE WHEN test IN ('LP skipped vs. pain-point page C', 'Pain-point page C vs. video page', 'Pain-point page vs. video page') THEN submissions WHEN test = 'Video page vs. question card' THEN starts"
     );
     expect(flat("traffic.lift")).toContain(`CASE WHEN test IN (${landing}) THEN visitors`);
     // And each test's rows name its own versions: C's variant is pain_point_c, not B's value.
+    expect(flat("traffic.lift")).toContain(
+      `('LP skipped vs. pain-point page C', 'lp_shown', true, DATE '${LANDING_TEST_START_DAY}', NULL::date), ('LP skipped vs. pain-point page C', 'lp_skipped', false, DATE '${LANDING_TEST_START_DAY}', NULL)`
+    );
     expect(flat("traffic.lift")).toContain(
       `('Pain-point page C vs. video page', 'video', true, DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'), ('Pain-point page C vs. video page', 'pain_point_c', false,`
     );

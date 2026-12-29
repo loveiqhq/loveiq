@@ -640,7 +640,7 @@ Always return `{ error: string }` or `{ success: true }`. Keep error messages ge
 
 #### Add a New Landing Section
 
-Every visitor, crawlers included, gets Marcus's new pain-point page (`pain_point_c`) under
+The landing page is Marcus's new pain-point page (`pain_point_c`) under
 `features/landing/ui/painpoint/`: it won round 4's 50/50 test (from the 2026-11-17 release to
 the day before the switch) against the video page (`video`), the white design under
 `features/landing/ui/white/` with the presenter video in the hero (`white/WHeroVideo.tsx`).
@@ -650,6 +650,12 @@ its privacy line sits under the film. `proxy.ts` picks the page and `app/page.ts
 see `shared/experiments/landingVariant.ts`. Open another with `/?variant=video`,
 `/?variant=pain_point` (B) or `/?variant=white_card` (round 3's question-card page), kept
 for a rollback.
+
+While "Skip the landing page" runs (50/50, switch `landing_skip_test`, off by default), half of
+the people who arrive at `/` go straight to `/survey` (`lp_skipped`, a 307 from `proxy.ts`) and
+the other half get this same page as `lp_shown`. Crawlers, our own checks and clicks from inside
+the site always get the page. Open a half with `/?variant=lp_shown` or `/?variant=lp_skipped`;
+see `features/landing/AGENT_README.md`.
 
 A section for the video page goes into `white/`, one for the new page into
 `painpoint/` (a `P*.tsx`, its copy in `painPointContent.ts`, its sizes from the final

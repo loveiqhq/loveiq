@@ -23,8 +23,9 @@ const isLocalTarget = targetHost === "localhost" || targetHost === "127.0.0.1";
  * Cookies every context starts with.
  *
  * No landing page cookie. Until round 4's test ended (21 Dec 2026) a local run pinned the
- * video page here, because `/` was a coin flip between two pages; since then proxy.ts gives
- * every visitor the new pain-point page and never reads the cookie to choose. A spec for
+ * video page here, because `/` was a coin flip between two pages; since then a bare "/" is the
+ * new pain-point page. Its next split, "Skip the landing page", needs a switch
+ * (`landing_skip_test`) that no local or CI run turns on. A spec for
  * another page opens `/?variant=video` (or another value), the override the middleware
  * honours on every target, as the visual baselines, the a11y list and the landing specs do.
  */

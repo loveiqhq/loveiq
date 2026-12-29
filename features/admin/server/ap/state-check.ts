@@ -35,6 +35,7 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   // Mark's six micro-rewards (card "Six micro-rewards in survey"), built switched off.
   ["survey_2_micro_rewards", false, "the micro-rewards test"],
   ["survey_guide_all", true, "the short guide for every survey run"],
+  ["landing_skip_test", true, "the skip-the-landing-page test"],
   ["guide_paywall", true, "the guides' sale"],
   ["initial_unlock_gift_email", true, "the gift email (E07)"],
   ["nurture_sequence", true, "the 72-hour email"],

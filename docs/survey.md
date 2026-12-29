@@ -500,7 +500,9 @@ its switch is on.
   words: the 18+ and the use of the answers, sex life included, as two ticks, and the terms in a line
   under the buttons. The page shows the consent of the version the run's questions use. The
   cards record `guide_card_1..3`, `guide_back_2..3` and `guide_skip_1..3` in `funnel_event`;
-  `consent_view`, `consent_back` and `survey_engine_mount` are recorded as before.
+  `consent_view`, `consent_back` and `survey_engine_mount` are recorded as before. People "Skip
+  the landing page" sent straight here ([`features/landing`](../features/landing/AGENT_README.md))
+  also see our logo above the cards, linked to the site; nobody else does.
 - **The short guide for every run.** Mark (8 Dec 2026): "Ideally it is rolled out 100% to gather
   data faster". While its own switch, `survey_guide_all`, is on, every run opens on the guide
   ([`guideSwitch.ts`](../features/survey/server/guideSwitch.ts), read default off; `?guide=all`
