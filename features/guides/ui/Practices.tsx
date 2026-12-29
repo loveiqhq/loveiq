@@ -8,8 +8,8 @@ import { H2, H2_LINE } from "./styles";
 /**
  * "The Practice" (#practices): the practices in three stages, a roadmap over the weeks and one card
  * per practice (#practice-1 and on, the anchors Mira links to). `children` follows the cards (the
- * second guide's quick wins). The carousel reaches to the window's right edge on wide screens; the section clips it there, so a window
- * whose scrollbar takes width never scrolls sideways.
+ * second guide's quick wins). The carousel reaches to the window's right edge on wide screens; the
+ * section clips it there, so a window whose scrollbar takes width never scrolls sideways.
  */
 export function Practices({
   copy,

@@ -37,6 +37,8 @@ const PRIVATE_ROUTES = [
   "sexual-archetype",
   "sexual-archetype/initial",
   "sexual-archetype/checkout",
+  // The Novelty and Play guide: a buyer's page (29 Dec 2026).
+  "guides/novelty-and-play/read",
   "why",
   // Mira, the AI coach: its private pages, with link previews of their own. The chat and the guide
   // are indexed (MIRA_ROUTES below).

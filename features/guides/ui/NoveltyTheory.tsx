@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import type { THEORY } from "@features/guides/content/novelty-play";
 import type { Rich } from "@features/guides/content/body-confidence";
 import { RichText } from "./RichText";
-import { BODY, H3, ICON, Stat, TheorySection } from "./Theory";
-import { CARD_SHADOW, GRAD_TEXT } from "./styles";
+import { Stat, TheorySection } from "./Theory";
+import { BODY, CARD_SHADOW, GRAD_TEXT, H3, ICON } from "./styles";
 
 type Copy = typeof THEORY;
 

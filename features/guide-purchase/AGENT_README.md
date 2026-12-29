@@ -1,6 +1,17 @@
 # features/guide-purchase
 
-The body confidence guide's purchase (sync 4 Dec 2026): the guide at `/mira/guide` opens only
+The guides' purchase (sync 4 Dec 2026). `GUIDES` in `logic/journey.ts` gives each its addresses
+and cookie; everything below is told for the first and holds for both:
+
+| Guide            | Page                            | Landing page               | Paywall, return page                      | Cookie      |
+| ---------------- | ------------------------------- | -------------------------- | ----------------------------------------- | ----------- |
+| Body confidence  | `/mira/guide`                   | `/guides/body-confidence`  | `/mira/guide/unlock`, `/checkout`         | `liq_gd`    |
+| Novelty and Play | `/guides/novelty-and-play/read` | `/guides/novelty-and-play` | the landing page's `/unlock`, `/checkout` | `liq_gd_np` |
+
+Each guide is bought on its own: its row's `guide`, its cookie and its token open that guide only.
+The email's private link is `/mira/guide/open?g=<guide>&t=<token>` for both.
+
+The guide at `/mira/guide` opens only
 for a buyer (Mark, 8 Dec 2026; the free half of 4 Dec is gone), anyone else is sent to its
 landing page, and EUR 3.99 opens the whole guide in that browser, and anywhere else from the link
 we email. Pay to start's pattern (`features/pay-to-start`), for a product that is a page rather
@@ -28,17 +39,17 @@ than a report: its own table, cookie, checkout, status page and email.
    webhook (`features/checkout/server/fulfillment.ts` routes on `metadata.journey`) or the page
    Stripe returns to (`/mira/guide/checkout`, `ui/GuideCheckoutStatus.tsx`, which polls
    `GET /api/stripe/guide/status`). The first confirmation sends our email with the private link
-   (`server/emails/confirmation.ts`, `/mira/guide/open?t=`), the #payments line, and the purchase
+   (`server/emails/confirmation.ts`, `/mira/guide/open?g=&t=`), the #payments line, and the purchase
    to GA4 and PostHog (`journey: guide`). If the same address paid for the guide in the 48 hours
    before, #ops hears of it (`guide_double_payment`), as pay to start's double payments do.
-5. `/mira/guide/open?t=` (`app/mira/guide/open/route.ts`) sets the cookie for a paid row and opens
-   the guide; anything else goes to the paywall with `?open=invalid|refunded|unpaid|error`, which
+5. `/mira/guide/open?g=&t=` (`app/mira/guide/open/route.ts`) sets the cookie for a paid row and
+   opens the guide that row bought (`g` only picks the paywall for a link that names no purchase); anything else goes to the paywall with `?open=invalid|refunded|unpaid|error`, which
    the paywall explains.
 
 ## Rules that are easy to break
 
 - **No paid copy in the browser.** The paywall and the landing page receive only free words
-  (the outline, `ui/unlockContent.ts`, `features/guide-landing/content.ts`). Client files `import type` from
+  (the outline, `ui/unlockContent.ts`, `features/guide-landing/content/`). Client files `import type` from
   `@features/guides/content` and nothing else (`__tests__/security/premium-content-bundle.test.ts`).
   Production serves source maps and the repo is public.
 - **The cookie is checked before the database.** A value that fails `GUIDE_TOKEN_REGEX` is
@@ -61,7 +72,7 @@ than a report: its own table, cookie, checkout, status page and email.
 
 ## Kill switch and runbook
 
-The `guide_paywall` system flag (`server/paywall.ts`): on for every non-production deploy, and in
+The `guide_paywall` system flag (`server/paywall.ts`), one for both guides: on for every non-production deploy, and in
 production only while its row is on. Off, the guide is free and whole, `/mira/guide/unlock`
 and the landing page `/guides/body-confidence` send readers to it, and the checkout route answers 404; the email link and the status page keep
 working for buyers. There is no screen for it: `PATCH /api/admin/system-flags`

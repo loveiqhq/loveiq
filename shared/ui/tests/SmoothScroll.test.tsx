@@ -70,15 +70,19 @@ describe("SmoothScroll", () => {
     expect(getSmoothScroll()).toBeNull();
   });
 
-  it("doesn't run on Mira's pages, whose chat scrolls in its own box", async () => {
-    vi.stubGlobal("matchMedia", media(false));
-    path = "/mira/guide";
-    render(
-      <SmoothScroll>
-        <p>page</p>
-      </SmoothScroll>
-    );
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(instances).toHaveLength(0);
-  });
+  // A guide is a page of #practice-N links, which desktop Safari opened in the wrong place.
+  it.each(["/mira", "/mira/guide", "/guides/novelty-and-play/read"])(
+    "doesn't run on %s",
+    async (p) => {
+      vi.stubGlobal("matchMedia", media(false));
+      path = p;
+      render(
+        <SmoothScroll>
+          <p>page</p>
+        </SmoothScroll>
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(instances).toHaveLength(0);
+    }
+  );
 });

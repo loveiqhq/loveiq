@@ -62,8 +62,9 @@ const THUMB =
 /**
  * The practices' roadmap and cards, as the board runs them: the roadmap's tiles and the arrows
  * and dots pick a practice; wide screens show its card with the next one peeking in at the
- * right and the one before, fainter, at the left; phones swipe through them all. Steps tick and the thumbs rate in this tab only (the
- * board keeps them in memory); each tick, rating and research look is counted with its numbers.
+ * right and the one before, fainter, at the left; phones swipe through them all. Steps tick and
+ * the thumbs rate in this tab only (the board keeps them in memory); each tick, rating and
+ * research look is counted with its numbers.
  * A link to #practice-N (Mira's replies, her search) opens that practice and brings it into view.
  */
 export function PracticeCarousel({

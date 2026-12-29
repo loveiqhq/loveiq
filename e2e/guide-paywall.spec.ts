@@ -4,8 +4,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { instantScroll } from "./fixtures/instant-scroll";
 
 /**
- * The body confidence guide's paywall on a real build (features/guide-purchase): who the guide
- * opens for, its paywall, and the page Stripe returns buyers to. Stripe and the guide's two
+ * Each guide's paywall on a real build (features/guide-purchase): who the guide opens for, its
+ * paywall, and the page Stripe returns buyers to. Stripe and the guide's two
  * checkout APIs are stood in for with page.route, so nothing is charged and no database is needed.
  *
  * Whether the guide is sold is the server's switch: `guide_paywall`, on for every non-production
@@ -14,19 +14,28 @@ import { instantScroll } from "./fixtures/instant-scroll";
  * (PLAYWRIGHT_BASE_URL), the paywall's cases run and the switch-off case skips. The return page
  * reads only its status route, so its cases run everywhere.
  */
-const GUIDE = "/mira/guide";
-const UNLOCK = "/mira/guide/unlock";
-const LANDING = "/guides/body-confidence";
+const GUIDES = [
+  {
+    guide: "body_confidence",
+    name: "Body confidence guide",
+    GUIDE: "/mira/guide",
+    UNLOCK: "/mira/guide/unlock",
+    LANDING: "/guides/body-confidence",
+    RETURN: "/mira/guide/checkout",
+    last: 7,
+  },
+  {
+    guide: "novelty_play",
+    name: "Novelty and Play guide",
+    GUIDE: "/guides/novelty-and-play/read",
+    UNLOCK: "/guides/novelty-and-play/unlock",
+    LANDING: "/guides/novelty-and-play",
+    RETURN: "/guides/novelty-and-play/checkout",
+    last: 6,
+  },
+];
 const BOUGHT = "Already bought it? Use the link in your confirmation email.";
-const RETURN = "/mira/guide/checkout";
 const SESSION = "cs_test_e2eGuideAbcdefghijk";
-const purchase = {
-  value: 3.99,
-  currency: "EUR",
-  transaction_id: SESSION,
-  item_name: "Body confidence guide",
-  isTest: true,
-};
 
 const ends = (path: string) => new RegExp(`${path.replaceAll("/", "\\/")}$`);
 
@@ -35,14 +44,21 @@ async function go(page: Page, path: string) {
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
-/** True where this server sells the guide: its paywall stays at /mira/guide/unlock. */
-async function guideIsSold(page: Page): Promise<boolean> {
-  await go(page, UNLOCK);
-  return new URL(page.url()).pathname === UNLOCK;
+/** True where this server sells the guide: its paywall stays where it is. */
+async function guideIsSold(page: Page, unlock: string): Promise<boolean> {
+  await go(page, unlock);
+  return new URL(page.url()).pathname === unlock;
 }
 
 /** The status route answers `paid`; every request's session id is kept for the test to read. */
-async function stubPaidStatus(page: Page, asked: string[] = []) {
+async function stubPaidStatus(page: Page, name: string, asked: string[] = []) {
+  const purchase = {
+    value: 3.99,
+    currency: "EUR",
+    transaction_id: SESSION,
+    item_name: name,
+    isTest: true,
+  };
   await page.route("**/api/stripe/guide/status**", (route) => {
     asked.push(new URL(route.request().url()).searchParams.get("session_id") ?? "");
     return route.fulfill({
@@ -58,8 +74,8 @@ async function stubPaidStatus(page: Page, asked: string[] = []) {
  * anyone else is sent to its landing page), which the stubbed status route never sets; these
  * cases are about the way to it.
  */
-async function stubGuide(page: Page) {
-  await page.route(ends(GUIDE), (route) =>
+async function stubGuide(page: Page, guide: string) {
+  await page.route(ends(guide), (route) =>
     route.request().resourceType() === "document"
       ? route.fulfill({
           status: 200,
@@ -94,147 +110,153 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-test.describe("the guide while it isn't sold", () => {
-  test("its paywall sends readers to the whole guide, free", async ({ page }) => {
-    test.skip(await guideIsSold(page), "this server sells the guide");
-    await expect(page).toHaveURL(ends(GUIDE));
-    await expect(page.locator(`a[href="${UNLOCK}"]`)).toHaveCount(0);
-    await expect(page.locator("#practice-7")).toBeAttached();
-  });
-});
-
-test.describe("the guide while it's sold", () => {
-  // Mark, 8 Dec 2026: no part of the guide is readable without paying.
-  test("sends a reader who hasn't bought it to its landing page, none of the guide shown", async ({
-    page,
-  }) => {
-    test.skip(!(await guideIsSold(page)), "this server gives the guide away");
-    // Mira's links to a practice too: the browser keeps their #practice-7 across the redirect.
-    await go(page, `${GUIDE}#practice-7`);
-    await expect(page).toHaveURL(new RegExp(`${LANDING}(#practice-7)?$`));
-    await expect(page.locator("#practice-7")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Get my guide/ })).toBeVisible();
-    await expect(page.getByText(BOUGHT)).toBeVisible();
-  });
-
-  test("tells a buyer on its paywall where their guide is", async ({ page }) => {
-    test.skip(!(await guideIsSold(page)), "this server gives the guide away");
-    await expect(page.locator("#offer").getByText(BOUGHT)).toBeVisible();
-  });
-
-  test("its sticky button opens checkout for the price shown, then the guide", async ({ page }) => {
-    test.skip(!(await guideIsSold(page)), "this server gives the guide away");
-    const posts: Array<{ method: string; body: Record<string, unknown> }> = [];
-    await page.route("**/api/stripe/guide", (route) => {
-      const request = route.request();
-      posts.push({
-        method: request.method(),
-        body: (request.postDataJSON() ?? {}) as Record<string, unknown>,
-      });
-      // As Stripe's success_url would land.
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          state: "redirect",
-          url: new URL(`${RETURN}?session_id=${SESSION}`, page.url()).href,
-        }),
-      });
-    });
-    await stubPaidStatus(page);
-    await stubGuide(page);
-    await go(page, UNLOCK);
-    const sticky = page.getByRole("button", { name: /Unlock for €3\.99 now/ });
-    await expect(sticky).toBeInViewport();
-    await sticky.click();
-
-    await expect(page).toHaveURL(/\/mira\/guide\/checkout/);
-    await expect(page.getByText("Payment complete.")).toBeVisible();
-    await page.waitForURL(ends(GUIDE));
-    expect(posts).toHaveLength(1);
-    expect(posts[0]).toMatchObject({
-      method: "POST",
-      body: { guide: "body_confidence", displayedPriceCents: 399 },
+for (const { guide, name, GUIDE, UNLOCK, LANDING, RETURN, last } of GUIDES) {
+  test.describe(`${name}, while it isn't sold`, () => {
+    test("its paywall sends readers to the whole guide, free", async ({ page }) => {
+      test.skip(await guideIsSold(page, UNLOCK), "this server sells the guide");
+      await expect(page).toHaveURL(ends(GUIDE));
+      await expect(page.locator(`a[href="${UNLOCK}"]`)).toHaveCount(0);
+      await expect(page.locator(`#practice-${last}`)).toBeAttached();
     });
   });
 
-  // Mark, 9 Dec 2026: "Clicking on the main CTA should go to the payment page and not scroll
-  // down to the paywall element on the landing page".
-  test("the landing page's main button opens checkout where the reader is, without scrolling down to the offer", async ({
-    page,
-  }) => {
-    test.skip(!(await guideIsSold(page)), "this server gives the guide away");
-    const posts: Array<Record<string, unknown>> = [];
-    let answer!: () => void;
-    const answered = new Promise<void>((resolve) => (answer = resolve));
-    await page.route("**/api/stripe/guide", async (route) => {
-      posts.push((route.request().postDataJSON() ?? {}) as Record<string, unknown>);
-      // Held, so the page can be read while its checkout opens.
-      await answered;
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          state: "redirect",
-          url: new URL(`${RETURN}?session_id=${SESSION}`, page.url()).href,
-        }),
+  test.describe(`${name}, while it's sold`, () => {
+    // Mark, 8 Dec 2026: no part of the guide is readable without paying.
+    test("sends a reader who hasn't bought it to its landing page, none of the guide shown", async ({
+      page,
+    }) => {
+      test.skip(!(await guideIsSold(page, UNLOCK)), "this server gives the guide away");
+      // Mira's links to a practice too: the browser keeps their #practice-N across the redirect.
+      await go(page, `${GUIDE}#practice-${last}`);
+      await expect(page).toHaveURL(new RegExp(`${LANDING}(#practice-${last})?$`));
+      await expect(page.locator(`#practice-${last}`)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /Get my guide/ })).toBeVisible();
+      await expect(page.getByText(BOUGHT)).toBeVisible();
+    });
+
+    test("tells a buyer on its paywall where their guide is", async ({ page }) => {
+      test.skip(!(await guideIsSold(page, UNLOCK)), "this server gives the guide away");
+      await expect(page.locator("#offer").getByText(BOUGHT)).toBeVisible();
+    });
+
+    test("its sticky button opens checkout for the price shown, then the guide", async ({
+      page,
+    }) => {
+      test.skip(!(await guideIsSold(page, UNLOCK)), "this server gives the guide away");
+      const posts: Array<{ method: string; body: Record<string, unknown> }> = [];
+      await page.route("**/api/stripe/guide", (route) => {
+        const request = route.request();
+        posts.push({
+          method: request.method(),
+          body: (request.postDataJSON() ?? {}) as Record<string, unknown>,
+        });
+        // As Stripe's success_url would land.
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            state: "redirect",
+            url: new URL(`${RETURN}?session_id=${SESSION}`, page.url()).href,
+          }),
+        });
+      });
+      await stubPaidStatus(page, name);
+      await stubGuide(page, GUIDE);
+      await go(page, UNLOCK);
+      const sticky = page.getByRole("button", { name: /Unlock for €3\.99 now/ });
+      await expect(sticky).toBeInViewport();
+      await sticky.click();
+
+      await expect(page).toHaveURL(new RegExp(RETURN));
+      await expect(page.getByText("Payment complete.")).toBeVisible();
+      await page.waitForURL(ends(GUIDE));
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({
+        method: "POST",
+        body: { guide, displayedPriceCents: 399 },
       });
     });
-    await stubPaidStatus(page);
-    await stubGuide(page);
-    await go(page, LANDING);
-    const main = page.locator(".glp-hero").getByRole("link", { name: "Get my guide · €3.99" });
-    await main.scrollIntoViewIfNeeded();
-    const before = await page.evaluate(() => window.scrollY);
-    await main.click();
 
-    await expect(main).toHaveAttribute("aria-busy", "true");
-    // Lenis (anchors: true) would glide to #offer in its 0.7s: give it longer than that.
-    await page.waitForTimeout(1000);
-    expect(await page.evaluate(() => window.scrollY)).toBe(before);
-    expect(new URL(page.url()).hash).toBe("");
-    answer();
+    // Mark, 9 Dec 2026: "Clicking on the main CTA should go to the payment page and not scroll
+    // down to the paywall element on the landing page".
+    test("the landing page's main button opens checkout where the reader is, without scrolling down to the offer", async ({
+      page,
+    }) => {
+      test.skip(!(await guideIsSold(page, UNLOCK)), "this server gives the guide away");
+      const posts: Array<Record<string, unknown>> = [];
+      let answer!: () => void;
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      await page.route("**/api/stripe/guide", async (route) => {
+        posts.push((route.request().postDataJSON() ?? {}) as Record<string, unknown>);
+        // Held, so the page can be read while its checkout opens.
+        await answered;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            state: "redirect",
+            url: new URL(`${RETURN}?session_id=${SESSION}`, page.url()).href,
+          }),
+        });
+      });
+      await stubPaidStatus(page, name);
+      await stubGuide(page, GUIDE);
+      await go(page, LANDING);
+      const main = page.locator(".glp-hero").getByRole("link", { name: "Get my guide · €3.99" });
+      await main.scrollIntoViewIfNeeded();
+      const before = await page.evaluate(() => window.scrollY);
+      await main.click();
 
-    await expect(page).toHaveURL(/\/mira\/guide\/checkout/);
-    expect(posts).toHaveLength(1);
-    expect(posts[0]).toMatchObject({ guide: "body_confidence", displayedPriceCents: 399 });
+      await expect(main).toHaveAttribute("aria-busy", "true");
+      // Lenis (anchors: true) would glide to #offer in its 0.7s: give it longer than that.
+      await page.waitForTimeout(1000);
+      expect(await page.evaluate(() => window.scrollY)).toBe(before);
+      expect(new URL(page.url()).hash).toBe("");
+      answer();
+
+      await expect(page).toHaveURL(new RegExp(RETURN));
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({ guide, displayedPriceCents: 399 });
+    });
+
+    test("the landing page and the paywall have no serious accessibility violations", async ({
+      page,
+    }) => {
+      test.skip(!(await guideIsSold(page, UNLOCK)), "this server gives the guide away");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      for (const path of [LANDING, UNLOCK]) {
+        await go(page, path);
+        expect(await blockingViolations(page), path).toEqual([]);
+      }
+    });
   });
 
-  test("the landing page and the paywall have no serious accessibility violations", async ({
-    page,
-  }) => {
-    test.skip(!(await guideIsSold(page)), "this server gives the guide away");
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    for (const path of [LANDING, UNLOCK]) {
-      await go(page, path);
-      expect(await blockingViolations(page), path).toEqual([]);
-    }
-  });
-});
+  test.describe(`${name}, the page Stripe returns buyers to`, () => {
+    test("opens the guide once the payment is in, the session gone from the address", async ({
+      page,
+    }) => {
+      const asked: string[] = [];
+      await stubPaidStatus(page, name, asked);
+      await stubGuide(page, GUIDE);
+      await go(page, `${RETURN}?session_id=${SESSION}`);
+      await expect(page.getByText("Payment complete.")).toBeVisible();
+      await expect(page).toHaveURL(ends(RETURN));
+      await page.waitForURL(ends(GUIDE));
+      expect(new Set(asked)).toEqual(new Set([SESSION]));
+    });
 
-test.describe("the page Stripe returns guide buyers to", () => {
-  test("opens the guide once the payment is in, the session gone from the address", async ({
-    page,
-  }) => {
-    const asked: string[] = [];
-    await stubPaidStatus(page, asked);
-    await stubGuide(page);
-    await go(page, `${RETURN}?session_id=${SESSION}`);
-    await expect(page.getByText("Payment complete.")).toBeVisible();
-    await expect(page).toHaveURL(ends(RETURN));
-    await page.waitForURL(ends(GUIDE));
-    expect(new Set(asked)).toEqual(new Set([SESSION]));
+    test("asks nothing without a session, and has no serious accessibility violations", async ({
+      page,
+    }) => {
+      const asked: string[] = [];
+      await stubPaidStatus(page, name, asked);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await go(page, RETURN);
+      await expect(
+        page.getByText("We couldn’t find your checkout.", { exact: false })
+      ).toBeVisible();
+      expect(asked).toEqual([]);
+      expect(await blockingViolations(page)).toEqual([]);
+    });
   });
-
-  test("asks nothing without a session, and has no serious accessibility violations", async ({
-    page,
-  }) => {
-    const asked: string[] = [];
-    await stubPaidStatus(page, asked);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await go(page, RETURN);
-    await expect(page.getByText("We couldn’t find your checkout.", { exact: false })).toBeVisible();
-    expect(asked).toEqual([]);
-    expect(await blockingViolations(page)).toEqual([]);
-  });
-});
+}

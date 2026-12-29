@@ -3,23 +3,7 @@ import type { THEORY } from "@features/guides/content/body-confidence";
 import type { Shift } from "@features/guides/content/body-confidence-lists";
 import { RichText } from "./RichText";
 import { TheoryParts } from "./TheoryParts";
-import { CARD_SHADOW, GRAD_TEXT, H2, H2_LINE } from "./styles";
-
-export const H3 = "m-0 font-serif font-medium text-[28px] leading-[1.25] text-ap-ink text-balance";
-export const BODY = "m-0 text-[16px] leading-[1.75] text-ap-body";
-
-export const ICON = {
-  className: "flex-none",
-  width: 20,
-  height: 20,
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "#795fc8",
-  strokeWidth: 1.8,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-  "aria-hidden": true,
-} as const;
+import { BODY, CARD_SHADOW, GRAD_TEXT, H2, H2_LINE, H3, ICON } from "./styles";
 
 /** Part 1's four sources of the outside view. */
 const SOURCE_ICONS: Record<(typeof THEORY)["one"]["sources"][number]["icon"], ReactNode> = {

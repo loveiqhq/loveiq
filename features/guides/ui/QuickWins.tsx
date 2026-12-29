@@ -4,8 +4,7 @@ import { useState } from "react";
 import type { QUICK_WINS } from "@features/guides/content/novelty-play";
 import { fill } from "./fill";
 import { RichText } from "./RichText";
-import { BODY, H3 } from "./Theory";
-import { CARD_SHADOW, GRAD_TEXT } from "./styles";
+import { BODY, CARD_SHADOW, GRAD_TEXT, H3 } from "./styles";
 import { trackGuide } from "./track";
 
 const CARD = `min-w-0 bg-white rounded-[27px] p-[36px] flex flex-col gap-[22px] ${CARD_SHADOW}`;

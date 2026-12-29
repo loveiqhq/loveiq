@@ -181,6 +181,19 @@ const OTHERS: { key: string; code: string; name: string; when: string; build: ()
       }),
   },
   {
+    key: "guide-confirmation-novelty",
+    code: "G2",
+    name: "Novelty and Play guide is open",
+    when: "Guide purchase (guide_paywall on).",
+    build: () =>
+      guideConfirmationEmail({
+        guide: "novelty_play",
+        amountText: "€3.99",
+        openUrl: SITE + "/mira/guide/open?t=sample",
+        siteUrl: SITE,
+      }),
+  },
+  {
     key: "mira-code",
     code: "M1",
     name: "Mira sign-in code",
