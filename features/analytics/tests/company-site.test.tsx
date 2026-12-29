@@ -189,6 +189,23 @@ describe("nothing measures before the visitor's yes", () => {
     });
   });
 
+  it("the recording doesn't show what the admin's explorer looks up in the test's tables", async () => {
+    await import("@/instrumentation-client");
+    answer("yes");
+    const mask = ph.init.mock.calls[0]![1].session_recording.maskCapturedNetworkRequestFn;
+    const asks = (table: string) => ({
+      name: `https://www.loveiq.org/api/admin/ap/explorer?source=production&table=${table}&filters=anna%40example.com&unlock=token`,
+      responseStatus: 200,
+    });
+    expect(mask(asks("libido_blueprint_contact"))).toEqual({
+      name: "https://www.loveiq.org/api/admin/ap/explorer",
+      responseStatus: 200,
+    });
+    // LoveIQ's own tables, and every other request, as before.
+    for (const same of [asks("app_user"), { name: "/libido-blueprint?utm_source=google" }, {}])
+      expect(mask(same)).toEqual(same);
+  });
+
   it("an angry click is kept under a name that no AI reviewer of the recordings watches for", () => {
     const click = {
       pathname: "/libido-blueprint",

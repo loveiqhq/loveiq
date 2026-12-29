@@ -126,7 +126,19 @@ function startPostHog(token: string): void {
     // PostHog's own defaults. Here, they win over the project's settings, because the privacy policy
     // says that typed words stay out of the Libido Blueprint's recordings (§7.4): neither a field nor
     // a request to our own server shows them.
-    session_recording: { maskAllInputs: true, recordBody: false },
+    session_recording: {
+      maskAllInputs: true,
+      recordBody: false,
+      // Nor what the admin's explorer looks up in the Libido Blueprint's tables: its requests carry the
+      // filters (a reader's email, say) and the unlock token in their address (DPIA §8.9).
+      maskCapturedNetworkRequestFn: (request) => ({
+        ...request,
+        name: request.name?.replace(
+          /(\/api\/admin\/[^?]*)\?(?=.*\btable=libido_blueprint_).*/,
+          "$1"
+        ),
+      }),
+    },
     ...(onCompanySite(location.hostname) && {
       // The company's own pages start PostHog themselves, in this project, with a cookie for their one
       // address (analytics.js in its repo). The same here, so a visitor keeps one id from page to test.
