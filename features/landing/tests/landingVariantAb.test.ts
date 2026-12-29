@@ -108,9 +108,10 @@ describe("landing A/B — the two arms", () => {
     expect(page).toContain("LANDING_VARIANT_HEADER");
     // ...and not by importing next/headers' cookies (the comment explains why).
     expect(page).not.toMatch(/^import \{[^}]*\bcookies\b/m);
-    // The new page for B and C, round 2's V1 for QA, and the white page for the rest.
+    // The pain-point page for B, C and both halves of the running test (the skipped half reaches it
+    // by our logo and "Return to site"), round 2's V1 for QA, and the white page for the rest.
     expect(page).toMatch(
-      /variant === "pain_point" \|\| variant === "pain_point_c" \? \(\s*<LandingPagePainPoint variant=\{variant\} \/>\s*\) : variant === "white_prev" \? \(\s*<LandingPageWhiteV1 \/>\s*\) : \(\s*<LandingPageWhite variant=\{variant\} \/>\s*\)/
+      /variant === "pain_point" \|\|\s*variant === "pain_point_c" \|\|\s*variant === "lp_shown" \|\|\s*variant === "lp_skipped" \? \(\s*<LandingPagePainPoint variant=\{variant\} \/>\s*\) : variant === "white_prev" \? \(\s*<LandingPageWhiteV1 \/>\s*\) : \(\s*<LandingPageWhite variant=\{variant\} \/>\s*\)/
     );
     // ...and the white page shows the video for the control and round 3's video arm.
     const current = readFileSync(

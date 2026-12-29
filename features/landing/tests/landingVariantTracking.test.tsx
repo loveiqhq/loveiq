@@ -35,8 +35,11 @@ describe("landing A/B — the arm reaches the analytics", () => {
     const { default: LandingPageTracker } = await import("@features/landing/ui/LandingPageTracker");
     const { LANDING_VARIANT_EXPERIMENT } = await import("@shared/experiments/landingVariant");
 
-    // Round 4's two arms, plus the values a landing still renders outside the test.
+    // The running test's two halves, plus the values a landing still renders outside it.
     for (const arm of [
+      "lp_shown",
+      "lp_skipped",
+      "pain_point_c",
       "video",
       "pain_point",
       "white_card",
