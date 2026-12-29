@@ -178,10 +178,11 @@ describe("every Libido Blueprint email", () => {
       expect(part).not.toMatch(/guarantee|money.?back|anonymous/i);
       // Chapters and pages differ from reader to reader.
       expect(part).not.toMatch(/\d+ (more )?(pages|chapters)/i);
-      // A report can leave these two out: a list may name them, and says so. No sentence promises one.
+      // A report can leave these two out: a list may name them, and says so. No sentence promises one,
+      // and no question says the report answers it.
       if (/worrying|in the way/i.test(part))
         expect(part).toContain("Some chapters depend on your answers.");
-      expect(part).not.toContain("what you can stop worrying about");
+      expect(part).not.toMatch(/what you can stop worrying|What can you stop worrying/);
       expect(part).not.toMatch(/[–—[\]]/);
     }
   });
