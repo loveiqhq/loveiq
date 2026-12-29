@@ -206,9 +206,12 @@ describe("the stories", () => {
     expect(cueAt(7, 0, 80)).toEqual([true, false]);
     height.mockReturnValue(610);
     expect(cueAt(9, 0)).toEqual([false]);
-    // A phone on its side with the cookie banner up: the cue would stand on the page's title.
+    // A phone on its side with the cookie banner up: the cue would stand on the page's title. The
+    // story keeps its padding even in a frame without any height.
     height.mockReturnValue(1200);
-    room.mockReturnValue(20);
+    room.mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("role") === "region" ? 128 : 0;
+    });
     expect(cueAt(9, 0)).toEqual([false]);
   });
 
