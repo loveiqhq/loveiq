@@ -41,6 +41,7 @@ import {
 import { ApStatusProvider, StaleLine } from "@features/admin/ui/ap/status";
 import { GET as statusGet } from "@/app/api/admin/ap/status/route";
 import { EMAIL_SWITCHES } from "@features/email-journeys/logic/catalog";
+import { FOLLOW_UPS } from "@features/libido-blueprint/logic/journey";
 import { SERIES } from "@features/newsletter/logic/catalog";
 
 const test = (
@@ -180,7 +181,12 @@ describe("staleLine", () => {
 
   it("states what AP assumes of every email's switch, so a new email's switch needs a word here", () => {
     const keys = new Set(SWITCHES.map(([key]) => key));
-    const emails = [...Object.values(EMAIL_SWITCHES), ...SERIES.map((e) => e.flag)];
+    const emails = [
+      ...Object.values(EMAIL_SWITCHES),
+      ...SERIES.map((e) => e.flag),
+      ...Object.values(FOLLOW_UPS).map((e) => e.flag),
+      "email_libido_sd",
+    ];
     expect(emails.filter((key) => !keys.has(key))).toEqual([]);
   });
 });

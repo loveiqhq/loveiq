@@ -26,6 +26,8 @@ export type Funnel = "after" | "full" | "pre" | "gate" | "shared";
 export type GoalKind =
   "open_report" | "buy_full" | "buy_core" | "answer" | "invite" | "share" | "buy_guide";
 export type Scope = "overall" | "assessment";
+/** The test an email belongs to: LoveIQ's Assessment A, or the Libido Blueprint. */
+export type AssessmentKey = "A" | "libido";
 /** Systemic: sent by a reader's journey. Newsletter: an issue of one of our newsletters. */
 export type EmailKind = "systemic" | "newsletter";
 /** By newsletter's last card, for the topics still to come: an issue no newsletter names shows there. */
@@ -64,15 +66,15 @@ export interface EmailDef {
   /** Its per-reader rows' stage tags (for an email with no reader yet, its send log's key). */
   stages: string[];
   /**
-   * Counted per email from this Berlin day on: per reader, or, for survey paused (no reader yet),
-   * by its own send log (email_journey_send).
+   * Counted per email from this Berlin day on: per reader, or, for survey paused (no reader yet)
+   * and the Libido Blueprint (readers of its own), by our own send log (email_journey_send).
    */
   readerFrom?: string;
   /** Counted from Resend's daily tallies of this test, from (and to) these days. */
   tally?: { experiment: string; from: string; to?: string };
   /** The assessment whose survey, report or payment sends it; null: none. */
-  assessment: "A" | null;
-  /** Null: no funnel sends it (a newsletter). */
+  assessment: AssessmentKey | null;
+  /** Null: no funnel sends it (a newsletter, the Libido Blueprint). */
   funnel: Funnel | null;
   /** Other funnels that send it too. */
   also?: Funnel[];
@@ -106,6 +108,111 @@ const CHOOSE_TO_PAY_FROM = "2026-12-16";
 
 /** The newsletter's issues are counted per reader from its release. */
 const NEWSLETTER_FROM = "2026-12-04";
+
+/**
+ * The Libido Blueprint's emails (Mark's journey, built 29 Dec 2026, features/libido-blueprint), in the
+ * order a reader meets them. Its readers have no LoveIQ survey, so ap_emails can't see them: their
+ * sends come from our own log, and a purchase from the test's own payments. Not live, so each is
+ * listed from its first send; set `live: true` the day its switch goes on.
+ */
+const LIBIDO_FROM = "2026-12-29";
+const LIBIDO: Array<Pick<EmailDef, "key" | "name" | "goal" | "goalKind" | "goalNote">> = [
+  {
+    key: "libido_report_ready",
+    name: "Libido Blueprint report-ready email",
+    goal: "Open the report",
+    goalNote: "We don’t keep which email opened a report. Go by its clicks.",
+  },
+  {
+    key: "libido_state_of_desire",
+    name: "Libido Blueprint SD: State of Desire code",
+    goal: "Use the €5 code",
+    goalNote: "We can’t read the State of Desire report’s sales yet. Go by its clicks.",
+  },
+  {
+    key: "libido_full_report",
+    name: "Libido Blueprint I2: What the full report opens",
+    goal: "Buy the full report",
+    goalKind: "buy_full",
+  },
+  {
+    key: "libido_choose_price",
+    name: "Libido Blueprint I3: You choose the price",
+    goal: "Buy the full report",
+    goalKind: "buy_full",
+  },
+  {
+    key: "libido_price_reminder",
+    name: "Libido Blueprint I4: The rest is still waiting",
+    goal: "Buy the full report",
+    goalKind: "buy_full",
+  },
+  {
+    key: "libido_rest_of_report",
+    name: "Libido Blueprint U2: The rest of your report",
+    goal: "Buy the full report",
+    goalKind: "buy_full",
+  },
+  {
+    key: "libido_chapter_teaser",
+    name: "Libido Blueprint U3: A chapter from a sample report",
+    goal: "Buy the full report",
+    goalKind: "buy_full",
+  },
+  {
+    key: "libido_founder_call",
+    name: "Libido Blueprint U4: A call with Mark and Marcus",
+    goal: "Book a call",
+    goalNote: "Calls are booked on Google’s page, which we can’t read. Go by its clicks.",
+  },
+  {
+    key: "libido_still_yours",
+    name: "Libido Blueprint U5: Still your price",
+    goal: "Buy the full report",
+    goalKind: "buy_full",
+  },
+  {
+    key: "libido_what_held_you_back",
+    name: "Libido Blueprint U6: What held you back?",
+    goal: "Tap an answer",
+    goalNote: "The answers are on Reports › Libido Blueprint, under What held readers back.",
+  },
+  {
+    key: "libido_report_paid",
+    name: "Libido Blueprint receipt email",
+    goal: "Open the report",
+    goalNote: "We don’t keep which email opened a report. Go by its clicks.",
+  },
+  {
+    key: "libido_back_into_report",
+    name: "Libido Blueprint C2: Back into your report",
+    goal: "Open the report",
+    goalNote: "We don’t keep which email opened a report. Go by its clicks.",
+  },
+  {
+    key: "libido_invite_friend",
+    name: "Libido Blueprint C3: Could this help a friend?",
+    goal: "Invite somebody",
+    goalNote: "We can’t see who was invited. Go by its clicks.",
+  },
+  {
+    key: "libido_invite_again",
+    name: "Libido Blueprint C4: Why keep this to yourself?",
+    goal: "Invite somebody",
+    goalNote: "We can’t see who was invited. Go by its clicks.",
+  },
+  {
+    key: "libido_retake_reminder",
+    name: "Libido Blueprint retake reminder",
+    goal: "Take the test again",
+    goalNote: "Retakes are counted on Reports › Libido Blueprint, not per email.",
+  },
+];
+export const LIBIDO_STAGES = LIBIDO.map((d) => d.key);
+/** Those that can be read against the readers they are kept back from: they sell, and not to all. */
+export const LIBIDO_HELD_OUT = LIBIDO.filter(
+  (d) => d.goalKind && d.key !== "libido_choose_price"
+).map((d) => d.key);
 
 /** Each issue's subject, as features/newsletter/emails/series.ts sends it, and what it is for. */
 const ISSUES: Record<SeriesStep, Pick<EmailDef, "subject" | "goal" | "goalNote">> = {
@@ -541,6 +648,17 @@ export const EMAILS: EmailDef[] = [
     unsub: ["back_into_report"],
     live: true,
   },
+  ...LIBIDO.map((d): EmailDef => ({
+    ...d,
+    kind: "systemic",
+    stages: [d.key],
+    readerFrom: LIBIDO_FROM,
+    assessment: "libido",
+    funnel: null,
+    // The reader asked for the reminder themselves: it carries no unsubscribe link.
+    unsub: d.key === "libido_retake_reminder" ? [] : [d.key],
+    live: false,
+  })),
   // The LoveIQ newsletter's first six issues (features/newsletter), sent to readers who asked for
   // hints and insights in the survey, whatever their funnel, so tied to no assessment. Each is
   // listed from its first send. On since 14 Dec 2026 but email 4, sent once, and email 6, built
