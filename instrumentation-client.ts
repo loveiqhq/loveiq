@@ -129,13 +129,12 @@ function startPostHog(token: string): void {
     session_recording: {
       maskAllInputs: true,
       recordBody: false,
-      // Nor what the admin's explorer looks up in the Libido Blueprint's tables: its requests carry the
-      // filters (a reader's email, say) and the unlock token in their address (DPIA §8.9).
+      // Nor what the admin's explorer looks up: its requests carry the filters (a reader's email, say)
+      // and the unlock token in their address. The rest of the address stays (DPIA §8.9).
       maskCapturedNetworkRequestFn: (request) => ({
         ...request,
-        name: request.name?.replace(
-          /(\/api\/admin\/[^?]*)\?(?=.*\btable=libido_blueprint_).*/,
-          "$1"
+        name: request.name?.replace(/\/api\/admin\/.*/, (address) =>
+          address.replace(/([?&](?:filters|unlock)=)[^&]*/g, "$1[masked]")
         ),
       }),
     },
