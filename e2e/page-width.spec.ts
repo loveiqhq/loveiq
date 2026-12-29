@@ -122,8 +122,7 @@ test.describe("Mira's sign-in code screen on a 1024px screen", () => {
 
 /**
  * Words too wide for where they stand: gradient words past their box (the box is their colour, so
- * the rest isn't drawn), and list items past the edge of their card, unless they're in a strip that
- * swipes.
+ * the rest isn't drawn), and list items whose words run past the edge of their card.
  */
 const cutWords = (page: Page) =>
   page.evaluate(() => {
@@ -133,8 +132,7 @@ const cutWords = (page: Page) =>
     const items = [...document.querySelectorAll("li")].filter((li) => {
       const card = li.closest('[class*="rounded-["]');
       const right = li.getBoundingClientRect().left + li.scrollWidth;
-      const swipes = li.closest(".overflow-x-auto");
-      return card && card !== li && !swipes && right > card.getBoundingClientRect().right;
+      return li.scrollWidth > li.clientWidth && card && right > card.getBoundingClientRect().right;
     });
     return [...gradients, ...items].map((el) => el.textContent);
   });
