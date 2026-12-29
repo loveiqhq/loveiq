@@ -9,6 +9,7 @@ import {
   LANDING_VARIANT_COOKIE,
   LANDING_VARIANT_HEADER,
   isLandingVariant,
+  isLiveLandingArm,
   type LandingVariant,
 } from "@shared/experiments/landingVariant";
 import { hostOfReferrer, sanitizeUtmSource } from "@shared/url/utm";
@@ -20,6 +21,7 @@ import { isTeamBrowser } from "@shared/http/team-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
 import { aiRobotOf, aiRobotPath } from "@shared/http/ai-robot";
 import { recordAiRobotFetch } from "@shared/observability/recordAiRobotFetch";
+import { flaggedVisit, recordUniqueVisit } from "@shared/observability/recordVisit";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
 import { cronsAllowedHere } from "@shared/http/cron-platform";
 import {
@@ -115,25 +117,28 @@ const isProduction = process.env.NODE_ENV === "production";
 const CSRF_COOKIE_NAME = isProduction ? "__Host-csrf" : "__csrf";
 const CSRF_TOKEN_LENGTH = 32;
 
-// Crawlers get the page every visitor gets and are never given a landing cookie (see the
+// Crawlers always get the landing page and are never given a landing cookie (see the
 // cookie-mint block), so the index keeps one canonical landing. The regex is shared with
 // /api/survey.
 const LANDING_BOT_UA_REGEX = BOT_UA_REGEX;
 
 /**
- * Landing variant for a `/` request. **Since round 4 ended (called on 2026-12-21), every
- * visitor gets "pain_point_c", the new pain-point page asking Q10003.** Round 4 was a 50/50
- * split between it and "video" (round 3's video page, the control); see
- * shared/experiments/landingVariant.ts for all four rounds.
+ * Landing variant for a `/` request. **"Skip the landing page" (from 6 Jan 2027): while its
+ * switch, `landing_skip_test`, is on, half of the people arriving get the page (`lp_shown`) and
+ * half go straight to the survey (`lp_skipped`, sent on where the response is made).** Off, or
+ * when the switch can't be read, every visitor gets "pain_point_c", the page round 4 left. See
+ * shared/experiments/landingVariant.ts for every round.
  *
  * Order matters:
- *   - crawlers get "pain_point_c" whatever the URL says, so the index shows the page
- *     everyone sees. Its FAQ renders the same data/faqs as the FAQPage markup in
+ *   - crawlers get "pain_point_c" whatever the URL says, so the index shows the landing page:
+ *     the survey is noindex. Its FAQ renders the same data/faqs as the FAQPage markup in
  *     app/page.tsx;
  *   - `?variant=` is a QA override for any valid value ("video" opens the old page), and
- *     it re-stamps the cookie below, so the survey that follows carries it;
- *   - everyone else gets "pain_point_c". A cookie from the test ("video") or an earlier
- *     round is re-stamped on the next visit to `/`.
+ *     it re-stamps the cookie below, so the survey that follows carries it. It works with the
+ *     switch off too;
+ *   - a browser keeps the half its cookie holds; one arriving without a half gets a coin flip,
+ *     whatever an earlier round left in the cookie. The switch is read for these two only;
+ *   - everyone else gets "pain_point_c", re-stamped onto the cookie on the next visit to `/`.
  *
  * Round 2 (V2 "white" vs V1 "white_prev"), for the record:
  *
@@ -150,14 +155,24 @@ const LANDING_BOT_UA_REGEX = BOT_UA_REGEX;
  * total — noise, not a result. V2 leads every upstream metric that has enough
  * events to mean anything, so V2 ships.
  */
-function resolveLandingVariant(request: NextRequest): LandingVariant {
+async function resolveLandingVariant(request: NextRequest): Promise<LandingVariant> {
   const ua = request.headers.get("user-agent") || "";
   if (LANDING_BOT_UA_REGEX.test(ua)) return "pain_point_c";
 
   const override = request.nextUrl.searchParams.get("variant");
   if (isLandingVariant(override)) return override;
 
+  const held = request.cookies.get(LANDING_VARIANT_COOKIE)?.value;
+  const half = isLiveLandingArm(held) ? held : isArrival(request) ? flipLandingCoin() : null;
+  if (half && (await isFeatureEnabled("landing_skip_test", false))) return half;
+
   return "pain_point_c";
+}
+
+function flipLandingCoin(): LandingVariant {
+  const buf = new Uint8Array(1);
+  crypto.getRandomValues(buf);
+  return (buf[0]! & 1) === 0 ? "lp_shown" : "lp_skipped";
 }
 
 // Daily dedup flag for the consent-independent unique-visit count (the
@@ -333,6 +348,19 @@ export function shouldCountVisit(request: NextRequest): boolean {
   if (isProbeRequest(request.headers.get("cookie"))) return false;
   if (REDIRECT_DOMAINS.has(refererHost(request))) return false;
   return !LANDING_BOT_UA_REGEX.test(ua);
+}
+
+/**
+ * True when a person arrives from outside our site: a visit we would count that no page of ours
+ * led to. WebKit before 16.4 sends no `sec-fetch-site`, so there the referrer says it. Only an
+ * arrival is dealt a half of the landing test or sent past the page, so our logo and "Return to
+ * site" always reach it and nobody goes round in a circle.
+ */
+function isArrival(request: NextRequest): boolean {
+  if (!shouldCountVisit(request)) return false;
+  const site = request.headers.get("sec-fetch-site");
+  if (site) return site !== "same-origin" && site !== "same-site";
+  return refererHost(request) !== publicUrl(request).hostname;
 }
 
 // Visitor id cookie for top-of-funnel attribution. Stable per-browser UUID
@@ -810,7 +838,7 @@ export async function proxy(request: NextRequest) {
   // the page) guarantees the FIRST visit renders the assigned arm — on the
   // request that mints the cookie, cookies() wouldn't see it yet.
   const isLandingRoute = request.nextUrl.pathname === "/";
-  const landingVariant = isLandingRoute ? resolveLandingVariant(request) : null;
+  const landingVariant = isLandingRoute ? await resolveLandingVariant(request) : null;
   if (landingVariant) {
     requestHeaders.set(LANDING_VARIANT_HEADER, landingVariant);
   }
@@ -821,8 +849,17 @@ export async function proxy(request: NextRequest) {
   // row itself is written by the root layout via after() when this header is
   // present (keeps the DB write in Node app code, not the edge middleware).
   const visitDay = reportingDay();
+  // Sent here past the landing page, which counted the visit. A browser that keeps no cookies (a
+  // machine, mostly) shows neither that nor its half, so its survey page would count again, as a
+  // visit no half owns. One that keeps them counts here by its cookies, as always.
+  const countedOnLanding =
+    request.nextUrl.pathname === "/survey" &&
+    request.nextUrl.searchParams.get("lp") === "skipped" &&
+    !request.cookies.get(LANDING_VARIANT_COOKIE);
   const isNewDailyVisit =
-    shouldCountVisit(request) && request.cookies.get(VISIT_DAY_COOKIE)?.value !== visitDay;
+    shouldCountVisit(request) &&
+    !countedOnLanding &&
+    request.cookies.get(VISIT_DAY_COOKIE)?.value !== visitDay;
   if (isNewDailyVisit) {
     // Tag the visit with the landing arm. On "/" the arm is freshly resolved;
     // elsewhere read the sticky __liq_lv cookie.
@@ -884,7 +921,9 @@ export async function proxy(request: NextRequest) {
    * so the DB write stays in Node app code rather than edge middleware.
    */
   const isNewSurveyView =
-    shouldCountSurveyView(request) && request.cookies.get(SURVEY_DAY_COOKIE)?.value !== visitDay;
+    shouldCountSurveyView(request) &&
+    !countedOnLanding &&
+    request.cookies.get(SURVEY_DAY_COOKIE)?.value !== visitDay;
   if (isNewSurveyView) {
     // Same arm resolution as the visit above: an unresolvable arm is "unknown",
     // never "white". /survey is exactly the entry path that used to inflate
@@ -901,11 +940,31 @@ export async function proxy(request: NextRequest) {
   }
 
   // Create response with security headers
-  const response = NextResponse.next({
-    request: {
-      headers: requestHeaders,
-    },
-  });
+  let response: NextResponse;
+  if (
+    landingVariant === "lp_skipped" &&
+    (isArrival(request) || request.nextUrl.searchParams.get("variant") === "lp_skipped")
+  ) {
+    // The half that skips the landing page goes to the survey, with the address's tags. A redirect,
+    // because the survey, its tracking and its way back all go by that address; temporary and never
+    // stored, because the test ends. The cookies below go out with it.
+    const survey = publicUrl(request);
+    survey.pathname = "/survey";
+    survey.searchParams.set("lp", "skipped");
+    response = NextResponse.redirect(survey, {
+      status: 307,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+    // No page renders here, so no layout writes the visit (app/layout.tsx): this does.
+    const newVisit = flaggedVisit(requestHeaders);
+    if (newVisit) after(() => recordUniqueVisit(...newVisit));
+  } else {
+    response = NextResponse.next({
+      request: {
+        headers: requestHeaders,
+      },
+    });
+  }
   response.headers.set("x-request-id", requestId);
 
   // Admin gate: verify Supabase Auth session for /admin pages AND /api/admin
@@ -1109,10 +1168,10 @@ export async function proxy(request: NextRequest) {
   }
 
   // Landing variant cookie, (re)minted on `/` for non-bots whenever it differs from
-  // the resolved page: a first visit, a `?variant=` override that should stick, or a
-  // cookie from round 4's test ("video") or an earlier round re-stamped onto the page
-  // everyone gets. FUNCTIONAL cookie — stores only the variant, no PII — set
-  // regardless of analytics consent, like the CSRF cookie. Bots are never given one.
+  // the resolved variant: a first visit, a `?variant=` override that should stick, a
+  // cookie from an earlier round, or a half once its test's switch is off. FUNCTIONAL
+  // cookie — stores only the variant, no PII — set regardless of analytics consent,
+  // like the CSRF cookie. Bots are never given one.
   if (isLandingRoute && landingVariant) {
     const ua = request.headers.get("user-agent") || "";
     const isBot = LANDING_BOT_UA_REGEX.test(ua);
