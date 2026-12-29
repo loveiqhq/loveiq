@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
+import { signingKey } from "@shared/auth/signing-key";
 import { isEmailSuppressed } from "@shared/emails/suppression";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import logger from "@shared/observability/logger";
@@ -56,22 +57,8 @@ const HISTORY = 16;
 
 // ── Tokens: stateless links in the email (no sign-in needed to stop or change nudges) ──────────
 
-/**
- * The key for the links in a nudge, derived for this one use (HMAC of the base secret with a fixed
- * label), so it never equals a key used anywhere else. The base is UNSUBSCRIBE_SECRET, else
- * SHARE_VERIFY_SECRET, else the service-role key, like the share-recipient cookies.
- */
-function secret(): Buffer | null {
-  for (const v of [
-    process.env.UNSUBSCRIBE_SECRET,
-    process.env.SHARE_VERIFY_SECRET,
-    process.env.SUPABASE_SERVICE_ROLE_KEY,
-  ]) {
-    const s = v?.trim();
-    if (s && s.length >= 16) return createHmac("sha256", s).update("mira-nudge-links/v1").digest();
-  }
-  return null;
-}
+/** The key for the links in a nudge. */
+const secret = () => signingKey("mira-nudge-links/v1");
 
 /**
  * What a token may do, signed into it, so one purpose's token never passes as another's:

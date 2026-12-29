@@ -11,6 +11,8 @@
  * would not have seen (L11). Under 18 stores nothing (L1). The result is computed here, never taken
  * from the browser.
  */
+import { randomUUID } from "node:crypto";
+
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -26,8 +28,8 @@ import { scoreLibidoBlueprint } from "@features/libido-blueprint/logic/score";
 import {
   hashToken,
   libidoBlueprintEnabled,
-  newReportToken,
   previousResponseId,
+  reportLink,
   reportTexts,
   saveSurvey,
   SPEC_VERSION,
@@ -112,9 +114,11 @@ export async function POST(request: Request) {
     const { contact } = parsed.data;
     // The texts' version goes with the report, so a later library change is traceable.
     const texts = await reportTexts().catch(() => null);
-    const { token, hash } = newReportToken();
-    const id = await saveSurvey(
+    const id = randomUUID();
+    const { path: reportPath, hash } = reportLink(id);
+    await saveSurvey(
       {
+        id,
         answers,
         result,
         consentAt: new Date(Date.now() - parsed.data.consentAgo).toISOString(),
@@ -130,7 +134,6 @@ export async function POST(request: Request) {
         stateOfDesire: parsed.data.stateOfDesire === true,
       }
     );
-    const reportPath = `/libido-blueprint/report/${token}`;
     // State of Desire (Mark, 21 Dec 2026, M3): he sends the 5€ code by hand, so each tick posts one
     // line where the main survey's ticks show, with the address to send it to. The journey bot posts
     // it, as it does the main survey's own message; the webhook only where the bot can't.

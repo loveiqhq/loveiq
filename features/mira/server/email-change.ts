@@ -1,5 +1,6 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { supabaseFetch } from "@features/admin/server/supabase";
+import { signingKey } from "@shared/auth/signing-key";
 import logger from "@shared/observability/logger";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { cancelSessionInvite } from "./session-emails";
@@ -30,17 +31,11 @@ const enc = encodeURIComponent;
 /** 8 digits from the OS's random source, like Supabase's sign-in codes. */
 export const newAddressCode = () => String(randomInt(0, 100_000_000)).padStart(8, "0");
 
-/** A key for this use only, from the server's base secret (as the nudge links derive theirs). */
+/** A key for this use only. */
 function key(): Buffer {
-  for (const v of [
-    process.env.UNSUBSCRIBE_SECRET,
-    process.env.SHARE_VERIFY_SECRET,
-    process.env.SUPABASE_SERVICE_ROLE_KEY,
-  ]) {
-    const s = v?.trim();
-    if (s && s.length >= 16) return createHmac("sha256", s).update("mira-email-change/v1").digest();
-  }
-  throw new Error("mira: no secret to keep an email change's code with");
+  const k = signingKey("mira-email-change/v1");
+  if (!k) throw new Error("mira: no secret to keep an email change's code with");
+  return k;
 }
 
 /** The code as kept: bound to the account and the address, so it fits no other change. */
