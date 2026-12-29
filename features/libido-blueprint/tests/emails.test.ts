@@ -130,6 +130,23 @@ describe("Libido Blueprint emails", () => {
     expect(e.text).toContain("the email we sent when you finished the survey");
     expect(e.html).not.toMatch(/report\/[A-Za-z0-9_-]{20,}/);
   });
+
+  // § 356 (6) no. 2 d with § 312f (2) and (3) BGB: the 14-day right of withdrawal ends only once the
+  // buyer has this confirmation in their hands.
+  it("the paid email confirms the order, and that opening it straight away ended the right of withdrawal", () => {
+    const e = reportPaidEmail({ name: null, amountText: "€6.99" });
+    for (const part of [e.html.replace(/<[^>]+>/g, "").replace(/\s+/g, " "), e.text]) {
+      expect(part).toContain("the full report of the Libido Blueprint, €6.99 including VAT");
+      expect(part).toContain("Applied Psychometrics UG (haftungsbeschränkt), Hasenheide 62");
+      expect(part).toContain(
+        "you asked us to open it straight away, before the 14 days to withdraw"
+      );
+      expect(part).toContain("you knew this ends your right of withdrawal");
+    }
+    for (const part of [e.html, e.text])
+      for (const page of ["terms", "subscription-terms"])
+        expect(part).toContain(`https://appliedpsychometrics.org/${page}`);
+  });
 });
 
 describe("a name in the greeting (the address isn't verified)", () => {

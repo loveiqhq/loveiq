@@ -9,7 +9,7 @@
 import type Stripe from "stripe";
 
 import { toMetadataValue } from "@features/pay-to-start/server/checkout";
-import { siteUrl } from "@shared/seo/site-url";
+import { companyOrigin } from "@shared/env/company-site";
 
 import { LIBIDO_CHECKOUT_PATH, LIBIDO_JOURNEY, LIBIDO_PRODUCT_NAME } from "../logic/payment";
 
@@ -19,12 +19,13 @@ export const LIBIDO_SESSION_TTL_SECONDS = 60 * 60;
 /**
  * The text beside Stripe's required terms checkbox: the guide's and pay to start's wording, for the
  * report. Consent to immediate access ends the statutory 14-day right of withdrawal for digital
- * content, so it is given at checkout. Needs the terms URL in Stripe's public details, which the
- * other two checkouts already need. The terms are LoveIQ's pages, whichever site the reader is on.
+ * content, so it is given at checkout; reportPaidEmail (emails.ts) then confirms it in writing, and
+ * only with that has the right ended. Needs the terms URL in Stripe's public details, which the
+ * other two checkouts already need. The terms are the company's own, whose site the test is on.
  */
-const TERMS_TEXT =
-  `I am 18 or older and agree to the [Terms & Conditions](${siteUrl}/terms-and-conditions) ` +
-  `and the [Digital Content Terms](${siteUrl}/digital-content-terms). I ask for access to ` +
+const termsText = (company: string) =>
+  `I am 18 or older and agree to the [Terms & Conditions](${company}/terms) ` +
+  `and the [Digital Content Terms](${company}/subscription-terms). I ask for access to ` +
   "my full report straight away, and understand that I lose my right of withdrawal once it is " +
   "made available to me.";
 
@@ -67,7 +68,9 @@ export function buildLibidoSessionParams(
     invoice_creation: { enabled: true },
     expires_at: Math.floor(input.nowMs / 1000) + LIBIDO_SESSION_TTL_SECONDS,
     consent_collection: { terms_of_service: "required" },
-    custom_text: { terms_of_service_acceptance: { message: TERMS_TEXT } },
+    custom_text: {
+      terms_of_service_acceptance: { message: termsText(companyOrigin(new URL(origin).hostname)) },
+    },
     ...(paymentMethodConfiguration
       ? { payment_method_configuration: paymentMethodConfiguration }
       : {}),

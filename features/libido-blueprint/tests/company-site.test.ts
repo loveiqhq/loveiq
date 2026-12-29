@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { metadata } from "@/app/libido-blueprint/layout";
+import { companyOrigin } from "@shared/env/company-site";
 
 const nextConfig = require(join(process.cwd(), "next.config.js"));
 const at = async (host: string, path: string) => {
@@ -60,5 +61,16 @@ describe("the Libido Blueprint's address", () => {
       expect(
         readFileSync(join(process.cwd(), `app/libido-blueprint/${page}.tsx`), "utf8")
       ).not.toMatch(/openGraph|twitter|description:/);
+  });
+});
+
+describe("the company's own pages, the terms among them", () => {
+  it("open on the site the reader is on, and on the live one from any other address", () => {
+    expect(companyOrigin("appliedpsychometrics.org")).toBe("https://appliedpsychometrics.org");
+    expect(companyOrigin("staging.appliedpsychometrics.org")).toBe(
+      "https://staging.appliedpsychometrics.org"
+    );
+    for (const host of ["localhost", "staging.loveiq.org", "evil.example"])
+      expect(companyOrigin(host), host).toBe("https://appliedpsychometrics.org");
   });
 });

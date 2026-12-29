@@ -99,9 +99,21 @@ export function reportReadyEmail(a: { name: string | null; reportUrl: string }) 
   return { subject, html, text };
 }
 
+/**
+ * Also the contract's written confirmation (§ 312f BGB). The buyer's right of withdrawal ends only
+ * once they have it, with their consent and what they confirmed at checkout (§ 356 (6) no. 2): a
+ * new design keeps these two sentences.
+ */
 export function reportPaidEmail({ name, amountText }: { name: string | null; amountText: string }) {
   const subject = "Your full report is open";
   const previewText = "Payment received. Your full report opens with the same link as before.";
+  const order = `Your order: the full report of the Libido Blueprint, ${amountText} including VAT. You pay once, and there’s no subscription. The seller is Applied Psychometrics UG (haftungsbeschränkt), Hasenheide 62, 10967 Berlin, Germany.`;
+  const consent =
+    "At checkout, you asked us to open it straight away, before the 14 days to withdraw were over. You also confirmed that you knew this ends your right of withdrawal.";
+  const terms = [
+    ["terms & conditions", `${COMPANY_SITE}/terms`],
+    ["digital content terms", `${COMPANY_SITE}/subscription-terms`],
+  ] as const;
   const html = shell(
     subject,
     previewText,
@@ -110,6 +122,8 @@ export function reportPaidEmail({ name, amountText }: { name: string | null; amo
     <p style="${P}">${greeting(name)}</p>
     <p style="${P}">Thank you for your payment of <strong style="font-weight:700;">${escapeHtml(amountText)}</strong>.</p>
     <p style="${P}">Your full report opens with the same link as before: the button in the email we sent when you finished the survey. In this browser, it’s already open.</p>
+    <p style="${SMALL}">${escapeHtml(order)}</p>
+    <p style="${SMALL} margin-top:8px;">${consent} Our ${terms.map(([label, url]) => `<a href="${url}" style="color:#6b5b95;">${escapeHtml(label)}</a>`).join(" and ")} apply.</p>
   </td></tr>`
   );
   const text = [
@@ -118,6 +132,11 @@ export function reportPaidEmail({ name, amountText }: { name: string | null; amo
     `Thank you for your payment of ${amountText}.`,
     "",
     "Your full report opens with the same link as before: the button in the email we sent when you finished the survey. In this browser, it’s already open.",
+    "",
+    order,
+    "",
+    consent,
+    ...terms.map(([label, url]) => `Our ${label}: ${url}`),
   ].join("\n");
   return { subject, html, text };
 }
