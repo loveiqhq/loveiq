@@ -495,9 +495,8 @@ function OverTime({ d }: { d: PaymentPayload }) {
 
 /**
  * Every way a reader pays (Marcus's Payment board, 24 Nov 2026): the pre-unlock at a fixed €1.99
- * or at a chosen price, the full report on the report and after a pre-unlock, and the body
- * confidence guide, with how many met each paywall (the guide: opened its checkout) and what
- * share bought.
+ * or at a chosen price, the full report on the report and after a pre-unlock, and each guide,
+ * with how many met each paywall (a guide: opened its checkout) and what share bought.
  */
 function PaymentTypes({ d }: { d: PaymentPayload }) {
   const { rows, refundsWhy } = d.types;
@@ -525,7 +524,7 @@ function PaymentTypes({ d }: { d: PaymentPayload }) {
       <SectionHead
         id="h-payment-types"
         title="Payment types"
-        description="Every way a reader pays, each sale in one row: the pre-unlock on the €1.99 page (27 Oct to 9 Dec 2026) or at a price they choose (half the readers from 26 Nov 2026, everyone since 9 Dec 2026), the full report bought on the report (after a €0 choice or E07's gift too) or after a paid pre-unlock, and the body confidence guide (from 11 Dec 2026). Pay to start was retired on 27 Nov 2026."
+        description="Every way a reader pays, each sale in one row: the pre-unlock on the €1.99 page (27 Oct to 9 Dec 2026) or at a price they choose (half the readers from 26 Nov 2026, everyone since 9 Dec 2026), the full report bought on the report (after a €0 choice or E07's gift too) or after a paid pre-unlock, and the guides (from 11 Dec 2026). Pay to start was retired on 27 Nov 2026."
       />
       {d.blocked ? (
         <Why>{d.blocked}</Why>
@@ -569,7 +568,7 @@ function PaymentTypes({ d }: { d: PaymentPayload }) {
             }))}
           />
           <p className="m-0 text-xs leading-relaxed text-ap-muted">
-            {`Refunds come from the payment records (refunded in full or in part).${refundsWhy ? ` ${refundsWhy}` : ""} The €1.99 page met the free survey's readers from 27 Oct to 9 Dec 2026; Choose your price met half of them from 26 Nov 2026 and everyone since 9 Dec 2026. CVR is of the range's finishers who could buy the type, of the pre-unlock buyers for the full report after one, and of the checkouts opened for the guide, whose buyers take no survey. Pay to start (retired 27 Nov 2026) keeps a row only in a range that has its sales.`}
+            {`Refunds come from the payment records (refunded in full or in part).${refundsWhy ? ` ${refundsWhy}` : ""} The €1.99 page met the free survey's readers from 27 Oct to 9 Dec 2026; Choose your price met half of them from 26 Nov 2026 and everyone since 9 Dec 2026. CVR is of the range's finishers who could buy the type, of the pre-unlock buyers for the full report after one, and of the checkouts opened for a guide, whose buyers take no survey. Pay to start (retired 27 Nov 2026) keeps a row only in a range that has its sales.`}
           </p>
         </>
       )}

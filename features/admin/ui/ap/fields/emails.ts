@@ -252,7 +252,7 @@ const T_NL_EVENT = PROD(
 const NL_TEAM = "The team's own accounts are left out (ap_team_user).";
 
 const CAVEAT_SOURCES =
-  "Survey done, the receipts, share and invite are counted from 11 Nov 2026: before, the daily email counts of them also held staging's test emails (staging sent through the same account). An email no registry entry names shows on the overall page only, once an email of it is kept for a reader (a newsletter on another topic, say); one with no reader and no entry (the Body Confidence Guide's) is in All emails by template only.";
+  "Survey done, the receipts, share and invite are counted from 11 Nov 2026: before, the daily email counts of them also held staging's test emails (staging sent through the same account). An email no registry entry names shows on the overall page only, once an email of it is kept for a reader (a newsletter on another topic, say); one with no reader and no entry (the guides') is in All emails by template only.";
 
 export const fields: FieldRegistry = {
   "emails.sent": {
@@ -588,7 +588,7 @@ select email_key,
   },
   "emails.byTemplate": {
     label: "All emails by template",
-    what: "Every email we send, one row per template: how many went out, and the share delivered, opened and clicked. An email with no reader to follow shows only here (the Body Confidence Guide's buyer email, say).",
+    what: "Every email we send, one row per template: how many went out, and the share delivered, opened and clicked. An email with no reader to follow shows only here (the guides' buyer email, say).",
     stat: "Count and share",
     per: "per email sent",
     formula: {

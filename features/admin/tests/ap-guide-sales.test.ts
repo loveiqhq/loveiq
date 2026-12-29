@@ -16,13 +16,14 @@ import {
 
 beforeEach(() => mockFetchAllRows.mockReset());
 
-// The body confidence guide (guide_purchase), sold from 11 Dec 2026: its buyers take no survey,
-// so AP reads it apart from ap_facts.
-describe("AP · the body confidence guide's sales", () => {
+// The guides (guide_purchase), sold from 11 Dec 2026: their buyers take no survey, so AP reads
+// them apart from ap_facts.
+describe("AP · the guides' sales", () => {
   it("reads each sale on the Berlin day it was paid, the refunds apart, and the checkouts opened", async () => {
     mockFetchAllRows.mockResolvedValue([
       // Paid at 00:30 Berlin on 12 Dec, opened at 00:20.
       {
+        guide: "body_confidence",
         status: "paid",
         amount_cents: 399,
         paid_at: "2026-12-11T23:30:00Z",
@@ -33,6 +34,7 @@ describe("AP · the body confidence guide's sales", () => {
       },
       // Opened two days before, paid on a new session in the range: a sale, no checkout of it.
       {
+        guide: "body_confidence",
         status: "paid",
         amount_cents: 200,
         paid_at: "2026-12-12T09:00:00Z",
@@ -40,24 +42,45 @@ describe("AP · the body confidence guide's sales", () => {
       },
       // Paid in the range, refunded since: out of the sales, one refund.
       {
+        guide: "body_confidence",
         status: "refunded",
         amount_cents: 399,
         paid_at: "2026-12-12T10:00:00Z",
         created_at: "2026-12-12T09:55:00Z",
       },
       // Refunded before anything confirmed it: never paid.
-      { status: "refunded", amount_cents: null, paid_at: null, created_at: "2026-12-12T11:00:00Z" },
+      {
+        guide: "body_confidence",
+        status: "refunded",
+        amount_cents: null,
+        paid_at: null,
+        created_at: "2026-12-12T11:00:00Z",
+      },
       // A code that took it to €0: no sale.
       {
+        guide: "body_confidence",
         status: "paid",
         amount_cents: 0,
         paid_at: "2026-12-12T12:00:00Z",
         created_at: "2026-12-12T11:59:00Z",
       },
-      { status: "expired", amount_cents: null, paid_at: null, created_at: "2026-12-12T13:00:00Z" },
-      { status: "pending", amount_cents: null, paid_at: null, created_at: "2026-12-12T14:00:00Z" },
+      {
+        guide: "body_confidence",
+        status: "expired",
+        amount_cents: null,
+        paid_at: null,
+        created_at: "2026-12-12T13:00:00Z",
+      },
+      {
+        guide: "body_confidence",
+        status: "pending",
+        amount_cents: null,
+        paid_at: null,
+        created_at: "2026-12-12T14:00:00Z",
+      },
       // Paid and opened at 22:30 Berlin on 11 Dec: the day before the range.
       {
+        guide: "body_confidence",
         status: "paid",
         amount_cents: 399,
         paid_at: "2026-12-11T21:30:00Z",
@@ -66,16 +89,20 @@ describe("AP · the body confidence guide's sales", () => {
     ]);
     expect(await readGuideSales("2026-12-12", "2026-12-12")).toEqual({
       sales: [
-        { day: "2026-12-12", amount: 3.99 },
-        { day: "2026-12-12", amount: 2 },
+        { guide: "body_confidence", day: "2026-12-12", amount: 3.99 },
+        { guide: "body_confidence", day: "2026-12-12", amount: 2 },
       ],
-      refunds: [{ day: "2026-12-12", amount: 3.99 }],
-      checkouts: 6,
-      // Each sale by its own tracker: one from email 4, one with none.
-      sources: [
-        { source: "Direct / untagged", sales: 1 },
-        { source: "Email 4 · Body Confidence Guide", sales: 1 },
-      ],
+      refunds: [{ guide: "body_confidence", day: "2026-12-12", amount: 3.99 }],
+      guides: {
+        body_confidence: {
+          checkouts: 6,
+          // Each sale by its own tracker: one from email 4, one with none.
+          sources: [
+            { source: "Direct / untagged", sales: 1 },
+            { source: "Email 4 · Body Confidence Guide", sales: 1 },
+          ],
+        },
+      },
     });
     const path = decodeURIComponent(mockFetchAllRows.mock.calls[0]![0] as string);
     expect(path).toMatch(/^\/rest\/v1\/guide_purchase\?/);
@@ -86,7 +113,43 @@ describe("AP · the body confidence guide's sales", () => {
     expect(path).toContain("created_at=lt.2026-12-12T23:00:00.000Z");
     expect(path).toContain("order=id.asc");
     expect(path).toContain("utm_tracker");
+    expect(path).toContain("select=guide,");
     expect(GUIDE_ON_SALE_FROM).toBe("2026-12-11");
+  });
+
+  it("keeps the guides apart, a later one from its first checkout on", async () => {
+    const row = (guide: string, status: string, at: string) => ({
+      guide,
+      status,
+      amount_cents: status === "paid" ? 399 : null,
+      paid_at: status === "paid" ? at : null,
+      created_at: at,
+      utm_tracker: null,
+    });
+    const rows = [row("body_confidence", "paid", "2027-01-04T09:00:00Z")];
+    mockFetchAllRows.mockResolvedValue(rows);
+    // Nobody has opened a checkout of the second guide yet: there is nothing of it to show.
+    expect(Object.keys((await readGuideSales("2027-01-04", "2027-01-05"))!.guides)).toEqual([
+      "body_confidence",
+    ]);
+    // One opened the day before the range: on sale, with none in the range itself.
+    rows.push(row("novelty_play", "expired", "2027-01-03T09:00:00Z"));
+    expect((await readGuideSales("2027-01-04", "2027-01-05"))!.guides.novelty_play).toEqual({
+      checkouts: 0,
+      sources: [],
+    });
+    rows.push(row("novelty_play", "paid", "2027-01-05T09:00:00Z"));
+    expect(await readGuideSales("2027-01-04", "2027-01-05")).toEqual({
+      sales: [
+        { guide: "body_confidence", day: "2027-01-04", amount: 3.99 },
+        { guide: "novelty_play", day: "2027-01-05", amount: 3.99 },
+      ],
+      refunds: [],
+      guides: {
+        body_confidence: { checkouts: 1, sources: [{ source: "Direct / untagged", sales: 1 }] },
+        novelty_play: { checkouts: 1, sources: [{ source: "Direct / untagged", sales: 1 }] },
+      },
+    });
   });
 
   it("names where each buyer came from: a newsletter issue by its name, else the source AP reads", () => {

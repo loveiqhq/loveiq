@@ -5,18 +5,20 @@ import { addDays } from "./days";
 import { SERIES } from "@features/newsletter/logic/catalog";
 import { classifySource } from "./facts";
 import { SOURCES } from "./filters";
+import type { GuideId } from "@features/guide-purchase/logic/journey";
 
 /**
- * AP-Analytics: the body confidence guide's sales (features/guide-purchase), read from
- * guide_purchase. Its buyers take no survey and have no report, so no ap_facts row holds them:
- * the Payment page adds them to its money, and any page can read them here.
+ * AP-Analytics: the guides' sales (features/guide-purchase), read from guide_purchase. Their
+ * buyers take no survey and have no report, so no ap_facts row holds them: the Payment page adds
+ * them to its money, and any page can read them here.
  */
 
-/** The guide went on sale at 22:11 Berlin on 11 Dec 2026 (the guide_paywall switch). */
+/** The first guide went on sale at 22:11 Berlin on 11 Dec 2026 (the guide_paywall switch). */
 export const GUIDE_ON_SALE_FROM = "2026-12-11";
 
-/** A sale: the Berlin day it was paid, and what was paid, in euros. */
+/** A sale: which guide, the Berlin day it was paid, and what was paid, in euros. */
 export interface GuideSale {
+  guide: GuideId;
   day: string;
   amount: number;
 }
@@ -26,13 +28,21 @@ export interface GuideSales {
   sales: GuideSale[];
   /** The range's sales refunded in full since (status refunded): they left the sales. */
   refunds: GuideSale[];
-  /** Checkouts opened in the range (a Stripe page reached, on the day of the click), paid or not. */
-  checkouts: number;
-  /**
-   * The range's sales by where their buyer came from (guideSource), most first: a newsletter
-   * issue's own sales show by its name (Eman, 14 Dec 2026: "sales from email 4").
-   */
-  sources: Array<{ source: string; sales: number }>;
+  /** Each guide that anyone opened a checkout of by the range's end. */
+  guides: Partial<
+    Record<
+      GuideId,
+      {
+        /** Checkouts opened in the range (a Stripe page reached, on the day of the click), paid or not. */
+        checkouts: number;
+        /**
+         * The range's sales by where their buyer came from (guideSource), most first: a newsletter
+         * issue's own sales show by its name (Eman, 14 Dec 2026: "sales from email 4").
+         */
+        sources: Array<{ source: string; sales: number }>;
+      }
+    >
+  >;
 }
 
 /** A newsletter issue's name by its stage, the utm_campaign of its links. */
@@ -71,7 +81,7 @@ export function guideSource(tracker: string | null): string {
 }
 
 /**
- * The guide's sales, refunds and checkouts of [from, to], by Berlin day; null when the read
+ * The guides' sales, refunds and checkouts of [from, to], by Berlin day; null when the read
  * fails. A sale counts on the day it was paid, a checkout on the day it was opened. Reads every
  * checkout opened before the range ends: an expired one's row can be paid later on a new session.
  */
@@ -79,6 +89,7 @@ export function guideSource(tracker: string | null): string {
 // in the request (or=) once the table has more than a few thousand rows.
 export async function readGuideSales(from: string, to: string): Promise<GuideSales | null> {
   const rows = await fetchAllRows<{
+    guide: GuideId;
     status: string;
     amount_cents: number | null;
     paid_at: string | null;
@@ -87,7 +98,7 @@ export async function readGuideSales(from: string, to: string): Promise<GuideSal
   }>(
     "/rest/v1/guide_purchase?is_test=is.false&stripe_session_id=not.is.null" +
       `&created_at=lt.${encodeURIComponent(reportingDayStart(addDays(to, 1)).toISOString())}` +
-      "&select=status,amount_cents,paid_at,created_at,utm_tracker&order=id.asc"
+      "&select=guide,status,amount_cents,paid_at,created_at,utm_tracker&order=id.asc"
   );
   if (!rows) return null;
   const within = (at: string) => {
@@ -98,22 +109,25 @@ export async function readGuideSales(from: string, to: string): Promise<GuideSal
     rows.flatMap((r) => {
       const day = r.paid_at ? within(r.paid_at) : null;
       return r.status === status && day && (r.amount_cents ?? 0) > 0
-        ? [{ day, amount: r.amount_cents! / 100 }]
+        ? [{ guide: r.guide, day, amount: r.amount_cents! / 100, tracker: r.utm_tracker }]
         : [];
     });
-  const bySource = new Map<string, number>();
+  const sale = ({ guide, day, amount }: GuideSale): GuideSale => ({ guide, day, amount });
+  const sold = paid("paid");
+  const guides: GuideSales["guides"] = {};
   for (const r of rows) {
-    if (r.status !== "paid" || !r.paid_at || !within(r.paid_at) || (r.amount_cents ?? 0) <= 0)
-      continue;
-    const source = guideSource(r.utm_tracker);
-    bySource.set(source, (bySource.get(source) ?? 0) + 1);
+    const own = (guides[r.guide] ??= { checkouts: 0, sources: [] });
+    if (within(r.created_at)) own.checkouts++;
   }
-  return {
-    sales: paid("paid"),
-    refunds: paid("refunded"),
-    checkouts: rows.filter((r) => within(r.created_at)).length,
-    sources: [...bySource]
-      .map(([source, sales]) => ({ source, sales }))
-      .sort((a, b) => b.sales - a.sales || a.source.localeCompare(b.source)),
-  };
+  for (const { guide, tracker } of sold) {
+    const { sources } = guides[guide]!;
+    const source = guideSource(tracker);
+    const seen = sources.find((x) => x.source === source);
+    if (seen) seen.sales++;
+    else sources.push({ source, sales: 1 });
+  }
+  for (const { sources } of Object.values(guides)) {
+    sources.sort((a, b) => b.sales - a.sales || a.source.localeCompare(b.source));
+  }
+  return { sales: sold.map(sale), refunds: paid("refunded").map(sale), guides };
 }

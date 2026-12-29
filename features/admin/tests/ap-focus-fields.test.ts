@@ -45,11 +45,11 @@ describe("the Dashboard's cards (12 Dec 2026)", () => {
       expect(words(k), k).not.toMatch(/adds up to [^.]* to the cent/);
   });
 
-  // The Revenue tile adds the body confidence guide's sales (11 Dec 2026); revenue per
+  // The Revenue tile adds the guides' sales (11 Dec 2026); revenue per
   // submission, on its chart and the Assessments table, is the reports' alone.
-  it("say revenue per submission leaves the guide's sales out, as its buyers take no survey", () => {
+  it("say revenue per submission leaves the guides' sales out, as their buyers take no survey", () => {
     expect(fields["focus.rev-per-sub"]!.caveat).toContain(
-      "Report sales only: the body confidence guide's (from 11 Dec 2026) are in the Revenue tile but not here, as its buyers take no survey."
+      "Report sales only: the guides' (from 11 Dec 2026) are in the Revenue tile but not here, as their buyers take no survey."
     );
   });
 });

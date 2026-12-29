@@ -55,6 +55,7 @@ const guideEv = (
   detail: string | null = null,
   team?: true
 ): MiraGuideRow => ({
+  guide: "body_confidence",
   name: `guide_${name}`,
   anon_id: who.anon ?? null,
   user_id: who.user ?? null,
@@ -67,6 +68,7 @@ const buy = (
   created_at: string,
   over: Partial<GuidePurchaseRow> = {}
 ): GuidePurchaseRow => ({
+  guide: "body_confidence",
   status,
   amount_cents: status === "paid" || status === "refunded" ? 399 : null,
   is_test: false,
@@ -150,9 +152,14 @@ const GUIDE_DATA = data({
   guidePurchases: PURCHASES,
 });
 
-describe("AP › Mira › Body confidence guide", () => {
+/** The guide's own card on the page. */
+const card = (d: MiraData, id = "body_confidence") => page(d).guides!.find((g) => g.id === id)!;
+
+describe("AP › Mira › the guides", () => {
   it("counts the way from the landing page to the guide, as people, the team left out", () => {
-    expect(page(GUIDE_DATA).guide).toEqual({
+    expect(page(GUIDE_DATA).guides).toHaveLength(1);
+    expect(card(GUIDE_DATA)).toEqual({
+      id: "body_confidence",
       landing: 2,
       pressedBuy: 2,
       opened: 2,
@@ -162,6 +169,39 @@ describe("AP › Mira › Body confidence guide", () => {
       failures: { timeout: 1 },
       checkouts: { opened: 5, paid: 1, free: 1, refunded: 1, expired: 1, open: 1 },
     });
+  });
+
+  it("counts the Novelty and Play guide on a card of its own, from its first visitor on", () => {
+    const own = (row: MiraGuideRow): MiraGuideRow => ({ ...row, guide: "novelty_play" });
+    const both = {
+      ...GUIDE_DATA,
+      guide: [
+        ...GUIDE,
+        // Lea looks at the second guide too; a team browser is known by its checkout of either.
+        own(guideEv("landing_view", { anon: "lea" }, "2026-12-11T21:50:00Z")),
+        own(guideEv("landing_view", { anon: "tester" }, "2026-12-11T21:50:01Z")),
+        own(guideEv("buy_click", { anon: "tester" }, "2026-12-11T21:51:00Z", "landing-card")),
+      ],
+      guidePurchases: [
+        ...PURCHASES,
+        buy("paid", "2026-12-11T21:51:00.1Z", { guide: "novelty_play", is_test: true }),
+        buy("paid", "2026-12-11T21:52:00Z", { guide: "novelty_play" }),
+      ],
+    };
+    expect(card(both)).toEqual(card(GUIDE_DATA));
+    expect(card(both, "novelty_play")).toMatchObject({
+      landing: 1,
+      pressedBuy: 0,
+      checkouts: { opened: 1, paid: 1 },
+    });
+    show(both);
+    const drawn = region("Novelty and Play guide");
+    expect(drawn.getByText(/^Sold for €3\.99: how many people/)).toBeTruthy();
+    expect(drawn.getByText("Saw the landing page")).toBeTruthy();
+    // Mira isn't in it.
+    expect(drawn.queryByText(/Mira/)).toBeNull();
+    // Still there for a range in which nobody came.
+    expect(page(both, "2026-12-01", "2026-12-02").guides).toHaveLength(2);
   });
 
   // 11 Dec 2026, 22:25–22:33 Berlin: the team's launch check bought the guide with a test
@@ -175,7 +215,7 @@ describe("AP › Mira › Body confidence guide", () => {
       // Another browser opened the guide from the team's email: it can't be told apart.
       guideEv("opened", { anon: "unknown" }, "2026-12-11T21:38:00Z"),
     ];
-    const counted = page({ ...GUIDE_DATA, guide: [...GUIDE, ...tester] }).guide!;
+    const counted = card({ ...GUIDE_DATA, guide: [...GUIDE, ...tester] });
     expect(counted).toMatchObject({
       landing: 2,
       pressedBuy: 2,
@@ -183,16 +223,16 @@ describe("AP › Mira › Body confidence guide", () => {
       clicks: { "landing-card": 1, "landing-link": 1, "unlock-sticky": 1 },
     });
     // A visitor's press a second away from a team checkout is a visitor's.
-    const near = page({
+    const near = card({
       ...GUIDE_DATA,
       guide: [...GUIDE, guideEv("buy_click", { anon: "near" }, "2026-12-11T21:36:01.5Z")],
-    }).guide!;
+    });
     expect(near.pressedBuy).toBe(3);
   });
 
   it("says when the guide's events or its checkouts can't be read, never zero", () => {
-    expect(page({ ...GUIDE_DATA, guide: null }).guide).toBeNull();
-    expect(page({ ...GUIDE_DATA, guidePurchases: null }).guide).toMatchObject({
+    expect(page({ ...GUIDE_DATA, guide: null }).guides).toBeNull();
+    expect(card({ ...GUIDE_DATA, guidePurchases: null })).toMatchObject({
       landing: 2,
       checkouts: null,
     });
@@ -222,7 +262,7 @@ describe("AP › Mira › Body confidence guide", () => {
             anon_id: null,
             user_id: "u1",
             created_at: "2026-12-11T21:40:00Z",
-            props: {},
+            props: { guide: "novelty_play" },
           },
         ];
       }
@@ -237,13 +277,14 @@ describe("AP › Mira › Body confidence guide", () => {
       "/rest/v1/mira_event?name=in.(guide_landing_view,guide_buy_click,guide_unlock_view,guide_checkout_failed,guide_opened,guide_mira_chip,guide_mira_message)&select=name,anon_id,user_id,created_at,props&order=id.asc"
     );
     expect(paths).toContain(
-      "/rest/v1/guide_purchase?guide=eq.body_confidence&select=status,amount_cents,is_test,customer_email,created_at&order=id.asc"
+      "/rest/v1/guide_purchase?select=guide,status,amount_cents,is_test,customer_email,created_at&order=id.asc"
     );
     expect(paths.find((p) => p.startsWith("/rest/v1/mira_user"))).toContain(
       "nudges_on,nudges_stopped_at,nudges_paused_until,remember_chats,minor_at"
     );
     expect(out.guide).toEqual([
       {
+        guide: "body_confidence",
         name: "guide_buy_click",
         anon_id: "b1",
         user_id: null,
@@ -251,6 +292,7 @@ describe("AP › Mira › Body confidence guide", () => {
         detail: "landing-card",
       },
       {
+        guide: "body_confidence",
         name: "guide_unlock_view",
         anon_id: "b2",
         user_id: null,
@@ -259,6 +301,7 @@ describe("AP › Mira › Body confidence guide", () => {
         team: true,
       },
       {
+        guide: "novelty_play",
         name: "guide_opened",
         anon_id: null,
         user_id: "u1",
@@ -284,6 +327,7 @@ describe("AP › Mira › Body confidence guide", () => {
   it("draws the card in Overview with its funnel, its checkouts and what went wrong", () => {
     show(GUIDE_DATA);
     const card = region("Body confidence guide");
+    expect(screen.queryByRole("region", { name: "Novelty and Play guide" })).toBeNull();
     expect(card.getByText(/Sold for €3\.99 since 11 Dec 2026/)).toBeTruthy();
     for (const label of [
       "Saw the landing page",

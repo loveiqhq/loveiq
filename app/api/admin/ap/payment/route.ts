@@ -64,12 +64,12 @@ export async function GET(request: Request) {
             return null;
           })
         : null,
-      // The body confidence guide's sales, from its first day on sale: its row says so when they
-      // can't be read, and the money tiles leave them out.
+      // The guides' sales, from the first one's first day on sale: its row says so when they can't
+      // be read, and the money tiles leave them out.
       filters.to < GUIDE_ON_SALE_FROM
         ? null
         : readGuideSales(filters.from, filters.to).catch((err: unknown) => {
-            logger.warn({ err }, "AP payment: the guide's sales could not be read");
+            logger.warn({ err }, "AP payment: the guides' sales could not be read");
             return null;
           }),
     ]);

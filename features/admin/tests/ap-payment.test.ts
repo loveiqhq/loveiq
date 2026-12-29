@@ -293,18 +293,22 @@ describe("Payment page builder", () => {
   });
 
   // Sold for €3.99 from 11 Dec 2026 (guide_purchase): no survey, report or account behind it.
-  it("counts the body confidence guide's sales in the money and on a row of its own", () => {
+  it("counts each guide's sales in the money and on a row of its own", () => {
     const guide: GuideSales = {
       sales: [
-        { day: "2026-12-11", amount: 3.99 },
-        { day: "2026-12-12", amount: 2 },
+        { guide: "body_confidence", day: "2026-12-11", amount: 3.99 },
+        { guide: "body_confidence", day: "2026-12-12", amount: 2 },
       ],
-      refunds: [{ day: "2026-12-12", amount: 3.99 }],
-      checkouts: 4,
-      sources: [
-        { source: "Email 4 · Body Confidence Guide", sales: 1 },
-        { source: "Direct / untagged", sales: 1 },
-      ],
+      refunds: [{ guide: "body_confidence", day: "2026-12-12", amount: 3.99 }],
+      guides: {
+        body_confidence: {
+          checkouts: 4,
+          sources: [
+            { source: "Email 4 · Body Confidence Guide", sales: 1 },
+            { source: "Direct / untagged", sales: 1 },
+          ],
+        },
+      },
     };
     const build = (
       over: Record<string, string> = {},
@@ -375,11 +379,44 @@ describe("Payment page builder", () => {
     });
     expect(value(unread, "revenue")).toBe(29.99);
     expect(unread.notes).toContain(
-      "The body confidence guide's sales could not be read just now: Revenue, Paid sales and Avg. order value leave them out."
+      "The guides' sales could not be read just now: Revenue, Paid sales and Avg. order value leave them out."
     );
     expect(p.notes.join(" ")).not.toMatch(/could not be read/);
     // A range that ends before it went on sale has no row for it.
     expect(guideRow(build({}, null, { from: "2026-12-01", to: "2026-12-10" }))).toBeUndefined();
+
+    // The Novelty and Play guide has a row of its own from its first checkout on: neither guide
+    // counts the other's sales, and every sale is still in one row.
+    const novelty = (x: ReturnType<typeof build>) =>
+      x.types.rows.find((r) => r.key === "guide-novelty_play");
+    expect(novelty(p)).toBeUndefined();
+    const two: GuideSales = {
+      sales: [...guide.sales, { guide: "novelty_play", day: "2026-12-12", amount: 3.5 }],
+      refunds: [...guide.refunds, { guide: "novelty_play", day: "2026-12-12", amount: 1 }],
+      guides: {
+        ...guide.guides,
+        novelty_play: { checkouts: 5, sources: [{ source: "Email", sales: 1 }] },
+      },
+    };
+    const both = build({}, two);
+    expect(guideRow(both)).toEqual(guideRow(p));
+    expect(novelty(both)).toMatchObject({
+      name: "Novelty and Play guide",
+      line: "€3.99. From: Email (1)",
+      live: true,
+      sales: 1,
+      revenue: 3.5,
+      refunds: 1,
+      fullRefunds: 1,
+      base: 5,
+      baseOf: "checkouts opened",
+    });
+    expect(value(both, "revenue")).toBe(39.48);
+    expect(both.types.rows.reduce((n, r) => n + (r.sales ?? 0), 0)).toBe(4);
+    expect(novelty(build({ device: "phone" }, two))).toMatchObject({
+      live: false,
+      line: "Its buyers take no survey, so a source, device, tier or visitor filter leaves it out",
+    });
   });
 
   // Payment 1881 (9 Dec 2026): Full All bought 19 minutes after its reader chose €0 at the gate.
@@ -481,9 +518,10 @@ describe("the Payment page's info cards", () => {
   };
   const keys = (prefix: string) => Object.keys(FIELDS).filter((k) => k.startsWith(prefix));
 
-  it("counts the body confidence guide where the page does, and its query too", () => {
+  it("counts the guides where the page does, and its query too", () => {
     for (const k of ["payment.revenue", "payment.sales", "payment.aov", "payment.ot-revenue"]) {
-      expect(card(k), k).toMatch(/body confidence guide/);
+      expect(card(k), k).toMatch(/the guides/);
+      expect(card(k), k).not.toMatch(/body confidence guide/);
       expect(
         FIELDS[k]!.tables.map((t) => t.table),
         k
@@ -493,7 +531,13 @@ describe("the Payment page's info cards", () => {
     for (const k of ["payment.type-sales", "payment.type-revenue", "payment.methods"]) {
       expect(FIELDS[k]!.query.text, k).toContain("from guide_purchase g");
     }
-    expect(FIELDS["payment.type-shown"]!.query.text).toContain("guide_checkouts_opened");
+    // One row per guide, as the page has them.
+    expect(FIELDS["payment.type-sales"]!.query.text).toContain(
+      "when 'novelty_play' then 'Novelty and Play guide'"
+    );
+    expect(FIELDS["payment.type-shown"]!.query.text).toMatch(
+      /select g\.guide, count\(\*\) as checkouts_opened[\s\S]*group by 1/
+    );
     // The €0 unlocks, split as the tile's line splits them.
     expect(FIELDS["payment.sales"]!.query.text).toMatch(
       /e07_gifts[\s\S]*chose_0[\s\S]*other_free_unlocks/

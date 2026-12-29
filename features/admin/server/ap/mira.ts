@@ -40,10 +40,15 @@
  * The MVP (features/mira/server/config.ts MVP_ONLY, production since 2 Dec 2026) shows only the
  * chat, the sign-up and Settings: what it hides has nothing to count, and the page says so.
  *
- * The body confidence guide (sold since 11 Dec 2026): its own events in mira_event (guide_…,
- * features/guides/events.ts), read with their props, and its checkouts (guide_purchase).
+ * The guides (sold since 11 Dec 2026): their events in mira_event (guide_…,
+ * features/guides/events.ts), read with their props, and their checkouts (guide_purchase). An
+ * event that names no guide is the body confidence guide's.
  */
-import { BODY_CONFIDENCE_GUIDE } from "@features/guide-purchase/logic/journey";
+import {
+  BODY_CONFIDENCE_GUIDE,
+  GUIDE_IDS,
+  type GuideId,
+} from "@features/guide-purchase/logic/journey";
 import { guideEventName } from "@features/guides/events";
 import miraConfig from "@features/mira/content/mira-config.json";
 import { CHECKS } from "@features/mira/content/checks";
@@ -315,16 +320,17 @@ export interface MiraData {
   feedback?: MiraFeedbackRow[] | null;
   /** Mira's stored replies, for the settings-versions card; null when they can't be read. */
   replies?: MiraReplyRow[] | null;
-  /** The guide card's events (GUIDE_READ), oldest first; null when they can't be read. */
+  /** The guide cards' events (GUIDE_READ), oldest first; null when they can't be read. */
   guide?: MiraGuideRow[] | null;
-  /** The guide's checkouts (guide_purchase); null when they can't be read. */
+  /** The guides' checkouts (guide_purchase); null when they can't be read. */
   guidePurchases?: GuidePurchaseRow[] | null;
   /** MIRA_NUDGES_ENABLED on this server: without it the nudge cron sends nothing. */
   nudgesOn?: boolean;
 }
 
-/** One of the guide's events, with its one prop the card reads (MiraGuideRow.detail). */
+/** One of a guide's events, with its one prop the card reads (MiraGuideRow.detail). */
 export interface MiraGuideRow {
+  guide: GuideId;
   name: string;
   anon_id: string | null;
   user_id: string | null;
@@ -335,8 +341,9 @@ export interface MiraGuideRow {
   team?: true;
 }
 
-/** One checkout of the guide (guide_purchase); its address only tells the team's apart. */
+/** One checkout of a guide (guide_purchase); its address only tells the team's apart. */
 export interface GuidePurchaseRow {
+  guide: GuideId;
   status: "pending" | "paid" | "refunded" | "expired";
   amount_cents: number | null;
   is_test: boolean;
@@ -344,7 +351,7 @@ export interface GuidePurchaseRow {
   created_at: string;
 }
 
-/** The guide's events the card reads (features/guides/events.ts). */
+/** The guides' events the cards read (features/guides/events.ts). */
 const GUIDE_READ = [
   "landing_view",
   "buy_click",
@@ -361,7 +368,7 @@ const GUIDE_READ = [
  * answer (every event's time) nears tens of megabytes.
  */
 export async function fetchMira(): Promise<MiraData> {
-  // Only the guide's card: unreadable, that card says so and the page stays.
+  // Only the guides' cards: unreadable, their card says so and the page stays.
   const guideReads = Promise.all([
     fetchAllRows<{
       name: string;
@@ -373,7 +380,7 @@ export async function fetchMira(): Promise<MiraData> {
       `/rest/v1/mira_event?name=in.(${GUIDE_READ.map(guideEventName).join(",")})&select=name,anon_id,user_id,created_at,props&order=id.asc`
     ).catch(() => null),
     fetchAllRows<GuidePurchaseRow>(
-      `/rest/v1/guide_purchase?guide=eq.${BODY_CONFIDENCE_GUIDE}&select=status,amount_cents,is_test,customer_email,created_at&order=id.asc`
+      "/rest/v1/guide_purchase?select=guide,status,amount_cents,is_test,customer_email,created_at&order=id.asc"
     ).catch(() => null),
   ]);
   const [users, events, nudges, bodyChecks, goals, reviews, voice, passkeys, feedback, replies] =
@@ -461,6 +468,7 @@ export async function fetchMira(): Promise<MiraData> {
         const detail = p?.place ?? p?.notice ?? p?.reason;
         return {
           ...row,
+          guide: GUIDE_IDS.find((id) => id === p?.guide) ?? BODY_CONFIDENCE_GUIDE,
           at: Date.parse(created_at),
           detail: typeof detail === "string" ? detail : null,
           ...(p?.team === true ? { team: true as const } : {}),
@@ -1797,8 +1805,9 @@ export function versionFigures(prep: Prepared, rows: MiraReplyRow[], w: Win): Ve
   return [...by.values()].sort((a, b) => (b.version ?? 0) - (a.version ?? 0));
 }
 
-/** The body confidence guide's card: from its landing page to the guide, in the range. */
+/** A guide's card: from its landing page to the guide, in the range. */
 export interface GuideFigures {
+  id: GuideId;
   /** People (an account, or a browser before it signs in), the team left out. */
   landing: number;
   pressedBuy: number;
@@ -1823,13 +1832,16 @@ export interface GuideFigures {
   } | null;
 }
 
-/** The guide's card for the range; null when its events can't be read. */
+/**
+ * The guides' cards for the range, a later guide's from its first event on; null when the events
+ * can't be read.
+ */
 function guideFigures(
   prep: Prepared,
   rows: MiraGuideRow[] | null,
   purchases: GuidePurchaseRow[] | null,
   w: Win
-): GuideFigures | null {
+): GuideFigures[] | null {
   if (!rows) return null;
   // A browser whose checkout is the team's (a test payment, or one from a team address) is the
   // team's: its buy press and its checkout's opening are written within milliseconds of each
@@ -1847,6 +1859,26 @@ function guideFigures(
       .map((r) => prep.personOf(r))
       .filter((p): p is string => p !== null)
   );
+  return GUIDE_IDS.filter(
+    (id) => id === BODY_CONFIDENCE_GUIDE || rows.some((r) => r.guide === id)
+  ).map((id) =>
+    oneGuide(
+      id,
+      prep,
+      rows.filter((r) => r.guide === id && !teamBrowsers.has(prep.personOf(r) ?? "")),
+      purchases?.filter((p) => p.guide === id) ?? null,
+      w
+    )
+  );
+}
+
+function oneGuide(
+  id: GuideId,
+  prep: Prepared,
+  rows: MiraGuideRow[],
+  purchases: GuidePurchaseRow[] | null,
+  w: Win
+): GuideFigures {
   const people = new Map<string, Set<string>>();
   // Times per detail: buy buttons, the paywall's notices, a checkout's failures.
   const times = new Map(
@@ -1854,7 +1886,7 @@ function guideFigures(
   );
   for (const r of rows) {
     const who = prep.personOf(r);
-    if (who === null || teamBrowsers.has(who) || !within(r.at, w)) continue;
+    if (who === null || !within(r.at, w)) continue;
     const name = r.name.slice("guide_".length);
     const seen = people.get(name) ?? new Set<string>();
     people.set(name, seen.add(who));
@@ -1871,6 +1903,7 @@ function guideFigures(
       (p) => p.status === s && (paid === undefined || paid === (p.amount_cents ?? 0) > 0)
     ).length;
   return {
+    id,
     landing: n("landing_view"),
     pressedBuy: n("buy_click"),
     opened: n("opened"),
@@ -2019,8 +2052,8 @@ export interface MiraPayload extends PageHead {
   journal: JournalFigures;
   /** Beta feedback in the range, newest first (mira-feedback.ts); null when it can't be read. */
   feedback: FeedbackItem[] | null;
-  /** The body confidence guide's card (guideFigures); null when its events can't be read. */
-  guide: GuideFigures | null;
+  /** The guides' cards (guideFigures); null when their events can't be read. */
+  guides: GuideFigures[] | null;
   /**
    * The daily nudges today: switched on on this server (MIRA_NUDGES_ENABLED), and the accounts
    * the cron may write to now (nudges on, chats remembered, not stopped, paused or under 18).
@@ -2327,8 +2360,8 @@ export function buildMiraPage(input: {
       f.to
     ),
     feedback: feedbackOf(input.data.feedback, prep, w.since, w.until),
-    // Data from before the guide (a fixture) has none; null is a failed read.
-    guide: guideFigures(
+    // Data from before the guides (a fixture) has none; null is a failed read.
+    guides: guideFigures(
       prep,
       input.data.guide === undefined ? [] : input.data.guide,
       input.data.guidePurchases === undefined ? [] : input.data.guidePurchases,

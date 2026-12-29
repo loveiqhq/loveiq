@@ -1,21 +1,24 @@
 /**
  * Assessment A · Payment (Marcus's artboard "Payment copy", 24 Nov 2026): who pays, how and at
- * what price. Nine headline figures, the payment types (the body confidence guide's too), the
+ * what price. Nine headline figures, the payment types (the guides' too), the
  * Choose your price test (#1015) and the price test it replaced (#13, ended), paid sales over time
  * by unlock type, who pays by segment, and checkout success and payment methods. The pricing
  * tests, the personal price factors, the price-elasticity model and the paygate exits left the
  * page with that board.
  *
- * Money is the payment ledger (succeeded, not a test, staff out) and the guide's purchases
+ * Money is the payment ledger (succeeded, not a test, staff out) and the guides' purchases
  * (guide-sales.ts), by payment day; "who pays" and
  * the payment CVR are cohort figures (the range's finishers and what they bought so far), with
  * each person counted once (the design's "each person counted once").
  */
 import {
+  BODY_CONFIDENCE_GUIDE,
+  GUIDE_IDS,
   GUIDE_JOURNEY,
   GUIDE_PRICE_CENTS,
   GUIDES,
   guideEuros,
+  type GuideId,
 } from "@features/guide-purchase/logic/journey";
 import { isPayToStartTracker, PAY_TO_START_JOURNEY } from "@features/pay-to-start/logic/journey";
 
@@ -273,7 +276,7 @@ const METHODS: Record<string, [name: string, kind: string]> = {
   klarna: ["Klarna", "pay later"],
 };
 
-/** A body confidence guide sale as a payment: no survey, report, visit or method behind it. */
+/** A guide's sale as a payment: no survey, report, visit or method behind it. */
 const GUIDE_SALE: Omit<MoneyFact, "day" | "amount"> = {
   sid: 0,
   plan: null,
@@ -305,7 +308,7 @@ export function buildPayment(input: {
   priceOn?: boolean | null;
   /** The surveys whose report saw the EUR 1.99 page (readGateSeen); null when unreadable. */
   gateSeen?: ReadonlySet<number> | null;
-  /** The body confidence guide's sales (readGuideSales); null when they couldn't be read. */
+  /** The guides' sales (readGuideSales); null when they couldn't be read. */
   guide?: GuideSales | null;
   /** The price test's surveys with their tracker (readPriceTestRows); null when unreadable. */
   priceRows?: PriceTestRow[] | null;
@@ -318,9 +321,9 @@ export function buildPayment(input: {
   // A filter the records can't follow over this range: every figure about people is blank.
   const tablet = peopleBlocked(scope, facts.from);
   const subs = tablet ? [] : subsIn(facts, scope);
-  // The body confidence guide (from 11 Dec 2026): its buyers take no survey, so it counts only
-  // where the page counts every payment, as payments with no survey behind them; its row says
-  // why where it doesn't.
+  // The guides (from 11 Dec 2026): their buyers take no survey, so they count only where the page
+  // counts every payment, as payments with no survey behind them; a guide's row says why where it
+  // doesn't.
   const guideWhy =
     facts.to < GUIDE_ON_SALE_FROM
       ? `On sale from ${rangeLabel(GUIDE_ON_SALE_FROM, GUIDE_ON_SALE_FROM)}`
@@ -733,6 +736,7 @@ export function buildPayment(input: {
     sid: number;
     plan: string | null;
     journey?: string | null;
+    guide?: GuideId;
     upgrade?: boolean;
     pts?: boolean;
   };
@@ -906,32 +910,36 @@ export function buildPayment(input: {
         baseOf: noun(preBuyers, "pre-unlock buyer", "pre-unlock buyers"),
       }
     ),
-    // From its first day on sale. Its funnel is its checkouts, opened then paid: a view of its
-    // paywall isn't recorded.
-    ...(facts.to < GUIDE_ON_SALE_FROM
-      ? []
-      : [
-          typeRow(
-            "guide",
-            GUIDES.body_confidence.name,
-            guideWhy ??
-              `${guideEuros(GUIDE_PRICE_CENTS)}, on sale from ${rangeLabel(GUIDE_ON_SALE_FROM, GUIDE_ON_SALE_FROM)}${
-                // Where its sales came from, by each purchase's own tracker (guideSource).
-                guide?.sources.length
-                  ? `. From: ${guide.sources.map((s) => `${s.source} (${s.sales})`).join(", ")}`
-                  : ""
-              }`,
-            guideWhy === null,
-            isGuide,
-            guide
-              ? {
-                  shown: null,
-                  base: guide.checkouts,
-                  baseOf: noun(guide.checkouts, "checkout opened", "checkouts opened"),
-                }
-              : NO_REACH
-          ),
-        ]),
+    // One row per guide: the first from its first day on sale, a later one from its first
+    // checkout. Its funnel is its checkouts, opened then paid: a view of its paywall isn't recorded.
+    ...GUIDE_IDS.flatMap((id) => {
+      const first = id === BODY_CONFIDENCE_GUIDE;
+      const own = input.guide?.guides[id];
+      if (facts.to < GUIDE_ON_SALE_FROM || (!first && !own)) return [];
+      const checkouts = own?.checkouts ?? 0;
+      return [
+        typeRow(
+          first ? "guide" : `guide-${id}`,
+          GUIDES[id].name,
+          guideWhy ??
+            `${guideEuros(GUIDE_PRICE_CENTS)}${first ? `, on sale from ${rangeLabel(GUIDE_ON_SALE_FROM, GUIDE_ON_SALE_FROM)}` : ""}${
+              // Where its sales came from, by each purchase's own tracker (guideSource).
+              own?.sources.length
+                ? `. From: ${own.sources.map((s) => `${s.source} (${s.sales})`).join(", ")}`
+                : ""
+            }`,
+          guideWhy === null,
+          (m) => isGuide(m) && m.guide === id,
+          guide
+            ? {
+                shown: null,
+                base: checkouts,
+                baseOf: noun(checkouts, "checkout opened", "checkouts opened"),
+              }
+            : NO_REACH
+        ),
+      ];
+    }),
     ...otherPlans.map((p) =>
       typeRow(
         `plan-${p ?? "none"}`,
@@ -976,7 +984,7 @@ export function buildPayment(input: {
       ...pageHead.notes.filter((n) => !OTHER_PAGES.some((re) => re.test(n))),
       ...(guideWhy === GUIDE_UNREAD
         ? [
-            `The ${GUIDES.body_confidence.name.toLowerCase()}'s sales could not be read just now: Revenue, Paid sales and Avg. order value leave them out.`,
+            "The guides' sales could not be read just now: Revenue, Paid sales and Avg. order value leave them out.",
           ]
         : []),
       ...(unseenCheckouts

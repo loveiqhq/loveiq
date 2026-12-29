@@ -55,14 +55,14 @@ export async function GET(request: Request) {
             return null;
           })
       : Promise.resolve(new Set<number>());
-  // The body confidence guide's sales, for the Revenue tile, from its first day on sale: from the
+  // The guides' sales, for the Revenue tile, from the first one's first day on sale: from the
   // period before's first day when it is compared. Null when unreadable, and the page says so.
   const guideRead =
     filters.to < GUIDE_ON_SALE_FROM
       ? Promise.resolve(null)
       : readGuideSales(cmp && cmp.from < filters.from ? cmp.from : filters.from, filters.to).catch(
           (err: unknown) => {
-            logger.warn({ err }, "AP dashboard: the guide's sales could not be read");
+            logger.warn({ err }, "AP dashboard: the guides' sales could not be read");
             return null;
           }
         );
