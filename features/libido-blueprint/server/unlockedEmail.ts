@@ -31,11 +31,11 @@ export async function sendLibidoUnlockedEmail(email: LibidoUnlockedEmail): Promi
     // The order has to be confirmed with or without the link.
     reportPathOf(email.responseId).catch(() => null),
   ]);
-  const to: { to: string; name: string | null; reportPath: string | null }[] = contact
-    ? [{ to: contact.email, name: contact.name, reportPath }]
+  const to: Omit<Parameters<typeof sendReportPaidEmail>[0], "amountText" | "responseId">[] = contact
+    ? [{ to: contact.email, name: contact.name, reportPath, hints: contact.newsletter_optin }]
     : [];
   if (email.stripeEmail && email.stripeEmail !== contact?.email.toLowerCase())
-    to.push({ to: email.stripeEmail, name: null, reportPath: null });
+    to.push({ to: email.stripeEmail, name: null, reportPath: null, hints: false, payer: true });
   const amount = email.amountCents / (WHOLE.test(email.currency) ? 1 : 100);
   const amountText = new Intl.NumberFormat("en-IE", {
     style: "currency",

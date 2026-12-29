@@ -257,15 +257,19 @@ export async function saveSurvey(s: Survey, c: Contact): Promise<void> {
   if (!res.ok) throw new Error(`libido_blueprint_save failed: ${res.status}`);
 }
 
-/** The details screen's address and name for this report, or null. */
+/** The details screen's address, name and yes to hints for this report, or null. */
 export async function contactFor(
   responseId: string
-): Promise<{ email: string; name: string | null } | null> {
+): Promise<{ email: string; name: string | null; newsletter_optin: boolean } | null> {
   const res = await supabaseFetch(
-    `/rest/v1/libido_blueprint_contact?select=email,name&response_id=eq.${encodeURIComponent(responseId)}&limit=1`
+    `/rest/v1/libido_blueprint_contact?select=email,name,newsletter_optin&response_id=eq.${encodeURIComponent(responseId)}&limit=1`
   );
   if (!res.ok) return null;
-  const [row] = (await res.json()) as { email: string; name: string | null }[];
+  const [row] = (await res.json()) as {
+    email: string;
+    name: string | null;
+    newsletter_optin: boolean;
+  }[];
   return row ?? null;
 }
 
@@ -278,6 +282,13 @@ export async function reportPathOf(responseId: string): Promise<string | null> {
   const [row] = (await res.json()) as { id: string; report_token_hash: string | null }[];
   return row ? reportPathAgain(row) : null;
 }
+
+/**
+ * A report's row in email_journey_send, one per email: what went to its reader, or the receipt's copy
+ * to a buyer who isn't the reader.
+ */
+export const sendTarget = (id: string, to: "reader" | "payer" = "reader"): string =>
+  `libido:${id}${to === "payer" ? "-payer" : ""}`;
 
 /** The newest earlier report for this email, so a retake sits next to it (Fatih's table: Retake). */
 export async function previousResponseId(email: string): Promise<string | null> {

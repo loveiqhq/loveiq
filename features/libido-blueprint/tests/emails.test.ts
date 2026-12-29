@@ -12,6 +12,8 @@ vi.mock("@shared/emails/mailer", () => ({
 vi.mock("@shared/observability/logger", () => ({ default: { error: vi.fn(), info: vi.fn() } }));
 const undeliverable = vi.hoisted(() => vi.fn(async (_email: string) => false));
 vi.mock("@shared/emails/suppression", () => ({ isUndeliverable: undeliverable }));
+const db = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock("@features/admin/server/supabase", () => ({ supabaseFetch: db.fetch }));
 
 import { greetingName, reportPaidEmail } from "@features/libido-blueprint/emails/journey";
 import {
@@ -25,10 +27,21 @@ const READY = {
   name: "Mia",
   reportPath: "/libido-blueprint/report/abc123abc123abc123abc123",
   responseId: "r1",
+  hints: false,
 };
 const PAID = { ...READY, amountText: "€6.99" };
 
-beforeEach(() => send.mockClear());
+/** What our own record of sent emails was asked to keep. */
+const noted = () =>
+  db.fetch.mock.calls.map(([path, init]) => [
+    init.method,
+    path.split("?")[0],
+    JSON.parse(init.body ?? "{}"),
+  ]);
+beforeEach(() => {
+  vi.clearAllMocks();
+  db.fetch.mockImplementation(async () => new Response('[{"id":7}]', { status: 200 }));
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Libido Blueprint emails", () => {
@@ -60,6 +73,7 @@ describe("Libido Blueprint emails", () => {
     expect(payload.text).toContain(link);
     expect(payload.tags).toEqual([
       { name: "template", value: "libido_report_ready" },
+      { name: "stage", value: "libido_report_ready" },
       { name: "journey", value: "libido_blueprint" },
       { name: "sub", value: "r1" },
     ]);
@@ -93,9 +107,58 @@ describe("Libido Blueprint emails", () => {
     }
     expect(payload.tags).toEqual([
       { name: "template", value: "libido_retake_reminder" },
+      { name: "stage", value: "libido_retake_reminder" },
       { name: "journey", value: "libido_blueprint" },
       { name: "sub", value: "r1" },
     ]);
+  });
+
+  it("each is counted once it went, the receipt's copy to another buyer apart", async () => {
+    vi.stubEnv("LIBIDO_BLUEPRINT_EMAILS", "true");
+    await sendReportReadyEmail(READY);
+    expect(noted()).toEqual([
+      [
+        "POST",
+        "/rest/v1/email_journey_send",
+        expect.objectContaining({ email_key: "libido_report_ready", target: "libido:r1" }),
+      ],
+      ["PATCH", "/rest/v1/email_journey_send", expect.objectContaining({ status: "sent" })],
+    ]);
+    db.fetch.mockClear();
+    await sendReportPaidEmail({ ...PAID, reportPath: null, payer: true });
+    expect(noted()[0]![2]).toMatchObject({
+      email_key: "libido_report_paid",
+      target: "libido:r1-payer",
+    });
+  });
+
+  it("each goes out all the same when it can't be counted, or was before", async () => {
+    vi.stubEnv("LIBIDO_BLUEPRINT_EMAILS", "true");
+    db.fetch.mockResolvedValueOnce(new Response("{}", { status: 500 }));
+    expect(await sendReportReadyEmail(READY)).toBe(true);
+    db.fetch.mockRejectedValueOnce(new Error("timeout"));
+    expect(await sendReportPaidEmail(PAID)).toBe(true);
+    db.fetch.mockResolvedValueOnce(new Response("[]", { status: 201 }));
+    expect(await sendReportPaidEmail(PAID)).toBe(true);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(noted().map(([method]) => method)).toEqual(["POST", "POST", "POST"]);
+  });
+
+  it("show the way out of our hints to whoever said yes to them, and to nobody else", async () => {
+    vi.stubEnv("LIBIDO_BLUEPRINT_EMAILS", "true");
+    vi.stubEnv("UNSUBSCRIBE_SECRET", "a-secret-for-the-unsubscribe-links");
+    await sendReportReadyEmail({ ...READY, hints: true });
+    await sendReportPaidEmail({ ...PAID, hints: true });
+    await sendReportReadyEmail(READY);
+    await sendReportPaidEmail(PAID);
+    const wayOut = "https://www.loveiq.org/api/libido-blueprint/unsubscribe?token=";
+    const mails = send.mock.calls.map(([payload]) => payload);
+    for (const mail of mails.slice(0, 2))
+      for (const part of [mail.html, mail.text]) expect(part).toContain(wayOut);
+    for (const mail of mails.slice(2))
+      for (const part of [mail.html, mail.text]) expect(part).not.toContain("unsubscribe");
+    // What they asked for, not a mailing: no mail app may offer to stop it with one click.
+    for (const mail of mails) expect(mail.headers["List-Unsubscribe"]).toBeUndefined();
   });
 
   it("on production both links open the test on the company's own site", async () => {

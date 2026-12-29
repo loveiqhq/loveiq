@@ -99,6 +99,14 @@ const ALLOWED_KEYS = new Set([
   "email_nl_6",
   "email_nl_7",
   "newsletter_backlog",
+  // The Libido Blueprint's follow-ups: each sends email to readers when on.
+  "email_libido_i2",
+  "email_libido_i3",
+  "email_libido_i4",
+  "email_libido_u2",
+  "email_libido_u3",
+  "email_libido_u5",
+  "email_libido_c2",
 ]);
 
 export async function GET() {

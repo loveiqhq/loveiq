@@ -1,0 +1,169 @@
+/**
+ * The Libido Blueprint's follow-ups, sent by the hourly job (app/api/cron/libido-emails). When each is
+ * due, its switch and its holdout: logic/journey.ts. Who gets one is here, and read again right before
+ * each send: a reader who said yes to our hints and insights, about the newest of their reports, each
+ * email once however often they retake the test, and no more offers once they have bought.
+ */
+import { fetchAllRows } from "@features/admin/server/supabase";
+import {
+  HOUR,
+  eachCandidate,
+  emptyCounts,
+  getJson,
+  iso,
+  isRestricted,
+  mayEmail,
+  runStages,
+  tally,
+  type JourneyContext,
+  type JourneyRun,
+  type StageCounts,
+} from "@features/email-journeys/server/journeys";
+import { claimAndSend, recordHoldout } from "@features/email-journeys/server/send";
+import { isStaffEmail } from "@shared/env/staff-email";
+import { isFeatureEnabled } from "@shared/flags/system-flags";
+import { previousReportingDay, reportingDay } from "@shared/time/reporting-day";
+
+import { FOLLOW_UP_EMAILS } from "../emails/journey";
+import { testOrigin, unsubscribeUrl } from "../emails/kit";
+import { CATCH_UP_HOURS, FOLLOW_UPS, isHeldOut, rule, type FollowUp } from "../logic/journey";
+import { asCompany } from "./emails";
+import { reportPathAgain, reportTexts, sendTarget } from "./store";
+
+const NAMES = Object.keys(FOLLOW_UPS) as FollowUp[];
+const LIST = "Applied Psychometrics hints and insights <hints.appliedpsychometrics.org>";
+
+interface Report {
+  id: string;
+  created_at: string;
+  report_token_hash: string | null;
+  libido_blueprint_contact: { email: string; name: string | null; newsletter_optin: boolean };
+}
+/** All an address has with us: its reports, newest first, and the follow-ups it got or was kept from. */
+interface Reader {
+  reports: {
+    response_id: string;
+    newsletter_optin: boolean;
+    libido_blueprint_response: {
+      unlocked_at: string | null;
+      libido_blueprint_payment: { status: string }[];
+    };
+  }[];
+  sends: { email_key: FollowUp; status: string; claimed_at: string }[];
+}
+
+/** Whom a follow-up may be sent to at all. The one place to widen it. */
+const wantsFollowUps = (contact: { newsletter_optin: boolean }) => contact.newsletter_optin;
+
+/** The reports whose moment for this email has come, or came within the catch-up time. */
+async function reportsDue(name: FollowUp, nowMs: number): Promise<Report[]> {
+  const { after, hours } = rule(name);
+  const until = nowMs - hours * HOUR;
+  const between = (column: string) =>
+    `&${column}=lte.${iso(until)}&${column}=gt.${iso(until - CATCH_UP_HOURS * HOUR)}`;
+  const columns =
+    "id,created_at,report_token_hash,libido_blueprint_contact!inner(email,name,newsletter_optin)";
+  const rows = await fetchAllRows<Report>(
+    "/rest/v1/libido_blueprint_response?select=" +
+      (after === "survey"
+        ? `${columns}&unlocked_at=is.null${between("created_at")}`
+        : `${columns},libido_blueprint_payment!inner(paid_at)&unlocked_at=not.is.null` +
+          "&libido_blueprint_payment.status=eq.paid&libido_blueprint_payment.is_test=is.false" +
+          between("libido_blueprint_payment.paid_at")) +
+      "&order=created_at.asc,id.asc"
+  );
+  if (!rows) throw new Error("libido_blueprint_response could not be read");
+  return rows;
+}
+
+async function readerOf(email: string): Promise<Reader> {
+  const reports = await getJson<Reader["reports"]>(
+    `/rest/v1/libido_blueprint_contact?email=eq.${encodeURIComponent(email)}` +
+      "&select=response_id,newsletter_optin,libido_blueprint_response(unlocked_at,libido_blueprint_payment(status))" +
+      "&order=created_at.desc"
+  );
+  const targets = reports.map((r) => sendTarget(r.response_id)).join(",");
+  const sends = await getJson<Reader["sends"]>(
+    `/rest/v1/email_journey_send?email_key=in.(${NAMES.join(",")})&target=in.(${targets})&select=email_key,status,claimed_at`
+  );
+  return { reports, sends };
+}
+
+const priceEmail = ({ sends }: Reader) =>
+  sends.find((s) => s.email_key === "libido_choose_price" && s.status === "sent");
+
+function isDue(name: FollowUp, id: string, reader: Reader): boolean {
+  const { reports, sends } = reader;
+  const newest = reports[0];
+  if (!newest || !wantsFollowUps(newest) || sends.some((s) => s.email_key === name)) return false;
+  if (rule(name).after === "payment") return true;
+  // A refund ends them too: that reader has had the full report and given it back.
+  const bought = reports.some(
+    ({ libido_blueprint_response: r }) =>
+      r.unlocked_at !== null ||
+      r.libido_blueprint_payment.some((p) => p.status === "paid" || p.status === "refunded")
+  );
+  if (bought || newest.response_id !== id) return false;
+  return name !== "libido_price_reminder" || priceEmail(reader) !== undefined;
+}
+
+// ponytail: each reader is read again every hour of the catch-up time. Leave out in one read those who
+// already have the email once a run comes near its budget (cron_run says "stopped at the budget").
+async function sendFollowUp(name: FollowUp, ctx: JourneyContext): Promise<StageCounts> {
+  const counts = emptyCounts();
+  const reports = (await reportsDue(name, ctx.nowMs)).filter(
+    ({ libido_blueprint_contact: c }) => wantsFollowUps(c) && !isStaffEmail(c.email)
+  );
+  counts.candidates = reports.length;
+  await eachCandidate(ctx, counts, reports, async (report) => {
+    const { email, name: called } = report.libido_blueprint_contact;
+    const path = reportPathAgain(report);
+    const reader = path ? await readerOf(email) : null;
+    if (
+      !reader ||
+      !isDue(name, report.id, reader) ||
+      !(await mayEmail(email)) ||
+      (await isRestricted(email))
+    ) {
+      counts.skipped++;
+      return;
+    }
+    const claim = { emailKey: name, target: sendTarget(report.id) };
+    if (isHeldOut(name, report.id)) {
+      if (await recordHoldout(claim)) counts.held++;
+      else counts.skipped++;
+      return;
+    }
+    const wayOut = unsubscribeUrl(email, name);
+    if (!wayOut) throw new Error("UNSUBSCRIBE_SECRET is not set: no follow-up goes without it");
+    const spokenOf =
+      name === "libido_price_reminder" ? priceEmail(reader)!.claimed_at : report.created_at;
+    const mail = FOLLOW_UP_EMAILS[name]({
+      name: called,
+      reportUrl: `${testOrigin()}${path}`,
+      unsubscribeUrl: wayOut,
+      yesterday: reportingDay(new Date(spokenOf)) === previousReportingDay(new Date(ctx.nowMs)),
+      texts: name === "libido_chapter_teaser" ? await reportTexts() : undefined,
+    });
+    const outcome = await claimAndSend(ctx.resend, claim, {
+      to: email,
+      email: mail,
+      stage: name,
+      unsubscribeUrl: wayOut,
+      listId: LIST,
+      ...asCompany(report.id),
+    });
+    tally(counts, outcome);
+  });
+  return counts;
+}
+
+export const runLibidoJourney = (ctx: JourneyContext): Promise<JourneyRun> =>
+  runStages(
+    ctx,
+    NAMES.map((name) => ({
+      name,
+      isOn: () => isFeatureEnabled(rule(name).flag, false),
+      run: () => sendFollowUp(name, ctx),
+    }))
+  );

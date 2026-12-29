@@ -1,0 +1,68 @@
+/**
+ * The follow-ups' rules (logic/journey.ts): when each is due, who the holdout keeps back, and a switch
+ * for each that ships off and that the team can move.
+ */
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { CATCH_UP_HOURS, FOLLOW_UPS, isHeldOut, type FollowUp } from "../logic/journey";
+
+const names = Object.keys(FOLLOW_UPS) as FollowUp[];
+const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+const readers = Array.from({ length: 20_000 }, (_, i) => `00000000-0000-4000-8000-${i}`);
+const held = (name: FollowUp) => readers.filter((id) => isHeldOut(name, id));
+
+describe("the follow-ups", () => {
+  it("come when Mark's journey board says", () => {
+    expect(
+      Object.fromEntries(names.map((n) => [n, [FOLLOW_UPS[n].hours, FOLLOW_UPS[n].after]]))
+    ).toEqual({
+      libido_full_report: [3, "survey"],
+      libido_choose_price: [24, "survey"],
+      libido_price_reminder: [48, "survey"],
+      libido_rest_of_report: [72, "survey"],
+      libido_chapter_teaser: [96, "survey"],
+      libido_still_yours: [144, "survey"],
+      libido_back_into_report: [24, "payment"],
+    });
+  });
+
+  it("never fall on the same day, however late one goes", () => {
+    for (const after of ["survey", "payment"]) {
+      const hours = names
+        .filter((n) => FOLLOW_UPS[n].after === after)
+        .map((n) => FOLLOW_UPS[n].hours);
+      hours.sort((a, b) => a - b);
+      hours
+        .slice(1)
+        .forEach((h, i) => expect(h - (hours[i]! + CATCH_UP_HOURS)).toBeGreaterThan(12));
+    }
+  });
+
+  it("keep back 2 in 10 readers each, and none of You choose the price", () => {
+    for (const name of names) {
+      const share = held(name).length / readers.length;
+      if (name === "libido_choose_price") expect(share).toBe(0);
+      else expect(share).toBeCloseTo(0.2, 1);
+    }
+  });
+
+  it("are drawn each on its own", () => {
+    const first = new Set(held("libido_rest_of_report"));
+    const both = held("libido_chapter_teaser").filter((id) => first.has(id)).length;
+    expect(both / readers.length).toBeCloseTo(0.04, 2);
+  });
+
+  it("each have a switch that ships off and that the team can move", () => {
+    const seeds = read("supabase/migrations/20261229230000_libido_blueprint_emails.sql");
+    const undo = read("supabase/rollbacks/20261229230000_libido_blueprint_emails_down.sql");
+    const admin = read("app/api/admin/system-flags/route.ts");
+    const flags = names.map((n) => FOLLOW_UPS[n].flag);
+    expect(new Set(flags).size).toBe(names.length);
+    for (const flag of flags) {
+      expect(seeds).toContain(`('${flag}', false,`);
+      expect(undo).toContain(`'${flag}'`);
+      expect(admin).toContain(`"${flag}",`);
+    }
+  });
+});

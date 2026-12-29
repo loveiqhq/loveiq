@@ -5,12 +5,20 @@
  * LIBIDO_BLUEPRINT_EMAILS is "true": staging sends real email (Amazon SES, production's account), so
  * a test run must not write to anyone by accident.
  */
+import type { KitEmail } from "@features/email-journeys/emails/kit";
+import {
+  claimSend,
+  sendKitEmail,
+  settleClaim,
+  type SendSpec,
+} from "@features/email-journeys/server/send";
 import { isUndeliverable } from "@shared/emails/suppression";
 import { getMailer, sesKeysSet } from "@shared/emails/mailer";
 import logger from "@shared/observability/logger";
 
 import { reportPaidEmail, reportReadyEmail, retakeReminderEmail } from "../emails/journey";
-import { SUPPORT_EMAIL, testOrigin } from "../emails/kit";
+import { testOrigin, unsubscribeUrl } from "../emails/kit";
+import { sendTarget } from "./store";
 
 export const libidoEmailsEnabled = (): boolean =>
   process.env.LIBIDO_BLUEPRINT_EMAILS === "true" && sesKeysSet();
@@ -21,6 +29,15 @@ export const libidoEmailsEnabled = (): boolean =>
  * email-authentication records".
  */
 const FROM = "Applied Psychometrics <hello@appliedpsychometrics.org>";
+
+/** What every email about a report carries: the company's name, and whose it is for the opens. */
+export const asCompany = (responseId: string): Pick<SendSpec, "from" | "tags"> => ({
+  from: FROM,
+  tags: [
+    { name: "journey", value: "libido_blueprint" },
+    { name: "sub", value: responseId },
+  ],
+});
 
 /** One mailbox however it's written, for the daily cap: lower case, no +tag, Gmail's dots ignored. */
 export function mailboxKey(email: string): string {
@@ -33,8 +50,9 @@ export function mailboxKey(email: string): string {
 async function send(
   template: "libido_report_ready" | "libido_report_paid" | "libido_retake_reminder",
   to: string,
-  tpl: { subject: string; html: string; text: string },
-  responseId: string
+  email: KitEmail,
+  responseId: string,
+  whose: "reader" | "payer" = "reader"
 ): Promise<boolean> {
   if (!libidoEmailsEnabled()) return false;
   // Transactional, as the reader just asked for it: only a hard bounce or a spam complaint stops
@@ -46,27 +64,24 @@ async function send(
     );
     return false;
   }
-  const { error } = await getMailer().emails.send(
-    {
-      from: FROM,
-      to,
-      replyTo: process.env.RESEND_REPLY_TO || SUPPORT_EMAIL,
-      subject: tpl.subject,
-      html: tpl.html,
-      text: tpl.text,
-      tags: [
-        { name: "template", value: template },
-        { name: "journey", value: "libido_blueprint" },
-        { name: "sub", value: responseId },
-      ],
-    },
-    { idempotencyKey: `${template}-${responseId}` }
-  );
-  if (error) {
-    logger.error({ template, responseId, error: error.name }, "libido-blueprint: email not sent");
-    return false;
-  }
-  return true;
+  // Noted for AP's count only: they asked for this one, so it goes whatever our record says.
+  const noted = await claimSend({
+    emailKey: template,
+    target: sendTarget(responseId, whose),
+  }).catch(() => null);
+  const result = await sendKitEmail(getMailer(), {
+    to,
+    email,
+    stage: template,
+    ...asCompany(responseId),
+  });
+  if (noted !== null) await settleClaim(noted, result);
+  if (!result.sent)
+    logger.error(
+      { template, responseId, error: result.reason },
+      "libido-blueprint: email not sent"
+    );
+  return result.sent;
 }
 
 /** After the survey: the private link. */
@@ -75,11 +90,17 @@ export const sendReportReadyEmail = (a: {
   name: string | null;
   reportPath: string;
   responseId: string;
+  /** They said yes to our hints and insights, so it shows how to stop those. */
+  hints: boolean;
 }) =>
   send(
     "libido_report_ready",
     a.to,
-    reportReadyEmail({ name: a.name, reportUrl: `${testOrigin()}${a.reportPath}` }),
+    reportReadyEmail({
+      name: a.name,
+      reportUrl: `${testOrigin()}${a.reportPath}`,
+      unsubscribeUrl: a.hints ? unsubscribeUrl(a.to, "libido_report_ready") : undefined,
+    }),
     a.responseId
   );
 
@@ -91,6 +112,9 @@ export const sendReportPaidEmail = (a: {
   /** Null for a buyer who isn't the reader, or when the link can't be made again. */
   reportPath: string | null;
   responseId: string;
+  hints: boolean;
+  /** The copy to a buyer who isn't the reader. */
+  payer?: boolean;
 }) =>
   send(
     "libido_report_paid",
@@ -99,8 +123,10 @@ export const sendReportPaidEmail = (a: {
       name: a.name,
       amountText: a.amountText,
       reportUrl: a.reportPath && `${testOrigin()}${a.reportPath}`,
+      unsubscribeUrl: a.hints ? unsubscribeUrl(a.to, "libido_report_paid") : undefined,
     }),
-    a.responseId
+    a.responseId,
+    a.payer ? "payer" : "reader"
   );
 
 /** On the day the reader chose: the test again. */

@@ -40,6 +40,9 @@ let rows: ReturnType<typeof due>[] = [];
 let gone: string[] = [];
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
+/** Our own count of sent emails, which has no say in who gets one (server/emails.ts). */
+const isSendLog = (url: unknown) => String(url).includes("/email_journey_send?");
+
 /** Every write, as [response id, sent_at set or freed], in order with the sends. */
 let log: string[] = [];
 const run = (auth = "Bearer cron") =>
@@ -49,7 +52,9 @@ const run = (auth = "Bearer cron") =>
 const reads = () =>
   vi.mocked(supabaseFetch).mock.calls.filter(([, init]) => (init?.method ?? "GET") === "GET");
 const writes = () =>
-  vi.mocked(supabaseFetch).mock.calls.filter(([, init]) => init?.method === "PATCH");
+  vi
+    .mocked(supabaseFetch)
+    .mock.calls.filter(([url, init]) => init?.method === "PATCH" && !isSendLog(url));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -68,6 +73,7 @@ beforeEach(() => {
     return { data: { id: "m1" }, error: null };
   });
   vi.mocked(supabaseFetch).mockImplementation(async (url, init) => {
+    if (isSendLog(url)) return json([{ id: 1 }]);
     if (init?.method !== "PATCH") return json(rows);
     const id = /response_id=eq\.([^&]+)/.exec(String(url))![1]!;
     const claims = JSON.parse(String(init.body)).sent_at !== null;

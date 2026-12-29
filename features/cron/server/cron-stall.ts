@@ -51,6 +51,8 @@ export const CRON_MAX_AGE_MS: Record<string, number> = {
   // Daily at 08:24: the Libido Blueprint's retake reminders. Switched off it still records a run, so
   // silence means the job stopped.
   "libido-reminders": 26 * 3_600_000,
+  // Hourly at :29: the Libido Blueprint's follow-ups. Every switch off still records a run.
+  "libido-emails": 3 * 3_600_000,
   "payment-fulfillment-sweep": 2 * 3_600_000,
   "security-storm-detector": 3_600_000,
   "anomaly-watcher": 3 * 3_600_000,

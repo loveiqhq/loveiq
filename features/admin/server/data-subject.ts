@@ -64,10 +64,11 @@
  *   - The Libido Blueprint (features/libido-blueprint, DPIA §8): libido_blueprint_contact (by
  *     email, one details row per survey), and through its response_id each survey's
  *     libido_blueprint_response (answers, scores, AI paragraphs), libido_blueprint_request and
- *     libido_blueprint_payment rows, and its report's libido_blueprint_step rows (by an id made
- *     from the report's own, reportStepsId). Erasure empties the survey row (answers, scores, AI
- *     paragraphs, the link's hash, the retake link) and deletes the requests, steps and details,
- *     the details last, as they are how a run finds the rest. The payments stay for accounting,
+ *     libido_blueprint_payment rows, its report's libido_blueprint_step rows (by an id made
+ *     from the report's own, reportStepsId) and its emails' email_journey_send rows (by sendTarget).
+ *     Erasure empties the survey row (answers, scores, AI paragraphs, the link's hash, the retake
+ *     link) and deletes the requests, steps, emails' rows and details, the details last, as they are
+ *     how a run finds the rest. The payments stay for accounting,
  *     like `payment`, pointing at a row with nothing personal left in it.
  *
  * Skipped (intentional, see above):
@@ -78,7 +79,7 @@
 
 import { createHash } from "crypto";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
-import { reportStepsId } from "@features/libido-blueprint/server/store";
+import { reportStepsId, sendTarget } from "@features/libido-blueprint/server/store";
 import { deleteAccount } from "@features/mira/server/store";
 import logger from "@shared/observability/logger";
 
@@ -382,7 +383,7 @@ async function libidoSurveys(
   return null;
 }
 
-/** The Libido Blueprint: each survey's details, answers and report, requests, payments and steps. */
+/** The Libido Blueprint: each survey's details, answers and report, requests, payments, steps and emails. */
 async function exportLibido(emailNorm: string, result: DsrResult): Promise<void> {
   const ids = (await libidoSurveys(emailNorm, result))?.map((s) => s.response_id);
   if (!ids) return;
@@ -396,6 +397,7 @@ async function exportLibido(emailNorm: string, result: DsrResult): Promise<void>
     ["libido_blueprint_request", `response_id=${inIds}`],
     ["libido_blueprint_payment", `response_id=${inIds}`],
     ["libido_blueprint_step", libidoSteps(ids)],
+    ["email_journey_send", libidoSends(ids)],
   ] as const) {
     result.exportData![table] = ids.length
       ? await fetchRows(`/rest/v1/${table}?${filter}&select=*`, table)
@@ -405,10 +407,14 @@ async function exportLibido(emailNorm: string, result: DsrResult): Promise<void>
 
 /** What our own count keeps of these surveys' reports: opened, paywall and prices reached. */
 const libidoSteps = (ids: string[]) => `visitor_id=in.(${ids.map(reportStepsId).join(",")})`;
+/** Which of its emails went out about these surveys. */
+const libidoSends = (ids: string[]) =>
+  `target=in.(${ids.flatMap((id) => [sendTarget(id), sendTarget(id, "payer")]).join(",")})`;
 
 /**
  * The Libido Blueprint, erased: each survey row emptied (its payments stay for accounting and
- * point at it), then its requests, its report's steps and its details. The details go last: they are
+ * point at it), then its requests, its report's steps, the record of its emails and its details. The
+ * details go last: they are
  * how a run finds the rest, so a run that stops early can be run again.
  */
 async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void> {
@@ -468,6 +474,7 @@ async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void>
   for (const [table, filter] of [
     ["libido_blueprint_request", `response_id=${inIds}`],
     ["libido_blueprint_step", libidoSteps(ids)],
+    ["email_journey_send", libidoSends(ids)],
     ["libido_blueprint_contact", `response_id=${inIds}`],
   ] as const) {
     if (!result.ok) break;

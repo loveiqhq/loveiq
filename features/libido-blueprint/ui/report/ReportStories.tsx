@@ -112,10 +112,12 @@ const LibidoReportStories: FC<{
   // event.
   useLayoutEffect(() => recordTest(), []);
 
-  // A link may open a given story: #k. Back from paying, the report opens past the paywall (or on
+  // A link may open a given story: #k, or by its name in our emails (emails/journey.ts), because a
+  // chapter's number isn't every reader's. Back from paying, the report opens past the paywall (or on
   // the locked story the reader paid from), and ?paid=1 leaves the address.
   useEffect(() => {
-    const k = Number(window.location.hash.slice(1));
+    const asked = window.location.hash.slice(1);
+    const k = screens.findIndex((sc) => sc.key === asked) + 1 || Number(asked);
     let start = Number.isInteger(k) && k >= 1 && k <= n ? k - 1 : null;
     const url = new URL(window.location.href);
     if (url.searchParams.has(LIBIDO_PAID_PARAM)) {
@@ -128,7 +130,7 @@ const LibidoReportStories: FC<{
       }
     }
     if (start !== null) setI(past(start));
-  }, [n, past, paywall, payload.unlocked]);
+  }, [n, past, paywall, payload.unlocked, screens]);
 
   // How far readers get, for AP-Analytics: our own count, cookies or not.
   const count = useCallback(
