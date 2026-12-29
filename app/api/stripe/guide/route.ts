@@ -79,7 +79,8 @@ const bodySchema = z.object({
 function withPlace(tracker: string | null, place: string | undefined): string | null {
   if (!place || !BUY_PLACES.has(place)) return tracker;
   try {
-    return JSON.stringify({ ...JSON.parse(tracker ?? "{}"), place });
+    const kept = JSON.stringify({ ...JSON.parse(tracker ?? "{}"), place });
+    return kept.length <= 1050 ? kept : tracker;
   } catch {
     return tracker;
   }

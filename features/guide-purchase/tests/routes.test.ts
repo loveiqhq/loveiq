@@ -268,6 +268,13 @@ describe("POST /api/stripe/guide", () => {
     expect(await kept({ utmTracker: "utm_source=ig", place: "landing-card" })).toBe(
       "utm_source=ig"
     );
+    // A full tracker has room for it. One made to grow when it's written again stays as it came.
+    const full = JSON.stringify({ utm_source: "g".repeat(983) });
+    expect(full).toHaveLength(1000);
+    expect(await kept({ utmTracker: full, place: "landing-card" })).toContain("landing-card");
+    for (const grows of [JSON.stringify("a".repeat(998)), `[${"1e20,".repeat(199)}1]`]) {
+      expect(await kept({ utmTracker: grows, place: "landing-card" })).toBe(grows);
+    }
   });
 
   it("sells whatever odd tracking text a browser sends, without what would throw", async () => {
