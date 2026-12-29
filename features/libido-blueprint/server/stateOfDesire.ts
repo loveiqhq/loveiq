@@ -14,13 +14,13 @@ import {
   getJson,
   iso,
   isRestricted,
-  mayEmail,
   tally,
   type JourneyContext,
   type StageCounts,
 } from "@features/email-journeys/server/journeys";
 import { claimAndSend, claimSend } from "@features/email-journeys/server/send";
 import { STATE_OF_DESIRE_URL } from "@features/newsletter/logic/catalog";
+import { isUndeliverable } from "@shared/emails/suppression";
 import { isStaffEmail } from "@shared/env/staff-email";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
 import { notifySlack } from "@shared/observability/slack";
@@ -30,7 +30,7 @@ import { postJourneyMessage } from "@shared/observability/slack-bot";
 import { unsubscribeUrl } from "../emails/kit";
 import { stateOfDesireEmail } from "../emails/state-of-desire";
 import { CATCH_UP_HOURS } from "../logic/journey";
-import { asCompany, libidoEmailsEnabled } from "./emails";
+import { FOLLOW_UPS_TO, asCompany, libidoEmailsEnabled, mailboxHasRoom } from "./emails";
 import { sendTarget } from "./store";
 
 export const STATE_OF_DESIRE = "libido_state_of_desire";
@@ -92,7 +92,13 @@ export async function sendStateOfDesireCodes(ctx: JourneyContext): Promise<Stage
   const asked = rows.filter((r) => !isStaffEmail(r.email));
   counts.candidates = asked.length;
   await eachCandidate(ctx, counts, asked, async ({ response_id: id, email, name }) => {
-    if ((await hadOne(email)) || !(await mayEmail(email)) || (await isRestricted(email))) {
+    // They asked for this one, so an unsubscribe from our lists doesn't stop it.
+    if (
+      (await hadOne(email)) ||
+      (await isUndeliverable(email)) ||
+      (await isRestricted(email)) ||
+      !(await mailboxHasRoom(email, FOLLOW_UPS_TO))
+    ) {
       counts.skipped++;
       return;
     }

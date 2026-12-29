@@ -14,11 +14,12 @@ import {
 } from "@features/email-journeys/server/send";
 import { isUndeliverable } from "@shared/emails/suppression";
 import { getMailer, sesKeysSet } from "@shared/emails/mailer";
+import { checkRateLimit } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
 
 import { reportPaidEmail, reportReadyEmail, retakeReminderEmail } from "../emails/journey";
 import { testOrigin, unsubscribeUrl } from "../emails/kit";
-import { sendTarget } from "./store";
+import { hashToken, sendTarget } from "./store";
 
 export const libidoEmailsEnabled = (): boolean =>
   process.env.LIBIDO_BLUEPRINT_EMAILS === "true" && sesKeysSet();
@@ -48,6 +49,18 @@ export function mailboxKey(email: string): string {
   const gmail = domain === "gmail.com" || domain === "googlemail.com";
   return gmail ? `${base.replaceAll(".", "")}@gmail.com` : `${base}@${domain}`;
 }
+
+/** Three a day to one mailbox, whatever the IP: nobody checks an address, so it may be anyone's. */
+export const mailboxHasRoom = async (email: string, bucket: string): Promise<boolean> =>
+  (
+    await checkRateLimit(hashToken(mailboxKey(email)), {
+      bucket,
+      limit: 3,
+      windowMs: 24 * 60 * 60 * 1000,
+    })
+  ).allowed;
+/** The follow-ups' own three: no reader's times ever come to more in a day. */
+export const FOLLOW_UPS_TO = "libido-blueprint-follow-up-to";
 
 async function send(
   template: "libido_report_ready" | "libido_report_paid" | "libido_retake_reminder",

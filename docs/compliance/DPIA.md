@@ -1521,7 +1521,7 @@ payment that failed, a confirmation email that reached nobody. #payments and #op
    count (since 29 Dec 2026). Erasure empties each survey row (answers, scores, AI paragraphs, the
    link's hash, the retake link) and deletes its requests, steps and details; the payments stay for
    accounting, like `payment`. Once `UNSUBSCRIBE_SECRET` has been changed, the steps of reports made
-   before that can't be found any more. It can't reach Slack or PostHog, so
+   before that can't be found any more, and its answer says so. It can't reach Slack or PostHog, so
    its answer says when a State of Desire line or a therapist request is to be deleted there by hand,
    and to delete the address's person in PostHog, with the events and recordings (since 2026-12-27).
    PostHog's copies of the tables follow with their next full refresh (14).

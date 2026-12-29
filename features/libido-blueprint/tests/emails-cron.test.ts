@@ -12,7 +12,12 @@ vi.mock("@shared/emails/mailer", () => ({
   fromAddress: () => "LoveIQ <hello@loveiq.org>",
 }));
 const suppression = vi.hoisted(() => vi.fn(async (_email: string) => "clear"));
-vi.mock("@shared/emails/suppression", () => ({ suppressionState: suppression }));
+/** Bounced for good, or its owner called our mail spam. */
+const dead = vi.hoisted(() => vi.fn(async (_email: string) => false));
+vi.mock("@shared/emails/suppression", () => ({
+  suppressionState: suppression,
+  isUndeliverable: dead,
+}));
 const log = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
 vi.mock("@shared/observability/logger", () => ({ default: log }));
 const recorded = vi.hoisted(() => vi.fn());
@@ -27,6 +32,18 @@ const db = vi.hoisted(() => ({ fetch: vi.fn(), all: vi.fn() }));
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: db.fetch,
   fetchAllRows: db.all,
+}));
+
+/** The limiter as Redis keeps it: a window from the first hit on, per bucket and key. */
+const hits = vi.hoisted(() => new Map<string, { n: number; until: number }>());
+vi.mock("@shared/http/ratelimit", () => ({
+  checkRateLimit: async (key: string, a: { bucket: string; limit: number; windowMs: number }) => {
+    const [id, now] = [`${a.bucket}:${key}`, Date.now()];
+    const open = hits.get(id);
+    const hit = open && open.until > now ? open : { n: 0, until: now + a.windowMs };
+    hits.set(id, { ...hit, n: hit.n + 1 });
+    return { allowed: hit.n < a.limit };
+  },
 }));
 
 /** The switches with a row in system_flags. Without one, the job's own default decides. */
@@ -220,7 +237,9 @@ beforeEach(() => {
   texts = ["C07-INTRO", "C07-SRC-MIND-MORE", "C07-RES-MIND-1", "C07-RES-MIND-2"]
     .concat("C07-PTR-MIND-TOUCH")
     .map((id) => ({ key: `report:${id}`, text: `Made up for ${id}.`, labels: null }));
+  hits.clear();
   suppression.mockImplementation(async () => "clear");
+  dead.mockImplementation(async () => false);
   send.mockImplementation(async (m: Row) => {
     m.at = Math.round((Date.now() - START) / HOUR);
     return { data: { id: "m1" }, error: null };
@@ -511,6 +530,17 @@ describe("GET /api/cron/libido-emails", () => {
     expect(recorded.mock.calls.map((c) => c[2])).toEqual(["error", "success", "success"]);
   });
 
+  it("sends one mailbox three a day at most, however its address is written", async () => {
+    // Nobody checks an address: with +tags, a script could fill one person's inbox through us.
+    for (const email of ["mia@gmail.com", "m.ia+1@gmail.com", "mia+2@gmail.com", "Mia+3@gmail.com"])
+      survey({ email: email.toLowerCase(), at: -3 });
+    survey({ email: "ann@gmail.com", at: -3 });
+    await hours(0, 6);
+    const to = sent().map(([, address]) => address);
+    expect(to.filter((address) => address === "ann@gmail.com")).toHaveLength(1);
+    expect(to).toHaveLength(1 + 3);
+  });
+
   it("writes nobody's address or link in a log", async () => {
     survey({ at: -3 });
     send.mockResolvedValueOnce({
@@ -538,7 +568,12 @@ describe("GET /api/cron/libido-emails", () => {
       return { data: { id: "m1" }, error: null };
     });
     expect(await (await run()).json()).toMatchObject({ sent: 1, stoppedEarly: true });
-    expect(recorded.mock.calls[0]![3]).toContain("stopped at the budget");
+    // Those left over wait an hour, and six at most: silence would lose their emails unseen.
+    expect(recorded.mock.calls[0]!.slice(2)).toEqual([
+      "error",
+      expect.stringContaining("stopped at the budget"),
+    ]);
+    expect(log.error).toHaveBeenCalledTimes(1);
     db.all.mockResolvedValue(null);
     vi.setSystemTime(START + HOUR);
     await run();
@@ -688,14 +723,38 @@ describe("the State of Desire code", () => {
     expect(sent()).toEqual([[1, "mia@example.com", "libido_state_of_desire"]]);
   });
 
-  it("goes to nobody who works here, left our lists or froze their data", async () => {
+  it("makes three a day at most for one mailbox, however its address is written", async () => {
+    for (const tag of ["", "+1", "+2", "+3", "+4"]) ticked({ email: `mia${tag}@gmail.com` });
+    await hours(1, 7);
+    expect(stripe.create).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(slack.postJourneyMessage).not.toHaveBeenCalled();
+  });
+
+  it("leaves its reader's follow-ups their place in the day", async () => {
+    for (const name of NAMES) switches.set(FOLLOW_UPS[name].flag, true);
+    ticked({ hints: true });
+    await hours(1, 24);
+    expect(sent().map(([at, , name]) => [at, name])).toEqual([
+      [1, "libido_state_of_desire"],
+      [3, "libido_full_report"],
+      [24, "libido_choose_price"],
+    ]);
+  });
+
+  it("goes to a reader who left our lists too: they asked for this one", async () => {
+    ticked();
+    suppression.mockResolvedValue("suppressed");
+    await hours(1, 2);
+    expect(sent()).toEqual([[1, "mia@example.com", "libido_state_of_desire"]]);
+  });
+
+  it("goes to nobody who works here, whose address is dead or who froze their data", async () => {
     ticked({ email: "eman@loveiq.org" });
-    ticked({ email: "gone@example.com" });
+    ticked({ email: "dead@example.com" });
     ticked({ email: "frozen@example.com" });
     restricted = ["frozen%40example.com", "frozen@example.com"];
-    suppression.mockImplementation(async (email) =>
-      email === "gone@example.com" ? "suppressed" : "clear"
-    );
+    dead.mockImplementation(async (email) => email === "dead@example.com");
     await hours(1, 12);
     expect(send).not.toHaveBeenCalled();
     expect(stripe.create).not.toHaveBeenCalled();
