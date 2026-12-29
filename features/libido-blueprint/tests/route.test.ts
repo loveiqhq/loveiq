@@ -18,6 +18,13 @@ vi.mock("@shared/observability/slack", () => ({
   notifySlack: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@shared/observability/slack-bot", () => ({ postJourneyMessage: vi.fn() }));
+const codes = vi.hoisted(() => ({ on: false, url: null as string | null }));
+vi.mock("@shared/flags/system-flags", () => ({ isFeatureEnabled: async () => codes.on }));
+vi.mock("@features/newsletter/logic/catalog", () => ({
+  get STATE_OF_DESIRE_URL() {
+    return codes.url;
+  },
+}));
 
 import { createHash } from "node:crypto";
 
@@ -41,9 +48,13 @@ const post = (body: Record<string, unknown>) =>
       body: JSON.stringify({ contact: CONTACT, ...body }),
     })
   );
+/** The record of who sends what (features/email-journeys/server/send.ts). */
+const SENDS = "/rest/v1/email_journey_send";
 /** What the survey's one write saved: the answers' row and, apart from it, the details'. */
 const saved = () => {
-  const writes = vi.mocked(supabaseFetch).mock.calls.filter(([, init]) => init?.method);
+  const writes = vi
+    .mocked(supabaseFetch)
+    .mock.calls.filter(([url, init]) => init?.method && !String(url).includes(SENDS));
   expect(writes.map(([url]) => url)).toEqual(["/rest/v1/rpc/libido_blueprint_save"]);
   return JSON.parse(String(writes[0]![1]!.body));
 };
@@ -288,6 +299,57 @@ describe("POST /api/libido-blueprint", () => {
     await post({ answers: MIA, consent: true, consentAgo });
     await new Promise((r) => setTimeout(r, 20));
     expect(postJourneyMessage).not.toHaveBeenCalled();
+  });
+
+  it("leaves the code to the hourly job once that can send it, and tells it which are Mark's", async () => {
+    const ticked = { answers: MIA, consent: true, consentAgo, stateOfDesire: true };
+    const claims = () =>
+      vi.mocked(supabaseFetch).mock.calls.filter(([url]) => String(url).includes(SENDS));
+    vi.stubEnv("LIBIDO_BLUEPRINT_EMAILS", "true");
+    vi.stubEnv("SES_ACCESS_KEY_ID", "id");
+    vi.stubEnv("SES_SECRET_ACCESS_KEY", "key");
+    vi.stubEnv("STRIPE_COUPON_STATE_OF_DESIRE", "sod_5");
+    codes.on = true;
+    codes.url = "https://shop.example/state-of-desire";
+    // The report's own email isn't this test's: its cap per address holds it back.
+    vi.mocked(checkRateLimit).mockImplementation(async (_who, { bucket }) => ({
+      allowed: bucket !== "libido-blueprint-email-to",
+      remaining: 1,
+      resetAt: new Date(),
+    }));
+    await post(ticked);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(postJourneyMessage).not.toHaveBeenCalled();
+
+    // Any one of them missing: Mark's line, and the job's own record says the code is his to send.
+    for (const missing of [
+      () => (codes.on = false),
+      () => ((codes.on = true), (codes.url = null)),
+      () => ((codes.url = "https://shop.example"), vi.stubEnv("STRIPE_COUPON_STATE_OF_DESIRE", "")),
+      () => (
+        vi.stubEnv("STRIPE_COUPON_STATE_OF_DESIRE", "s"),
+        vi.stubEnv("LIBIDO_BLUEPRINT_EMAILS", "")
+      ),
+    ]) {
+      missing();
+      vi.mocked(supabaseFetch).mockClear();
+      vi.mocked(postJourneyMessage).mockClear();
+      await post(ticked);
+      await vi.waitFor(() => expect(postJourneyMessage).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(String(claims()[0]![1]!.body))).toMatchObject({
+        email_key: "libido_state_of_desire",
+        target: `libido:${saved().p_response.id}`,
+      });
+    }
+
+    // Our own record can fail. The code is still promised.
+    vi.mocked(supabaseFetch).mockImplementation(async (url) => {
+      if (String(url).includes(SENDS)) throw new Error("down");
+      return Response.json([]);
+    });
+    vi.mocked(postJourneyMessage).mockClear();
+    await post(ticked);
+    await vi.waitFor(() => expect(postJourneyMessage).toHaveBeenCalledTimes(1));
   });
 
   it("ties a retake to the earlier report of the same email", async () => {

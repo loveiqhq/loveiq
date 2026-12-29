@@ -142,6 +142,7 @@ export type SystemFlagKey =
   | "email_libido_u3"
   | "email_libido_u5"
   | "email_libido_c2"
+  | "email_libido_sd"
   | "crons_on_aws";
 
 const CACHE_TTL_MS = 30_000;

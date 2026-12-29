@@ -184,6 +184,8 @@ export function getCouponIdForStage(stage: string): string | null {
   // action (removed 16 Oct 2026, none ever issued); partner is minted on a tier-3
   // purchase for the buyer to share. Both resolve here at checkout like any code.
   if (stage === "post_call" || stage === "partner") return process.env.STRIPE_COUPON_100 ?? null;
+  // €5 off the State of Desire report. Unset, Mark sends those codes by hand.
+  if (stage === "state_of_desire") return process.env.STRIPE_COUPON_STATE_OF_DESIRE || null;
   return null;
 }
 
@@ -199,18 +201,13 @@ function buildBase62Alphabet(): string {
 
 const BASE62_ALPHABET = buildBase62Alphabet();
 
+/** Digits and capitals nobody takes for each other, for a code that people type in. */
+const TYPED_ALPHABET = BASE62_ALPHABET.slice(0, 36).replace(/[01IO]/g, "");
+
 export type PromoPercentOff = 50 | 75 | 100;
 
-function generateUserPromoCode(percentOff: PromoPercentOff): string {
-  // base62, 8 chars: ~62^8 ≈ 2.18e14 keyspace. Stripe enforces uniqueness, so a
-  // collision triggers one re-roll in mintUserPromoCode below.
-  const buf = randomBytes(8);
-  let out = "";
-  for (let i = 0; i < 8; i += 1) {
-    out += BASE62_ALPHABET.charAt(buf[i]! % BASE62_ALPHABET.length);
-  }
-  return `LIQ-${percentOff}-${out}`;
-}
+const randomCode = (alphabet: string, length: number): string =>
+  Array.from(randomBytes(length), (byte) => alphabet.charAt(byte % alphabet.length)).join("");
 
 export interface IssuedUserPromo {
   code: string;
@@ -236,15 +233,39 @@ export async function mintUserPromoCode({
   couponId: string;
   expiresAtSec: number;
 }): Promise<IssuedUserPromo | null> {
+  // base62, 8 chars: ~62^8 ≈ 2.18e14 keyspace.
+  const minted = await mint(
+    () => `LIQ-${percentOff}-${randomCode(BASE62_ALPHABET, 8)}`,
+    couponId,
+    expiresAtSec
+  );
+  return minted && { ...minted, percentOff };
+}
+
+/**
+ * A reader's own €5 off the State of Desire report: SOD5-A2B3C4, once. Null without its coupon or
+ * when Stripe can't (features/libido-blueprint/server/stateOfDesire.ts asks Mark for one then).
+ */
+export async function mintStateOfDesireCode(expiresAtSec: number): Promise<string | null> {
+  const couponId = getCouponIdForStage("state_of_desire");
+  if (!couponId) return null;
+  const code = () => `SOD5-${randomCode(TYPED_ALPHABET, 6)}`;
+  return (await mint(code, couponId, expiresAtSec))?.code ?? null;
+}
+
+/** One code, for one use. Stripe refuses one it has already: then a second is drawn, once. */
+async function mint(
+  draw: () => string,
+  couponId: string,
+  expiresAtSec: number
+): Promise<Omit<IssuedUserPromo, "percentOff"> | null> {
   const stripe = getStripeServerClient();
   if (!stripe) {
-    logger.warn({ percentOff, slack: false }, "mintUserPromoCode: stripe not configured");
+    logger.warn({ couponId, slack: false }, "promo codes: stripe not configured");
     return null;
   }
-  // One retry on collision — astronomically rare with the 62^8 keyspace, but
-  // Stripe 400s if the generated code happens to already exist.
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const code = generateUserPromoCode(percentOff);
+    const code = draw();
     try {
       const promo = await stripe.promotionCodes.create({
         promotion: { type: "coupon", coupon: couponId },
@@ -255,15 +276,14 @@ export async function mintUserPromoCode({
       return {
         code,
         stripePromotionCodeId: promo.id,
-        percentOff,
         expiresAt: new Date(expiresAtSec * 1000).toISOString(),
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (attempt === 0 && /already exists/i.test(message)) continue;
       logger.error(
-        { err, percentOff, errorMessage: message, slack: false },
-        "mintUserPromoCode: stripe promo create failed"
+        { err, couponId, errorMessage: message, slack: false },
+        "promo codes: stripe promo create failed"
       );
       return null;
     }

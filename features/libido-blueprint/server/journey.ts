@@ -28,6 +28,7 @@ import { FOLLOW_UP_EMAILS } from "../emails/journey";
 import { testOrigin, unsubscribeUrl } from "../emails/kit";
 import { CATCH_UP_HOURS, FOLLOW_UPS, isHeldOut, rule, type FollowUp } from "../logic/journey";
 import { asCompany } from "./emails";
+import { STATE_OF_DESIRE, codesGoByEmail, sendStateOfDesireCodes } from "./stateOfDesire";
 import { reportPathAgain, reportTexts, sendTarget } from "./store";
 
 const NAMES = Object.keys(FOLLOW_UPS) as FollowUp[];
@@ -159,11 +160,15 @@ async function sendFollowUp(name: FollowUp, ctx: JourneyContext): Promise<StageC
 }
 
 export const runLibidoJourney = (ctx: JourneyContext): Promise<JourneyRun> =>
-  runStages(
-    ctx,
-    NAMES.map((name) => ({
+  runStages(ctx, [
+    {
+      name: STATE_OF_DESIRE,
+      isOn: codesGoByEmail,
+      run: () => sendStateOfDesireCodes(ctx),
+    },
+    ...NAMES.map((name) => ({
       name,
       isOn: () => isFeatureEnabled(rule(name).flag, false),
       run: () => sendFollowUp(name, ctx),
-    }))
-  );
+    })),
+  ]);

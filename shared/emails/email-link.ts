@@ -44,6 +44,7 @@ export const EMAIL_LINKS = {
   libidoChapterTeaser: { medium: "nurture", campaign: "libido_chapter_teaser" },
   libidoStillYours: { medium: "nurture", campaign: "libido_still_yours" },
   libidoBackIntoReport: { medium: "nurture", campaign: "libido_back_into_report" },
+  libidoStateOfDesire: { medium: "nurture", campaign: "libido_state_of_desire" },
 } as const;
 
 export type EmailLink = (typeof EMAIL_LINKS)[keyof typeof EMAIL_LINKS];
