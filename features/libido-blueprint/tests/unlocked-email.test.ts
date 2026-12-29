@@ -4,12 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@features/libido-blueprint/server/emails", () => ({
   sendReportPaidEmail: vi.fn(async () => true),
 }));
+const LINK = "/libido-blueprint/report/abc123abc123abc123abc123";
 vi.mock("@features/libido-blueprint/server/store", () => ({
   contactFor: vi.fn(async () => ({ email: "mia@example.com", name: "Mia" })),
+  reportPathOf: vi.fn(async () => LINK),
 }));
 
 import { sendReportPaidEmail } from "@features/libido-blueprint/server/emails";
-import { contactFor } from "@features/libido-blueprint/server/store";
+import { contactFor, reportPathOf } from "@features/libido-blueprint/server/store";
 import { sendLibidoUnlockedEmail } from "@features/libido-blueprint/server/unlockedEmail";
 
 const mail = (stripeEmail: string | null, amountCents = 699, currency = "EUR") =>
@@ -38,19 +40,30 @@ describe("the paid email's amount", () => {
 });
 
 describe("who gets the paid email", () => {
-  const sentTo = () => vi.mocked(sendReportPaidEmail).mock.calls.map(([a]) => [a.to, a.name]);
+  const sentTo = () =>
+    vi.mocked(sendReportPaidEmail).mock.calls.map(([a]) => [a.to, a.name, a.reportPath]);
 
   it("the reader alone, when they paid under the same address", async () => {
     vi.mocked(contactFor).mockResolvedValueOnce({ email: "Mia@example.com", name: "Mia" });
     expect(await mail("mia@example.com")).toBe(true);
-    expect(sentTo()).toEqual([["Mia@example.com", "Mia"]]);
+    expect(sentTo()).toEqual([["Mia@example.com", "Mia", LINK]]);
   });
 
-  it("the buyer too, under another address: the order is theirs, the reader's name is not", async () => {
+  it("the buyer too, under another address: the order is theirs, the reader's name and link are not", async () => {
     expect(await mail("partner@example.com")).toBe(true);
     expect(sentTo()).toEqual([
-      ["mia@example.com", "Mia"],
-      ["partner@example.com", null],
+      ["mia@example.com", "Mia", LINK],
+      ["partner@example.com", null, null],
+    ]);
+  });
+
+  it("the reader even without the link: the order has to be confirmed either way", async () => {
+    vi.mocked(reportPathOf).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("down"));
+    expect(await mail(null)).toBe(true);
+    expect(await mail(null)).toBe(true);
+    expect(sentTo()).toEqual([
+      ["mia@example.com", "Mia", null],
+      ["mia@example.com", "Mia", null],
     ]);
   });
 

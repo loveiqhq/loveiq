@@ -269,6 +269,16 @@ export async function contactFor(
   return row ?? null;
 }
 
+/** `reportPathAgain` for one report, or null when it can't be looked up. */
+export async function reportPathOf(responseId: string): Promise<string | null> {
+  const res = await supabaseFetch(
+    `/rest/v1/libido_blueprint_response?select=id,report_token_hash&id=eq.${encodeURIComponent(responseId)}&limit=1`
+  );
+  if (!res.ok) return null;
+  const [row] = (await res.json()) as { id: string; report_token_hash: string | null }[];
+  return row ? reportPathAgain(row) : null;
+}
+
 /** The newest earlier report for this email, so a retake sits next to it (Fatih's table: Retake). */
 export async function previousResponseId(email: string): Promise<string | null> {
   const e = encodeURIComponent(email.trim().toLowerCase());
