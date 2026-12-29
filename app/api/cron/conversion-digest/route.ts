@@ -554,10 +554,10 @@ interface DigestInput {
    */
   trendValidFrom?: Partial<Record<ExperimentAxis, string>>;
   /**
-   * Drafts past question one, per landing arm (get_midway_progress_daily at index
-   * 1). With the finished surveys from `cohorts` they make the landing test's
-   * deciding number: survey starts per visit. Finished surveys have no draft any
-   * more (submitting deletes it), so neither half counts a reader twice.
+   * Surveys past question one and finished ones, per landing arm
+   * (get_midway_progress_daily at index 1): the landing test's deciding number, finished
+   * surveys per visit, and the starts beside it. A finished survey has no draft any more
+   * (submitting deletes it), so nobody counts twice.
    */
   startsPastFirst?: MidwayProgress | null;
   funnel: LandingArmFunnel | null;
@@ -1011,11 +1011,8 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
    * A landing page's job is to get someone into the survey, which the
    * finished→paid axes cannot measure — so this is the picture the section
    * leads with. It is a TREND, not a verdict, and the caption says so in one
-   * line, because the two arms do not sit at the same funnel step: the current
-   * landing's inline question (white/WQuestionCard.tsx) writes an answer to
-   * localStorage and SurveyPage.loadInitialStep() skips straight to the engine,
-   * while the previous landing's visitors clear an intro, four slides and a
-   * consent screen first. Two further biases, in writing so nobody has to
+   * line, because the two arms do not sit at the same funnel step: one opens on the
+   * survey, the other on the landing page. Two further biases, in writing so nobody has to
    * rediscover them: the denominator counts every public page, so a buyer
    * re-reading their report adds visit-days to the arm that sold it and can
    * never add a start — which pushes the OPPOSITE way to the first bias, so the
