@@ -1209,7 +1209,9 @@ and the device keep nothing, PostHog what was tapped before it, under no name (L
 6. The price sheet keeps the report's address in the tab (sessionStorage) and starts a Stripe
    Checkout; the token goes in the request's body only. The webhook, the return page's poll or the
    next checkout confirms the payment once and opens the report. A full refund or an opened dispute
-   locks it again.
+   locks it again. The confirmation email goes to the address typed at the survey's end and, if another
+   was typed on Stripe's page, to that one too, since the order is the buyer's: without the reader's
+   name, and never with the link.
 7. The first visit after payment has the reason paragraphs written and stored (8.3); later visits
    read them.
 
@@ -1243,7 +1245,7 @@ promotion code when they differ, and the first 8 characters of the payment's id;
 marked internal. #ops: a failed checkout, Stripe Radar's elevated or highest risk with its score, a
 redeemed promotion code, a report paid twice, refunds, disputes with Stripe's reason, a paid session
 without a payment row (its session id and amount), a report that couldn't be locked again, a delayed
-payment that failed. #payments and #ops never get a name, an email or a report link.
+payment that failed, a confirmation email that reached nobody. #payments and #ops never get a name, an email or a report link.
 
 **Analytics**
 
@@ -1365,7 +1367,11 @@ payment that failed. #payments and #ops never get a name, an email or a report l
   tools and Google read the page's address: a filter on a personal field stays out of it, one on an
   id or a country doesn't. Checked on 2026-12-27 with both tools' own scripts, the uploads caught on
   our side: none of the 1,005 words shown in these rows was in them, nor anything of a person looked
-  up by their email with the table unlocked, nor after a change of table on the page.
+  up by their email with the table unlocked, nor after a change of table on the page. That check
+  ran on a local address, where PostHog records no requests. Elsewhere it records each request's
+  address, and the explorer's carries the filters and the unlock token: for these tables it is cut
+  at the "?" before it leaves the browser (`instrumentation-client.ts`), checked on 2026-12-29 on a
+  real host name.
 - The tick names only the report, so a look at one person's answers is for their own request or for
   a fault in their report, never for research before the balancing (8.7, 4). These tables have no
   switch for someone who restricts processing (Art. 18). While a LoveIQ reader has theirs set, the
