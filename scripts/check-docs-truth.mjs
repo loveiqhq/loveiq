@@ -346,8 +346,11 @@ function collectActualRoutes() {
         .replace(/\/route\.ts$/, "")
         .replace(/^$/, "");
     const content = fs.readFileSync(filePath, "utf8");
+    // `export async function GET` and `export const { GET, POST } = …`.
     const methods = [
-      ...content.matchAll(/export\s+async\s+function\s+(GET|POST|PATCH|PUT|DELETE)\b/g),
+      ...content.matchAll(
+        /(?<=export\s+(?:async\s+function\s+|const\s*\{[^}]*))\b(GET|POST|PATCH|PUT|DELETE)\b/g
+      ),
     ]
       .map((match) => match[1])
       .sort();
