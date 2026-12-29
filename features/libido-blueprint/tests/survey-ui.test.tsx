@@ -693,16 +693,15 @@ describe("Libido Blueprint: Pause and the draft on this device", () => {
     );
     await user.click(screen.getAllByRole("button", { name: /continue/i })[0]!);
     expect(await screen.findByRole("button", { name: "I agree" })).toBeInTheDocument();
-    // The legal pages are LoveIQ's, by their full address: the test itself is on the company's site.
-    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(
-      [
-        "privacy-policy",
-        "terms-and-conditions",
-        "terms-of-use",
-        "digital-content-terms",
-        "medical-disclaimer",
-      ].map((page) => `https://www.loveiq.org/${page}`)
-    );
+    // The privacy policy is LoveIQ's, which has the test's own section. The terms are the company's,
+    // whose site the test is on. All by their full address.
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+      "https://www.loveiq.org/privacy-policy",
+      "https://appliedpsychometrics.org/terms",
+      "https://appliedpsychometrics.org/terms-of-use",
+      "https://appliedpsychometrics.org/subscription-terms",
+      "https://appliedpsychometrics.org/disclaimer",
+    ]);
     // Its own events, never the main survey's funnel.
     for (const n of [1, 2, 3])
       expect(track).toHaveBeenCalledWith(`libido_blueprint_guide_card_${n}`);

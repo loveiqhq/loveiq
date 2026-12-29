@@ -14,7 +14,7 @@ import { useEffect, useState, type FC, type ReactNode } from "react";
 import { track } from "@features/analytics/client";
 import { useIntroCardNav } from "@features/survey/ui/hooks/useIntroCardNav";
 import { GRADIENT_TEXT } from "@features/survey/ui/sheets/parts";
-import { onCompanySite } from "@shared/env/company-site";
+import { companyOrigin, onCompanySite } from "@shared/env/company-site";
 import { siteUrl } from "@shared/seo/site-url";
 import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
@@ -267,12 +267,7 @@ const Legal: FC<{ href: string; children: ReactNode; className?: string }> = ({
   children,
   className = "text-[#a98bff]",
 }) => (
-  <a
-    href={siteUrl + href}
-    target="_blank"
-    rel="noopener noreferrer"
-    className={`${LEGAL} ${className}`}
-  >
+  <a href={href} target="_blank" rel="noopener noreferrer" className={`${LEGAL} ${className}`}>
     {children}
   </a>
 );
@@ -321,6 +316,8 @@ export const LibidoConsent: FC<{ onAgree: () => void; onReturn: () => void }> = 
   /** "I agree" pressed with a tick missing: a line then says what it waits for. */
   const [pressed, setPressed] = useState(false);
   const ready = adult && data;
+  /** The terms are the company's; the privacy policy, with the test's own section, is LoveIQ's. */
+  const company = companyOrigin(location.hostname);
   useEffect(() => {
     track("libido_blueprint_consent_view");
   }, []);
@@ -357,7 +354,7 @@ export const LibidoConsent: FC<{ onAgree: () => void; onReturn: () => void }> = 
           life and my mood, worry and stress, to create my report. I can withdraw my consent at any
           time.{" "}
           {/* One shade darker than the board's: beside a white sentence, colour alone has to tell it apart. */}
-          <Legal href="/privacy-policy" className="whitespace-nowrap text-[#a07cf5]">
+          <Legal href={`${siteUrl}/privacy-policy`} className="whitespace-nowrap text-[#a07cf5]">
             Privacy Policy
           </Legal>
         </Tick>
@@ -387,10 +384,12 @@ export const LibidoConsent: FC<{ onAgree: () => void; onReturn: () => void }> = 
         </p>
         <p className="mt-4 text-[12px] font-light leading-[18px] text-white/55">
           By continuing, you accept our{" "}
-          <Legal href="/terms-and-conditions">Terms &amp; Conditions</Legal>,{" "}
-          <Legal href="/terms-of-use">Terms of Use</Legal>,{" "}
-          <Legal href="/digital-content-terms">Digital Content &amp; Subscription Terms</Legal> and{" "}
-          <Legal href="/medical-disclaimer">Medical &amp; Psychological Disclaimer</Legal>.
+          <Legal href={`${company}/terms`}>Terms &amp; Conditions</Legal>,{" "}
+          <Legal href={`${company}/terms-of-use`}>Terms of Use</Legal>,{" "}
+          <Legal href={`${company}/subscription-terms`}>
+            Digital Content &amp; Subscription Terms
+          </Legal>{" "}
+          and <Legal href={`${company}/disclaimer`}>Medical &amp; Psychological Disclaimer</Legal>.
           {/* This screen only ever shows in the browser. The site's other pages have their own button. */}
           {onCompanySite(location.hostname) && (
             <>
