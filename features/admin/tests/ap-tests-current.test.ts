@@ -90,6 +90,11 @@ describe("AP's running tests against the tests' dates in code", () => {
     expect(wrong).toEqual([]);
   });
 
+  it("knows the registry number of every test it reads as running", () => {
+    // A test's number is 0 in code until it's registered, and AP would call it "#0".
+    expect(RUNNING_TESTS.filter((id) => id < 1)).toEqual([]);
+  });
+
   it("finds the start in code of every test AP reads as running", () => {
     expect(RUNNING_TESTS.filter((id) => !STARTS.some(([n]) => TEST_OF[n] === id))).toEqual([]);
   });

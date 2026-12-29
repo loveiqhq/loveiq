@@ -181,11 +181,8 @@ export const LANDING_TEST_START_DAY = "2027-01-06";
  */
 export const LANDING_TEST_START_AT = "2027-01-05T23:00:00Z";
 
-/**
- * The running test's registry number (admin_experiment.id), as AP and the brain name it. 0 until
- * the test is registered: set it here, and nowhere else, before the release.
- */
-export const LANDING_TEST_ID = 0;
+/** The running test's registry number (admin_experiment.id), as AP and the brain name it. */
+export const LANDING_TEST_ID = 1016;
 
 /**
  * Sticky assignment cookie. `__Host-` prefix in production (requires Secure +
