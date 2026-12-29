@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import posthog from "posthog-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SurveyPage from "@features/survey/ui/SurveyPage";
 import {
@@ -590,4 +591,54 @@ describe("the short guide under reduced motion", () => {
       sessionStorage.clear();
     }
   });
+});
+
+/**
+ * "Skip the landing page" (test from 6 Jan 2027): half of the people who arrive never see the
+ * page, so the guide is the first thing they see of us and the only one that names its half.
+ */
+describe("the short guide for someone who skipped the landing page", () => {
+  const holds = (half: string) => {
+    document.cookie = `__liq_lv=${half}; path=/`;
+  };
+  let register: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    register = vi.spyOn(posthog, "register").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    register.mockRestore();
+    document.cookie = "__liq_lv=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+  });
+
+  it("shows our logo on every card, leading to the landing page", async () => {
+    holds("lp_skipped");
+    render(<SurveyPage survey2 />);
+    for (const heading of [CARD_1, CARD_2, CARD_3]) {
+      await screen.findByRole("heading", { name: heading });
+      expect(screen.getByRole("link", { name: "LoveIQ" })).toHaveAttribute("href", "/");
+      if (heading !== CARD_3) await userEvent.click(continueButton());
+    }
+  });
+
+  it("names its half for analytics, as the landing page does for everyone else", async () => {
+    holds("lp_skipped");
+    render(<SurveyPage survey2 />);
+    await screen.findByRole("heading", { name: CARD_1 });
+    expect(register).toHaveBeenCalledWith({ landing_variant: "lp_skipped" });
+  });
+
+  it.each([null, "lp_shown", "pain_point_c"])(
+    "changes nothing for anyone else (cookie: %s)",
+    async (half) => {
+      if (half) holds(half);
+      render(<SurveyPage survey2 />);
+      await screen.findByRole("heading", { name: CARD_1 });
+      expect(screen.queryByRole("link", { name: "LoveIQ" })).not.toBeInTheDocument();
+      expect(register).not.toHaveBeenCalledWith(
+        expect.objectContaining({ landing_variant: expect.anything() })
+      );
+    }
+  );
 });

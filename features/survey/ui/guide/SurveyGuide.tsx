@@ -1,6 +1,8 @@
 "use client";
 
 import { Fragment, type FC, type ReactNode } from "react";
+import Link from "next/link";
+import { LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
 import { useIntroCardNav } from "../hooks/useIntroCardNav";
 import { GRADIENT_TEXT } from "../sheets/parts";
 import {
@@ -182,10 +184,12 @@ export const GuideScreen: FC<{
   cardIndex: number;
   /** How long the run's survey takes, which the first card tells (SurveyPage, by its version). */
   minutes: number;
+  /** Someone who skipped the landing page hasn't met us yet: our logo, which leads there. */
+  showLogo: boolean;
   onContinue: () => void;
   onBack: () => void;
   onSkip: () => void;
-}> = ({ cardIndex, minutes, onContinue, onBack, onSkip }) => {
+}> = ({ cardIndex, minutes, showLogo, onContinue, onBack, onSkip }) => {
   const index = Math.min(Math.max(cardIndex, 0), GUIDE_CARD_COUNT - 1);
   const cards = guideCards(minutes);
   const card = cards[index]!;
@@ -236,13 +240,30 @@ export const GuideScreen: FC<{
             <br />
             <span>{GUIDE_HEADER.rest}</span>
           </p>
-          <button
-            type="button"
-            onClick={onSkip}
-            className="text-[12px] font-bold uppercase tracking-[1.2px] text-white/50 transition hover:text-white/80 focus-visible-ring"
+          {/* The logo and Skip Intro sit level with the title's two lines, so the card stays where it
+              is; without the logo this box isn't there. */}
+          <div
+            className={
+              showLogo ? "flex flex-col items-end leading-[24px] sm:leading-[30px]" : "contents"
+            }
           >
-            Skip Intro
-          </button>
+            {showLogo && (
+              <Link
+                href="/"
+                prefetch={false}
+                className="rounded-sm text-[18px] focus-visible-ring sm:text-[22px]"
+              >
+                <LoveIQWordmark />
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={onSkip}
+              className="text-[12px] font-bold uppercase tracking-[1.2px] text-white/50 transition hover:text-white/80 focus-visible-ring"
+            >
+              Skip Intro
+            </button>
+          </div>
         </div>
 
         {/* Progress, under the header */}
