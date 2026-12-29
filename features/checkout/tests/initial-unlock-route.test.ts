@@ -59,6 +59,7 @@ import {
 import { ownerMeetsInitialGate } from "@features/report/server/initialUnlockGate";
 import { gatePickerArmFor } from "@features/report/server/gateRevealSwitch";
 import { grantChosenFreeInitialUnlock } from "@features/report/server/initialUnlockGift";
+import { GATE_COPY } from "@features/report/ui/gate/gateContent";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
 import { flushAfterResponse } from "@shared/http/after-response";
 import logger from "@shared/observability/logger";
@@ -235,7 +236,8 @@ describe("POST /api/stripe/initial-unlock — the EUR 1.99 session", () => {
   });
 
   it("tags the session as the gate's `initial` sale, never as pay to start", async () => {
-    await post({ reportToken: TOKEN, gaClientId: "123.456", gaSessionId: "789", gaConsent: true });
+    const gaSessionId = "789\ud83d"; // Stripe's library throws on half an emoji: it goes.
+    await post({ reportToken: TOKEN, gaClientId: "123.456", gaSessionId, gaConsent: true });
     const { metadata } = sessionCreated().params;
     expect(metadata).toMatchObject({
       plan: "initial",
@@ -291,6 +293,17 @@ describe("POST /api/stripe/initial-unlock — the EUR 1.99 session", () => {
     expect(keys[0]).toMatch(/^[0-9a-f]{64}$/);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  // The page shows a 4xx's text: the words it has for a 5xx, so the reader sees no difference.
+  it.each([
+    [400, "email_invalid", GATE_COPY.checkout.failed],
+    [500, "api_key_expired", "Unable to process request."],
+  ])("%i when Stripe says %s", async (status, code, error) => {
+    mockCreateSession.mockRejectedValue(Object.assign(new Error("Stripe says no"), { code }));
+    const res = await post({ reportToken: TOKEN });
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error });
   });
 
   it("500 when Stripe hands back no page to send the reader to", async () => {

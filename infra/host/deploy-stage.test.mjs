@@ -75,3 +75,10 @@ test("the database gateway runs only in local mode", () => {
   assert.doesNotMatch(compose + src, /SUPABASE_ORIGIN/);
   assert.throws(() => readFileSync(new URL("./gateway/Caddyfile.supabase", import.meta.url)));
 });
+
+// Nothing behind Caddy speaks WebSocket: the header goes before the first thing that proxies.
+test("Caddy passes no upgrade on", () => {
+  const caddyfile = readFileSync(new URL("./caddy/Caddyfile", import.meta.url), "utf8");
+  const drop = caddyfile.search(/^\s*request_header -Upgrade$/m);
+  assert.ok(drop > 0 && drop < caddyfile.indexOf("import /etc/caddy/active/api-host.caddy"));
+});

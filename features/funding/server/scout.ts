@@ -1,8 +1,9 @@
 /**
  * The nightly scout (GitHub Actions, brain-daily.yml job "brain-funding", through
- * app/api/cron/brain-funding): collect leads, refresh the plans write-up once a week, run the
- * research passes, and write what they verified into funding_opportunity. It never touches Ajna's
- * columns and never publishes: the hourly sync (sync.ts) puts the result in the Sheet and Notion.
+ * app/api/cron/brain-funding): collect leads, refresh the plans write-up once a week, write first
+ * drafts for the grants a person marked "Drafting" (runDrafts), run the research passes, and write
+ * what they verified into funding_opportunity. It never touches Ajna's columns and never publishes:
+ * the hourly sync (sync.ts) puts the result in the Sheet and Notion.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +11,7 @@ import { join } from "node:path";
 
 import { cliBinary, cliEnv, runClaude, type LlmResult } from "@features/brain/server/llm";
 import { brainMcpUrl } from "@features/brain/server/night-shift";
+import { loadPeople } from "@features/brain/server/people";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import logger from "@shared/observability/logger";
 
@@ -58,7 +60,19 @@ import {
   reviewPrompt,
   rowsToReview,
 } from "../logic/review";
-import { collectLeads } from "./collect";
+import { collectLeads, readPage } from "./collect";
+import {
+  draftPage,
+  draftPrompt,
+  DRAFTS_PER_NIGHT,
+  factIds,
+  factsPrompt,
+  grantsToDraft,
+  parseFacts,
+  provenFacts,
+  type CallPage,
+  type Fact,
+} from "../logic/draft";
 import { resultsLine, unlockMap } from "../logic/insights";
 import {
   followedRows,
@@ -87,6 +101,8 @@ import {
   type SourceRow,
   type WatchRow,
   loadMail,
+  loadRecords,
+  saveDraft,
 } from "./store";
 
 const MIN = 60_000;
@@ -98,10 +114,18 @@ const CELL_PASSES = 6;
 const CELLS_PER_PASS = 2;
 /** One batch of the relevance review: no tools, one answer. */
 const REVIEW_TIMEOUT_MS = 6 * MIN;
-/** The whole night, for the stall watch: collect + context step + check + grid passes + review. */
-// Passes: the check, the grid passes and the newsletters; then the review and the replies.
+/** One draft of an application, both of a night side by side: a long form is a long answer. */
+const DRAFT_TIMEOUT_MS = 10 * MIN;
+/** The whole night, for the stall watch: collect + context step + drafts + check + grid + review. */
+// The drafts read our records first, like the context step. Passes: the check, the grid passes and
+// the newsletters; then the review and the replies.
 export const SCOUT_BUDGET_SEC =
-  (8 * MIN + PLANS_TIMEOUT_MS + (2 + CELL_PASSES) * PASS_TIMEOUT_MS + 2 * REVIEW_TIMEOUT_MS) / 1000;
+  (8 * MIN +
+    2 * PLANS_TIMEOUT_MS +
+    DRAFT_TIMEOUT_MS +
+    (2 + CELL_PASSES) * PASS_TIMEOUT_MS +
+    2 * REVIEW_TIMEOUT_MS) /
+  1000;
 /** The monthly audit: its areas three at a time, each up to 20 minutes. */
 const AUDIT_PASS_MS = 20 * MIN;
 const AUDIT_PARALLEL = 3;
@@ -161,8 +185,8 @@ function webPass(
   );
 }
 
-/** The relevance review: no tool at all (no web, no files, no Jarvis), one answer. */
-function textPass(prompt: string): Promise<LlmResult> {
+/** The relevance review and the drafts: no tool at all (no web, no files, no Jarvis), one answer. */
+function textPass(prompt: string, timeoutMs = REVIEW_TIMEOUT_MS): Promise<LlmResult> {
   const binary = cliBinary();
   if (!binary)
     return Promise.resolve({
@@ -188,13 +212,11 @@ function textPass(prompt: string): Promise<LlmResult> {
     "--disable-slash-commands",
     "--no-session-persistence",
   ];
-  return inEmptyDir((dir) =>
-    runClaude(binary, args, prompt, REVIEW_TIMEOUT_MS, dir, cliEnv(process.env))
-  );
+  return inEmptyDir((dir) => runClaude(binary, args, prompt, timeoutMs, dir, cliEnv(process.env)));
 }
 
-/** The plans step: Jarvis's read tools over MCP, and no built-in tool at all (so no web). */
-function plansPass(prompt: string): Promise<LlmResult> {
+/** The plans step and the facts for drafts: Jarvis's read tools over MCP, no built-in tool, no web. */
+function plansPass(prompt: string, maxTurns = 25): Promise<LlmResult> {
   const binary = cliBinary();
   const token = process.env.LOVEIQ_MCP_TOKEN?.trim();
   if (!binary || !token) {
@@ -235,7 +257,7 @@ function plansPass(prompt: string): Promise<LlmResult> {
       "--permission-mode",
       "dontAsk",
       "--max-turns",
-      "25",
+      String(maxTurns),
       "--setting-sources",
       "project",
       "--disable-slash-commands",
@@ -400,7 +422,12 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
     const plans = context.plans;
     limited = context.limited;
 
-    // 3. The coverage grid: every line of business in every place, stalest first.
+    // 3. First drafts for the grants a person marked, before the research: these have deadlines,
+    //    and the night's allowance can run out later.
+    const drafts = await runDrafts(now, rows);
+    counts.drafts = drafts;
+
+    // 4. The coverage grid: every line of business in every place, stalest first.
     const lines = plans?.lines?.length ? plans.lines : DEFAULT_LINES;
     const grid = cellsFor(lines);
     let cellRows = await loadCells();
@@ -412,7 +439,7 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
     const searched = new Map(cellRows.map((r) => [r.key, r.last_searched_at]));
     const tonight = pickCells(grid, searched, CELL_PASSES * CELLS_PER_PASS);
 
-    // 4. The research passes: the night's leads and re-checks, then the grid.
+    // 5. The research passes: the night's leads and re-checks, then the grid.
     // Newsletters are email anyone could send under a funder's name, so they get a pass of their
     // own with only the general profile: no private facts, no plans, no Ajna's lessons.
     const letters = collected.leads.filter((l) => l.source === "newsletter");
@@ -554,7 +581,7 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       }
     }
 
-    // 5. The relevance review: tonight's slice of the list (rows never reviewed first, so tonight's
+    // 6. The relevance review: tonight's slice of the list (rows never reviewed first, so tonight's
     //    new ones), re-judged against the company facts and what changed in them since.
     counts.review = await runReview(
       now,
@@ -564,12 +591,12 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       error: String(err).slice(0, 200),
     }));
 
-    // 6. Funders' replies in the team's mail: Ajna's status moves forward, her email tells her.
+    // 7. Funders' replies in the team's mail: Ajna's status moves forward, her email tells her.
     counts.replies = await runReplies(now, rows).catch((err) => ({
       error: String(err).slice(0, 200),
     }));
 
-    // 7. Mondays: the week's coverage, as a Jarvis notice.
+    // 8. Mondays: the week's coverage, as a Jarvis notice.
     if (
       new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "short" }).format(
         now
@@ -580,9 +607,10 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       );
     }
 
-    const ok = passesOk > 0;
-    if (!ok) error = limited ? "rate_limited" : "no research pass finished";
-    return { ok, limited, counts, error };
+    if (!passesOk) error = limited ? "rate_limited" : "no research pass finished";
+    else if (drafts.failed.length)
+      error = `grant drafts: ${drafts.written} written, ${drafts.failed.length} failed (${drafts.failed.join("; ")})`;
+    return { ok: !error, limited, counts, error };
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
     logger.error({ err }, "funding scout failed");
@@ -590,6 +618,92 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
   } finally {
     await finishRun(runId, error === null, counts, error ?? undefined).catch(() => {});
   }
+}
+
+/** A step whose own error can quote a record or a page: the run's log is public, so only `what`. */
+async function step<T>(what: string, work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch {
+    throw new Error(what);
+  }
+}
+
+async function answerOf(what: string, pass: () => Promise<LlmResult>): Promise<string> {
+  const res = await step(`${what} pass failed`, pass);
+  if (!res.ok) throw new Error(`${what} pass: ${res.reason}`);
+  return res.text;
+}
+
+/** What a night of drafts works with. The tests pass stand-ins, the dry run its own `save`. */
+export const DRAFT_IO = {
+  // A search and a read for each subject: more turns than the plans step, the same clock.
+  facts: (prompt: string) => plansPass(prompt, 40),
+  write: (prompt: string) => textPass(prompt, DRAFT_TIMEOUT_MS),
+  readPage,
+  records: loadRecords,
+  people: loadPeople,
+  save: saveDraft,
+};
+type DraftIo = typeof DRAFT_IO;
+
+/** What we may say about ourselves tonight: read by a pass without the web, proven by our code. */
+async function factsAboutUs(
+  now: Date,
+  rows: readonly OpportunityRow[],
+  io: DraftIo
+): Promise<Fact[]> {
+  const text = await answerOf("the facts", () => io.facts(factsPrompt(now)));
+  const claims = await step("the facts were not usable", () => parseFacts(text, rows));
+  const records = await step("our records could not be read", () => io.records(factIds(claims)));
+  const people = await step("the people list could not be read", io.people);
+  if (!people) throw new Error("the people list could not be read");
+  // Every way a colleague is written, and each part of the full name on its own.
+  const names = [...people]
+    .filter(([, p]) => p.kind === "person")
+    .flatMap(([alias, p]) => [alias, ...p.canonical.split(/\s+/)])
+    .filter((n) => n.length > 2);
+  const facts = provenFacts(claims, records, names);
+  if (!facts.length) throw new Error("no fact could be proven");
+  return facts;
+}
+
+/**
+ * First drafts of the applications a person marked as "we're applying" (logic/draft.ts), at most
+ * two a night. The pass that reads our records has no web and never sees a funder's word; the pass
+ * that reads the funder's page has no tool at all. Our code proves the facts, builds the page and
+ * saves it, and the hourly sync puts it on that grant's page. What fails comes up again tomorrow.
+ */
+export async function runDrafts(
+  now: Date,
+  rows: readonly OpportunityRow[],
+  io: DraftIo = DRAFT_IO
+): Promise<{ due: number; written: number; failed: string[] }> {
+  const due = grantsToDraft(rows, now);
+  const tonight = due.slice(0, DRAFTS_PER_NIGHT);
+  if (!tonight.length) return { due: 0, written: 0, failed: [] };
+  // Before a model is paid for: without the columns (20261225014500_funding_draft) nothing is kept.
+  if (tonight[0]!.draft === undefined)
+    return { due: due.length, written: 0, failed: ["the draft columns are missing"] };
+  const facts = factsAboutUs(now, rows, io);
+  const done = await Promise.allSettled(
+    tonight.map(async (r) => {
+      const known = await facts;
+      const urls = [...new Set([r.source_url, r.apply_url])].filter((u): u is string => !!u);
+      const pages = (
+        await Promise.all(urls.map(async (url) => ({ url, text: await io.readPage(url) })))
+      ).filter((p): p is CallPage => p.text !== null);
+      const text = await answerOf("the draft", () => io.write(draftPrompt(r, known, pages, now)));
+      const blocks = await step("the draft was not usable", () =>
+        draftPage(r, text, known, pages, now)
+      );
+      await step("the draft was not saved", () => io.save(r.id, blocks));
+    })
+  );
+  const failed = done.flatMap((d) =>
+    d.status === "rejected" ? [(d.reason as Error).message] : []
+  );
+  return { due: due.length, written: done.length - failed.length, failed };
 }
 
 /**

@@ -3,33 +3,35 @@
  * PostgREST with the service role. Every failure throws: a radar that silently loses a write
  * would show Ajna stale deadlines as if they were checked.
  */
-import { supabaseFetch } from "@features/admin/server/supabase";
+import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 
+import type { DraftBlock, FactRecord } from "../logic/draft";
 import type { MailChunk } from "../logic/outcomes";
 import type { OpportunityRow } from "../logic/types";
 
 const ROWS = "/rest/v1/funding_opportunity";
 const RUNS = "/rest/v1/funding_run";
 const WATCH = "/rest/v1/funding_watch";
-/** PostgREST's row cap; the radar is far below it, and reaching it must be loud. */
-const MAX_ROWS = 1000;
 const MINIMAL = { Prefer: "return=minimal" };
 
 async function must(res: Response, what: string): Promise<Response> {
   if (!res.ok) {
-    throw new Error(`${what}_${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
+    // Never `details`: it quotes the refused row, and the scout's log is public.
+    const { code = "", message = "" } = await res.json().catch(() => ({}));
+    throw new Error(`${what}_${res.status}: ${code} ${message}`.slice(0, 200));
   }
   return res;
 }
 
-export async function loadRows(): Promise<OpportunityRow[]> {
-  const res = await must(
-    await supabaseFetch(`${ROWS}?select=*&order=id.asc&limit=${MAX_ROWS}`),
-    "funding_rows"
-  );
-  const rows = (await res.json()) as OpportunityRow[];
-  if (rows.length >= MAX_ROWS) throw new Error("funding_rows_at_cap");
+/** Every row of a table: PostgREST hands out 1,000 a request and says nothing about the rest. */
+async function all<T>(path: string, what: string): Promise<T[]> {
+  const rows = await fetchAllRows<T>(path);
+  if (!rows) throw new Error(`${what}_unreadable`);
   return rows;
+}
+
+export async function loadRows(): Promise<OpportunityRow[]> {
+  return all(`${ROWS}?select=*&order=id.asc`, "funding_rows");
 }
 
 export async function insertRow(row: Record<string, unknown>): Promise<void> {
@@ -39,9 +41,14 @@ export async function insertRow(row: Record<string, unknown>): Promise<void> {
   );
 }
 
-export async function patchRow(id: string, patch: Record<string, unknown>): Promise<void> {
+/** `onlyIf`: a further PostgREST filter ("&draft=is.null"); a row it doesn't match is left alone. */
+export async function patchRow(
+  id: string,
+  patch: Record<string, unknown>,
+  onlyIf = ""
+): Promise<void> {
   await must(
-    await supabaseFetch(`${ROWS}?id=eq.${encodeURIComponent(id)}`, {
+    await supabaseFetch(`${ROWS}?id=eq.${encodeURIComponent(id)}${onlyIf}`, {
       method: "PATCH",
       body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
       headers: MINIMAL,
@@ -49,6 +56,10 @@ export async function patchRow(id: string, patch: Record<string, unknown>): Prom
     "funding_patch"
   );
 }
+
+/** A grant's first draft (logic/draft.ts). One that has one, waiting or on its page, keeps it. */
+export const saveDraft = (id: string, blocks: readonly DraftBlock[]): Promise<void> =>
+  patchRow(id, { draft: JSON.stringify(blocks) }, "&draft=is.null&draft_published_at=is.null");
 
 export async function startRun(kind: "scout" | "sync" | "audit"): Promise<number | null> {
   const res = await supabaseFetch(RUNS, {
@@ -109,11 +120,7 @@ export interface WatchRow {
 }
 
 export async function loadWatch(): Promise<WatchRow[]> {
-  const res = await must(
-    await supabaseFetch(`${WATCH}?select=*&limit=${MAX_ROWS}`),
-    "funding_watch"
-  );
-  return (await res.json()) as WatchRow[];
+  return all(`${WATCH}?select=*&order=url.asc`, "funding_watch");
 }
 
 export async function saveWatch(rows: WatchRow[]): Promise<void> {
@@ -144,11 +151,7 @@ export interface CellRow {
 }
 
 export async function loadCells(): Promise<CellRow[]> {
-  const res = await must(
-    await supabaseFetch(`${CELLS}?select=*&limit=${MAX_ROWS}`),
-    "funding_cells"
-  );
-  return (await res.json()) as CellRow[];
+  return all(`${CELLS}?select=*&order=key.asc`, "funding_cells");
 }
 
 /** New cells (a new line of business) join the grid unsearched; existing ones are left alone. */
@@ -201,11 +204,7 @@ export interface SourceRow {
 }
 
 export async function loadSources(): Promise<SourceRow[]> {
-  const res = await must(
-    await supabaseFetch(`${SOURCES}?select=*&limit=${MAX_ROWS}`),
-    "funding_sources"
-  );
-  return (await res.json()) as SourceRow[];
+  return all(`${SOURCES}?select=*&order=url.asc`, "funding_sources");
 }
 
 export async function patchSource(url: string, patch: Partial<SourceRow>): Promise<void> {
@@ -254,11 +253,7 @@ export interface ManualRow {
 }
 
 export async function loadManual(): Promise<ManualRow[]> {
-  const res = await must(
-    await supabaseFetch(`${MANUAL}?select=url,checked_on,note&limit=${MAX_ROWS}`),
-    "funding_manual"
-  );
-  return (await res.json()) as ManualRow[];
+  return all(`${MANUAL}?select=url,checked_on,note&order=url.asc`, "funding_manual");
 }
 
 export async function saveManual(rows: ManualRow[]): Promise<void> {
@@ -283,4 +278,21 @@ export async function loadMail(since: string): Promise<MailChunk[]> {
     "funding_mail"
   );
   return (await res.json()) as MailChunk[];
+}
+
+/** The brain's records a draft's facts name ("<source>/<id>"); one that isn't there is left out. */
+export async function loadRecords(ids: readonly string[]): Promise<FactRecord[]> {
+  const out: FactRecord[] = [];
+  for (const id of ids) {
+    const slash = id.indexOf("/");
+    const res = await must(
+      await supabaseFetch(
+        `/rest/v1/brain_chunk?select=title,url,body,period_end,updated_at&source=eq.${encodeURIComponent(id.slice(0, slash))}&source_id=eq.${encodeURIComponent(id.slice(slash + 1))}&limit=1`
+      ),
+      "funding_records"
+    );
+    const [found] = (await res.json()) as Omit<FactRecord, "id">[];
+    if (found) out.push({ id, ...found });
+  }
+  return out;
 }

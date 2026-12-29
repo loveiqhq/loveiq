@@ -106,7 +106,13 @@ const WORDS: Record<
     percent: "percent",
     months: MONTHS,
     date: (d, m, y) => `${d} ${m} ${y}`,
-    money: (a, c) => `${a} ${unit(a, "euro", "euros")}${c ? " " + c : ""}`,
+    // "0 euros" came out as "yo-yuros" (Meet's captions, 24 Dec)
+    money: (a, c) =>
+      a !== "0"
+        ? `${a} ${unit(a, "euro", "euros")}${c ? " " + c : ""}`
+        : Number(c)
+          ? `${Number(c)} ${unit(String(Number(c)), "cent", "cents")}`
+          : "zero euros",
   },
   de: {
     link: "dem Link im Chat",
@@ -174,6 +180,7 @@ export function speakable(
       /(?:(?:€|\bEUR)\s?)?\b(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})\s?(?:€|Euro\b|EUR\b|eura?\b)/g,
       (_m, a: string, c: string) => w.money(a.replace(/\./g, ""), c)
     );
+  s = s.replace(/\bEUR\s?(\d[\d,]*)\b(?![.,]\d)/g, (_m, a: string) => w.money(a));
   // whole euros in a German answer ("29 Euro"), in words too
   if (lang === "de")
     s = s.replace(/\b(\d{1,3}(?:\.\d{3})+|\d+)\s?(?:€|Euro\b)/g, (_m, a: string) =>

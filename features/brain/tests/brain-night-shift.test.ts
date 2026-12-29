@@ -17,10 +17,12 @@ vi.mock("@features/brain/server/llm", async (importOriginal) => ({
   runClaude: (...a: unknown[]) => mockRunClaude(...(a as [])),
 }));
 
+import type { BrainRow } from "@features/brain/server/ingest/upsert";
 import {
   answerNotice,
   answerRows,
   citesSources,
+  dueQuestions,
   failedRow,
   queueResearch,
   requestRow,
@@ -28,6 +30,7 @@ import {
   researchHash,
   researchInState,
   researchPrompt,
+  RESEARCH_TOOLS,
   runNightShift,
   runResearchAgent,
   WRITE_TOOLS,
@@ -362,6 +365,111 @@ describe("runNightShift", () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(statuses(d)).toEqual(["running", "queued"]);
     expect(d.notices).toHaveLength(0);
+  });
+});
+
+describe("the standing questions", () => {
+  const ids = (day: string) => dueQuestions(new Date(`${day}T00:41:00Z`)).map((q) => q.id);
+
+  it("are due for a week: the clear-out from the 1st, the handover map from the first Monday", () => {
+    // 1 January 2027 is a Friday, so the first Monday is the 4th.
+    expect(ids("2026-12-31")).toEqual([]);
+    expect(ids("2027-01-01")).toEqual(["clear-out"]);
+    expect(ids("2027-01-03")).toEqual(["clear-out"]);
+    expect(ids("2027-01-04")).toEqual(["handover-map", "clear-out"]);
+    expect(ids("2027-01-08")).toEqual(["handover-map"]);
+    expect(ids("2027-01-10")).toEqual(["handover-map"]);
+    expect(ids("2027-01-11")).toEqual([]);
+    // A month that starts on a Monday, and one that starts on a Sunday.
+    expect(ids("2027-02-01")).toEqual(["handover-map", "clear-out"]);
+    expect(ids("2027-08-01")).toEqual(["clear-out"]);
+    expect(ids("2027-08-02")).toEqual(["handover-map", "clear-out"]);
+  });
+
+  it("name only tools the researcher has, and the limits it must keep", () => {
+    const [map, clearOut] = dueQuestions(new Date("2027-02-01T00:41:00Z")).map((q) => q.question);
+    const tables = ["system_flags", "admin_experiment", "cron_run"];
+    for (const q of [map!, clearOut!]) {
+      const named = q.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
+      expect(named.filter((n) => !RESEARCH_TOOLS.includes(n) && !tables.includes(n))).toEqual([]);
+      // The most queue_research takes, for when somebody asks a failed one again.
+      expect(q.length).toBeLessThanOrEqual(1500);
+    }
+    expect(map).toContain("Do not use private one-to-ones or HR mail as evidence.");
+    expect(clearOut).toContain("Never propose anything the law or a contract makes us keep");
+  });
+
+  /** A night on 1 February 2027, when both are due, over a queue that remembers. */
+  const night = (waiting: string[] = []) => {
+    const rows = new Map(
+      waiting.map((question, i) => [
+        `research:2027-01-3${i}-q`,
+        { source_id: `research:2027-01-3${i}-q`, meta: { question, status: "queued" } as object },
+      ])
+    );
+    const save = async (batch: BrainRow[]) => {
+      for (const r of batch) rows.set(r.source_id, { source_id: r.source_id, meta: r.meta });
+      return batch.length;
+    };
+    mockUpsert.mockReset().mockImplementation(save);
+    mockSupabaseFetch.mockReset().mockImplementation(async (path: string) => {
+      const hash = /research:\*-(\w+)/.exec(path)?.[1];
+      const states = /in\.\((.+?)\)/.exec(path)?.[1]?.split(",");
+      const found = [...rows.values()].filter((r) =>
+        hash
+          ? r.source_id.endsWith(hash)
+          : states!.includes(String((r.meta as { status: string }).status))
+      );
+      return ok(found.slice(0, Number(/limit=(\d+)/.exec(path)![1])));
+    });
+    const asked: string[] = [];
+    const run = () =>
+      runNightShift({
+        run: async (r) => {
+          asked.push(r.question.split(":")[0]!);
+          return { ok: true, text: "An answer [https://example.org]." };
+        },
+        write: save,
+        notice: async () => true,
+        now: () => new Date("2027-02-01T00:41:00Z"),
+      });
+    return { run, asked };
+  };
+
+  it("are answered the night they are due, and a second run that night adds nothing", async () => {
+    const { run, asked } = night();
+    expect(await run()).toMatchObject({ queued: 2, answered: 2, error: null });
+    expect(asked).toEqual(["Handover map, February 2027", "Clear-out, February 2027"]);
+    expect(await run()).toMatchObject({ queued: 0, answered: 0, error: null });
+    expect(asked).toHaveLength(2);
+  });
+
+  it("wait for the next night when colleagues' questions fill the queue, and the run says so", async () => {
+    const { run, asked } = night(["One?", "Two?", "Three?", "Four?", "Five?"]);
+    expect(await run()).toMatchObject({
+      answered: 3,
+      error: null,
+      waiting: ["handover-map", "clear-out"],
+    });
+    expect((await run()).waiting).toBeUndefined();
+    expect(asked).toEqual([
+      "One?",
+      "Two?",
+      "Three?",
+      "Four?",
+      "Five?",
+      "Handover map, February 2027",
+    ]);
+  });
+
+  it("that cannot be written cost no colleague their night, and are the run's error", async () => {
+    const { run, asked } = night(["One?"]);
+    mockUpsert.mockResolvedValue(0);
+    expect(await run()).toMatchObject({
+      answered: 1,
+      error: "handover-map was not queued: the question was not written",
+    });
+    expect(asked).toEqual(["One?"]);
   });
 });
 

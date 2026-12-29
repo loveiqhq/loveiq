@@ -137,6 +137,34 @@ describe("meet transcript: split sentences and old text in new blocks (15 Dec li
     expect(t.tick(8000).map((u) => u.text)).toEqual(["Jarvis, what about this page?"]);
   });
 
+  it("keeps a question whole that opens like the one before it (24 Dec)", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Eman", "Jarvis, how many reports did we sell in October?", 0));
+    t.tick(1000);
+    // all at once, when Meet's captions lag
+    t.push(snap("b2", "Eman", "Jarvis, how many reports did we sell in November?", 9000));
+    expect(t.tick(10_000).map((u) => u.text)).toEqual([
+      "Jarvis, how many reports did we sell in November?",
+    ]);
+    // and in two pieces, with a pause after the words that were the same
+    t.push(snap("b3", "Eman", "Jarvis, how many reports did we", 20_000));
+    expect(t.tick(23_000)).toEqual([]);
+    t.push(snap("b3", "Eman", "Jarvis, how many reports did we give away last week?", 23_500));
+    expect(t.tick(25_000).map((u) => u.text)).toEqual([
+      "Jarvis, how many reports did we give away last week?",
+    ]);
+  });
+
+  it("drops an old sentence, and keeps a new one that opens like the old one after it (24 Dec)", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Eman", "Jarvis, how are you? Jarvis, what did we decide on the price?", 0));
+    t.tick(1000);
+    t.push(
+      snap("b2", "Eman", "Jarvis, how are you? Jarvis, what did we believe in October?", 9000)
+    );
+    expect(t.tick(10_000).map((u) => u.text)).toEqual(["Jarvis, what did we believe in October?"]);
+  });
+
   it("does not say the end of an old sentence as a new one", () => {
     const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
     t.push(snap("b1", "Eman", "Jarvis, what do you think about this page?", 0));
@@ -386,6 +414,42 @@ describe("meet transcript: the bot's name alone opens a turn (20 Dec full suite)
     t.push(snap("b1", "Sam", "Jarvis.", 0));
     expect(t.tick(1000)).toEqual([]);
     expect(t.tick(1700).map((u) => u.text)).toEqual(["Jarvis."]);
+  });
+
+  // 25 Dec live: Meet's captions held at "payw." for a third of a second, and that was the turn
+  it("mends a turn taken at half a word, and hands over the whole word once", () => {
+    const t = createTranscript({ settleMs: 900, endOfTurn: () => 0.92 });
+    t.push(snap("b1", "Eman", "Jarvis show me the payw.", 0));
+    expect(t.tick(250).map((u) => u.text)).toEqual(["Jarvis show me the payw."]);
+    t.push(snap("b1", "Eman", "Jarvis show me the paywall.", 330));
+    expect(t.tick(340)).toEqual([
+      { speaker: "Eman", text: "paywall.", startedAt: 0, endedAt: 330, grown: true },
+    ]);
+    expect(t.history().map((u) => u.text)).toEqual(["Jarvis show me the paywall."]);
+    t.push(snap("b1", "Eman", "Jarvis show me the paywall. On a phone.", 700));
+    expect(t.tick(950)).toEqual([
+      { speaker: "Eman", text: "On a phone.", startedAt: 700, endedAt: 700 },
+    ]);
+  });
+
+  it("leaves a turn alone when Meet has moved its words", () => {
+    const t = createTranscript({ settleMs: 900, endOfTurn: () => 0.92 });
+    t.push(snap("b1", "Eman", "please check out the price for all", 0));
+    t.tick(1000);
+    t.push(snap("b1", "Eman", "please checkout the price for all allowed plans", 1200));
+    expect(t.tick(2200).map((u) => u.text)).toEqual(["allowed plans"]);
+    expect(t.history()[0]!.text).toBe("please check out the price for all");
+  });
+
+  it("mends a number that grows in steps", () => {
+    const t = createTranscript({ settleMs: 900, endOfTurn: () => 0.92 });
+    t.push(snap("b1", "Eman", "how many did we sell in 20.", 0));
+    t.tick(250);
+    t.push(snap("b1", "Eman", "how many did we sell in 202.", 330));
+    expect(t.tick(340).map((u) => u.text)).toEqual(["202."]);
+    t.push(snap("b1", "Eman", "how many did we sell in 2026?", 660));
+    expect(t.tick(670).map((u) => u.text)).toEqual(["2026?"]);
+    expect(t.history().map((u) => u.text)).toEqual(["how many did we sell in 2026?"]);
   });
 
   it("waits on an article Meet closed with a question mark", () => {

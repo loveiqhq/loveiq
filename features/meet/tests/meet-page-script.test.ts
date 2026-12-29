@@ -27,7 +27,9 @@ it("knows who typed each chat message, and which are the bot's own (22 Dec)", as
   new Function(PAGE_SCRIPT)();
   document.body.innerHTML = `<div role="region" aria-label="Chat"><div>Continuous chat is turned off</div><div aria-live="polite">${
     group(["5:51 AM"], ["Hi, I'm Jarvis."]) +
-    group(["Hana Test", "5:51 AM"], ["Jarvis, German", "10:30", "And a second line"])
+    group(["Hana Test", "5:51 AM"], ["Jarvis, German", "10:30", "And a second line"]) +
+    // a message with its pin button, as Meet draws it on 25 Dec
+    `<div><div>Ana Test</div><div>1:21 AM</div><div data-message-id="m9"><div jsname="dTKtvb"><div>Jarvis, leave</div></div><button data-message-id="m9"><i>keep</i></button><div role="tooltip">Pin message</div></div></div>`
   }</div></div>`;
   await vi.waitFor(() =>
     expect(seen).toEqual([
@@ -35,6 +37,7 @@ it("knows who typed each chat message, and which are the bot's own (22 Dec)", as
       ["Hana Test", "Jarvis, German"],
       ["Hana Test", "10:30"],
       ["Hana Test", "And a second line"],
+      ["Ana Test", "Jarvis, leave"],
     ])
   );
 });

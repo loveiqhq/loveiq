@@ -4,6 +4,8 @@ import {
   buildBrief,
   ledgerFromFollowUps,
   openFromLedger,
+  openQuestions,
+  sentBy,
 } from "@features/meet/server/brief";
 
 describe("meet brief: what Claude reads before the call", () => {
@@ -124,6 +126,45 @@ describe("Jarvis's own ledger of team-call to-dos (20 Dec)", () => {
     ];
     expect(openFromLedger(lines, "2026-12-20").map((c) => c.text)).toEqual([
       "Send the price email",
+    ]);
+  });
+});
+
+describe("meet brief: who sent him (24 Dec)", () => {
+  // the tool's own first lines (app/api/mcp/route.ts): of a day with records, and of one still empty,
+  // as most are when the call starts: "Mo can't make it", he said of Mark (25 Dec live)
+  it.each([
+    'Everything the people list ties to Ana Test (asked as "at@loveiq.org"), 2026-12-15 to 2026-12-15: 2 records',
+    'Nothing on record is tied to Ana Test (asked as "at@loveiq.org") from 2026-12-15 to 2026-12-15.',
+  ])("names them by the brain's people list, or by their address: %s", async (line) => {
+    const call = vi.fn(async (_tool: string, a: Record<string, unknown>) => {
+      if (a.person !== "at@loveiq.org") throw new Error("not on the people list");
+      return line;
+    });
+    expect(
+      await sentBy(
+        { call },
+        ["at@loveiq.org I'm for option B.", "ben.test@loveiq.org Go."],
+        "2026-12-15"
+      )
+    ).toEqual([
+      { name: "Ana Test", note: "I'm for option B." },
+      { name: "ben", note: "Go." },
+    ]);
+  });
+});
+
+describe("questions kept for the colleague who'd know (24 Dec)", () => {
+  it("are those of the last 60 days nobody was asked yet", () => {
+    const q = (day: string, ask: string) => ({ day, asker: "Mark Test", who: "Ana Test", ask });
+    const lines = [
+      q("2026-10-01", "Too old?"),
+      q("2026-12-01", "Asked already?"),
+      q("2026-12-02", "Still open?"),
+      { ...q("2026-12-01", "Asked already?"), asked: true },
+    ].map((x) => JSON.stringify(x));
+    expect(openQuestions([...lines, '{"day": "2026-1'], "2026-12-15")).toEqual([
+      q("2026-12-02", "Still open?"),
     ]);
   });
 });

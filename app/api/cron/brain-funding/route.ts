@@ -15,6 +15,15 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
+ * This job's log is public (GitHub Actions of a public repository), and what this route hands back
+ * is printed there. Our plans, the grid's lines and the errors' texts stay in the run's row.
+ */
+const numbersOnly = (counts: Record<string, unknown>): Record<string, unknown> =>
+  JSON.parse(
+    JSON.stringify(counts, (_key, v) => (typeof v === "string" || Array.isArray(v) ? undefined : v))
+  );
+
+/**
  * GET /api/cron/brain-funding
  *
  * The Funding Radar's nightly scout (features/funding/server/scout.ts): leads from the EU portal
@@ -45,7 +54,8 @@ export async function GET(request: Request) {
   let status: "success" | "error" = "success";
   let detail: string | undefined;
   try {
-    const result = await runScout();
+    const run = await runScout();
+    const result = { ...run, counts: numbersOnly(run.counts) };
     if (!result.ok) status = "error";
     detail =
       JSON.stringify(result.counts).slice(0, 900) +

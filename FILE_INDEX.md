@@ -47,6 +47,7 @@
 | CSP headers / middleware | `proxy.ts`                           |
 | CSRF cookie setup        | `proxy.ts` (generates + sets cookie) |
 | Security documentation   | `docs/runbooks/SECURITY.md`          |
+| Somebody leaves the team | `scripts/leaver-checklist.ts`        |
 | Security checklist       | `.github/SECURITY_CHECKLIST.md`      |
 | Incident response        | `.github/INCIDENT_RESPONSE_AGENT.md` |
 
@@ -252,6 +253,7 @@
 | Funders' replies from the mail       | `features/funding/logic/outcomes.ts`, `features/funding/server/scout.ts` (`runReplies`)                                 |
 | Best value, unlocks, results         | `features/funding/logic/insights.ts`                                                                                    |
 | Relevance review, Ruled out          | `features/funding/logic/review.ts`, `features/funding/logic/types.ts` (`isRuledOut`)                                    |
+| First drafts of applications         | `features/funding/logic/draft.ts`, `features/funding/server/scout.ts` (`runDrafts`)                                     |
 | Tables                               | `supabase/migrations/20261128220000_funding_radar.sql`, `supabase/migrations/20261129010000_funding_radar_coverage.sql` |
 
 ## Testing
