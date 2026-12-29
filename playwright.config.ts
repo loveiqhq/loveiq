@@ -25,9 +25,10 @@ const isLocalTarget = targetHost === "localhost" || targetHost === "127.0.0.1";
  * No landing page cookie. Until round 4's test ended (21 Dec 2026) a local run pinned the
  * video page here, because `/` was a coin flip between two pages; since then a bare "/" is the
  * new pain-point page. Its next split, "Skip the landing page", needs a switch
- * (`landing_skip_test`) that no local or CI run turns on. A spec for
- * another page opens `/?variant=video` (or another value), the override the middleware
- * honours on every target, as the visual baselines, the a11y list and the landing specs do.
+ * (`landing_skip_test`) that no local or CI run turns on; on a deployed site that has it on,
+ * open `/?variant=pain_point_c` instead. A spec for another page opens `/?variant=video` (or
+ * another value), the override the middleware honours on every target, as the visual
+ * baselines, the a11y list and the landing specs do.
  */
 const stagingPassword = process.env.STAGING_PASSWORD;
 const startingCookies = [
