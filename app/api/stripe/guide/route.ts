@@ -40,9 +40,10 @@ import { escapeSlack, notifySlack } from "@shared/observability/slack";
 export const runtime = "nodejs";
 
 /**
- * A guide's checkout: its paywall's "Unlock" buttons and its landing page's. There is no account, so the buyer is anchored by an opaque token in an httpOnly cookie and a
- * pending `guide_purchase` row (features/guide-purchase); Stripe collects the email. Paying is
- * confirmed by the webhook, the status page or this route, whichever comes first.
+ * A guide's checkout: its paywall's "Unlock" buttons and its landing page's. There is no account,
+ * so the buyer is anchored by an opaque token in an httpOnly cookie and a pending `guide_purchase`
+ * row (features/guide-purchase); Stripe collects the email. Paying is confirmed by the webhook, the
+ * status page or this route, whichever comes first.
  *
  * A browser that already holds a token never pays twice: paid sends it to the guide, an open
  * session is handed back (closed instead when its price is no longer the one on sale), and an
