@@ -83,6 +83,7 @@ Bases NOT in use: (c) legal obligation (we don't process for tax/accounting beyo
 - **Basis**: (b) contract: the buyer pays for a survey and a report delivered after it, and the row is how the paid survey is identified and the confirmation email (with the link back to the survey) is sent
 - **Retention**: with the payment, for accounting; DSAR erasure strips `customer_email` and `utm_tracker`, export returns the rows without the token
 - **Subprocessors**: Stripe, Amazon SES (the confirmation email), AWS
+- **The paid guides** (from 2026-12-11) are bought the same way, on the same basis and with the same retention and erasure (`guide_purchase`; its cookie lasts 365 days)
 
 ### A8 — Engagement analytics
 
