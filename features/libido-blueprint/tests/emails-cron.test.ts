@@ -53,7 +53,7 @@ vi.mock("@shared/observability/slack-bot", () => ({
 vi.mock("@shared/observability/slack", () => ({ notifySlack: slack.notifySlack }));
 
 import { GET } from "@/app/api/cron/libido-emails/route";
-import { FOLLOW_UPS, isHeldOut, type FollowUp } from "../logic/journey";
+import { FOLLOW_UPS, FOUNDER_CALLS_A_WEEK, isHeldOut, type FollowUp } from "../logic/journey";
 import { reportLink, reportPathAgain } from "../server/store";
 
 type Row = Record<string, unknown>;
@@ -543,6 +543,77 @@ describe("GET /api/cron/libido-emails", () => {
     vi.setSystemTime(START + HOUR);
     await run();
     expect(recorded.mock.calls[1]![2]).toBe("error");
+  });
+});
+
+describe("the founders' call", () => {
+  const PAGE = "https://calendar.example/mark-and-marcus";
+  beforeEach(() => {
+    switches.clear();
+    switches.set("email_libido_u4", true);
+    vi.stubEnv("LIBIDO_FOUNDER_CALL_URL", PAGE);
+  });
+
+  it("is offered on day 5, by Mark and Marcus, with their booking page", async () => {
+    const s = survey();
+    const bought = survey({ email: "ann@example.com" });
+    pay(bought, 100);
+    await hours(100, 140);
+    expect(sent()).toEqual([[120, "mia@example.com", "libido_founder_call"]]);
+    const [mail] = mails();
+    expect(mail.from).toBe(
+      "Mark and Marcus from Applied Psychometrics <hello@appliedpsychometrics.org>"
+    );
+    // "Reply to this email": someone reads that inbox.
+    expect(mail.replyTo).toBe("hello@loveiq.org");
+    for (const part of [mail.html, mail.text]) {
+      expect(part).toContain(PAGE);
+      expect(part).toContain(reportPathAgain(s)!);
+    }
+  });
+
+  it.each([undefined, "", "http://calendar.example/x", "calendar.example/x"])(
+    "is offered to nobody without a booking page (%s)",
+    async (page) => {
+      vi.stubEnv("LIBIDO_FOUNDER_CALL_URL", page);
+      survey();
+      await hours(119, 126);
+      expect(db.all).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    }
+  );
+
+  it("is offered to so many readers a week, those it is kept from not counted", async () => {
+    const heldBack = Array.from(
+      { length: 400 },
+      (_, i) => `77777777-2222-4333-8444-${100_000_000_000 + i}`
+    ).filter((id) => isHeldOut("libido_founder_call", id));
+    for (const id of heldBack.slice(0, 5)) survey({ id, email: `${id}@example.com` });
+    for (let i = 0; i < FOUNDER_CALLS_A_WEEK + 3; i++)
+      survey({ email: `r${i}@example.com`, at: 0.1 });
+    // Another email's sends take no place, …
+    for (let i = 0; i < FOUNDER_CALLS_A_WEEK; i++)
+      sends.push({
+        id: 1_000 + i,
+        email_key: "libido_full_report",
+        target: `libido:other-${i}`,
+        status: "claimed",
+        claimed_at: new Date(START + 119 * HOUR).toISOString(),
+      });
+    // … nor does one that Amazon refuses.
+    send.mockResolvedValueOnce({
+      data: null,
+      error: { name: "Rejected", message: "", statusCode: 400 },
+    });
+    await hours(120, 126);
+    const count = (status: string) => sends.filter((s) => s.status === status).length;
+    expect([count("sent"), count("failed"), count("held")]).toEqual([FOUNDER_CALLS_A_WEEK, 1, 5]);
+    // Within the week there's no place left; after it there is.
+    survey({ email: "soon@example.com", at: 120 });
+    survey({ email: "later@example.com", at: 170 });
+    await hours(127, 300);
+    expect(sent().at(-1)).toEqual([290, "later@example.com", "libido_founder_call"]);
+    expect(sent().some(([, to]) => to === "soon@example.com")).toBe(false);
   });
 });
 

@@ -605,6 +605,7 @@ export const EMAIL_NAMES = new Map<string, string>([
   [EMAIL_LINKS.libidoPriceReminder.campaign, "Libido Blueprint I4: The rest is still waiting"],
   [EMAIL_LINKS.libidoRestOfReport.campaign, "Libido Blueprint U2: The rest of your report"],
   [EMAIL_LINKS.libidoChapterTeaser.campaign, "Libido Blueprint U3: A chapter from a sample report"],
+  [EMAIL_LINKS.libidoFounderCall.campaign, "Libido Blueprint U4: A call with Mark and Marcus"],
   [EMAIL_LINKS.libidoStillYours.campaign, "Libido Blueprint U5: Still your price"],
   [EMAIL_LINKS.libidoWhatHeldYouBack.campaign, "Libido Blueprint U6: What held you back?"],
   [EMAIL_LINKS.libidoBackIntoReport.campaign, "Libido Blueprint C2: Back into your report"],

@@ -186,6 +186,11 @@ before building on any core file.
   says so. "Find the right therapist" is answered by a person: the press posts the name and email in
   the private #expert-talks, and taking it back posts that too (`server/therapistRequest.ts`; needs
   `SLACK_EXPERT_TALKS_CHANNEL_ID`, else an alert says which survey's request nobody saw).
+- "A call with Mark and Marcus" (U4, day 5, the report still locked): goes out only while
+  `LIBIDO_FOUNDER_CALL_URL` names their booking page and `email_libido_u4` is on, to at most
+  `FOUNDER_CALLS_A_WEEK` readers in any 7 days (`logic/journey.ts`). Nothing here knows who booked or
+  sends the free code the email promises: a person does both after each call, so keep the switch off
+  until somebody has taken that on.
 - "What held you back?" (U6, the last email to a reader who hasn't bought): its eight answers
   (`logic/heldBack.ts`) open `/libido-blueprint/report/<token>/why`, whose script stores the one that
   was tapped (`ui/LibidoHeldBack.tsx`). Loading that page stores nothing, because mail scanners open

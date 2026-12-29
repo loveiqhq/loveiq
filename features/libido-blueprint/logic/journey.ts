@@ -23,6 +23,7 @@ export const FOLLOW_UPS = {
   libido_price_reminder: { flag: "email_libido_i4", hours: 48, after: "survey" },
   libido_rest_of_report: { flag: "email_libido_u2", hours: 72, after: "survey" },
   libido_chapter_teaser: { flag: "email_libido_u3", hours: 96, after: "survey" },
+  libido_founder_call: { flag: "email_libido_u4", hours: 120, after: "survey" },
   libido_still_yours: { flag: "email_libido_u5", hours: 144, after: "survey" },
   libido_what_held_you_back: { flag: "email_libido_u6", hours: 168, after: "survey" },
   libido_back_into_report: { flag: "email_libido_c2", hours: 24, after: "payment" },
@@ -32,6 +33,9 @@ export const FOLLOW_UPS = {
 
 export type FollowUp = keyof typeof FOLLOW_UPS;
 export const rule = (name: FollowUp): Rule => FOLLOW_UPS[name];
+
+/** Mark: "Cap the weekly invites" (U4). The number is ours until he and Marcus name theirs. */
+export const FOUNDER_CALLS_A_WEEK = 20;
 
 /** How late one may still go: a missed run is made up, and nobody gets yesterday's email today. */
 export const CATCH_UP_HOURS = 6;
