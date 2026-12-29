@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PRACTICE_COPY } from "@features/guides/content/body-confidence";
 import type { Practice } from "@features/guides/content/body-confidence-lists";
 import { PracticeCarousel } from "./PracticeCarousel";
@@ -5,9 +6,9 @@ import { RichText } from "./RichText";
 import { H2, H2_LINE } from "./styles";
 
 /**
- * "The Practice" (#practices): the seven practices in three stages, a roadmap over eight weeks and
- * one card per practice (#practice-1 to #practice-7, the anchors Mira links to). The carousel
- * reaches to the window's right edge on wide screens; the section clips it there, so a window
+ * "The Practice" (#practices): the practices in three stages, a roadmap over the weeks and one card
+ * per practice (#practice-1 and on, the anchors Mira links to). `children` follows the cards (the
+ * second guide's quick wins). The carousel reaches to the window's right edge on wide screens; the section clips it there, so a window
  * whose scrollbar takes width never scrolls sideways.
  */
 export function Practices({
@@ -15,11 +16,13 @@ export function Practices({
   practices,
   stages,
   weeks,
+  children,
 }: {
   copy: typeof PRACTICE_COPY;
   practices: Practice[];
   stages: Array<{ weeks: string; theme: string; items: number[] }>;
   weeks: string[];
+  children?: ReactNode;
 }) {
   const { title, lead, intro, ...labels } = copy;
   return (
@@ -36,6 +39,7 @@ export function Practices({
           </p>
         </div>
         <PracticeCarousel copy={labels} practices={practices} stages={stages} weeks={weeks} />
+        {children}
       </div>
     </section>
   );

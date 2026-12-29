@@ -10,6 +10,8 @@ import { GUIDE_META } from "@features/guides/content/body-confidence";
 import { guideAccess, showSpecialists } from "@features/guides/server/access";
 import { GUIDE_CONTENT } from "@features/guides/server/content";
 import { GuidePage } from "@features/guides/ui/GuidePage";
+import { MiraPreview } from "@features/guides/ui/MiraPreview";
+import { Theory } from "@features/guides/ui/Theory";
 import { miraLinkPreview } from "@features/mira/link-preview";
 import { headerCountry } from "@features/mira/server/crisis";
 import { isMinor } from "@features/mira/server/minor";
@@ -52,13 +54,24 @@ export default async function MiraGuidePage({
   if (access === "locked") redirect(GUIDES[BODY_CONFIDENCE_GUIDE].landingPath);
   const account = await getMiraAccount();
   const stopped = await isMinor(account?.id ?? null).catch(() => false);
+  const c = GUIDE_CONTENT;
   return (
     <GuidePage
-      content={GUIDE_CONTENT}
+      content={c}
       specialists={specialists}
-      country={headerCountry(request)}
-      signedIn={Boolean(account)}
-      stopped={stopped}
+      theory={
+        <Theory copy={c.theory} tabs={c.whyTabs} shifts={c.shifts} moreBeliefs={c.moreBeliefs}>
+          <MiraPreview
+            copy={c.mira}
+            start={c.chatStart}
+            startChips={c.chatStartChips}
+            crisis={{ ...c.crisis, country: headerCountry(request) }}
+            signedIn={Boolean(account)}
+            stopped={stopped}
+          />
+        </Theory>
+      }
+      mira
     />
   );
 }

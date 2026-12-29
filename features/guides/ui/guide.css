@@ -34,6 +34,13 @@
 /* Links carry their colour themselves (styles.ts LINK): Tailwind's base `a` rule outweighs any
    :where() rule here. */
 
+/* A guide drawn since Mark's rule of 14 Dec 2026: no label in capitals. It has to outweigh the
+   Tailwind classes on the label. */
+.bcg.sentence-labels .uppercase {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 /* Grids. */
 :where(.bcg .wrap) {
   max-width: 1120px;
@@ -125,6 +132,16 @@
 }
 :where(.bcg .rmt-s3) {
   grid-column: 4 / span 5;
+}
+/* The second guide's roadmap: four weeks. */
+:where(.bcg .rmt--4 .rmt-s1) {
+  grid-column: 1 / span 2;
+}
+:where(.bcg .rmt--4 .rmt-s2) {
+  grid-column: 2 / span 2;
+}
+:where(.bcg .rmt--4 .rmt-s3) {
+  grid-column: 3 / span 2;
 }
 :where(.bcg .pcar) {
   --pm: calc(max(0px, (100vw - 1120px) / 2) + 32px);

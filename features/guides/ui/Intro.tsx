@@ -1,12 +1,16 @@
 import type { INTRO } from "@features/guides/content/body-confidence";
 import { RichText } from "./RichText";
+import { GRAD_BUTTON } from "./styles";
 
 /** The step number's ring: the brand gradient as a 2px border around a pale disc. */
 const STEP_RING =
   "flex-none w-[44px] h-[44px] rounded-full box-border border-[2px] border-transparent [background:linear-gradient(#fcf9ff,#fcf9ff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box] text-[#3a2a55] font-serif font-semibold text-[20px] inline-flex items-center justify-center shadow-[0_0_0_6px_#ffffff]";
 
+/** The second guide's board fills the ring, and draws the line between the steps in the gradient. */
+const STEP_DISC = `flex-none w-[44px] h-[44px] rounded-full ${GRAD_BUTTON} text-white font-serif font-semibold text-[20px] inline-flex items-center justify-center shadow-[0_0_0_6px_#ffffff]`;
+
 /** "About this guide": the welcome, and how to use the guide in three steps (#how). */
-export function Intro({ copy }: { copy: typeof INTRO }) {
+export function Intro({ copy, filled = false }: { copy: typeof INTRO; filled?: boolean }) {
   return (
     <section
       className="bg-white pt-[88px] pb-[88px] max-[640px]:pt-[48px] max-[640px]:pb-[56px]"
@@ -25,12 +29,16 @@ export function Intro({ copy }: { copy: typeof INTRO }) {
           <div className="flex flex-col gap-[20px]" id="how">
             <ol className="relative m-0 p-0 list-none flex flex-col gap-[24px]">
               <span
-                className="absolute left-[21.5px] top-[22px] bottom-[90px] w-[1px] bg-[#e7e2ee]"
+                className={
+                  filled
+                    ? "absolute left-[21px] top-[22px] bottom-[90px] w-[2px] opacity-50 bg-[linear-gradient(180deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)]"
+                    : "absolute left-[21.5px] top-[22px] bottom-[90px] w-[1px] bg-[#e7e2ee]"
+                }
                 aria-hidden="true"
               />
               {copy.steps.map((step, i) => (
                 <li key={step.title} className="relative flex gap-[18px] items-start">
-                  <span className={STEP_RING} aria-hidden="true">
+                  <span className={filled ? STEP_DISC : STEP_RING} aria-hidden="true">
                     {i + 1}
                   </span>
                   <div className="flex flex-col gap-[4px] pt-[2px]">

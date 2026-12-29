@@ -5,10 +5,10 @@ import { RichText } from "./RichText";
 import { TheoryParts } from "./TheoryParts";
 import { CARD_SHADOW, GRAD_TEXT, H2, H2_LINE } from "./styles";
 
-const H3 = "m-0 font-serif font-medium text-[28px] leading-[1.25] text-ap-ink text-balance";
-const BODY = "m-0 text-[16px] leading-[1.75] text-ap-body";
+export const H3 = "m-0 font-serif font-medium text-[28px] leading-[1.25] text-ap-ink text-balance";
+export const BODY = "m-0 text-[16px] leading-[1.75] text-ap-body";
 
-const ICON = {
+export const ICON = {
   className: "flex-none",
   width: 20,
   height: 20,
@@ -51,7 +51,7 @@ const SOURCE_ICONS: Record<(typeof THEORY)["one"]["sources"][number]["icon"], Re
 };
 
 /** A figure with its line and source ("42%", "9 of 9"). */
-function Stat({ figure, text, source }: { figure: string; text: string; source: string }) {
+export function Stat({ figure, text, source }: { figure: string; text: string; source: string }) {
   return (
     <div className="flex gap-[18px] items-center py-[18px] px-[20px] rounded-[18px] bg-[#faf8fd] border border-[#ece6f5]">
       <span className={`flex-none font-serif font-semibold text-[36px] leading-[1] ${GRAD_TEXT}`}>
@@ -281,6 +281,38 @@ export function Theory({
   children?: ReactNode;
 }) {
   return (
+    <TheorySection
+      copy={copy}
+      tabs={tabs}
+      parts={[
+        <PartOne key="1" copy={copy.one} />,
+        <PartTwo key="2" copy={copy.two} />,
+        <PartThree key="3" copy={copy.three} />,
+        <PartFour key="4" copy={copy.four} shifts={shifts} moreBeliefs={moreBeliefs} />,
+      ]}
+      after={children}
+    />
+  );
+}
+
+/**
+ * Any guide's theory section: its heading, its parts and the takeaways. `children` sits between
+ * the parts and the takeaways (the second guide's data card), `after` under them all.
+ */
+export function TheorySection({
+  copy,
+  tabs,
+  parts,
+  children,
+  after,
+}: {
+  copy: Omit<typeof THEORY, "one" | "two" | "three" | "four">;
+  tabs: string[];
+  parts: ReactNode[];
+  children?: ReactNode;
+  after?: ReactNode;
+}) {
+  return (
     <section
       className="bg-ap-lilac pt-[56px] pb-[80px] max-[640px]:pt-[48px] max-[640px]:pb-[56px]"
       id="why"
@@ -310,16 +342,13 @@ export function Theory({
             part: copy.part,
             slide: copy.slide,
           }}
-          parts={[
-            <PartOne key="1" copy={copy.one} />,
-            <PartTwo key="2" copy={copy.two} />,
-            <PartThree key="3" copy={copy.three} />,
-            <PartFour key="4" copy={copy.four} shifts={shifts} moreBeliefs={moreBeliefs} />,
-          ]}
+          parts={parts}
         />
 
+        {children}
+
         <div
-          className={`mb-[40px] bg-white rounded-[27px] p-[40px] flex flex-col gap-[28px] ${CARD_SHADOW}`}
+          className={`${after ? "mb-[40px] " : ""}bg-white rounded-[27px] p-[40px] flex flex-col gap-[28px] ${CARD_SHADOW}`}
         >
           <div className="flex flex-wrap gap-y-[24px] gap-x-[48px] items-start">
             <div className="flex-[1_1_220px] flex flex-col gap-[8px]">
@@ -345,7 +374,7 @@ export function Theory({
           </div>
         </div>
       </div>
-      {children}
+      {after}
     </section>
   );
 }

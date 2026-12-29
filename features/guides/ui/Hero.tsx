@@ -27,8 +27,11 @@ function Person({ on }: { on: boolean }) {
 
 const ROW = Array.from({ length: 10 }, (_, i) => i);
 
-/** The board's hero: the promise, two ways in, and the "almost half of women" card. */
-export function Hero({ copy }: { copy: typeof HERO }) {
+/** The second guide has no Mira, and names its figure's source on the card. */
+export type HeroCopy = Omit<typeof HERO, "ctaMira"> & { ctaMira?: string; source?: string };
+
+/** The board's hero: the promise, the ways in, and the card that says how many want this. */
+export function Hero({ copy }: { copy: HeroCopy }) {
   return (
     <section className="bg-white pt-[80px] pb-[64px]">
       <div className="wrap hero">
@@ -57,25 +60,27 @@ export function Hero({ copy }: { copy: typeof HERO }) {
                 <path d="M5 12h14M13 6l6 6-6 6" />
               </svg>
             </a>
-            <a
-              className="lift inline-flex items-center gap-[10px] py-[16px] px-[28px] rounded-full bg-ap-ink text-white font-bold text-[16px] no-underline"
-              href="#chat"
-            >
-              <svg
-                aria-hidden="true"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+            {copy.ctaMira ? (
+              <a
+                className="lift inline-flex items-center gap-[10px] py-[16px] px-[28px] rounded-full bg-ap-ink text-white font-bold text-[16px] no-underline"
+                href="#chat"
               >
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              </svg>
-              {copy.ctaMira}
-            </a>
+                <svg
+                  aria-hidden="true"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+                {copy.ctaMira}
+              </a>
+            ) : null}
           </div>
         </div>
         <div
@@ -89,10 +94,10 @@ export function Hero({ copy }: { copy: typeof HERO }) {
             role="img"
             aria-label={copy.figureLabel}
           >
-            {[0, 10].map((first) => (
-              <div key={first} className="flex gap-[4px]">
+            {copy.figureLit.map((lit, row) => (
+              <div key={row} className="flex gap-[4px]">
                 {ROW.map((i) => (
-                  <Person key={i} on={first + i < copy.figureLit} />
+                  <Person key={i} on={i < lit} />
                 ))}
               </div>
             ))}
@@ -105,6 +110,7 @@ export function Hero({ copy }: { copy: typeof HERO }) {
           <p className="m-0 font-serif text-[21px] leading-[1.45] text-ap-ink text-balance">
             <RichText parts={copy.text} />
           </p>
+          {copy.source ? <div className="text-[12px] text-ap-muted">{copy.source}</div> : null}
         </div>
       </div>
     </section>

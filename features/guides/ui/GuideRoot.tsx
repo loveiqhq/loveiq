@@ -27,10 +27,21 @@ const STOPS = (
 /**
  * The guide's page root: the board's look (guide.css, under .bcg) and the two gradients its line
  * icons are stroked with (url(#lgb) for 24px icons, url(#lgp) for the hero's people).
+ * `sentenceLabels` writes the small labels as they're typed, not in capitals (Mark, 14 Dec 2026,
+ * for every design since).
  */
-export function GuideRoot({ children }: { children: ReactNode }) {
+export function GuideRoot({
+  children,
+  sentenceLabels = false,
+}: {
+  children: ReactNode;
+  sentenceLabels?: boolean;
+}) {
   return (
-    <div className="bcg" style={{ ...LIGHT, colorScheme: "light" }}>
+    <div
+      className={sentenceLabels ? "bcg sentence-labels" : "bcg"}
+      style={{ ...LIGHT, colorScheme: "light" }}
+    >
       <svg aria-hidden="true" width="0" height="0" className="absolute w-0 h-0 overflow-hidden">
         <defs>
           <linearGradient id="lgb" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
