@@ -1,36 +1,41 @@
 /**
- * Email 4, the Body Confidence Guide's email, sent once (Mark, 8 Dec 2026): to each person whose
- * newest test said yes to our emails (16015) and picked "Feeling more confident in my own body"
- * (16001), as its board says ("to everyone who said in the test they want more body
- * confidence"). It is no step of the series (run.ts): a newsletter reader gets it on the side and
- * their series goes on as before. Someone who never joined the newsletter gets it too, with the
- * plain unsubscribe link in the footer: they have no newsletter topics to choose.
+ * Email 4, a guide's email, sent once (Mark, 8 and 28 Dec 2026): to each person whose newest test
+ * said yes to our emails (16015) and picked the change the guide is for (16001), as its board says
+ * ("to everyone who said in the test they want more body confidence"). It is no step of the series
+ * (run.ts): a newsletter reader gets it on the side and their series goes on as before. Someone who
+ * never joined the newsletter gets it too, with the plain unsubscribe link in the footer: they have
+ * no newsletter topics to choose.
  *
  * Left out: a later no to our emails, a suppressed or frozen address (GDPR Art. 18), a reader who
  * unsubscribed, paused, dropped the sexuality topic or chose one email a week, and anyone who
- * bought the guide (refunded too). A reader whose last newsletter email went in the last day waits
- * a day, so a new reader's welcome and email 4 never arrive together. An unreadable purchase list
+ * bought that guide (refunded too). A reader whose last newsletter email went in the last day waits
+ * a day, so a new reader's welcome and email 4 never arrive together, and someone who picked both
+ * guides' changes gets the second email a week after the first. An unreadable purchase list
  * sends nothing; one person's error leaves the rest to go. Each send is claimed
- * first (email_journey_send: nl_loveiq_4, sub:<survey>), and anyone with a claim on any of their
+ * first (email_journey_send: its stage, sub:<survey>), and anyone with a claim on any of their
  * surveys is done, those the series sent email 4 to before 8 Dec too. At most ONE_OFF_PER_RUN a
  * run, so the few hundred go out over a few hours of the cron's 15-minute runs.
  */
 
 import type { Mailer } from "@shared/emails/mailer";
 import { claimAndSend } from "@features/email-journeys/server/send";
-import { GUIDES } from "@features/guide-purchase/logic/journey";
+import {
+  BODY_CONFIDENCE_GUIDE,
+  GUIDES,
+  NOVELTY_PLAY_GUIDE,
+} from "@features/guide-purchase/logic/journey";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import logger from "@shared/observability/logger";
 import { SENDER_NAME, seriesEmail } from "../logic/catalog";
 import { MAIN_LINK, newsletterLink } from "../logic/links";
-import { bodyConfidenceEmail } from "../emails/series";
+import { bodyConfidenceEmail, noveltyPlayEmail } from "../emails/series";
 import { stillYes } from "./consent";
 import { DEFAULT_TIME_ZONE } from "../logic/time-zone";
 import { type SendHour, localTime } from "../logic/schedule";
 import { LIST_ID, getJson, mayEmail, readerLinks, zonesOf } from "./reader";
 
 export const ONE_OFF_PER_RUN = 50;
-/** Email 4's send window: this many hours from the reader's send hour, where they live. */
+/** Its send window: this many hours from the reader's send hour, where they live. */
 export const SEND_WINDOW_HOURS = 3;
 
 /**
@@ -53,11 +58,28 @@ export function inSendWindow(nowMs: number, timeZone: string, sendHour: number):
   return hour >= sendHour && hour < sendHour + SEND_WINDOW_HOURS;
 }
 
-/** The answer at 16001 that email 4 is for (data/survey-data.ts; migration 20260614170000). */
-export const BODY_CONFIDENCE_OPTION = "Feeling more confident in my own body";
+/** Each guide's email and the answer at 16001 it is for (data/survey-data.ts; 20260614170000). */
+export const GUIDE_EMAILS = [
+  {
+    def: seriesEmail(4)!,
+    guide: BODY_CONFIDENCE_GUIDE,
+    option: "Feeling more confident in my own body",
+    build: bodyConfidenceEmail,
+  },
+  {
+    def: seriesEmail(7)!,
+    guide: NOVELTY_PLAY_GUIDE,
+    option: "More excitement, freshness, or playfulness",
+    build: noveltyPlayEmail,
+  },
+] as const;
+type GuideEmail = (typeof GUIDE_EMAILS)[number];
+
 /** PostgREST hands out at most this many rows a read. */
 const PAGE = 1000;
 const DAY = 86_400_000;
+/** At least this long between two guides' emails to one person. */
+const GUIDE_GAP = 7 * DAY;
 
 export interface OneOffContext {
   resend: Mailer;
@@ -134,8 +156,8 @@ function picksOf(r: PicksRow): string[] {
   ].filter((t): t is string => Boolean(t));
 }
 
-/** The surveys among `ids` that picked body confidence at 16001: one answer row each. */
-async function pickedBodyConfidence(ids: number[]): Promise<Set<number>> {
+/** The surveys among `ids` that picked `option` at 16001: one answer row each. */
+async function pickedAt16001(ids: number[], option: string): Promise<Set<number>> {
   const picked = new Set<number>();
   for (const part of chunks(ids, 200)) {
     const rows = await getJson<PicksRow[]>(
@@ -146,7 +168,7 @@ async function pickedBodyConfidence(ids: number[]): Promise<Set<number>> {
         "&survey_question.frontend_qid=eq.16001"
     );
     for (const r of rows) {
-      if (picksOf(r).includes(BODY_CONFIDENCE_OPTION)) picked.add(r.survey_submission_id);
+      if (picksOf(r).includes(option)) picked.add(r.survey_submission_id);
     }
   }
   return picked;
@@ -183,13 +205,13 @@ interface Facts {
   zones: Map<number, string>;
 }
 
-/** One person's email 4: "stop" when no email can go this run (no unsubscribe secret). */
+/** One person's email: "stop" when no email can go this run (no unsubscribe secret). */
 async function sendOne(
   ctx: OneOffContext,
+  { def, guide, build }: GuideEmail,
   s: Survey,
   facts: Facts
 ): Promise<"sent" | "failed" | "retry" | "skipped" | "waiting" | "stop"> {
-  const def = seriesEmail(4)!;
   const email = s.app_user?.email?.trim().toLowerCase();
   if (!email || s.app_user?.processing_restricted_at || facts.buyers.has(email)) return "skipped";
   if (!facts.yes.has(s.user_id!)) return "skipped";
@@ -204,13 +226,13 @@ async function sendOne(
   if (!links) return "stop";
 
   const site = getEmailSiteUrl();
-  const built = bodyConfidenceEmail({
+  const built = build({
     siteUrl: site,
     firstName: s.app_user?.first_name ?? null,
     // The topics page is a newsletter reader's; anyone else gets the plain unsubscribe page.
     prefsUrl: reader ? links.prefsUrl : null,
     unsubscribeUrl: reader ? links.unsubscribeUrl : links.oneClick,
-    guideUrl: newsletterLink(`${site}${GUIDES.body_confidence.landingPath}`, def.stage, MAIN_LINK),
+    guideUrl: newsletterLink(`${site}${GUIDES[guide].landingPath}`, def.stage, MAIN_LINK),
     testedAt: s.marketing_opt_in_at,
     timeZone,
     nowMs: ctx.nowMs,
@@ -233,8 +255,11 @@ async function sendOne(
   return outcome === "already" ? "skipped" : outcome;
 }
 
-export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOffRun> {
-  const def = seriesEmail(4)!;
+export async function sendGuideEmailOnce(
+  ctx: OneOffContext,
+  guideEmail: GuideEmail
+): Promise<OneOffRun> {
+  const { def, guide, option } = guideEmail;
   const run: OneOffRun = { sent: 0, failed: 0, retried: 0, waiting: 0, stoppedEarly: false };
 
   // Each person's newest survey that said yes to our emails.
@@ -247,15 +272,26 @@ export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOff
   for (const s of surveys) if (s.user_id && !newest.has(s.user_id)) newest.set(s.user_id, s);
 
   // Done for anyone it went to, on any of their surveys: the series' email 4 before 8 Dec too.
-  const claims = await readAll<{ id: number; survey_submission_id: number | null }>(
-    `/rest/v1/email_journey_send?email_key=eq.${def.stage}&select=id,survey_submission_id`
+  // Not yet for anyone another guide's email went to within GUIDE_GAP.
+  const claims = await readAll<{
+    id: number;
+    email_key: string;
+    survey_submission_id: number | null;
+    claimed_at: string;
+  }>(
+    `/rest/v1/email_journey_send?email_key=in.(${GUIDE_EMAILS.map((g) => g.def.stage).join(",")})` +
+      "&select=id,email_key,survey_submission_id,claimed_at"
   );
   for (const c of claims) {
     const user = c.survey_submission_id === null ? null : personOf.get(c.survey_submission_id);
-    if (user) newest.delete(user);
+    const done = c.email_key === def.stage || ctx.nowMs - Date.parse(c.claimed_at) < GUIDE_GAP;
+    if (user && done) newest.delete(user);
   }
 
-  const picked = await pickedBodyConfidence([...newest.values()].map((s) => s.id));
+  const picked = await pickedAt16001(
+    [...newest.values()].map((s) => s.id),
+    option
+  );
   const fits = [...newest.values()].filter((s) => picked.has(s.id));
   if (!fits.length) return run;
 
@@ -265,7 +301,7 @@ export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOff
     readersOf(users),
     zonesOf(fits.map((s) => s.id)),
     readAll<{ id: number; customer_email: string | null }>(
-      "/rest/v1/guide_purchase?guide=eq.body_confidence&status=in.(paid,refunded)&select=id,customer_email"
+      `/rest/v1/guide_purchase?guide=eq.${guide}&status=in.(paid,refunded)&select=id,customer_email`
     ),
   ]);
   const facts: Facts = {
@@ -284,16 +320,19 @@ export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOff
     }
     let outcome: Awaited<ReturnType<typeof sendOne>>;
     try {
-      outcome = await sendOne(ctx, s, facts);
+      outcome = await sendOne(ctx, guideEmail, s, facts);
     } catch (err) {
       // One person's error (a read, their claim) leaves the rest to go.
       run.failed++;
-      logger.warn({ err, submissionId: s.id }, "newsletter: email 4 failed for one person");
+      logger.warn(
+        { err, stage: def.stage, submissionId: s.id },
+        "newsletter: a guide's email failed for one person"
+      );
       continue;
     }
     // No unsubscribe link can be made, so no email may go: the run stops on an error, never a
     // quiet "sent 0, failed 0", which reads as done.
-    if (outcome === "stop") throw new Error("newsletter: email 4 has no unsubscribe links");
+    if (outcome === "stop") throw new Error("newsletter: a guide's email has no unsubscribe links");
     if (outcome === "sent") run.sent++;
     else if (outcome === "failed") run.failed++;
     else if (outcome === "retry") run.retried++;

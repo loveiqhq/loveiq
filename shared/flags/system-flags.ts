@@ -128,6 +128,8 @@ export type SystemFlagKey =
   | "email_nl_4"
   | "email_nl_5"
   | "email_nl_6"
+  // The Novelty and Play guide's one-off email (Mark, 28 Dec 2026). Off until the guide is sold.
+  | "email_nl_7"
   | "newsletter_backlog"
   | "crons_on_aws";
 

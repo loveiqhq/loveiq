@@ -5,6 +5,7 @@ import {
   READING_LINKS,
   bodyConfidenceEmail,
   fantasyEmail,
+  noveltyPlayEmail,
   pedalsEmail,
   readingEmail,
   stateOfDesireEmail,
@@ -14,6 +15,11 @@ import {
 import { CTA_GRADIENT, pill } from "../emails/kit";
 import { MAIN_LINK, newsletterLink } from "../logic/links";
 import { LIBRARY, PAPERS } from "@features/guides/content/body-confidence-lists";
+import {
+  LIBRARY as NOVELTY_LIBRARY,
+  PRACTICES as NOVELTY_PRACTICES,
+  TOP3 as NOVELTY_TOP3,
+} from "@features/guides/content/novelty-play-lists";
 
 /**
  * The six emails of Mark's "Newsletter Issues" page (emails/series.ts), built as run.ts builds
@@ -42,6 +48,7 @@ const LINKS = {
   4: tagged(`${SITE}/guides/body-confidence`, "nl_loveiq_4", MAIN_LINK),
   5: report("nl_loveiq_5", "typical_beliefs"),
   6: tagged(`${SITE}/state-of-desire`, "nl_loveiq_6", MAIN_LINK),
+  7: tagged(`${SITE}/guides/novelty-and-play`, "nl_loveiq_7", MAIN_LINK),
 } as const;
 
 /** When the reader took the test (their opt-in), their zone, and the send's time. */
@@ -93,6 +100,10 @@ function series({ firstName, archetype, priceNote = null }: Reader) {
       main: LINKS[5],
     },
     6: { email: stateOfDesireEmail({ ...c, reportUrl: LINKS[6] }), main: LINKS[6] },
+    7: {
+      email: noveltyPlayEmail({ ...c, guideUrl: LINKS[7], ...TESTED }),
+      main: LINKS[7],
+    },
   } as const;
 }
 
@@ -124,7 +135,7 @@ function archetypeNames(): string[] {
     );
 }
 
-describe("the newsletter's six emails", () => {
+describe("the newsletter's emails", () => {
   it("each has the subject on Mark's board", () => {
     expect(Object.values(named).map((v) => v.email.subject)).toEqual([
       "Welcome to LoveIQ. The science of better sex, in your inbox.",
@@ -133,6 +144,7 @@ describe("the newsletter's six emails", () => {
       "You said you want more body confidence. So we built you a guide.",
       "The best books on desire",
       "Women and men want mostly the same in sex. Except 3 things.",
+      "You said you want more excitement. So we made you a guide.",
     ]);
   });
 
@@ -157,7 +169,7 @@ describe("the newsletter's six emails", () => {
     expect(named[1].email.text.startsWith("Welcome, Alex.\n")).toBe(true);
     expect(anonymous[1].email.html).toContain(">Welcome.</h1>");
     expect(anonymous[1].email.text.startsWith("Welcome.\n")).toBe(true);
-    for (const step of [2, 3, 4, 5, 6] as const) {
+    for (const step of [2, 3, 4, 5, 6, 7] as const) {
       for (const part of [named[step].email.html, named[step].email.text]) {
         expect(part).toContain("Hi Alex,");
         expect(part).not.toContain("Hi there,");
@@ -320,6 +332,19 @@ describe("Mark's feedback of 7 Dec 2026 (#all-loveiq)", () => {
   });
 });
 
+/** What a reader sees of an email's HTML. */
+const text = (html: string) =>
+  html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    // Line ends (breaks and closed blocks) read as spaces; inline tags (b, span, sup) as nothing.
+    .replace(/<(br|\/(p|div|td|h[1-6]|li|a))\b[^>]*>/gi, " ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&rarr;/g, "→")
+    .replace(/&middot;/g, "·")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ");
+
 /**
  * Email 4 as Mark's board "NL-Email4-Promo" draws it (canvas "Body Confidence Guide", 7 Dec
  * 2026), with his review of the same day held: Mira in her new words, and the guide's own price,
@@ -327,17 +352,6 @@ describe("Mark's feedback of 7 Dec 2026 (#all-loveiq)", () => {
  */
 describe("email 4, the guide's promotional email", () => {
   const four = named[4].email;
-  const text = (html: string) =>
-    html
-      .replace(/<!--[\s\S]*?-->/g, "")
-      // Line ends (breaks and closed blocks) read as spaces; inline tags (b, span, sup) as nothing.
-      .replace(/<(br|\/(p|div|td|h[1-6]|li|a))\b[^>]*>/gi, " ")
-      .replace(/<[^>]+>/g, "")
-      .replace(/&nbsp;/g, " ")
-      .replace(/&rarr;/g, "→")
-      .replace(/&middot;/g, "·")
-      .replace(/&amp;/g, "&")
-      .replace(/\s+/g, " ");
 
   it("says the board's words, at the guide's price", () => {
     const html = text(four.html);
@@ -452,6 +466,59 @@ describe("email 4, the guide's promotional email", () => {
       "On 20 June 2025 you took the LoveIQ test"
     );
     expect(at(null, "Europe/Berlin")).toContain("When you took the LoveIQ test, you told us");
+  });
+});
+
+/**
+ * The Novelty and Play guide's email as Mark's board "NP-Email4-Promo" draws it (28 Dec 2026), without
+ * Mira, its label in sentence case (14 Dec) and its research lines as their studies found them.
+ */
+describe("the Novelty and Play guide's promotional email", () => {
+  const { email } = named[7];
+
+  it("says the board's words, at the guide's price", () => {
+    const html = text(email.html);
+    for (const line of [
+      "Small practical pointers that bring back anticipation, curiosity and play.",
+      "Your guide to more novelty and play in sex",
+      "Hi Alex, On 3 November you took the LoveIQ test and told us you’d like to bring more excitement, freshness or playfulness into your sex life. Thank you for the trust and honesty. We took it seriously, and wrote a guide for exactly this.",
+      "and routines can change. The guide will show you how.",
+      "4 in 10 men want more excitement, freshness or playfulness. It’s their most-wanted change.1)",
+      "Why it works Researchers call it habituation: your brain gets used to what it can predict.",
+      "after four weeks, and were still above where they started four months later.2)",
+      "6 practices Short, step-by-step practices to do alone or with a partner, from 5 minutes.",
+      "Further reading Our top 3 books, plus podcasts, talks and people to follow.",
+      "“This guide turns the strongest research on novelty, play and desire into steps people can actually follow.”",
+      "New guide The Novelty and Play guide Learn how to bring back anticipation, curiosity and play.",
+      "Works alone or together. Every practice has a solo version.",
+      "Get my guide →",
+      "14-day money-back guarantee €3.99, paid once",
+      "With kindness, Your LoveIQ team",
+      "1) LoveIQ live survey, question 16001 · 2,312 respondents (881 men), to 21 Oct 2026 · multiple choice",
+      "2) Coulter & Malouff (2013), Couple and Family Psychology: Research and Practice",
+    ]) {
+      expect(html, line).toContain(line);
+    }
+    expect(email.html).toMatch(
+      /<h1 class="nl-h1"[^>]*>Your guide to more<br>novelty and play in sex<\/h1>/
+    );
+    expect(email.html).not.toMatch(/text-transform:\s*uppercase[^>]*>New guide/);
+  });
+
+  it("claims what the studies found and what the guide holds, and leaves Mira out", () => {
+    for (const part of [text(email.html), email.text]) {
+      expect(part).not.toMatch(
+        /Mira|in the bedroom|rarely means|brings it back|25\+|practices that work/
+      );
+      expect(part).toContain(
+        "reported more excitement and satisfaction with their relationship after four weeks"
+      );
+    }
+    expect(NOVELTY_PRACTICES).toHaveLength(6);
+    for (const p of NOVELTY_PRACTICES) expect(p.mode, p.title).toMatch(/^Alone|solo version/);
+    expect(NOVELTY_TOP3).toHaveLength(3);
+    for (const group of ["listen", "watch", "people"] as const)
+      expect(NOVELTY_LIBRARY[group].length, group).toBeGreaterThan(1);
   });
 });
 

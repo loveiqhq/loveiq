@@ -61,13 +61,15 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["email_s3_s5", true, "emails S3 to S5"],
   ["email_pts_reminders", true, "pay to start's reminders R1 and R2"],
   // The newsletter (features/newsletter): emails 1, 2, 3 and 5 on since 14 Dec 2026; email 4 went
-  // once (14 to 16 Dec) and is off since 17 Dec; email 6 waits for the State of Desire page.
+  // once (14 to 16 Dec) and is off since 17 Dec; email 6 waits for the State of Desire page, the
+  // Novelty and Play guide's (7) for that guide's release.
   ["email_nl_1", true, "newsletter email 1"],
   ["email_nl_2", true, "newsletter email 2"],
   ["email_nl_3", true, "newsletter email 3"],
   ["email_nl_4", false, "newsletter email 4"],
   ["email_nl_5", true, "newsletter email 5"],
   ["email_nl_6", false, "newsletter email 6"],
+  ["email_nl_7", false, "the Novelty and Play guide's email"],
 ];
 
 export interface RegistryRow {
