@@ -15,8 +15,8 @@ import {
   LANDING_HERO_VIDEO_LAUNCH_DAY,
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
-  LANDING_TEST_LAST_DAY,
-  LANDING_TEST_START_DAY,
+  LANDING_PAIN_POINT_C_LAST_DAY,
+  LANDING_PAIN_POINT_C_START_DAY,
 } from "@shared/experiments/landingVariant";
 
 import type { FieldDef, FieldRegistry, FieldTable } from "./types";
@@ -207,8 +207,8 @@ ${FINISHED},
 ${PAID},
 test_runs AS (             -- each run's versions and days inside the range
   SELECT run, version, greatest(r_from, :from) AS r_from, least(r_to, :to) AS r_to
-    FROM (VALUES ('#12', 'video', DATE '${LANDING_TEST_START_DAY}', DATE '${LANDING_TEST_LAST_DAY}'),
-                 ('#12', 'pain_point_c', DATE '${LANDING_TEST_START_DAY}', DATE '${LANDING_TEST_LAST_DAY}'),
+    FROM (VALUES ('#12', 'video', DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'),
+                 ('#12', 'pain_point_c', DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'),
                  ('#10', 'video', DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}'),
                  ('#10', 'pain_point', DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}'),
                  ('#6', 'white_card', DATE '${LANDING_HERO_RESTART_DAY}', DATE '${LANDING_HERO_LAST_DAY}'),
@@ -335,8 +335,8 @@ const PH_RANGE = `properties.$host = 'www.loveiq.org'
  */
 const PH_RUN = (
   at: string
-) => `multiIf(${at} >= toDateTime('${addDays(LANDING_TEST_LAST_DAY, 1)}', 'Europe/Berlin'), '',
-                    ${at} >= toDateTime('${LANDING_TEST_START_DAY}', 'Europe/Berlin'), '#12',
+) => `multiIf(${at} >= toDateTime('${addDays(LANDING_PAIN_POINT_C_LAST_DAY, 1)}', 'Europe/Berlin'), '',
+                    ${at} >= toDateTime('${LANDING_PAIN_POINT_C_START_DAY}', 'Europe/Berlin'), '#12',
                     ${at} >= toDateTime('${addDays(LANDING_PAIN_POINT_LAST_DAY, 1)}', 'Europe/Berlin'), '',
                     ${at} >= toDateTime('${LANDING_PAIN_POINT_START_DAY}', 'Europe/Berlin'), '#10',
                     ${at} >= toDateTime('${addDays(LANDING_HERO_LAST_DAY, 1)}', 'Europe/Berlin'), '',

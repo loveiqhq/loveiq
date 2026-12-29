@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { RUNNING_TESTS } from "@features/admin/server/ap/state-check";
+import { LANDING_TEST_ID } from "@shared/experiments/landingVariant";
 
 /** Every `export const NAME = "value"` in these files. */
 function constants(files: string[]): Map<string, string> {
@@ -43,8 +44,9 @@ const TEST_OF: Record<string, number> = {
   EMAIL_QUESTION_TEST_START: 7,
   LANDING_PAIN_POINT_START_DAY: 10,
   GATE_REVEAL_START_AT: 11,
-  LANDING_TEST_START_DAY: 12,
-  LANDING_TEST_START_AT: 12,
+  LANDING_PAIN_POINT_C_START_DAY: 12,
+  LANDING_TEST_START_DAY: LANDING_TEST_ID,
+  LANDING_TEST_START_AT: LANDING_TEST_ID,
   SURVEY_2_TEST_START: 14,
   GATE_PICKER_START_AT: 1015,
 };

@@ -372,16 +372,16 @@ describe("axis trend charts — which experiments may be drawn", () => {
   });
 
   it("clips each axis to its own like-for-like window", () => {
-    // Round 4: a day before its start is cut, whatever arm name it carries.
+    // The running test: a day before its start is cut, whatever arm name it carries.
     const launch = LANDING_TEST_START_DAY;
     const all = [
-      ...rows("landing", "video", {
+      ...rows("landing", "lp_shown", {
         days: 1,
         lastDay: plusDays(launch, -3),
         completions: 99,
         checkouts: 99,
       }),
-      ...rows("landing", "video", {
+      ...rows("landing", "lp_shown", {
         days: 5,
         lastDay: plusDays(launch, 4),
         completions: 10,
@@ -421,10 +421,11 @@ describe("axis trend charts — which experiments may be drawn", () => {
     const lastDay = plusDays(LANDING_TEST_START_DAY, 4);
     const scoped = rowsForAxis(
       [
-        ...rows("landing", "video", { days: 5, lastDay, completions: 10, checkouts: 1 }),
+        ...rows("landing", "lp_shown", { days: 5, lastDay, completions: 10, checkouts: 1 }),
         // tracker_arm returns the literal 'unknown' for a missing stamp; `control` is
         // round 1's dark landing, `white` round 2's V2 and `white_card` round 3's, all
-        // retired.
+        // retired. `pain_point_c` is the page people get outside the test: served, never an arm.
+        ...rows("landing", "pain_point_c", { days: 5, lastDay, completions: 5, checkouts: 1 }),
         ...rows("landing", "unknown", { days: 5, lastDay, completions: 5, checkouts: 1 }),
         ...rows("landing", "control", { days: 5, lastDay, completions: 5, checkouts: 1 }),
         ...rows("landing", "white", { days: 5, lastDay, completions: 5, checkouts: 1 }),
@@ -432,7 +433,7 @@ describe("axis trend charts — which experiments may be drawn", () => {
       ],
       "landing"
     );
-    expect([...new Set(scoped.rows.map((r) => r.arm))]).toEqual(["video"]);
+    expect([...new Set(scoped.rows.map((r) => r.arm))]).toEqual(["lp_shown"]);
   });
 
   it("will not claim a winner off too few conversions, however many surveys", () => {

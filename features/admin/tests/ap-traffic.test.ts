@@ -13,8 +13,8 @@ import { EMAIL_QUESTION_TEST_END } from "@shared/experiments/emailQuestionArm";
 import {
   LANDING_PAIN_POINT_LAST_DAY,
   LANDING_PAIN_POINT_START_DAY,
-  LANDING_TEST_LAST_DAY,
-  LANDING_TEST_START_DAY,
+  LANDING_PAIN_POINT_C_LAST_DAY,
+  LANDING_PAIN_POINT_C_START_DAY,
 } from "@shared/experiments/landingVariant";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -462,7 +462,7 @@ describe("Traffic page builder", () => {
     expect(flat("traffic.lift")).toContain(`CASE WHEN test IN (${landing}) THEN visitors`);
     // And each test's rows name its own versions: C's variant is pain_point_c, not B's value.
     expect(flat("traffic.lift")).toContain(
-      `('Pain-point page C vs. video page', 'video', true, DATE '${LANDING_TEST_START_DAY}', DATE '${LANDING_TEST_LAST_DAY}'), ('Pain-point page C vs. video page', 'pain_point_c', false,`
+      `('Pain-point page C vs. video page', 'video', true, DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'), ('Pain-point page C vs. video page', 'pain_point_c', false,`
     );
     expect(flat("traffic.lift")).toContain(
       `('Pain-point page vs. video page', 'pain_point', false, DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}')`

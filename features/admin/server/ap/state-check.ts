@@ -8,17 +8,19 @@
  * branch; ap-tests-current.test.ts holds RUNNING_TESTS to the tests' dates in shared/experiments.
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
+import { LANDING_TEST_ID } from "@shared/experiments/landingVariant";
 import logger from "@shared/observability/logger";
 import { reportingDateTime, reportingDay } from "@shared/time/reporting-day";
 
 import { rangeLabel } from "./filters";
 
 /**
- * The registry test AP's pages read as running: the picker (#1015). The landing test (#12) ended
- * with round 4 (LANDING_TEST_LAST_DAY), the new pain-point page kept; the Survey 2.0 test (#14)
- * ended on 17 Dec 2026, Survey 2.0 the winner.
+ * The registry tests AP's pages read as running: the picker (#1015) and "Skip the landing page"
+ * (LANDING_TEST_ID). The landing test before it (#12) ended with round 4
+ * (LANDING_PAIN_POINT_C_LAST_DAY), the new pain-point page kept; the Survey 2.0 test (#14) ended
+ * on 17 Dec 2026, Survey 2.0 the winner.
  */
-export const RUNNING_TESTS: readonly number[] = [1015];
+export const RUNNING_TESTS: readonly number[] = [1015, LANDING_TEST_ID];
 
 /** Each switch whose state AP's pages assume: its key, on or off, and its name for the team. */
 export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: string]> = [
