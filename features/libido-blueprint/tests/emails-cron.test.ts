@@ -35,6 +35,23 @@ vi.mock("@shared/flags/system-flags", () => ({
   isFeatureEnabled: async (key: string, fallback: boolean) => switches.get(key) ?? fallback,
 }));
 
+// The State of Desire code: Stripe, where the report is sold, and the line that asks Mark for one.
+const stripe = vi.hoisted(() => ({ create: vi.fn() }));
+vi.mock("@features/checkout/server/stripeCheckout", () => ({
+  getStripeServerClient: () => ({ promotionCodes: stripe }),
+}));
+const shop = vi.hoisted(() => ({ url: null as string | null }));
+vi.mock("@features/newsletter/logic/catalog", () => ({
+  get STATE_OF_DESIRE_URL() {
+    return shop.url;
+  },
+}));
+const slack = vi.hoisted(() => ({ postJourneyMessage: vi.fn(), notifySlack: vi.fn() }));
+vi.mock("@shared/observability/slack-bot", () => ({
+  postJourneyMessage: slack.postJourneyMessage,
+}));
+vi.mock("@shared/observability/slack", () => ({ notifySlack: slack.notifySlack }));
+
 import { GET } from "@/app/api/cron/libido-emails/route";
 import { FOLLOW_UPS, isHeldOut, type FollowUp } from "../logic/journey";
 import { reportLink, reportPathAgain } from "../server/store";
@@ -62,6 +79,8 @@ function newSurvey(a: {
   email?: string;
   name?: string | null;
   hints?: boolean;
+  /** "Email me a 5€ off code." */
+  ticked?: boolean;
   at?: number;
 }) {
   const id = a.id ?? ids[nextId++]!;
@@ -78,6 +97,7 @@ function newSurvey(a: {
       email: a.email ?? "mia@example.com",
       name: a.name === undefined ? "Mia" : a.name,
       newsletter_optin: a.hints ?? true,
+      state_of_desire_opt_in_at: a.ticked ? created_at : null,
     },
   };
 }
@@ -196,6 +216,7 @@ beforeEach(() => {
   for (const name of NAMES) switches.set(FOLLOW_UPS[name].flag, true);
   host.production = true;
   [surveys, sends, restricted, nextId] = [[], [], [], 0];
+  shop.url = null;
   texts = ["C07-INTRO", "C07-SRC-MIND-MORE", "C07-RES-MIND-1", "C07-RES-MIND-2"]
     .concat("C07-PTR-MIND-TOUCH")
     .map((id) => ({ key: `report:${id}`, text: `Made up for ${id}.`, labels: null }));
@@ -514,5 +535,133 @@ describe("GET /api/cron/libido-emails", () => {
     vi.setSystemTime(START + HOUR);
     await run();
     expect(recorded.mock.calls[1]![2]).toBe("error");
+  });
+});
+
+describe("the State of Desire code", () => {
+  beforeEach(() => {
+    switches.clear();
+    switches.set("email_libido_sd", true);
+    shop.url = "https://shop.example/state-of-desire";
+    vi.stubEnv("STRIPE_COUPON_STATE_OF_DESIRE", "sod_5");
+    stripe.create.mockImplementation(async ({ code }) => ({ id: "promo_1", code }));
+    slack.postJourneyMessage.mockResolvedValue({ channel: "C1", ts: "1.1" });
+  });
+  const ticked = (a: Parameters<typeof newSurvey>[0] = {}) =>
+    survey({ hints: false, ticked: true, ...a });
+
+  it("is one of their own, for whoever ticked, minutes after the report's email", async () => {
+    ticked({ at: -0.1 });
+    survey({ email: "ann@example.com", at: -0.1 });
+    await run();
+    expect(send).not.toHaveBeenCalled();
+    // Not on the second: Stripe takes whole ones only.
+    vi.setSystemTime(START + HOUR + 123);
+    await run();
+    await hours(2, 12);
+    expect(sent()).toEqual([[1, "mia@example.com", "libido_state_of_desire"]]);
+    expect(stripe.create).toHaveBeenCalledTimes(1);
+    const { code, ...rest } = stripe.create.mock.calls[0]![0];
+    // The email says 18 January: the code works until that day is over, wherever they are.
+    expect(rest).toEqual({
+      promotion: { type: "coupon", coupon: "sod_5" },
+      max_redemptions: 1,
+      expires_at: Date.parse("2027-01-19T11:00:00Z") / 1000,
+    });
+    const [mail] = mails();
+    for (const part of [mail.html, mail.text]) {
+      expect(part).toContain(code);
+      expect(part).toContain("valid until 18 January 2027");
+      expect(part).toContain("https://shop.example/state-of-desire?utm_source=email");
+      expect(part).not.toContain("/report/");
+    }
+    expect(mail.from).toBe("Applied Psychometrics <hello@appliedpsychometrics.org>");
+    expect(mail.headers["List-Unsubscribe"]).toContain("/api/libido-blueprint/unsubscribe?token=");
+    expect(sends).toEqual([expect.objectContaining({ status: "sent", resend_id: "m1" })]);
+    expect(slack.postJourneyMessage).not.toHaveBeenCalled();
+  });
+
+  it("isn't for a tick from before its switch went on: Mark had those", async () => {
+    ticked({ at: -24 });
+    await hours(0, 12);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("says so when it can't read who ticked", async () => {
+    ticked();
+    db.all.mockResolvedValue(null);
+    vi.setSystemTime(START + HOUR);
+    await run();
+    expect(recorded.mock.calls[0]![2]).toBe("error");
+  });
+
+  it("comes once per person, and not on top of the one Mark was asked for", async () => {
+    ticked();
+    ticked({ at: 2 });
+    const asked = ticked({ email: "ann@example.com" });
+    sends.push({
+      id: 99,
+      email_key: "libido_state_of_desire",
+      target: `libido:${asked.id}`,
+      status: "claimed",
+    });
+    await hours(1, 12);
+    expect(sent()).toEqual([[1, "mia@example.com", "libido_state_of_desire"]]);
+  });
+
+  it("goes to nobody who works here, left our lists or froze their data", async () => {
+    ticked({ email: "eman@loveiq.org" });
+    ticked({ email: "gone@example.com" });
+    ticked({ email: "frozen@example.com" });
+    restricted = ["frozen%40example.com", "frozen@example.com"];
+    suppression.mockImplementation(async (email) =>
+      email === "gone@example.com" ? "suppressed" : "clear"
+    );
+    await hours(1, 12);
+    expect(send).not.toHaveBeenCalled();
+    expect(stripe.create).not.toHaveBeenCalled();
+    expect(slack.postJourneyMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Stripe makes no code", () => stripe.create.mockRejectedValue(new Error("down"))],
+    [
+      "Amazon refuses the email",
+      () =>
+        send.mockResolvedValue({
+          data: null,
+          error: { name: "Rejected", message: "", statusCode: 400 },
+        }),
+    ],
+    [
+      "Amazon is too busy",
+      () =>
+        send.mockResolvedValue({
+          data: null,
+          error: { name: "Throttling", message: "", statusCode: 429 },
+        }),
+    ],
+    ["there is no way out to give", () => vi.stubEnv("UNSUBSCRIBE_SECRET", "")],
+  ])("asks Mark once when %s", async (_why, breaks) => {
+    breaks();
+    ticked();
+    await hours(1, 12);
+    expect(send.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(slack.postJourneyMessage).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(slack.postJourneyMessage.mock.calls[0]![0].blocks)).toContain(
+      "send the 5€ code to `mia@example.com`"
+    );
+  });
+
+  it.each([
+    ["its switch", () => switches.clear()],
+    ["the report's page", () => (shop.url = null)],
+    ["the coupon", () => vi.stubEnv("STRIPE_COUPON_STATE_OF_DESIRE", "")],
+  ])("reads and sends nothing without %s", async (_what, without) => {
+    without();
+    ticked();
+    await hours(1, 3);
+    expect(db.all).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 });

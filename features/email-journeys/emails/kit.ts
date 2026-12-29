@@ -153,16 +153,24 @@ export interface ButtonOptions {
   notes?: string[];
   /** The "Or paste this link into your browser" line. On for every main button. */
   pasteLink?: boolean;
+  /** Across the whole card, larger and without the arrow (the State of Desire code's board). */
+  wide?: boolean;
 }
 
 /**
  * The main call to action: the gradient pill, a VML twin for Outlook on Windows (which draws
  * neither gradients nor rounded corners), the notes and the paste-this-link line.
  */
-export function button({ href, label, notes = [], pasteLink = true }: ButtonOptions): string {
+export function button({
+  href,
+  label,
+  notes = [],
+  pasteLink = true,
+  wide = false,
+}: ButtonOptions): string {
   const url = e(href);
-  const text = `${e(label)}&nbsp;&rarr;`;
-  const width = buttonWidth(label);
+  const text = wide ? e(label) : `${e(label)}&nbsp;&rarr;`;
+  const width = wide ? 520 : buttonWidth(label);
   const notesHtml = notes
     .map(
       (n) =>
@@ -171,17 +179,17 @@ export function button({ href, label, notes = [], pasteLink = true }: ButtonOpti
     .join("");
   const paste = pasteLink ? pasteLine(href, "center") : "";
   return row(`
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;">
+<table role="presentation"${wide ? ' width="100%"' : ""} cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;">
   <tr>
-    <td align="center" bgcolor="${C.violet}" style="border-radius:9999px; background-color:${C.violet}; background-image:${GRADIENT}; box-shadow:0 10px 26px -12px rgba(191,102,217,0.75);">
+    <td align="center" bgcolor="${C.violet}" style="border-radius:9999px; background-color:${C.violet}; background-image:${wide ? "linear-gradient(90deg,#fe6839 0%,#d27aa0 50%,#a78bfa 100%)" : GRADIENT}; box-shadow:0 10px 26px -12px rgba(191,102,217,0.75);">
       <!--[if mso]>
-      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:52px; v-text-anchor:middle; width:${width}px;" arcsize="50%" stroke="f" fillcolor="${C.violet}">
+      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:${wide ? 58 : 52}px; v-text-anchor:middle; width:${width}px;" arcsize="50%" stroke="f" fillcolor="${C.violet}">
         <w:anchorlock/>
         <center style="color:#ffffff; font-family:Arial, sans-serif; font-size:16px; font-weight:bold;">${text}</center>
       </v:roundrect>
       <![endif]-->
       <!--[if !mso]><!-- -->
-      <a class="btn" href="${url}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:16px 32px; font-family:${SANS}; font-size:16px; font-weight:700; line-height:20px; color:#ffffff; text-decoration:none; border-radius:9999px;">${text}</a>
+      <a class="btn" href="${url}" target="_blank" rel="noopener noreferrer" style="${wide ? "display:block; padding:18px 32px" : "display:inline-block; padding:16px 32px"}; font-family:${SANS}; font-size:${wide ? "18px; font-weight:700; line-height:22px" : "16px; font-weight:700; line-height:20px"}; color:#ffffff; text-decoration:none; border-radius:9999px;">${text}</a>
       <!--<![endif]-->
     </td>
   </tr>

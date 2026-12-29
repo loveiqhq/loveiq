@@ -108,6 +108,7 @@ const ALLOWED_KEYS = new Set([
   "email_libido_u3",
   "email_libido_u5",
   "email_libido_c2",
+  "email_libido_sd",
 ]);
 
 export async function GET() {

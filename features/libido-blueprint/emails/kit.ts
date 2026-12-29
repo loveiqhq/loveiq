@@ -66,10 +66,17 @@ export const rich = (copy: string) =>
 export const plain = (copy: string) => copy.replaceAll("**", "").replaceAll("\u00a0", " ");
 
 export const title = (words: string): Block => ({ html: heading(words), text: plain(words) });
-/** With some of its words in italics and gradient. */
-export const titleAccent = (before: string, accent: string, after = ""): Block => ({
-  html: accentHeading(before, accent, after),
-  text: plain(before + accent + after),
+/** With some of its words in italics and gradient, "\n" beside them, and a board's own size. */
+export const titleAccent = (
+  before: string,
+  accent: string,
+  after = "",
+  [size, line] = [32, 38]
+): Block => ({
+  html: accentHeading(before, accent, after)
+    .replace("font-size:32px; line-height:38px", `font-size:${size}px; line-height:${line}px`)
+    .replace(/\n(?=<em)|(?<=<\/em>)\n/g, "<br>"),
+  text: plain(before + accent + after).replaceAll("\n", " "),
 });
 /** On two lines, the second in the buttons' gradient. */
 export const titleEnd = (first: string, second: string): Block => ({
@@ -99,8 +106,8 @@ export const smallPrint = (html: string[], text: string[]): Block => ({
   text: text.join("\n\n"),
 });
 
-export const cta = (href: string, label: string, notes: string[] = []): Block => ({
-  html: button({ href, label, notes: notes.map(e) }),
+export const cta = (href: string, label: string, notes: string[] = [], wide = false): Block => ({
+  html: button({ href, label, notes: notes.map(e), wide }),
   text: [`${label}:`, href, ...notes],
 });
 

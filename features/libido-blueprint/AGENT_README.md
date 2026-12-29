@@ -163,7 +163,9 @@ before building on any core file.
   Confidence card, straight to the guide's checkout (its own hook, `useGuideCheckout`, source
   `libido-report`); M2 Novelty & Play is "Coming soon" with a notify me, no price asked; M3 each
   State of Desire tick posts one line with the address in the survey channel, so he can send the 5€
-  code (the journey bot's, the webhook only where the bot can't); M4 the reviews; M5 the guide; M8
+  code (the journey bot's, the webhook only where the bot can't), until the job can email one
+  (`server/stateOfDesire.ts`: the report's page, its Stripe coupon and `email_libido_sd`; whatever
+  that email can't do falls back to the line); M4 the reviews; M5 the guide; M8
   the board's three faces on the therapist card, which are AI-made and named as nobody. On 23 Dec
   2026: M12 the privacy policy; M13 above; M14 the sentence a buyer accepts at checkout; M15 the
   therapist card keeps the board's words, because the team looks for a therapist by hand. Sanjin on 19

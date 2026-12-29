@@ -57,10 +57,14 @@ describe("the follow-ups", () => {
     const seeds = read("supabase/migrations/20261229230000_libido_blueprint_emails.sql");
     const undo = read("supabase/rollbacks/20261229230000_libido_blueprint_emails_down.sql");
     const admin = read("app/api/admin/system-flags/route.ts");
-    const flags = names.map((n) => FOLLOW_UPS[n].flag);
-    expect(new Set(flags).size).toBe(names.length);
+    const flags = [...seeds.matchAll(/^ {2}\('(email_libido_[a-z0-9]+)', false,$/gm)].map(
+      (m) => m[1]
+    );
+    // The follow-ups', and the State of Desire code's.
+    expect(flags.sort()).toEqual(
+      [...names.map((n) => FOLLOW_UPS[n].flag), "email_libido_sd"].sort()
+    );
     for (const flag of flags) {
-      expect(seeds).toContain(`('${flag}', false,`);
       expect(undo).toContain(`'${flag}'`);
       expect(admin).toContain(`"${flag}",`);
     }

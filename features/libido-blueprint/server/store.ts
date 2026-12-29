@@ -213,7 +213,7 @@ export interface Contact {
   email: string;
   name: string | null;
   optin: boolean;
-  /** The State of Desire box was ticked ("Email me a 5€ off code"). Nothing sends the code: Mark does. */
+  /** The State of Desire box was ticked ("Email me a 5€ off code"). The code: server/stateOfDesire.ts. */
   stateOfDesire?: boolean;
 }
 

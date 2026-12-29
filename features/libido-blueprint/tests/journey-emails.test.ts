@@ -13,11 +13,13 @@ import {
   retakeReminderEmail,
   type FollowUpParams,
 } from "@features/libido-blueprint/emails/journey";
+import { stateOfDesireEmail } from "@features/libido-blueprint/emails/state-of-desire";
 import { FOLLOW_UPS, type FollowUp } from "@features/libido-blueprint/logic/journey";
 import { reportTextsFromRows } from "@features/libido-blueprint/server/store";
 
 const REPORT = `https://appliedpsychometrics.org/libido-blueprint/report/${"a".repeat(32)}`;
 const TEST = "https://appliedpsychometrics.org/libido-blueprint";
+const SHOP = "https://shop.example/state-of-desire";
 const OUT = "https://appliedpsychometrics.org/api/libido-blueprint/unsubscribe?token=t&src=s";
 
 /** The private rows U3's sample is written from, in made-up words of the same shape. */
@@ -77,6 +79,17 @@ const EMAILS = {
     email: (name: string | null) => retakeReminderEmail({ name }),
     opens: TEST,
   },
+  libido_state_of_desire: {
+    email: (name: string | null) =>
+      stateOfDesireEmail({
+        name,
+        code: "SOD5-A2B3C4",
+        validUntil: new Date("2027-01-18T11:00:00Z"),
+        shopUrl: SHOP,
+        unsubscribeUrl: OUT,
+      }),
+    opens: SHOP,
+  },
   ...Object.fromEntries(
     NAMES.map((key) => [
       key,
@@ -121,7 +134,7 @@ describe("every Libido Blueprint email", () => {
     for (const [, src] of pictures) {
       // The company's site hands the app only what is under /libido-blueprint.
       const path = src!.replace("https://appliedpsychometrics.org", "");
-      expect(path).toMatch(/^\/libido-blueprint\/images\/email\/[a-z-]+\.png$/);
+      expect(path).toMatch(/^\/libido-blueprint\/images\/email\/[a-z-]+\.(png|jpg)$/);
       expect(existsSync(`public${path}`)).toBe(true);
     }
     for (const part of [words(html), text]) {
@@ -154,6 +167,30 @@ describe("every Libido Blueprint email", () => {
       expect(html).toContain("Hi there,");
       expect(subject + html + text).not.toMatch(/<b>x|evil\.com/);
     }
+  });
+});
+
+describe("SD, the State of Desire code", () => {
+  const { subject, html, text } = EMAILS.libido_state_of_desire.email("Mia");
+
+  it("names the code, the day it ends and what it takes off the price on the survey's sheet", () => {
+    for (const part of [words(html), text]) {
+      expect(part).toContain("SOD5-A2B3C4");
+      expect(part).toContain("valid until 18 January 2027");
+      expect(part).toContain("€4.99");
+      expect(part).toContain("€9.99");
+      expect(part).toContain("Enter your code at checkout. It works once.");
+    }
+    // The subject is Mark's own second choice: his first names the study.
+    expect(subject).toBe("What 2,369 adults told us, now €5 off");
+    expect(text).toContain("Your €5 off for the State of Desire 2026 report");
+    expect(html).toContain("Your €5 off for the<br><em");
+  });
+
+  it("is about the study only: no link to the reader's report, and a way out", () => {
+    expect(html + text).not.toContain("/report/");
+    expect(text).toContain(`Unsubscribe: ${OUT}`);
+    expect(text).toContain("because you asked for a State of Desire code during your test");
   });
 });
 

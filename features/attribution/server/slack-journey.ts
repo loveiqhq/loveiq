@@ -607,6 +607,7 @@ export const EMAIL_NAMES = new Map<string, string>([
   [EMAIL_LINKS.libidoChapterTeaser.campaign, "Libido Blueprint U3: A chapter from a sample report"],
   [EMAIL_LINKS.libidoStillYours.campaign, "Libido Blueprint U5: Still your price"],
   [EMAIL_LINKS.libidoBackIntoReport.campaign, "Libido Blueprint C2: Back into your report"],
+  [EMAIL_LINKS.libidoStateOfDesire.campaign, "Libido Blueprint SD: State of Desire code"],
   // The two that tag their own links with their stage.
   ["72h_no_unlock", "72h email"],
   ["chapter_nudge", "chapter email"],

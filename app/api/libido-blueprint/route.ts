@@ -35,13 +35,11 @@ import {
   SPEC_VERSION,
 } from "@features/libido-blueprint/server/store";
 import { mailboxKey, sendReportReadyEmail } from "@features/libido-blueprint/server/emails";
+import { askMarkForCode, codesGoByEmail } from "@features/libido-blueprint/server/stateOfDesire";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
-import { notifySlack } from "@shared/observability/slack";
-import { codeSpan, section } from "@shared/observability/slack-blocks";
-import { postJourneyMessage } from "@shared/observability/slack-bot";
 
 export const dynamic = "force-dynamic";
 
@@ -134,22 +132,10 @@ export async function POST(request: Request) {
         stateOfDesire: parsed.data.stateOfDesire === true,
       }
     );
-    // State of Desire (Mark, 21 Dec 2026, M3): he sends the 5€ code by hand, so each tick posts one
-    // line where the main survey's ticks show, with the address to send it to. The journey bot posts
-    // it, as it does the main survey's own message; the webhook only where the bot can't.
+    // State of Desire: the hourly job sends the code, or Mark does by hand (server/stateOfDesire.ts).
     if (parsed.data.stateOfDesire === true) {
-      const line = {
-        // A lock screen and a failed post's record show this: the survey, never the address.
-        text: `Libido Blueprint · State of Desire ticked, survey ${id.slice(0, 8)}`,
-        blocks: [
-          section(
-            `:gift: Libido Blueprint · State of Desire ticked: send the 5€ code to ${codeSpan(contact.email.toLowerCase())}`
-          ),
-        ],
-      };
       scheduleAfterResponse("libido-blueprint-state-of-desire", async () => {
-        if (!(await postJourneyMessage(line)))
-          await notifySlack({ channel: "survey", kind: "libido_state_of_desire", ...line });
+        if (!(await codesGoByEmail())) await askMarkForCode(id, contact.email.toLowerCase());
       });
     }
     // The link by email, once the reader has their answer (off unless LIBIDO_BLUEPRINT_EMAILS).
