@@ -123,8 +123,10 @@ const researchersSchema = researcherPersonsJsonLd();
 
 export default async function Page() {
   // Since round 4 ended (2026-12-21) every visitor and crawler gets the new pain-point page
-  // ("pain_point_c", asking Q10003; see resolveLandingVariant). The video page ("video",
-  // the test's control) and the page as released ("pain_point", paused B) stay open for QA.
+  // ("pain_point_c", asking Q10003; see resolveLandingVariant). "Skip the landing page" (from
+  // 2027-01-06) changes who comes here, not the page: both of its halves have this one, the
+  // skipped half when our logo or "Return to site" leads it here. The video page ("video",
+  // round 4's control) and the page as released ("pain_point", paused B) stay open for QA.
   // The page is decided in proxy.ts and handed over as a request header rather than read
   // from cookies() here — on the visit that MINTS the cookie, cookies() cannot see it yet,
   // so the first render would show the wrong page and the second would flip. The JSON-LD
@@ -152,7 +154,10 @@ export default async function Page() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdString(researchersSchema) }}
       />
-      {variant === "pain_point" || variant === "pain_point_c" ? (
+      {variant === "pain_point" ||
+      variant === "pain_point_c" ||
+      variant === "lp_shown" ||
+      variant === "lp_skipped" ? (
         <LandingPagePainPoint variant={variant} />
       ) : variant === "white_prev" ? (
         <LandingPageWhiteV1 />

@@ -20,12 +20,13 @@ import {
  *   - `trackExperimentExposure` → canonical `experiment_exposure` event for
  *     LANDING_VARIANT_EXPERIMENT (no submission exists yet at landing time).
  *
- * Every landing renders this with the page it was served: `pain_point_c` for every visitor
- * and crawler since round 4's test (`video` / `pain_point_c`) ended on 21 Dec 2026, and the
- * other values (`video`, `pain_point`, `white`, `white_card`, `white_video`, `white_prev`)
- * only through `?variant=`. Required, so no landing can register a default
- * arm it was not served. The ref guards against React strict-mode double-mount in
- * dev so the counts stay accurate. A reader the EUR 1.99 gate sent back here is neither.
+ * Every landing renders this with the variant it was served: `pain_point_c` for every visitor
+ * and crawler outside a test, a half of "Skip the landing page" (`lp_shown`, or `lp_skipped`
+ * for someone who came back from the survey) while it runs, and the other values (`video`,
+ * `pain_point`, `white`, `white_card`, `white_video`, `white_prev`) only through `?variant=`.
+ * Required, so no landing can register a default arm it was not served. The ref guards against
+ * React strict-mode double-mount in dev so the counts stay accurate. A reader the EUR 1.99 gate
+ * sent back here is neither.
  */
 const LandingPageTracker = ({ variant }: { variant: LandingVariant }) => {
   const fired = useRef(false);

@@ -8,7 +8,7 @@ import { HERO, QUESTION_1, QUESTION_C } from "./painPointContent";
 
 /**
  * Which hero: `b`, the page as released (round 4's B, `pain_point`, paused on 26 Nov 2026),
- * or `c`, version C (`pain_point_c`), asking Q10003, with the privacy line under the film.
+ * or `c`, version C, every visitor's, asking Q10003, with the privacy line under the film.
  */
 export type PHeroVersion = "b" | "c";
 

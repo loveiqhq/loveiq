@@ -10,6 +10,7 @@ import { surveyQuestions } from "@/data/survey-data";
 import LandingPagePainPoint from "@features/landing/ui/painpoint/LandingPagePainPoint";
 import { QUESTION_1, QUESTION_C } from "@features/landing/ui/painpoint/painPointContent";
 import { LANDING_PREFILL_QID, SURVEY_STATE_KEY } from "@features/survey/ui/hooks/surveyStorage";
+import type { LandingVariant } from "@shared/experiments/landingVariant";
 
 /**
  * Version C of the pain-point page (`pain_point_c`, LoveIQ Sync 24 Nov 2026): B's question,
@@ -138,6 +139,21 @@ describe("version C's hero (pain_point_c)", () => {
   it("tells PostHog it showed version C", () => {
     renderC();
     expect(events("experiment_exposure").at(-1)?.[1]).toMatchObject({ variant: "pain_point_c" });
+  });
+});
+
+describe('"Skip the landing page": both halves have version C as it is', () => {
+  /** The page's HTML; React's generated ids count up from one render to the next. */
+  const html = (variant: LandingVariant) => {
+    const { container, unmount } = render(<LandingPagePainPoint variant={variant} />);
+    const markup = container.innerHTML.replace(/_r_[0-9a-z]+_/g, "id");
+    unmount();
+    return markup;
+  };
+
+  it.each(["lp_shown", "lp_skipped"] as const)("shows %s the same page", (half) => {
+    expect(html(half)).toBe(html("pain_point_c"));
+    expect(events("experiment_exposure")[0]?.[1]).toMatchObject({ variant: half });
   });
 });
 
