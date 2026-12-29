@@ -35,10 +35,12 @@ import { GUIDE_CARD_COUNT } from "./guide/guideContent";
 import { CLASSIC_SURVEY_MINUTES, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import type { DetailsQuestionsVisit } from "@shared/experiments/detailsQuestionsArm";
 import type { MicroRewardsVisit } from "@shared/experiments/microRewardsArm";
-import { pingFunnelEvent } from "@features/analytics/client";
+import { pingFunnelEvent, setLandingVariant } from "@features/analytics/client";
 import type { SurveyJourney } from "@features/pay-to-start/logic/journey";
 import type { SurveySheetId } from "@features/survey/surveySheets";
+import { LANDING_VARIANT_COOKIE } from "@shared/experiments/landingVariant";
 import { freshQuestionOrderArm, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
+import { readCookie } from "@shared/observability/cookie";
 
 /*
  * The intro's cards record themselves in `funnel_event`, one row per visitor, day and step
@@ -1397,6 +1399,8 @@ const SurveyPage: FC<SurveyPageProps> = ({
   const [guide, setGuide] = useState(false);
   /** The same, for the popstate handler, which is bound once: which cards' steps it records. */
   const guideRef = useRef(false);
+  /** The half of "Skip the landing page" that came straight here (proxy.ts). */
+  const [skippedLanding, setSkippedLanding] = useState(false);
   const isPopStateNav = useRef(false);
   /** The step on screen, for the popstate handler, which is bound once. */
   const stepRef = useRef(step);
@@ -1431,6 +1435,12 @@ const SurveyPage: FC<SurveyPageProps> = ({
     guideRef.current = run2 || guideForAll;
     setSurvey2Run(run2);
     setGuide(guideRef.current);
+    // Everyone else's half reaches analytics from the landing page (LandingPageTracker), which
+    // this half never opened: unsaid, its events carry no half, or one from an earlier visit.
+    if (readCookie(LANDING_VARIANT_COOKIE) === "lp_skipped") {
+      setSkippedLanding(true);
+      setLandingVariant("lp_skipped");
+    }
     setFinishedToken(completedReportToken());
     setHydrated(true);
   }, [journey, survey2, guideForAll, details, rewards]);
@@ -1608,6 +1618,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
       <GuideScreen
         cardIndex={guideCardAt(step)}
         minutes={survey2Run ? SURVEY_2_MINUTES : CLASSIC_SURVEY_MINUTES}
+        showLogo={skippedLanding}
         onContinue={handleGuideContinue}
         onBack={handleGuideBack}
         onSkip={handleSkip}
