@@ -172,13 +172,14 @@ const LibidoReportStories: FC<{
   const [more, setMore] = useState(false);
   useEffect(() => {
     const el = scroller.current!;
+    const frame = el.parentElement!;
     const check = () => {
       const below = el.scrollHeight - el.clientHeight - el.scrollTop;
-      // The cue is 46px high: in a story squeezed flatter it would stand on the page's title.
-      setMore(el.clientHeight > 46 && (tiles ? below > 30 && el.scrollTop < 30 : below > 60));
+      // The cue is 46px high: in a frame squeezed flatter it would stand on the page's title.
+      setMore(frame.clientHeight > 46 && (tiles ? below > 30 && el.scrollTop < 30 : below > 60));
     };
     const ro = new ResizeObserver(check);
-    [el, ...el.children].forEach((e) => ro.observe(e));
+    [frame, el, ...el.children].forEach((e) => ro.observe(e));
     el.addEventListener("scroll", check, { passive: true });
     return () => {
       ro.disconnect();
