@@ -1671,6 +1671,11 @@ describe("short links", () => {
   });
 });
 
+/** The cookies set with the redirect. */
+const cookieSet = () =>
+  (mockRedirect.mock.results[0]!.value as { cookies: { set: ReturnType<typeof vi.fn> } }).cookies
+    .set;
+
 /**
  * Decision 10 (22 Nov 2026): Mira's email links carry a signed token that stands for the person.
  * It must never stay in a page's address, where PostHog, GA4 and Clarity read it.
@@ -1680,13 +1685,6 @@ describe("Mira's email links", () => {
     mockRedirect.mockClear();
     mockNextOpts.value = null;
   });
-
-  const cookieSet = () =>
-    (
-      mockRedirect.mock.results[0]!.value as {
-        cookies: { set: ReturnType<typeof vi.fn> };
-      }
-    ).cookies.set;
 
   it("moves the token into an httpOnly cookie for its own page, and opens the page without it", async () => {
     for (const path of ["/mira/session/stop", "/mira/nudges", "/mira/journal/reminder"]) {
@@ -1734,6 +1732,74 @@ describe("Mira's email links", () => {
   it("caps what it keeps, so a pasted wall of text can't fill the cookie", async () => {
     await proxy(makeNextRequest(`https://www.loveiq.org/mira/nudges?t=${"a".repeat(5000)}`));
     expect(cookieSet().mock.calls[0]![1]).toHaveLength(200);
+  });
+});
+
+/**
+ * "What held you back?", the Libido Blueprint's last email: each of its answers is a link, `?r=`. What
+ * kept a person from paying is for us and PostHog alone, and Google Analytics and Clarity read the
+ * address as they start.
+ */
+describe("the answers in the Libido Blueprint's last email", () => {
+  const WHY = `/libido-blueprint/report/${"B".repeat(32)}/why`;
+  const TAGS = "utm_source=email&utm_medium=nurture&utm_campaign=libido_what_held_you_back";
+  /** As it reaches Next on AWS, which builds the address from where it listens. */
+  const visit = (address: string) => {
+    const request = makeNextRequest(`https://0.0.0.0:3000${address}`);
+    (request as { headers: Headers }).headers.set("host", "appliedpsychometrics.org");
+    return proxy(request);
+  };
+
+  beforeEach(() => {
+    mockRedirect.mockClear();
+    mockCookiesSet.mockClear();
+    mockAfter.mockClear();
+    mockResponseHeaders.clear();
+    mockNextOpts.value = null;
+  });
+
+  it("leave the address before the page opens, for a cookie that page alone gets", async () => {
+    const stores = vi.spyOn(globalThis, "fetch");
+    expect(await visit(`${WHY}?r=too_expensive&${TAGS}`)).toBe(mockRedirect.mock.results[0]!.value);
+    expect(mockNextOpts.value).toBeNull();
+    const [target, init] = mockRedirect.mock.calls[0] as unknown as [URL, object];
+    expect(target.href).toBe(`https://appliedpsychometrics.org${WHY}?${TAGS}`);
+    expect(init).toEqual({ status: 307, headers: { "Cache-Control": "private, no-store" } });
+    expect(cookieSet().mock.calls).toEqual([
+      [
+        "lb_answer",
+        "too_expensive",
+        { httpOnly: true, secure: false, sameSite: "lax", path: WHY, maxAge: 3600 },
+      ],
+    ]);
+    // Mail scanners open every link.
+    expect(stores).not.toHaveBeenCalled();
+    expect(mockAfter).not.toHaveBeenCalled();
+    stores.mockRestore();
+  });
+
+  it("are kept only when they are one of the eight", async () => {
+    for (const r of [
+      "",
+      "Too_expensive",
+      "constructor",
+      "other%3B%20Path%3D%2F",
+      "x".repeat(5000),
+    ]) {
+      mockRedirect.mockClear();
+      await visit(`${WHY}?r=${r}&${TAGS}`);
+      expect((mockRedirect.mock.calls[0]![0] as URL).search, r).toBe(`?${TAGS}`);
+      expect(cookieSet(), r).not.toHaveBeenCalled();
+    }
+  });
+
+  it("then find a page with all its headers and cookies, and move on no other page", async () => {
+    await visit(`${WHY}?${TAGS}`);
+    expect(mockResponseHeaders.get("Content-Security-Policy")).toContain("default-src 'self'");
+    expect(mockCookiesSet.mock.calls.map(([name]) => name)).toContain("__csrf");
+    for (const other of [WHY.replace("/why", "?r=other"), `${WHY}/x?r=other`, "/why?r=other"])
+      await visit(other);
+    expect(mockRedirect).not.toHaveBeenCalled();
   });
 });
 

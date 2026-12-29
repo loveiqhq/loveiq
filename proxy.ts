@@ -36,7 +36,9 @@ import {
 } from "@features/pay-to-start/logic/offer";
 import { shortCodeOf, shortLinkTarget } from "@features/short-links/logic/shortLink";
 import { followShortLink } from "@features/short-links/server/shortLinks";
+import { HELD_BACK_COOKIE, isHeldBackPath } from "@features/libido-blueprint/logic/heldBack";
 import { LINK_COOKIE, LINK_COOKIE_MAX_AGE, LINK_PAGES } from "@features/mira/email-link";
+import { isUnlockReason } from "@features/unlock-feedback/logic/reasons";
 
 // Google Ads remarketing/audience pixels (`/ads/ga-audiences` and
 // `/pagead/1p-user-list/<id>`) are requested from the visitor's LOCAL Google
@@ -484,27 +486,34 @@ async function answerShortLink(request: NextRequest, code: string): Promise<Next
 }
 
 /**
- * Mira's email links (features/mira/email-link.ts): the signed token in `?t=` moves into an
- * httpOnly cookie that only its own page receives, and the page opens again without it, before
- * the page or any analytics tag reads the address. Capped: a token is about 80 characters.
+ * What an email's link says about its reader moves into an httpOnly cookie that only its own page
+ * receives, and the page opens again without it, before the page or any analytics tag reads the
+ * address: the signed token in `?t=` of Mira's links (features/mira/email-link.ts), capped (a token
+ * is about 80 characters), and the answer in `?r=` of the Libido Blueprint's last email
+ * (features/libido-blueprint/logic/heldBack.ts), if it is one of ours.
  */
-function moveMiraLinkToken(request: NextRequest): NextResponse | null {
+function moveLinkSecret(request: NextRequest): NextResponse | null {
   const path = request.nextUrl.pathname;
-  const token = request.nextUrl.searchParams.get("t");
-  if (token === null || !LINK_PAGES.includes(path)) return null;
+  const answer = isHeldBackPath(path);
+  if (!answer && !LINK_PAGES.includes(path)) return null;
+  const param = answer ? "r" : "t";
+  const value = request.nextUrl.searchParams.get(param);
+  if (value === null) return null;
   const url = publicUrl(request);
-  url.searchParams.delete("t");
+  url.searchParams.delete(param);
   const response = NextResponse.redirect(url, {
     status: 307,
     headers: { "Cache-Control": "private, no-store" },
   });
-  response.cookies.set(LINK_COOKIE, token.slice(0, 200), {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: "lax",
-    path,
-    maxAge: LINK_COOKIE_MAX_AGE,
-  });
+  if (!answer || isUnlockReason(value)) {
+    response.cookies.set(answer ? HELD_BACK_COOKIE : LINK_COOKIE, value.slice(0, 200), {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: "lax",
+      path,
+      maxAge: LINK_COOKIE_MAX_AGE,
+    });
+  }
   return response;
 }
 
@@ -655,8 +664,8 @@ export async function proxy(request: NextRequest) {
     if (shortLink) return shortLink;
   }
 
-  const miraLink = moveMiraLinkToken(request);
-  if (miraLink) return miraLink;
+  const cleanLink = moveLinkSecret(request);
+  if (cleanLink) return cleanLink;
   // A retired pay-to-start page (PAY_TO_START_OFFER_PAGES), answered before the visit is counted
   // too: the survey it sends to is the visit, with the ad's tags it came with. Temporary and never
   // stored, because the switch can come back.

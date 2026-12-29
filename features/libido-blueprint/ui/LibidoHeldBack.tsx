@@ -38,17 +38,20 @@ const OUTLINED = `${PILL} border border-[#e2dde9] text-[#161021]`;
 export default function LibidoHeldBack({
   token,
   tapped,
+  kept,
   from,
 }: {
   token: string;
-  /** The answer the link names. */
+  /** The answer tapped in the email, not kept yet. */
   tapped: UnlockReason | null;
+  /** The one we have, when there is no tap to keep. */
+  kept: UnlockReason | null;
   /** The lowest price, while the report is locked. */
   from: string | null;
 }) {
-  const [answer, setAnswer] = useState(tapped);
+  const [answer, setAnswer] = useState(tapped ?? kept);
   const [state, setState] = useState<"ask" | "saving" | "saved" | "failed">(
-    tapped ? "saving" : "ask"
+    tapped ? "saving" : kept ? "saved" : "ask"
   );
   const report = `/libido-blueprint/report/${token}`;
 
@@ -59,14 +62,15 @@ export default function LibidoHeldBack({
   const latest = useRef<Promise<unknown>>(Promise.resolve());
   const send = useCallback(
     (reason: UnlockReason) => {
-      // What kept someone from paying is for us alone: PostHog gets it, Google doesn't.
+      // What kept someone from paying is for us alone: PostHog gets it, Google and Clarity don't
+      // (the mask below, and proxy.ts for the address).
       track("libido_held_back", undefined, { reason });
       const mine = latest.current.then(() =>
         postRequest(token, { kind: "held_back", answer: reason })
       );
       latest.current = mine;
-      void mine.then((kept) => {
-        if (latest.current === mine) setState(kept ? "saved" : "failed");
+      void mine.then((arrived) => {
+        if (latest.current === mine) setState(arrived ? "saved" : "failed");
       });
     },
     [token]
@@ -79,16 +83,13 @@ export default function LibidoHeldBack({
   const give = (reason: UnlockReason) => {
     setAnswer(reason);
     setState("saving");
-    // A reload sends what the address names.
-    const url = new URL(window.location.href);
-    url.searchParams.set("r", reason);
-    window.history.replaceState(null, "", url);
     send(reason);
   };
 
   return (
     <main
       id="main-content"
+      data-clarity-mask="true"
       className="flex min-h-dvh items-center justify-center bg-[#f6f3fb] px-5 py-10 font-sans text-[#3f3a4d]"
     >
       <PageColour colour="#f6f3fb" />
