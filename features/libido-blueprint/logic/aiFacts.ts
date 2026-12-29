@@ -139,7 +139,7 @@ const stronger = (s: string) =>
 /** Time only the card may state: how long they've been together, and a change in the past year. */
 const TIME = [
   /\byears\b|\blong-term\b|\blong relationships?\b|\blong (?:time )?together\b|\btogether (?:for|(?:a|so) long)\b/i,
-  /\b(?:past|last|this|a) year\b/i,
+  /\b(?:past|last|this|a) year\b|\b(?:twelve|12) months\b/i,
 ];
 /**
  * Whether a text says something about time that the card doesn't. The sheet's examples are written for

@@ -67,9 +67,9 @@ before building on any core file.
 - The test lives on the company's own site, `https://appliedpsychometrics.org/libido-blueprint`
   (Eman, 24 Dec 2026), served by this app through that site's CloudFront; `next.config.js` forwards
   `/libido-blueprint…` on `www.loveiq.org` there. Its landing and methodology pages are that site's own
-  (`/libido-test`, in the appliedpsychometrics-website repo). So a link to anything else of LoveIQ's
-  (legal pages, assessments, the guide) carries its full address (`siteUrl`), and the emails use the
-  company's (`testOrigin`, `server/emails.ts`). The hosts are in `shared/env/company-site.ts`.
+  (`/libido-test`, in the appliedpsychometrics-website repo). So a link to anything of LoveIQ's
+  (its privacy policy, assessments, the guide) carries its full address (`siteUrl`). The terms are the
+  company's (`companyOrigin`), and so are the emails' links (`testOrigin`, `server/emails.ts`). The hosts are in `shared/env/company-site.ts`.
 - On the company's site nothing that measures loads before the visitor's yes in the cookie banner,
   because that site's privacy policy promises it: PostHog, GA4, Clarity and the ad's stored tags
   wait (`whenAnalyticsAllowed`), Google Ads and the tag manager never load, taking the yes back
