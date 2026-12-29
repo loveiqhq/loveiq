@@ -165,6 +165,8 @@ describe("the AI Prompt's own checks (§2) and the gaps it leaves", () => {
       "after so long together",
       "after the past year",
       "as it did a year ago",
+      "over the past twelve months",
+      "in the last 12 months",
     ])
       expect(fails(says(words)), words).toContain(rule);
     expect(fails(together, { card: "Proof: a few years now." })).toEqual([]);
