@@ -50,7 +50,7 @@ import {
   restOfReportEmail,
 } from "@features/email-journeys/emails/core-archetype";
 import { getOfferDefinition } from "@features/pay-to-start/logic/offer";
-import { GUIDE_LANDING_PATH } from "@features/guide-purchase/logic/journey";
+import { GUIDES } from "@features/guide-purchase/logic/journey";
 import { bodyConfidenceEmail } from "@features/newsletter/emails/series";
 import { SENDER_NAME, SERIES } from "@features/newsletter/logic/catalog";
 import { MAIN_LINK, newsletterLink } from "@features/newsletter/logic/links";
@@ -419,7 +419,11 @@ export const TRIALS: Trial[] = [
         firstName: "Alex",
         prefsUrl: `${SITE}/api/email-preferences/open?t=trial&from=topics`,
         unsubscribeUrl: `${SITE}/api/email-preferences/open?t=trial`,
-        guideUrl: newsletterLink(`${STAGING}${GUIDE_LANDING_PATH}`, NL4.stage, MAIN_LINK),
+        guideUrl: newsletterLink(
+          `${STAGING}${GUIDES.body_confidence.landingPath}`,
+          NL4.stage,
+          MAIN_LINK
+        ),
         testedAt: "2026-11-03T10:00:00.000Z",
         timeZone: "Europe/Berlin",
         nowMs: Date.now(),

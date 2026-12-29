@@ -10,7 +10,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { BODY_CONFIDENCE_GUIDE } from "@features/guide-purchase/logic/journey";
+import type { GuideId } from "@features/guide-purchase/logic/journey";
 import {
   useGuideCheckout,
   type GuideCheckoutState,
@@ -36,13 +36,15 @@ const CheckoutContext = createContext<LandingCheckout | null>(null);
  * others wait with it, and a failure shows in one place, under the offer card's button.
  */
 export function LandingCheckoutProvider({
+  guide,
   priceCents,
   children,
 }: {
+  guide: GuideId;
   priceCents: number;
   children: ReactNode;
 }) {
-  const { start, state } = useGuideCheckout({ guide: BODY_CONFIDENCE_GUIDE, priceCents });
+  const { start, state } = useGuideCheckout({ guide, priceCents });
   const [from, setFrom] = useState<BuyButton | null>(null);
   // The landing page shown, once a load (features/guides/events.ts).
   useEffect(() => trackGuide("landing_view"), []);

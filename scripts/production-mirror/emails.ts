@@ -174,6 +174,7 @@ const OTHERS: { key: string; code: string; name: string; when: string; build: ()
     when: "Guide purchase (guide_paywall on).",
     build: () =>
       guideConfirmationEmail({
+        guide: "body_confidence",
         amountText: "€3.99",
         openUrl: SITE + "/mira/guide/open?t=sample",
         siteUrl: SITE,

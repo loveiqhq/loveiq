@@ -18,7 +18,7 @@
 
 import type { Mailer } from "@shared/emails/mailer";
 import { claimAndSend } from "@features/email-journeys/server/send";
-import { GUIDE_LANDING_PATH } from "@features/guide-purchase/logic/journey";
+import { GUIDES } from "@features/guide-purchase/logic/journey";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import logger from "@shared/observability/logger";
 import { SENDER_NAME, seriesEmail } from "../logic/catalog";
@@ -210,7 +210,7 @@ async function sendOne(
     // The topics page is a newsletter reader's; anyone else gets the plain unsubscribe page.
     prefsUrl: reader ? links.prefsUrl : null,
     unsubscribeUrl: reader ? links.unsubscribeUrl : links.oneClick,
-    guideUrl: newsletterLink(`${site}${GUIDE_LANDING_PATH}`, def.stage, MAIN_LINK),
+    guideUrl: newsletterLink(`${site}${GUIDES.body_confidence.landingPath}`, def.stage, MAIN_LINK),
     testedAt: s.marketing_opt_in_at,
     timeZone,
     nowMs: ctx.nowMs,

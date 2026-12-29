@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { GUIDE_LANDING_PATH, readGuideToken } from "@features/guide-purchase/logic/journey";
+import {
+  BODY_CONFIDENCE_GUIDE,
+  GUIDES,
+  readGuideToken,
+} from "@features/guide-purchase/logic/journey";
 import { GUIDE_META } from "@features/guides/content/body-confidence";
 import { guideAccess, showSpecialists } from "@features/guides/server/access";
 import { GUIDE_CONTENT } from "@features/guides/server/content";
@@ -41,10 +45,11 @@ export default async function MiraGuidePage({
     showSpecialists(),
   ]);
   const access = await guideAccess({
-    token: readGuideToken(request.get("cookie")),
+    guide: BODY_CONFIDENCE_GUIDE,
+    token: readGuideToken(request.get("cookie"), BODY_CONFIDENCE_GUIDE),
     preview: query.preview === "1",
   });
-  if (access === "locked") redirect(GUIDE_LANDING_PATH);
+  if (access === "locked") redirect(GUIDES[BODY_CONFIDENCE_GUIDE].landingPath);
   const account = await getMiraAccount();
   const stopped = await isMinor(account?.id ?? null).catch(() => false);
   return (

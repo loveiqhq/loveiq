@@ -4,7 +4,7 @@ import posthog from "posthog-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getGaMeasurementContext, track } from "@features/analytics/client";
 import { GUIDE_CHECKOUT_API, type GuideCheckoutResponse } from "@features/guide-purchase/logic/api";
-import { GUIDE_PATH, type GuideId } from "@features/guide-purchase/logic/journey";
+import { GUIDES, type GuideId } from "@features/guide-purchase/logic/journey";
 import { trackGuide } from "@features/guides/ui/track";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { getStoredUtm } from "@shared/url/utm";
@@ -142,7 +142,7 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
         }
         if (answer?.state === "unavailable") return fail(answer.message, "unavailable");
         if (response.status === 404) {
-          window.location.assign(GUIDE_PATH);
+          window.location.assign(GUIDES[guide].path);
           return;
         }
         if (!response.ok || !answer) {
@@ -150,7 +150,7 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
         }
 
         if (answer.state === "paid") {
-          window.location.assign(GUIDE_PATH);
+          window.location.assign(GUIDES[guide].path);
           return;
         }
         // Stripe's page; our own status page (a payment still settling) is no checkout begun.

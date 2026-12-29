@@ -4,7 +4,7 @@
  * costs and earns and the funnel rates (each by day, week or month), then each assessment's
  * scorecard.
  */
-import { GUIDE_PRODUCT_NAME } from "@features/guide-purchase/logic/journey";
+import { GUIDES } from "@features/guide-purchase/logic/journey";
 import type { AdCost } from "@features/brain/server/ingest/analytics";
 
 import { addDays, shortDate } from "./days";
@@ -887,7 +887,7 @@ export function buildFocus(input: {
       ...pageHead.notes,
       ...(guideUnread
         ? [
-            `The ${GUIDE_PRODUCT_NAME.toLowerCase()}'s sales could not be read just now: Revenue leaves them out.`,
+            `The ${GUIDES.body_confidence.name.toLowerCase()}'s sales could not be read just now: Revenue leaves them out.`,
           ]
         : []),
     ],

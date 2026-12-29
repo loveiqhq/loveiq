@@ -14,7 +14,7 @@
 import {
   GUIDE_JOURNEY,
   GUIDE_PRICE_CENTS,
-  GUIDE_PRODUCT_NAME,
+  GUIDES,
   guideEuros,
 } from "@features/guide-purchase/logic/journey";
 import { isPayToStartTracker, PAY_TO_START_JOURNEY } from "@features/pay-to-start/logic/journey";
@@ -913,7 +913,7 @@ export function buildPayment(input: {
       : [
           typeRow(
             "guide",
-            GUIDE_PRODUCT_NAME,
+            GUIDES.body_confidence.name,
             guideWhy ??
               `${guideEuros(GUIDE_PRICE_CENTS)}, on sale from ${rangeLabel(GUIDE_ON_SALE_FROM, GUIDE_ON_SALE_FROM)}${
                 // Where its sales came from, by each purchase's own tracker (guideSource).
@@ -976,7 +976,7 @@ export function buildPayment(input: {
       ...pageHead.notes.filter((n) => !OTHER_PAGES.some((re) => re.test(n))),
       ...(guideWhy === GUIDE_UNREAD
         ? [
-            `The ${GUIDE_PRODUCT_NAME.toLowerCase()}'s sales could not be read just now: Revenue, Paid sales and Avg. order value leave them out.`,
+            `The ${GUIDES.body_confidence.name.toLowerCase()}'s sales could not be read just now: Revenue, Paid sales and Avg. order value leave them out.`,
           ]
         : []),
       ...(unseenCheckouts

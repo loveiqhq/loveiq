@@ -9,10 +9,12 @@ import {
 } from "@features/checkout/server/stripeCheckout";
 import type { GuideCheckoutResponse } from "@features/guide-purchase/logic/api";
 import {
-  BODY_CONFIDENCE_GUIDE,
-  GUIDE_CHECKOUT_PATH,
+  GUIDES,
+  GUIDE_IDS,
   GUIDE_PRICE_CENTS,
+  guideCookieName,
   readGuideToken,
+  type GuideId,
 } from "@features/guide-purchase/logic/journey";
 import {
   buildGuideSessionParams,
@@ -21,7 +23,6 @@ import {
 import { confirmGuideSession } from "@features/guide-purchase/server/confirm";
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
 import {
-  GUIDE_COOKIE,
   createPendingPurchase,
   findPurchaseByToken,
   generateGuideToken,
@@ -39,8 +40,7 @@ import { escapeSlack, notifySlack } from "@shared/observability/slack";
 export const runtime = "nodejs";
 
 /**
- * The body confidence guide's checkout: the paywall's "Unlock" buttons (/mira/guide/unlock).
- * There is no account, so the buyer is anchored by an opaque token in an httpOnly cookie and a
+ * A guide's checkout: its paywall's "Unlock" buttons and its landing page's. There is no account, so the buyer is anchored by an opaque token in an httpOnly cookie and a
  * pending `guide_purchase` row (features/guide-purchase); Stripe collects the email. Paying is
  * confirmed by the webhook, the status page or this route, whichever comes first.
  *
@@ -54,7 +54,7 @@ const RATE_LIMIT = { bucket: "guide-checkout", limit: 10, windowMs: 60_000 };
 const NO_STORE = { "Cache-Control": "no-store, no-cache, must-revalidate" };
 
 const bodySchema = z.object({
-  guide: z.literal(BODY_CONFIDENCE_GUIDE),
+  guide: z.enum(GUIDE_IDS),
   /** The price the page showed: a mismatch means the price changed under it. */
   displayedPriceCents: z.number().int().positive(),
   gaClientId: z.string().max(64).nullable().optional(),
@@ -70,11 +70,11 @@ function reply(body: GuideCheckoutResponse, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE });
 }
 
-async function alertCheckoutFailure(detail: string): Promise<void> {
+async function alertCheckoutFailure(guide: GuideId, detail: string): Promise<void> {
   await notifySlack({
     channel: "ops",
     kind: "guide_checkout_failure",
-    text: `:rotating_light: Body confidence guide checkout FAILED: buyers may be unable to pay. ${escapeSlack(detail)}`,
+    text: `:rotating_light: ${GUIDES[guide].name} checkout FAILED: buyers may be unable to pay. ${escapeSlack(detail)}`,
     username: "ops_alerts",
   }).catch(() => undefined);
 }
@@ -120,15 +120,17 @@ export async function POST(request: Request) {
   }
 
   const origin = publicUrl(request).origin;
+  const { guide } = parsed.data;
 
   try {
     let reuse: GuidePurchase | null = null;
-    const existingToken = readGuideToken(request.headers.get("cookie"));
-    const existing = existingToken ? await findPurchaseByToken(existingToken) : null;
+    const existingToken = readGuideToken(request.headers.get("cookie"), guide);
+    const found = existingToken ? await findPurchaseByToken(existingToken) : null;
+    const existing = found?.guide === guide ? found : null;
 
     if (existing?.status === "paid") {
       const response = reply({ state: "paid" });
-      response.cookies.set(GUIDE_COOKIE, existing.token, guideCookieOptions());
+      response.cookies.set(guideCookieName(guide), existing.token, guideCookieOptions());
       return response;
     }
     if (existing?.status === "pending" && existing.stripe_session_id) {
@@ -144,7 +146,7 @@ export async function POST(request: Request) {
           // Paid with a method that is still settling: the status page waits for it.
           return reply({
             state: "redirect",
-            url: `${origin}${GUIDE_CHECKOUT_PATH}?session_id=${encodeURIComponent(existing.stripe_session_id)}`,
+            url: `${origin}${GUIDES[guide].checkoutPath}?session_id=${encodeURIComponent(existing.stripe_session_id)}`,
           });
         case "open":
           if (settled.session?.url && settled.session.amount_subtotal === GUIDE_PRICE_CENTS) {
@@ -178,20 +180,20 @@ export async function POST(request: Request) {
       reuse ??
       (await createPendingPurchase({
         currency: "EUR",
-        guide: BODY_CONFIDENCE_GUIDE,
+        guide,
         listPriceCents: GUIDE_PRICE_CENTS,
         token,
         utmTracker,
       }));
     if (!purchase) {
-      await alertCheckoutFailure("Recording the pending purchase failed.");
+      await alertCheckoutFailure(guide, "Recording the pending purchase failed.");
       return NextResponse.json({ error: "Unable to process request." }, { status: 500 });
     }
 
     // One clock for the idempotency minute and the expiry, so both fall in the same minute.
     const nowMs = Date.now();
     const params = buildGuideSessionParams({
-      guide: BODY_CONFIDENCE_GUIDE,
+      guide,
       priceCents: GUIDE_PRICE_CENTS,
       purchaseId: purchase.id,
       origin,
@@ -213,7 +215,7 @@ export async function POST(request: Request) {
 
     if (!session.url) {
       logger.error({ sessionId: session.id }, "guide purchase: session without a hosted URL");
-      await alertCheckoutFailure("Stripe returned a session without a checkout URL.");
+      await alertCheckoutFailure(guide, "Stripe returned a session without a checkout URL.");
       return NextResponse.json({ error: "Unable to process request." }, { status: 500 });
     }
 
@@ -226,7 +228,7 @@ export async function POST(request: Request) {
     });
 
     const response = reply({ state: "redirect", url: session.url });
-    response.cookies.set(GUIDE_COOKIE, token, guideCookieOptions());
+    response.cookies.set(guideCookieName(guide), token, guideCookieOptions());
     return response;
   } catch (error) {
     const sanitized =
@@ -241,6 +243,7 @@ export async function POST(request: Request) {
         : { name: "UnknownError" };
     logger.error({ err: sanitized }, "guide purchase: checkout failed");
     await alertCheckoutFailure(
+      guide,
       `${sanitized.name}${"message" in sanitized ? `: ${sanitized.message}` : ""}`
     );
     return NextResponse.json({ error: "Unable to process request." }, { status: 500 });

@@ -72,6 +72,9 @@
   letter-spacing: 1.1px;
   color: #c2410c;
 }
+.sentence-labels .glp-pcard__kicker {
+  letter-spacing: normal;
+}
 .glp-pcard__name {
   margin: 0;
   font-family: var(--font-serif), Georgia, serif;

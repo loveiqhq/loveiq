@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { GuideLanding } from "@features/guide-landing/ui/GuideLanding";
 import {
-  GUIDE_LANDING_PATH,
-  GUIDE_PATH,
+  BODY_CONFIDENCE_GUIDE,
+  GUIDES,
   GUIDE_PRICE_CENTS,
 } from "@features/guide-purchase/logic/journey";
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
@@ -12,7 +12,7 @@ import { showSpecialists } from "@features/guides/server/access";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
-const url = `${siteUrl}${GUIDE_LANDING_PATH}`;
+const url = `${siteUrl}${GUIDES[BODY_CONFIDENCE_GUIDE].landingPath}`;
 
 // Drawn per request: the guide's switches decide whether it is on sale and what it includes.
 export const dynamic = "force-dynamic";
@@ -51,11 +51,15 @@ export const metadata: Metadata = {
  * (guide_paywall off in production) it sends the reader to the free guide, as the paywall does.
  */
 export default async function GuideLandingRoute() {
-  if (!(await guidePaywallOn())) redirect(GUIDE_PATH);
+  if (!(await guidePaywallOn())) redirect(GUIDES[BODY_CONFIDENCE_GUIDE].path);
   const specialists = await showSpecialists();
   return (
     <>
-      <GuideLanding priceCents={GUIDE_PRICE_CENTS} specialists={specialists} />
+      <GuideLanding
+        guide={BODY_CONFIDENCE_GUIDE}
+        priceCents={GUIDE_PRICE_CENTS}
+        specialists={specialists}
+      />
       {/* The landing pages' own footer (Mark, 5 Dec 2026: "lets go with what we currently have on
           the landing pages"), outside the page's .glp, whose resets would change it. */}
       <WFooterSection />
