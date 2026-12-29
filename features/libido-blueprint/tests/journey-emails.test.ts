@@ -44,8 +44,10 @@ const followUp = (key: FollowUp, more: Partial<FollowUpParams> = {}) =>
   });
 /** The one that asks: its answers are its buttons. */
 const ASKS = "libido_what_held_you_back";
+/** The two that invite somebody else to the test. */
+const INVITES = ["libido_invite_friend", "libido_invite_again"] as const;
 /** The story each follow-up's button opens the report at (ui/report/ReportStories.tsx). */
-const STORY: Record<Exclude<FollowUp, typeof ASKS>, string> = {
+const STORY: Record<Exclude<FollowUp, typeof ASKS | (typeof INVITES)[number]>, string> = {
   libido_full_report: "unlock",
   libido_choose_price: "unlock",
   libido_price_reminder: "unlock",
@@ -99,7 +101,7 @@ const EMAILS = {
       key,
       {
         email: (name: string | null) => followUp(key, { name }),
-        opens: key === ASKS ? null : REPORT,
+        opens: key in STORY ? REPORT : null,
       },
     ])
   ),
@@ -250,7 +252,7 @@ describe("the follow-ups", () => {
       });
       for (const part of [html, text]) {
         expect(part).not.toContain("€0.50");
-        if (key !== "libido_back_into_report") expect(part).toContain("€1.99");
+        if (FOLLOW_UPS[key].after === "survey") expect(part).toContain("€1.99");
       }
     }
     vi.doUnmock("@features/report/logic/choosePrice");
@@ -324,6 +326,30 @@ describe("U6, What held you back?", () => {
     expect(prices[0]!.url.href).toContain(`${REPORT}?utm_source=email`);
     expect(text).toContain(prices[0]!.url.href);
     for (const part of [words(html), text]) expect(part).toContain("If you change your mind");
+  });
+});
+
+describe("C3 and C4, the invitations", () => {
+  it.each(INVITES)("%s: hands over the test's address, never the reader's report", (key) => {
+    const { html, text } = followUp(key);
+    expect(html + text).not.toContain("/report/");
+    const links = [...html.matchAll(/ href="(https[^"]+)"/g)].map(([, href]) =>
+      href!.replaceAll("&amp;", "&")
+    );
+    expect(links).toEqual([
+      `https://appliedpsychometrics.org/libido-test?utm_source=email&utm_medium=nurture&utm_campaign=${key}`,
+      OUT,
+    ]);
+    // What the reader passes on: no tags, so a friend's visit isn't counted as the reader's. A phone
+    // breaks it after the slash: at the hyphen's end of line, "libido-test" would read as one word.
+    expect(html).toContain(
+      '>appliedpsychometrics.org/<wbr><span style="white-space:nowrap;">libido-test</span></strong>'
+    );
+    expect(text).toContain(
+      "Send them this address: https://appliedpsychometrics.org/libido-test\n"
+    );
+    for (const part of [words(html), text])
+      expect(part).toContain("Yours stays private: they don’t see what it says.");
   });
 });
 

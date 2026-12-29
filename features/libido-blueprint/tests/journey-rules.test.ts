@@ -5,6 +5,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+import { EMAIL_NAMES } from "@features/attribution/server/slack-journey";
+import { CAMPAIGN_LABELS } from "@shared/emails/unsubscribe-token";
+
 import { CATCH_UP_HOURS, FOLLOW_UPS, isHeldOut, type FollowUp } from "../logic/journey";
 
 const names = Object.keys(FOLLOW_UPS) as FollowUp[];
@@ -25,6 +28,8 @@ describe("the follow-ups", () => {
       libido_still_yours: [144, "survey"],
       libido_what_held_you_back: [168, "survey"],
       libido_back_into_report: [24, "payment"],
+      libido_invite_friend: [72, "payment"],
+      libido_invite_again: [120, "payment"],
     });
   });
 
@@ -52,6 +57,13 @@ describe("the follow-ups", () => {
     const first = new Set(held("libido_rest_of_report"));
     const both = held("libido_chapter_teaser").filter((id) => first.has(id)).length;
     expect(both / readers.length).toBeCloseTo(0.04, 2);
+  });
+
+  it("each have a name the team reads, when one brings a reader back and when one is their last", () => {
+    for (const name of [...names, "libido_state_of_desire"]) {
+      expect(EMAIL_NAMES.get(name), name).toMatch(/^Libido Blueprint /);
+      expect(CAMPAIGN_LABELS[name], name).toMatch(/^Libido Blueprint /);
+    }
   });
 
   it("each have a switch that ships off and that the team can move", () => {

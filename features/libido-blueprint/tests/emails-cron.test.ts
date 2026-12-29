@@ -357,13 +357,15 @@ describe("GET /api/cron/libido-emails", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("stops the moment they buy, and brings them back into the report a day later", async () => {
+  it("stops the moment they buy, and goes on by the purchase's clock", async () => {
     const s = survey();
     await hours(0, 240, { 40: () => pay(s, 39.5) });
     expect(sent()).toEqual([
       [3, "mia@example.com", "libido_full_report"],
       [24, "mia@example.com", "libido_choose_price"],
       [64, "mia@example.com", "libido_back_into_report"],
+      [112, "mia@example.com", "libido_invite_friend"],
+      [160, "mia@example.com", "libido_invite_again"],
     ]);
   });
 
@@ -429,7 +431,11 @@ describe("GET /api/cron/libido-emails", () => {
     const bought = survey({ email: "ann@example.com", at: 200 });
     pay(bought, 200);
     await hours(201, 400, { 260: () => survey({ email: "ann@example.com", at: 259.5 }) });
-    expect(names()).toEqual(["libido_back_into_report"]);
+    expect(names()).toEqual([
+      "libido_back_into_report",
+      "libido_invite_friend",
+      "libido_invite_again",
+    ]);
   });
 
   it("reminds of the price only after the email it speaks of went out", async () => {

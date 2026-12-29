@@ -8,7 +8,7 @@ SET LOCAL lock_timeout = '5s';
 DELETE FROM public.system_flags
  WHERE key IN ('email_libido_i2', 'email_libido_i3', 'email_libido_i4', 'email_libido_u2',
                'email_libido_u3', 'email_libido_u5', 'email_libido_u6', 'email_libido_c2',
-               'email_libido_sd');
+               'email_libido_c3', 'email_libido_c4', 'email_libido_sd');
 
 ALTER TABLE public.email_journey_send DROP CONSTRAINT email_journey_send_target_check;
 ALTER TABLE public.email_journey_send ADD CONSTRAINT email_journey_send_target_check

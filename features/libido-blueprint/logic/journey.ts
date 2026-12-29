@@ -26,6 +26,8 @@ export const FOLLOW_UPS = {
   libido_still_yours: { flag: "email_libido_u5", hours: 144, after: "survey" },
   libido_what_held_you_back: { flag: "email_libido_u6", hours: 168, after: "survey" },
   libido_back_into_report: { flag: "email_libido_c2", hours: 24, after: "payment" },
+  libido_invite_friend: { flag: "email_libido_c3", hours: 72, after: "payment" },
+  libido_invite_again: { flag: "email_libido_c4", hours: 120, after: "payment" },
 } satisfies Record<string, Rule>;
 
 export type FollowUp = keyof typeof FOLLOW_UPS;

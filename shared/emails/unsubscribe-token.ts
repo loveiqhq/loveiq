@@ -186,7 +186,11 @@ export const CAMPAIGN_LABELS: Record<string, string> = {
   libido_rest_of_report: "Libido Blueprint U2 · The rest of your report",
   libido_chapter_teaser: "Libido Blueprint U3 · A chapter from a sample report",
   libido_still_yours: "Libido Blueprint U5 · Still your price",
+  libido_what_held_you_back: "Libido Blueprint U6 · What held you back?",
   libido_back_into_report: "Libido Blueprint C2 · Back into your report",
+  libido_invite_friend: "Libido Blueprint C3 · Could this help a friend?",
+  libido_invite_again: "Libido Blueprint C4 · Why keep this to yourself?",
+  libido_state_of_desire: "Libido Blueprint SD · State of Desire code",
   // Nurture-sequence stages
   "6h_no_view": "Nurture 6h (report ready)",
   "6h_no_unlock": "Nurture 6h (unlock nudge)",

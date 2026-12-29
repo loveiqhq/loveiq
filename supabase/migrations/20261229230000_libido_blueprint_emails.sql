@@ -81,6 +81,10 @@ INSERT INTO public.system_flags (key, enabled, description) VALUES
     'Libido Blueprint, U6 "What held you back?": a week after the survey, while the report is locked. The last one. 2 in 10 held out.'),
   ('email_libido_c2', false,
     'Libido Blueprint, C2 "Back into your report": a day after the full report was bought. 2 in 10 held out.'),
+  ('email_libido_c3', false,
+    'Libido Blueprint, C3 "Could this help a friend?": day 3 after the purchase. An invitation to take the test, never the report''s link. 2 in 10 held out.'),
+  ('email_libido_c4', false,
+    'Libido Blueprint, C4 "Why keep this to yourself?": day 5 after the purchase, the last one. 2 in 10 held out.'),
   ('email_libido_sd', false,
     'Libido Blueprint, SD "State of Desire code": €5 off by email for whoever ticked for it, instead of the Slack line to Mark. Needs the report''s page and its Stripe coupon.')
 ON CONFLICT (key) DO NOTHING;

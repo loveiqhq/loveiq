@@ -102,6 +102,12 @@ export function reportReadyEmail(a: {
   });
 }
 
+const PRIVATE = "Yours stays private: they don’t see what it says.";
+const INVITE_TWO = {
+  heading: "Invite two people you trust",
+  body: `Some of the best conversations start with “this part sounds like me”. They take the test and get their own report. ${PRIVATE}`,
+};
+
 /**
  * C1: the full report, once it is paid. Also the contract's written confirmation (§ 312f BGB). The
  * buyer's right of withdrawal ends only once they have it, with their consent and what they
@@ -163,11 +169,7 @@ export function reportPaidEmail(a: {
         "It reads the patterns in your answers: what switches your libido on and off, where your desire goes, what might be behind it, and one next step that fits you."
       ),
       cta(tag(a.reportUrl), "Open my full report", [KEEP]),
-      invite({
-        heading: "Invite two people you trust",
-        body: "Some of the best conversations start with “this part sounds like me”. They take the test and get their own report. Yours stays private: they don’t see what it says.",
-        tag,
-      }),
+      invite({ ...INVITE_TWO, tag }),
       questions(),
       receipt,
     ],
@@ -215,20 +217,21 @@ const followUp =
     write: (
       a: FollowUpParams & {
         hi: string;
+        tag: (url: string) => string;
         at: (story: ScreenKey) => string;
-        why: (answer: UnlockReason) => string;
       }
     ) => Pick<KitEmail, "subject"> & { previewText: string; blocks: Block[] }
   ) =>
   (a: FollowUpParams): KitEmail => {
     const name = greetingName(a.name);
+    const tag = (url: string) => tagEmailLink(url, link);
     return companyEmail({
       ...write({
         ...a,
         name,
         hi: hiLine(name),
-        at: (story) => tagEmailLink(`${a.reportUrl}#${story}`, link),
-        why: (answer) => tagEmailLink(`${a.reportUrl}/why?r=${answer}`, link),
+        tag,
+        at: (story) => tag(`${a.reportUrl}#${story}`),
       }),
       reason:
         "You get this email because you asked for our hints and insights when you took the test.",
@@ -349,20 +352,28 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
   })),
 
   /** U6: opening a link keeps nothing (mail scanners do); the page's script does (ui/LibidoHeldBack). */
-  libido_what_held_you_back: followUp(EMAIL_LINKS.libidoWhatHeldYouBack, ({ hi, at, why }) => ({
-    subject: "One question about your report",
-    previewText: "Tell us what held you back. One tap is enough.",
-    blocks: [
-      title("What held you back?"),
-      lead(
-        `${hi}\nYou took the test a week ago, and the rest of your report is still locked. We’d like to know why, so we can make the test better.`
-      ),
-      lead("Tap the answer that fits. It takes one tap, and it helps us decide what to change."),
-      answers(rotateReasons().map((r) => ({ label: HELD_BACK[r], href: why(r) }))),
-      stillOpen(MIN_PRICE, at("unlock")),
-      closing("One tap is enough. This is the last email we send about your full report."),
-    ],
-  })),
+  libido_what_held_you_back: followUp(
+    EMAIL_LINKS.libidoWhatHeldYouBack,
+    ({ hi, at, tag, reportUrl }) => ({
+      subject: "One question about your report",
+      previewText: "Tell us what held you back. One tap is enough.",
+      blocks: [
+        title("What held you back?"),
+        lead(
+          `${hi}\nYou took the test a week ago, and the rest of your report is still locked. We’d like to know why, so we can make the test better.`
+        ),
+        lead("Tap the answer that fits. It takes one tap, and it helps us decide what to change."),
+        answers(
+          rotateReasons().map((r) => ({
+            label: HELD_BACK[r],
+            href: tag(`${reportUrl}/why?r=${r}`),
+          }))
+        ),
+        stillOpen(MIN_PRICE, at("unlock")),
+        closing("One tap is enough. This is the last email we send about your full report."),
+      ],
+    })
+  ),
 
   /** C2: three chapters every paid report has. */
   libido_back_into_report: followUp(EMAIL_LINKS.libidoBackIntoReport, ({ hi, at }) => ({
@@ -393,6 +404,37 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
       ]),
       cta(at("turn_ons"), "Continue reading"),
       keepThis("Your link brings you back to your report."),
+    ],
+  })),
+
+  /** C3: "share" is an invitation to take the test, on Mark's boards of C1, C3 and C4 alike. */
+  libido_invite_friend: followUp(EMAIL_LINKS.libidoInviteFriend, ({ hi, tag }) => ({
+    subject: "Could this help a friend?",
+    previewText: "Someone you know might like to read theirs too.",
+    blocks: [
+      title("Could this help a friend?"),
+      lead(
+        `${hi}\nIf your report put words to something you’d felt for a while, there may be someone you know who’d like to find theirs.`
+      ),
+      invite({
+        heading: "Invite a friend to take the test",
+        body: `They get their own report. ${PRIVATE}`,
+        tag,
+      }),
+      inside(),
+    ],
+  })),
+
+  /** C4, the last one. */
+  libido_invite_again: followUp(EMAIL_LINKS.libidoInviteAgain, ({ hi, tag }) => ({
+    subject: "Why keep this to yourself?",
+    previewText: "One invite, and someone close to you gets their own report.",
+    blocks: [
+      title("Why keep this to yourself?"),
+      lead(
+        `${hi}\nWhen a partner or a friend takes the test too, the conversations that matter can get easier.`
+      ),
+      invite({ ...INVITE_TWO, tag }),
     ],
   })),
 };
