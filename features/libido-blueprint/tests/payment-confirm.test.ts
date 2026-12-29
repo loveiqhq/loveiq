@@ -17,7 +17,7 @@ vi.mock("@shared/observability/slack", async (importOriginal) => {
 vi.mock("@features/analytics/server/ga4", () => ({ sendGa4PurchaseEvent: vi.fn() }));
 vi.mock("@features/analytics/server/posthog", () => ({ sendPosthogPurchaseEvent: vi.fn() }));
 vi.mock("@features/libido-blueprint/server/unlockedEmail", () => ({
-  sendLibidoUnlockedEmail: vi.fn(),
+  sendLibidoUnlockedEmail: vi.fn(async () => true),
 }));
 vi.mock("@features/libido-blueprint/server/store", () => ({ contactFor: vi.fn() }));
 vi.mock("@features/libido-blueprint/server/payment", () => ({
@@ -195,13 +195,10 @@ describe("confirmLibidoSession: paid", () => {
     await confirm(checkoutSession());
     expect(sendLibidoUnlockedEmail).toHaveBeenCalledTimes(1);
     expect(sendLibidoUnlockedEmail).toHaveBeenCalledWith({
-      paymentId: PAYMENT_ID,
       responseId: RESPONSE_ID,
       stripeEmail: "reader@example.com",
       amountCents: 699,
       currency: "EUR",
-      origin: "https://staging.loveiq.org",
-      isTest: false,
     });
     const paid = slackOf("libido_blueprint_paid");
     expect(paid?.channel).toBe("payments");
@@ -235,6 +232,29 @@ describe("confirmLibidoSession: paid", () => {
         params: expect.objectContaining({ payment_id: PAYMENT_ID }),
       })
     );
+  });
+
+  // Without the confirmation the buyer's right to withdraw runs on (server/emails.ts, reportPaidEmail).
+  it.each([
+    ["reached nobody", () => Promise.resolve(false)],
+    ["failed", () => Promise.reject(new Error("ses down"))],
+  ])("tells #ops when the confirmation email %s, without naming the reader", async (_, send) => {
+    vi.mocked(sendLibidoUnlockedEmail).mockImplementationOnce(send);
+    await confirm(checkoutSession());
+    // Switched off, as on staging: nothing was meant to go.
+    expect(slackOf("libido_confirmation_failed")).toBeUndefined();
+
+    for (const key of ["LIBIDO_BLUEPRINT_EMAILS", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"])
+      vi.stubEnv(key, "true");
+    vi.mocked(sendLibidoUnlockedEmail).mockImplementationOnce(send);
+    await confirm(checkoutSession());
+    vi.unstubAllEnvs();
+    const alert = slackOf("libido_confirmation_failed");
+    expect(alert?.channel).toBe("ops");
+    expect(alert?.text).toContain(PAYMENT_ID.slice(0, 8));
+    expect(alert?.text).not.toMatch(/reader@|example\.com|mia/i);
+    // The rest goes on.
+    expect(slackOf("libido_blueprint_paid")).toBeDefined();
   });
 
   // Outside the euro area Stripe charges the price in the buyer's own currency; our books stay in euros.

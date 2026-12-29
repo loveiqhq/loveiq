@@ -1,24 +1,21 @@
-/** The paid email's amount (server/unlockedEmail.ts), as Stripe counts it in each currency. */
+/** The paid email (server/unlockedEmail.ts): its amount as Stripe counts it, and who gets it. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@features/libido-blueprint/server/emails", () => ({ sendReportPaidEmail: vi.fn() }));
+vi.mock("@features/libido-blueprint/server/emails", () => ({
+  sendReportPaidEmail: vi.fn(async () => true),
+}));
 vi.mock("@features/libido-blueprint/server/store", () => ({
   contactFor: vi.fn(async () => ({ email: "mia@example.com", name: "Mia" })),
 }));
 
 import { sendReportPaidEmail } from "@features/libido-blueprint/server/emails";
+import { contactFor } from "@features/libido-blueprint/server/store";
 import { sendLibidoUnlockedEmail } from "@features/libido-blueprint/server/unlockedEmail";
 
+const mail = (stripeEmail: string | null, amountCents = 699, currency = "EUR") =>
+  sendLibidoUnlockedEmail({ responseId: "r1", stripeEmail, amountCents, currency });
 const amountOf = async (amountCents: number, currency: string) => {
-  await sendLibidoUnlockedEmail({
-    paymentId: "p1",
-    responseId: "r1",
-    stripeEmail: null,
-    amountCents,
-    currency,
-    origin: null,
-    isTest: false,
-  });
+  await mail(null, amountCents, currency);
   return vi.mocked(sendReportPaidEmail).mock.lastCall?.[0].amountText.replace(/\u00a0/g, " ");
 };
 
@@ -32,7 +29,37 @@ describe("the paid email's amount", () => {
     // Stripe counts yen whole, and the króna in hundredths though it has none.
     [1200, "JPY", "JP¥1,200"],
     [110_000, "ISK", "ISK 1,100"],
+    // Hundredths of a forint are no longer in use, but Stripe can charge them.
+    [271_235, "HUF", "HUF 2,712.35"],
+    [271_200, "HUF", "HUF 2,712"],
   ])("%i in %s is %s", async (amount, currency, text) => {
     expect(await amountOf(amount, currency)).toBe(text);
+  });
+});
+
+describe("who gets the paid email", () => {
+  const sentTo = () => vi.mocked(sendReportPaidEmail).mock.calls.map(([a]) => [a.to, a.name]);
+
+  it("the reader alone, when they paid under the same address", async () => {
+    vi.mocked(contactFor).mockResolvedValueOnce({ email: "Mia@example.com", name: "Mia" });
+    expect(await mail("mia@example.com")).toBe(true);
+    expect(sentTo()).toEqual([["Mia@example.com", "Mia"]]);
+  });
+
+  it("the buyer too, under another address: the order is theirs, the reader's name is not", async () => {
+    expect(await mail("partner@example.com")).toBe(true);
+    expect(sentTo()).toEqual([
+      ["mia@example.com", "Mia"],
+      ["partner@example.com", null],
+    ]);
+  });
+
+  it("says when it went to nobody", async () => {
+    vi.mocked(sendReportPaidEmail).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect(await mail("partner@example.com")).toBe(true);
+    vi.mocked(sendReportPaidEmail).mockResolvedValueOnce(false);
+    expect(await mail(null)).toBe(false);
+    vi.mocked(contactFor).mockResolvedValueOnce(null);
+    expect(await mail(null)).toBe(false);
   });
 });
