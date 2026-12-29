@@ -30,7 +30,7 @@ import {
 } from "./hooks/surveySession";
 import { useIntroCardNav } from "./hooks/useIntroCardNav";
 import { previewReplacesRun, runOrderArm } from "./hooks/useSurveyState";
-import { GuideScreen } from "./guide/SurveyGuide";
+import { FIT_SCREEN, GIVES_WAY, GuideScreen } from "./guide/SurveyGuide";
 import { GUIDE_CARD_COUNT } from "./guide/guideContent";
 import { CLASSIC_SURVEY_MINUTES, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import type { DetailsQuestionsVisit } from "@shared/experiments/detailsQuestionsArm";
@@ -991,7 +991,7 @@ const ConsentScreen: FC<{
 
   return (
     <main
-      className="relative flex min-h-dvh items-center justify-center overflow-hidden px-4"
+      className={`relative flex min-h-dvh items-center justify-center overflow-hidden px-4 pb-[var(--liq-consent-h,0px)] ${FIT_SCREEN}`}
       style={{
         background:
           "linear-gradient(145deg, #d4a88a 0%, #c89888 25%, #b8909a 45%, #a890b0 65%, #9a8cb8 85%, #9088b0 100%)",
@@ -1024,20 +1024,22 @@ const ConsentScreen: FC<{
 
       {/* Popup card */}
       <div
-        className={`survey-animate relative z-10 w-full max-w-[512px] overflow-hidden rounded-[24px] border border-[rgba(167,139,250,0.2)] bg-[rgba(19,11,28,0.9)] px-8 py-7 sm:py-10 shadow-[0_0_50px_rgba(84,20,117,0.4)] sm:px-10 transition-all duration-[400ms] ${isLeaving ? "opacity-0 scale-95" : ""}`}
+        className={`survey-animate relative z-10 w-full max-w-[512px] overflow-hidden rounded-[24px] border border-[rgba(167,139,250,0.2)] bg-[rgba(19,11,28,0.9)] px-[calc(2rem-12*var(--tight))] py-[calc(1.75rem-19*var(--tight))] shadow-[0_0_50px_rgba(84,20,117,0.4)] sm:px-[calc(2.5rem-12*var(--tight))] sm:py-[calc(2.5rem-28*var(--tight))] transition-[opacity,transform] duration-[400ms] ${isLeaving ? "opacity-0 scale-95" : ""}`}
         style={{ animation: "survey-scale-in 600ms cubic-bezier(0.16,1,0.3,1) 100ms both" }}
       >
         {/* 18+ badge */}
-        <div className="flex justify-center">
-          <div className="rounded-[14px] border border-[rgba(254,104,57,0.3)] bg-[rgba(254,104,57,0.1)] px-5 py-[11px] shadow-[0_0_20px_rgba(254,104,57,0.15)]">
-            <span className="text-[24px] font-bold leading-[32px] tracking-[1.2px] text-[#fe6839]">
+        <div
+          className={`mb-[calc(1rem-10*var(--tight))] flex justify-center sm:mb-[calc(1.25rem-14*var(--tight))] ${GIVES_WAY}`}
+        >
+          <div className="rounded-[14px] border border-[rgba(254,104,57,0.3)] bg-[rgba(254,104,57,0.1)] px-5 py-[calc(11px-7*var(--tight))] shadow-[0_0_20px_rgba(254,104,57,0.15)]">
+            <span className="text-[length:calc(24px-6*var(--tight))] font-bold leading-[calc(32px-10*var(--tight))] tracking-[1.2px] text-[#fe6839]">
               18+
             </span>
           </div>
         </div>
 
         {/* Heading */}
-        <h2 className="mt-4 sm:mt-5 text-center font-serif text-[30px] font-medium leading-[40px] text-white sm:text-[36px]">
+        <h2 className="text-center font-serif text-[length:calc(30px-8*var(--tight))] font-medium leading-[calc(40px-12*var(--tight))] text-white sm:text-[length:calc(36px-10*var(--tight))]">
           Before we begin
         </h2>
 
@@ -1050,17 +1052,23 @@ const ConsentScreen: FC<{
         )}
 
         {/* Checkboxes */}
-        <div className={survey2 ? "mt-[18px] space-y-3 sm:mt-6" : "mt-6 sm:mt-8 space-y-4"}>
+        <div
+          className={
+            survey2
+              ? "mt-[calc(18px-10*var(--tight))] space-y-[calc(12px-6*var(--tight))] sm:mt-[calc(1.5rem-14*var(--tight))]"
+              : "mt-6 sm:mt-8 space-y-4"
+          }
+        >
           <div
             role="checkbox"
             aria-checked={ageConfirmed}
             tabIndex={0}
             onClick={() => setAgeConfirmed(!ageConfirmed)}
             onKeyDown={(e) => handleBoxKey(e, () => setAgeConfirmed(!ageConfirmed))}
-            className={`flex cursor-pointer items-start gap-4 rounded-[16px] border bg-white/5 px-4 py-4 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/50 ${ageConfirmed ? "border-[rgba(254,104,57,0.3)]" : "border-white/10"}`}
+            className={`flex cursor-pointer items-start gap-[calc(1rem-6*var(--tight))] rounded-[16px] border bg-white/5 px-[calc(1rem-4*var(--tight))] py-[calc(1rem-9*var(--tight))] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/50 ${ageConfirmed ? "border-[rgba(254,104,57,0.3)]" : "border-white/10"}`}
           >
             <div
-              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] border transition-all duration-200 ease-out ${ageConfirmed ? "border-[#fe6839] bg-[#fe6839]" : "border-white/20 bg-[rgba(0,0,0,0.4)]"}`}
+              className={`mt-[calc(2px-4*var(--tight))] flex h-[calc(24px-4*var(--tight))] w-[calc(24px-4*var(--tight))] shrink-0 items-center justify-center rounded-[8px] border transition-all duration-200 ease-out ${ageConfirmed ? "border-[#fe6839] bg-[#fe6839]" : "border-white/20 bg-[rgba(0,0,0,0.4)]"}`}
             >
               <svg
                 className={`h-3.5 w-3.5 text-white transition-all duration-200 ${ageConfirmed ? "scale-100 opacity-100" : "scale-50 opacity-0"}`}
@@ -1077,7 +1085,7 @@ const ConsentScreen: FC<{
                 />
               </svg>
             </div>
-            <span className="text-[15px] font-medium leading-[24px] text-white/90 sm:text-[16px]">
+            <span className="text-[length:calc(15px-2*var(--tight))] font-medium leading-[calc(24px-7*var(--tight))] text-white/90 sm:text-[length:calc(16px-2*var(--tight))]">
               {survey2
                 ? "I’m 18 years of age or older."
                 : "I confirm that I am 18 years of age or older."}
@@ -1096,10 +1104,10 @@ const ConsentScreen: FC<{
               if ((e.target as HTMLElement).closest("a")) return;
               handleBoxKey(e, () => setTermsAccepted(!termsAccepted));
             }}
-            className={`flex cursor-pointer items-start gap-4 rounded-[16px] border bg-white/5 px-4 py-4 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/50 ${termsAccepted ? "border-[rgba(254,104,57,0.3)]" : "border-white/10"}`}
+            className={`flex cursor-pointer items-start gap-[calc(1rem-6*var(--tight))] rounded-[16px] border bg-white/5 px-[calc(1rem-4*var(--tight))] py-[calc(1rem-9*var(--tight))] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/50 ${termsAccepted ? "border-[rgba(254,104,57,0.3)]" : "border-white/10"}`}
           >
             <div
-              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] border transition-all duration-200 ease-out ${termsAccepted ? "border-[#fe6839] bg-[#fe6839]" : "border-white/20 bg-[rgba(0,0,0,0.4)]"}`}
+              className={`mt-[calc(2px-4*var(--tight))] flex h-[calc(24px-4*var(--tight))] w-[calc(24px-4*var(--tight))] shrink-0 items-center justify-center rounded-[8px] border transition-all duration-200 ease-out ${termsAccepted ? "border-[#fe6839] bg-[#fe6839]" : "border-white/20 bg-[rgba(0,0,0,0.4)]"}`}
             >
               <svg
                 className={`h-3.5 w-3.5 text-white transition-all duration-200 ${termsAccepted ? "scale-100 opacity-100" : "scale-50 opacity-0"}`}
@@ -1117,7 +1125,7 @@ const ConsentScreen: FC<{
               </svg>
             </div>
             {survey2 ? (
-              <span className="text-[15px] font-medium leading-[24px] text-white/90 sm:text-[16px]">
+              <span className="text-[length:calc(15px-2*var(--tight))] font-medium leading-[calc(24px-7*var(--tight))] text-white/90 sm:text-[length:calc(16px-2*var(--tight))]">
                 I agree that LoveIQ uses my answers, including about my sex life, to create my
                 report.
                 <br />I can withdraw anytime.{" "}
@@ -1126,7 +1134,7 @@ const ConsentScreen: FC<{
                 </ConsentLink>
               </span>
             ) : (
-              <span className="text-[15px] font-medium leading-[24px] text-white/90 sm:text-[16px]">
+              <span className="text-[length:calc(15px-2*var(--tight))] font-medium leading-[calc(24px-7*var(--tight))] text-white/90 sm:text-[length:calc(16px-2*var(--tight))]">
                 I have read the{" "}
                 <Link
                   href="/privacy-policy"
@@ -1178,11 +1186,11 @@ const ConsentScreen: FC<{
         </div>
 
         {/* Action buttons */}
-        <div className="mt-6 sm:mt-8 flex gap-4">
+        <div className="mt-[calc(1.5rem-14*var(--tight))] flex gap-4 sm:mt-[calc(2rem-20*var(--tight))]">
           <button
             type="button"
             onClick={() => onReturn()}
-            className="flex-1 rounded-full border border-white/10 py-[15px] text-[14px] font-bold leading-[20px] tracking-[0.7px] text-white/60 transition hover:border-white/20 hover:text-white/80 focus-visible-ring"
+            className="flex-1 rounded-full border border-white/10 py-[calc(15px-4*var(--tight))] text-[14px] font-bold leading-[20px] tracking-[0.7px] text-white/60 transition hover:border-white/20 hover:text-white/80 focus-visible-ring"
           >
             Return to site
           </button>
@@ -1197,7 +1205,7 @@ const ConsentScreen: FC<{
             // reads it to tell a dead end apart from a blocked-but-explained
             // control, which otherwise look identical from the outside.
             aria-describedby={canProceed ? undefined : "consent-blocked-reason"}
-            className="flex-1 rounded-full border border-white/10 bg-white/5 py-[15px] text-[14px] font-bold leading-[20px] tracking-[0.7px] shadow-[0_10px_15px_rgba(0,0,0,0.1),0_4px_6px_rgba(0,0,0,0.1)] transition focus-visible-ring disabled:text-white/40 enabled:bg-[#fe6839] enabled:text-white enabled:hover:-translate-y-[1px]"
+            className="flex-1 rounded-full border border-white/10 bg-white/5 py-[calc(15px-4*var(--tight))] text-[14px] font-bold leading-[20px] tracking-[0.7px] shadow-[0_10px_15px_rgba(0,0,0,0.1),0_4px_6px_rgba(0,0,0,0.1)] transition focus-visible-ring disabled:text-white/40 enabled:bg-[#fe6839] enabled:text-white enabled:hover:-translate-y-[1px]"
           >
             I agree
           </button>
@@ -1212,10 +1220,10 @@ const ConsentScreen: FC<{
           30 days and 3 of them never got past this screen at all — a hard stop
           at the entrance to the whole funnel.
 
-          The two checkboxes are ABOVE the button and the cookie banner covers
-          the lower one on a Pixel 7 and both on an iPhone SE on a first visit,
-          so "just look up" is not advice this reader can act on without being
-          told. That is the whole defect: not that consent is required, but that
+          The two checkboxes are ABOVE the button and the cookie banner covered
+          the lower one on a Pixel 7 and both on an iPhone SE on a first visit
+          (until FIT_SCREEN, 30 Dec 2026), so "just look up" was not advice this
+          reader could act on without being told. That is the whole defect: not that consent is required, but that
           nothing says so.
 
           Consent semantics are deliberately untouched. The button stays
@@ -1227,7 +1235,7 @@ const ConsentScreen: FC<{
           <p
             id="consent-blocked-reason"
             aria-live="polite"
-            className="mt-4 text-center text-[13px] font-light leading-[20px] text-white/50"
+            className="mt-[calc(1rem-11*var(--tight))] text-center text-[length:calc(13px-1*var(--tight))] font-light leading-[calc(20px-5*var(--tight))] text-white/50"
           >
             Tick both boxes above to continue.
           </p>
@@ -1235,7 +1243,7 @@ const ConsentScreen: FC<{
 
         {/* Survey 2.0: the terms, accepted by continuing, under the buttons */}
         {survey2 && (
-          <p className="mt-4 text-[12px] font-light leading-[18px] text-white/55">
+          <p className="mt-[calc(1rem-11*var(--tight))] text-[12px] font-light leading-[calc(18px-4*var(--tight))] text-white/55">
             By continuing, you accept our{" "}
             <ConsentLink href="/terms-and-conditions">Terms &amp; Conditions</ConsentLink>,{" "}
             <ConsentLink href="/terms-of-use">Terms of Use</ConsentLink>,{" "}
