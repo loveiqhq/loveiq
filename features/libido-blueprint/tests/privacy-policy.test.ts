@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error — plain .mjs helper, no types
 import { legalPageToMarkdown } from "../../../scripts/lib/legal-page-text.mjs";
 import { CONSENT_MAX_AGE_MS } from "@features/libido-blueprint/logic/draft";
+import { HELD_BACK_COOKIE } from "@features/libido-blueprint/logic/heldBack";
 import { ITEMS } from "@features/libido-blueprint/logic/items";
+import { FOLLOW_UPS } from "@features/libido-blueprint/logic/journey";
 import { LINK_COOKIE_MAX_AGE } from "@features/mira/email-link";
 
 /**
@@ -99,14 +101,14 @@ describe("the privacy policy on the Libido Blueprint", () => {
     // The consent before the first question doesn't name PostHog (LibidoConsent), so it can't be the
     // ground. Whoever only opens a report's link is asked nothing either.
     expect(text).toContain(
-      "The survey, your report and the page after the payment are the exception: PostHog records them whatever you chose in the banner. If someone sends you the link to their report, PostHog records your visit too, with that report. Our legal bases are our legitimate interest in seeing how the survey and the report are used, so we can improve them (Art. 6(1)(f) GDPR) and, for answers about your sex life or your health, Art. 9(2)(j) GDPR with § 27 BDSG. You may object at any time under Art. 21 GDPR, using the contact details in section 1."
+      "The survey, your report, the page after the payment and the one where you tell us what held you back are the exception: PostHog records them whatever you chose in the banner. If someone sends you the link to their report, PostHog records your visit too, with that report. Our legal bases are our legitimate interest in seeing how the survey and the report are used, so we can improve them (Art. 6(1)(f) GDPR) and, for answers about your sex life or your health, Art. 9(2)(j) GDPR with § 27 BDSG. You may object at any time under Art. 21 GDPR, using the contact details in section 1."
     );
     expect(text).not.toMatch(/consent you give before the first question|you agree to that before/);
     // disable_persistence.
     expect(text).toContain("PostHog then keeps nothing on your device");
-    // HELD_BACK_COOKIE, which proxy.ts sets.
+    // proxy.ts sets it, httpOnly.
     expect(text).toContain(
-      "If you tap an answer in one of our emails, it also keeps that answer until we have it, for an hour at most."
+      `If you tap an answer in one of our emails, a third cookie ( ${HELD_BACK_COOKIE} ) keeps that answer until we have it, for an hour at most. Scripts on the page can't read it.`
     );
     expect(LINK_COOKIE_MAX_AGE).toBe(60 * 60);
     // No switch per person: the next visit to the report is recorded like the first.
@@ -120,6 +122,25 @@ describe("the privacy policy on the Libido Blueprint", () => {
     expect(text).toContain(
       "if you enter an age under 18, it ends and your answers don't reach our database. PostHog has what you tapped until then, without your name or email address (section 7.4)."
     );
+  });
+
+  it("says who gets the follow-up emails, how many at most, what stops them and what we keep of them", () => {
+    const after = (when: "survey" | "payment") =>
+      Object.values(FOLLOW_UPS)
+        .filter((rule) => rule.after === when)
+        .map((rule) => rule.hours);
+    expect([after("survey").length, after("payment").length]).toEqual([8, 3]);
+    expect(Math.max(...after("survey"), ...after("payment"))).toBe(7 * 24);
+    expect(text).toContain(
+      "If you switch on hints and insights, we also send you emails about the report and the survey: up to eight in the week after the survey, and up to three in the week after you buy the full report. Once you buy it, the offers stop. Every one of these emails has a link that stops them all. They don't say what you answered or what your report found."
+    );
+    expect(text).toContain("Which emails we sent you, and whether you opened or clicked them");
+    // The last one's question (kind held_back), and why nobody is asked for a consent to it.
+    expect(text).toContain(
+      "Your answer, if you tell us what held you back from the Libido Blueprint's full report: Art. 6(1)(f) GDPR (legitimate interest in improving the survey and the report)"
+    );
+    // LoveIQ's own "why didn't you unlock?" gives its report away. This one gives nothing.
+    expect(text).toContain("If you do not unlock your full LoveIQ report, we may email you once");
   });
 
   it("says the tools wait for a yes on the company's site (whenAnalyticsAllowed, confirm.ts)", () => {
@@ -172,6 +193,9 @@ describe("the privacy policy on the Libido Blueprint", () => {
   it("says how long a paused draft and the answers stay, and that Slack gets one address in full", () => {
     expect(text).toContain(`continue within ${CONSENT_MAX_AGE_MS / 86_400_000} days`);
     expect(text).toContain("until you ask us to delete");
-    expect(text).toContain("State of Desire code");
+    // askMarkForCode: today for every tick, later only where the code's own email can't go.
+    expect(text).toContain(
+      "If you ask for a State of Desire code in the Libido Blueprint, we email it to you. If one of us has to send it by hand, your email address goes to the team in Slack in full."
+    );
   });
 });

@@ -1,9 +1,9 @@
 /**
  * Sends the Libido Blueprint's three emails (their words: emails/journey.ts): the link once the
  * survey is in, the confirmation once the report is paid (Fatih's "What happens when"), and the
- * retake reminder the report's "Remind me" promises (/api/cron/libido-reminders). Off unless
- * LIBIDO_BLUEPRINT_EMAILS is "true": staging sends real email (Amazon SES, production's account), so
- * a test run must not write to anyone by accident.
+ * retake reminder the report's "Remind me" promises (/api/cron/libido-reminders). The follow-ups:
+ * server/journey.ts. Off unless LIBIDO_BLUEPRINT_EMAILS is "true": staging sends real email (Amazon
+ * SES, production's account), so a test run must not write to anyone by accident.
  */
 import type { KitEmail } from "@features/email-journeys/emails/kit";
 import {

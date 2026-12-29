@@ -232,6 +232,8 @@ export default function PrivacyPolicyPage() {
                   What you ask us for: our newsletter, a State of Desire code, a reminder to take
                   the survey again, help finding a therapist, or a note when a guide is ready
                 </li>
+                <li>Your answer, if you tell us what held you back from the full report</li>
+                <li>Which emails we sent you, and whether you opened or clicked them</li>
                 <li>Which report came before, if you took it before with the same email address</li>
               </ul>
               <p className="mb-4">
@@ -244,6 +246,15 @@ export default function PrivacyPolicyPage() {
                 If you ask us for a therapist, a few people on our team look for one who fits you
                 and write to you by email. A therapist gets nothing about you unless you agree
                 first.
+              </p>
+              <p className="mb-4">
+                If you switch on hints and insights, we also send you emails about the report and
+                the survey: up to eight in the week after the survey, and up to three in the week
+                after you buy the full report. Once you buy it, the offers stop. Every one of these
+                emails has a link that stops them all. They don&apos;t say what you answered or what
+                your report found. We count how many readers buy after an email, to see which ones
+                help. If you don&apos;t buy, the last one asks what held you back. Your answer helps
+                us improve the survey and the report.
               </p>
               <p>
                 If you press Pause, your answers stay in that browser, so you can continue within 7
@@ -300,6 +311,11 @@ export default function PrivacyPolicyPage() {
                   What you ask us for in the Libido Blueprint (a State of Desire code, a reminder,
                   help finding a therapist, or a note when a guide is ready): Art. 6(1)(a) and Art.
                   9(2)(a) GDPR (explicit consent)
+                </li>
+                <li>
+                  Your answer, if you tell us what held you back from the Libido Blueprint&apos;s
+                  full report: Art. 6(1)(f) GDPR (legitimate interest in improving the survey and
+                  the report)
                 </li>
                 <li>
                   Mira: coaching on what you share about your sex life and health, and keeping the
@@ -441,12 +457,12 @@ export default function PrivacyPolicyPage() {
                 may object under Art. 21 GDPR using the contact details in section 1.
               </p>
               <p className="mb-4">
-                If you do not unlock your full report, we may email you once to ask why, usually a
-                few hours after your result. Each answer in that email is a link. When you tap one,
-                we keep the reason you chose with your survey submission, together with the device
-                type and any tags or words you choose to add, and we unlock your full report for
-                free. We use your answer only to improve LoveIQ. We send this email on the basis of
-                your consent to our emails where you gave it, and otherwise of our legitimate
+                If you do not unlock your full LoveIQ report, we may email you once to ask why,
+                usually a few hours after your result. Each answer in that email is a link. When you
+                tap one, we keep the reason you chose with your survey submission, together with the
+                device type and any tags or words you choose to add, and we unlock your full report
+                for free. We use your answer only to improve LoveIQ. We send this email on the basis
+                of your consent to our emails where you gave it, and otherwise of our legitimate
                 interest in understanding why people do not buy and improving our offer (Art.
                 6(1)(a) and (f) GDPR). Your answer is deleted with your survey data. You can
                 unsubscribe with the link in the email, and you may object under Art. 21 GDPR using
@@ -510,13 +526,13 @@ export default function PrivacyPolicyPage() {
                 answers, Art. 9(2)(a) GDPR).
               </p>
               <p className="mb-4">
-                The survey, your report and the page after the payment are the exception: PostHog
-                records them whatever you chose in the banner. If someone sends you the link to
-                their report, PostHog records your visit too, with that report. Our legal bases are
-                our legitimate interest in seeing how the survey and the report are used, so we can
-                improve them (Art. 6(1)(f) GDPR) and, for answers about your sex life or your
-                health, Art. 9(2)(j) GDPR with § 27 BDSG. You may object at any time under Art. 21
-                GDPR, using the contact details in section 1.
+                The survey, your report, the page after the payment and the one where you tell us
+                what held you back are the exception: PostHog records them whatever you chose in the
+                banner. If someone sends you the link to their report, PostHog records your visit
+                too, with that report. Our legal bases are our legitimate interest in seeing how the
+                survey and the report are used, so we can improve them (Art. 6(1)(f) GDPR) and, for
+                answers about your sex life or your health, Art. 9(2)(j) GDPR with § 27 BDSG. You
+                may object at any time under Art. 21 GDPR, using the contact details in section 1.
               </p>
               <p className="mb-4">
                 You can take back your yes to cookies at any time. Use &quot;Cookie settings&quot;
@@ -536,8 +552,9 @@ export default function PrivacyPolicyPage() {
                 Without a yes to cookies, these pages keep only two cookies: one with your choice
                 and one that protects our forms. PostHog then keeps nothing on your device. If you
                 pause the survey or start a purchase, your browser also keeps what it needs to pick
-                that up again. If you tap an answer in one of our emails, it also keeps that answer
-                until we have it, for an hour at most.
+                that up again. If you tap an answer in one of our emails, a third cookie (
+                <code>lb_answer</code>) keeps that answer until we have it, for an hour at most.
+                Scripts on the page can&apos;t read it.
               </p>
               <p className="mb-4">
                 PostHog records what you see and tap in the survey and your report: the questions,
@@ -626,9 +643,10 @@ export default function PrivacyPolicyPage() {
                 answers. Its legal basis is your consent (section 5).
               </p>
               <p className="mb-4">
-                If you ask for a State of Desire code in the Libido Blueprint, your email address
-                goes to the team in Slack in full, so we can send you the code. The post says
-                nothing about your answers. Its legal basis is your consent (section 5).
+                If you ask for a State of Desire code in the Libido Blueprint, we email it to you.
+                If one of us has to send it by hand, your email address goes to the team in Slack in
+                full. The post says nothing about your answers. Its legal basis is your consent
+                (section 5).
               </p>
 
               <h3 className="text-gray-900 font-medium mb-2">7.8 Reviews and social proof</h3>
