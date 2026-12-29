@@ -8,7 +8,14 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** The page Stripe returns a novelty and play guide's buyer to, as /mira/guide/checkout. */
+/**
+ * The page Stripe returns a novelty and play guide's buyer to, as /mira/guide/checkout, on the base
+ * styles the guide has (read/page.tsx).
+ */
 export default function NoveltyGuideCheckoutRoute() {
-  return <GuideCheckoutStatus guide={NOVELTY_PLAY_GUIDE} />;
+  return (
+    <div className="mira-root">
+      <GuideCheckoutStatus guide={NOVELTY_PLAY_GUIDE} />
+    </div>
+  );
 }

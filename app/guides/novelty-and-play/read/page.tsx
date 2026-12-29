@@ -18,7 +18,8 @@ export const metadata: Metadata = { ...PRIVATE_PAGE_METADATA, title: GUIDE_META.
 /**
  * The novelty and play guide (features/guides), a buyer's page: anyone else is sent to its landing
  * page, which sells it. `?preview=1` shows the whole guide outside production, for review. Mira
- * isn't on it (Mark, 28 Dec 2026).
+ * isn't on it (Mark, 28 Dec 2026), but her base styles are (`mira-root`, tailwind.config.js), as on
+ * the first guide: links stop below the sticky header, and controls show the purple focus ring.
  */
 export default async function NoveltyGuidePage({
   searchParams,
@@ -38,12 +39,14 @@ export default async function NoveltyGuidePage({
   if (access === "locked") redirect(GUIDES[NOVELTY_PLAY_GUIDE].landingPath);
   const c = NOVELTY_CONTENT;
   return (
-    <GuidePage
-      content={c}
-      specialists={specialists}
-      theory={<NoveltyTheory copy={c.theory} tabs={c.whyTabs} />}
-      quickWins={<QuickWins copy={c.quickWins} ideas={c.quickIdeas} />}
-      redrawn
-    />
+    <div className="mira-root">
+      <GuidePage
+        content={c}
+        specialists={specialists}
+        theory={<NoveltyTheory copy={c.theory} tabs={c.whyTabs} />}
+        quickWins={<QuickWins copy={c.quickWins} ideas={c.quickIdeas} />}
+        redrawn
+      />
+    </div>
   );
 }

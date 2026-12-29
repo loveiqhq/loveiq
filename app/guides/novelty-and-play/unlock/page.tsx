@@ -15,11 +15,18 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** The novelty and play guide's paywall (features/guide-purchase/server/unlock-page.tsx). */
-export default function NoveltyGuideUnlockRoute({
+/**
+ * The novelty and play guide's paywall (features/guide-purchase/server/unlock-page.tsx), on the
+ * base styles its guide has (read/page.tsx).
+ */
+export default async function NoveltyGuideUnlockRoute({
   searchParams,
 }: {
   searchParams: Promise<GuideUnlockSearch>;
 }) {
-  return guideUnlockPage({ guide: NOVELTY_PLAY_GUIDE, quote: CREDIBILITY, searchParams });
+  return (
+    <div className="mira-root">
+      {await guideUnlockPage({ guide: NOVELTY_PLAY_GUIDE, quote: CREDIBILITY, searchParams })}
+    </div>
+  );
 }

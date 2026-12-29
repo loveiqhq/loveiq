@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
+import { browserFocusRings } from "./fixtures/focus-ring";
 import { instantScroll } from "./fixtures/instant-scroll";
 
 /**
@@ -256,6 +257,7 @@ for (const { guide, name, GUIDE, UNLOCK, LANDING, RETURN, last } of GUIDES) {
         page.getByText("We couldn’t find your checkout.", { exact: false })
       ).toBeVisible();
       expect(asked).toEqual([]);
+      expect(await browserFocusRings(page)).toEqual([]);
       expect(await blockingViolations(page)).toEqual([]);
     });
   });

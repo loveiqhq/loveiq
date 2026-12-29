@@ -50,7 +50,7 @@ export const HERO = {
   /** People lit in each of the figure's rows of 10: 40%, men's share. */
   figureLit: [4, 4],
   stat: "4 in 10 ",
-  statTail: "of men",
+  statTail: "men",
   text: [
     "who took the LoveIQ test want more excitement, freshness or playfulness. ",
     "br",

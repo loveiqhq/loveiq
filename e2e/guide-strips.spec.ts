@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { browserFocusRings } from "./fixtures/focus-ring";
 import { instantScroll } from "./fixtures/instant-scroll";
 import { pageOverflow } from "./fixtures/page-width";
 
@@ -171,6 +172,16 @@ for (const { name, path, parts, partsLabel, practices, weeks: stageWeeks } of GU
           return Math.round(Math.abs(below - room));
         }, practices - 1);
       await expect.poll(offRoom).toBeLessThanOrEqual(1);
+      // Its top is clear of the sticky header (give or take the few pixels the strip allows itself).
+      const underHeader = await page
+        .locator(`#practice-${practices}`)
+        .evaluate(
+          (card) =>
+            document.querySelector("header")!.getBoundingClientRect().bottom -
+            card.getBoundingClientRect().top
+        );
+      expect(underHeader).toBeLessThan(8);
+      expect(await browserFocusRings(page)).toEqual([]);
     });
 
     test("the standard logo, each stage's weeks, the typical rows as toggles, nothing sideways", async ({
