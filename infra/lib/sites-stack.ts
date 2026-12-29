@@ -74,6 +74,7 @@ export const COMPANY_SITES: readonly StaticSite[] = [
       // The app's fonts, lower case; the site's own are Lora-Variable.woff2 and Manrope-Variable.woff2.
       "/fonts/lora-*",
       "/fonts/manrope-*",
+      "/fonts/plus-jakarta-sans-*",
     ],
   },
   {
