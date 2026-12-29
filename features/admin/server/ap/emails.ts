@@ -10,7 +10,8 @@
  *   own probes are left out; the goal is read per reader, within 7 days of the send. Survey
  *   paused goes to an unfinished survey, before there is a reader: its sends come from their own
  *   log (email_journey_send) and their events by the email's id (resend_webhook_event), the
- *   team's own tests in (fetchNoReader).
+ *   team's own tests in (fetchNoReader). The Libido Blueprint's readers have no LoveIQ survey: their
+ *   emails are read the same way, a purchase by the report each is about, the team's left out.
  * - Resend's daily tallies (email_experiment_event, per test version), for an email no reader can
  *   be named for (share, invite; survey paused until 18 Oct 2026): an event counts on its own
  *   day, the team's own tests are in, and a reader clicking twice counts twice, so each
@@ -42,6 +43,7 @@ import {
   trendBuckets,
   type ApFilters,
 } from "./filters";
+import { fetchEmailReaders } from "./libido-blueprint";
 import { ratio, sameAge } from "./metrics";
 import { BOT_MS } from "./unlock-feedback";
 
@@ -51,12 +53,14 @@ import {
   EMAIL_TAGS_FROM,
   EMAILS,
   GOAL_DAYS,
+  LIBIDO_STAGES,
   MIN_DELIVERED,
   OPENS_FROM,
   NO_READER,
   OTHER_NEWSLETTERS,
   countedFrom,
   goalsByStage,
+  type AssessmentKey,
   type EmailDef,
   type EmailKind,
   type Funnel,
@@ -178,27 +182,30 @@ export async function fetchEmails(from: string, to: string): Promise<EmailsData>
 }
 
 /**
- * Survey paused's sends in [from, to] (Berlin days), from their own log: ap_emails keeps an
- * email by its reader, and these go to an unfinished survey. Each send's delivery, opens, clicks,
- * bounce and complaint are the email service's first events with its id; ids are kept from
- * 5 Dec 2026 (20:23 Berlin), so a send before has none (kept false). A read that fails stops the
- * page.
+ * The sends in [from, to] (Berlin days) of survey paused and of the Libido Blueprint's emails, from
+ * our own log: ap_emails keeps an email by its LoveIQ reader, and the first go to an unfinished
+ * survey, the others to that test's own readers. Each send's delivery, opens, clicks, bounce and
+ * complaint are the email service's first events with its id; ids are kept from 5 Dec 2026 (20:23
+ * Berlin), so a send before has none (kept false). A read that fails stops the page.
  */
 export async function fetchNoReader(from: string, to: string): Promise<Msg[]> {
-  const keys = NO_READER.join(",");
+  const keys = [...NO_READER, ...LIBIDO_STAGES].join(",");
   const since = reportingDayStart(from);
   const until = reportingDayStart(addDays(to, 1)).toISOString();
   // A day earlier for the events: they aren't kept in order, so a delivery can come first.
   const eventsSince = new Date(since.getTime() - 86_400_000).toISOString();
   const [sends, events] = await Promise.all([
-    fetchAllRows<{ email_key: string; sent_at: string; resend_id: string | null }>(
-      `/rest/v1/email_journey_send?email_key=in.(${keys})&status=eq.sent&sent_at=gte.${since.toISOString()}&sent_at=lt.${until}&select=email_key,sent_at,resend_id&order=id.asc`
+    fetchAllRows<{ email_key: string; target: string; sent_at: string; resend_id: string | null }>(
+      `/rest/v1/email_journey_send?email_key=in.(${keys})&status=eq.sent&sent_at=gte.${since.toISOString()}&sent_at=lt.${until}&select=email_key,target,sent_at,resend_id&order=id.asc`
     ),
     fetchAllRows<{ message_id: string | null; event_type: string; received_at: string }>(
       `/rest/v1/resend_webhook_event?template=in.(${keys})&received_at=gte.${eventsSince}&select=message_id,event_type,received_at&order=id.asc`
     ),
   ]);
-  if (!sends || !events) throw new Error("survey paused's sends: unreadable");
+  if (!sends || !events) throw new Error("the emails' own send log: unreadable");
+  const isLibido = (x: { email_key: string }) => LIBIDO_STAGES.includes(x.email_key);
+  const readerOf = await fetchEmailReaders(sends.filter(isLibido).map((x) => x.target));
+  const goals = goalsByStage();
   const first = new Map<string, string>();
   for (const e of events) {
     const k = `${e.message_id} ${e.event_type}`;
@@ -206,10 +213,12 @@ export async function fetchNoReader(from: string, to: string): Promise<Msg[]> {
     if (!seen || Date.parse(e.received_at) < Date.parse(seen)) first.set(k, e.received_at);
   }
   const ids = new Set(events.map((e) => e.message_id));
-  return sends.map((x) => {
+  return sends.flatMap((x): Msg[] => {
+    const reader = isLibido(x) ? readerOf(x.target, x.sent_at) : { boughtAt: null };
+    if (!reader) return [];
     const at = (type: string) =>
       x.resend_id ? (first.get(`${x.resend_id} email.${type}`) ?? null) : null;
-    return {
+    const msg: Msg = {
       stage: x.email_key,
       variant: null,
       sentAt: x.sent_at,
@@ -222,10 +231,11 @@ export async function fetchNoReader(from: string, to: string): Promise<Msg[]> {
       complainedAt: at("complained"),
       src: null,
       med: null,
-      goalAt: null,
+      goalAt: goals[x.email_key] === "buy_full" ? reader.boughtAt : null,
       goalReason: null,
       kept: x.resend_id !== null && ids.has(x.resend_id),
     };
+    return [msg];
   });
 }
 
@@ -650,7 +660,7 @@ export interface EmailRow {
   kind: EmailKind;
   /** The newsletter it is an issue of; null for a systemic email. */
   newsletter: string | null;
-  assessment: "A" | null;
+  assessment: AssessmentKey | null;
   funnel: Funnel | null;
   also: Funnel[];
   goal: string;
@@ -1042,8 +1052,8 @@ export function buildEmailsPage(input: {
       key: d.key,
       name: d.name,
       // Over the days the email is counted, so one counted from mid-range isn't a share of
-      // finishers who could never have had it.
-      finished: finishedIn(from && from > f.from ? from : f.from),
+      // finishers who could never have had it; the Libido Blueprint's readers aren't among them.
+      finished: d.assessment === "libido" ? 0 : finishedIn(from && from > f.from ? from : f.from),
       version: null,
       kind: d.kind,
       newsletter: d.newsletter ?? null,
@@ -1188,6 +1198,7 @@ export function buildEmailsPage(input: {
   if (rest) mix.push({ label: "Everything else", n: rest });
 
   const aRows = counted.filter((r) => r.assessment === "A");
+  const libidoRows = counted.filter((r) => r.assessment === "libido");
   const noneRows = counted.filter((r) => r.assessment === null);
   const byAssessment: EmailsPayload["byAssessment"] =
     scope === "overall"
@@ -1197,6 +1208,12 @@ export function buildEmailsPage(input: {
             status: "live",
             stat: aRows.length ? sumOf(aRows) : null,
             emails: aRows.filter((r) => r.stat!.sent > 0).length,
+          },
+          {
+            name: "Libido Blueprint",
+            status: libidoRows.length ? "live" : "soon",
+            stat: libidoRows.length ? sumOf(libidoRows) : null,
+            emails: libidoRows.filter((r) => r.stat!.sent > 0).length,
           },
           { name: "Assessment B", status: "soon", stat: null, emails: 0 },
           { name: "Assessment C", status: "soon", stat: null, emails: 0 },
@@ -1281,7 +1298,7 @@ export function buildEmailsPage(input: {
     notes,
     scope,
     templates: scope === "overall" && input.templates ? templatesTable(input.templates) : null,
-    holdout: input.holdout ? holdoutTable(input.holdout) : null,
+    holdout: input.holdout ? holdoutTable(input.holdout, scope) : null,
     tiles,
     finished,
     mix,

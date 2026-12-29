@@ -12,7 +12,7 @@ import {
   holdoutTable,
   type HoldoutReader,
 } from "@features/admin/server/ap/email-holdout";
-import { EMAILS } from "@features/admin/server/ap/email-registry";
+import { EMAILS, LIBIDO_HELD_OUT } from "@features/admin/server/ap/email-registry";
 import { clearTeamCache } from "@features/admin/server/ap/team";
 import { HELD_OUT_EMAILS } from "@features/email-journeys/logic/holdout";
 
@@ -33,8 +33,8 @@ beforeEach(() => {
     if (!rows) return null;
     const by = /(?:^|&)(id|survey_submission_id|personal_report_id)=in\.\(([^)]*)\)/.exec(query);
     if (!by) return rows;
-    const ids = new Set(by[2]!.split(",").map(Number));
-    return rows.filter((r) => ids.has(Number(r[by[1]!])));
+    const ids = new Set(by[2]!.split(","));
+    return rows.filter((r) => ids.has(String(r[by[1]!])));
   });
   mockSupabaseFetch.mockResolvedValue({ ok: true, json: async () => [{ id: 900 }] });
 });
@@ -65,12 +65,12 @@ const pays = (id: number, plan: string, hours: number) =>
   });
 
 describe("the holdout's readers (fetchHoldout)", () => {
-  it("reads the four emails' sent and held rows in the Berlin days, and nothing more when none", async () => {
+  it("reads each held-out email's sent and held rows in the Berlin days, and nothing more when none", async () => {
     expect(await holdout()).toEqual([]);
     expect(reads()).toEqual([
-      `/rest/v1/email_journey_send?email_key=in.(${HELD_OUT_EMAILS.join(",")})&status=in.(sent,held)` +
+      `/rest/v1/email_journey_send?email_key=in.(${[...HELD_OUT_EMAILS, ...LIBIDO_HELD_OUT].join(",")})&status=in.(sent,held)` +
         "&claimed_at=gte.2026-12-17T23:00:00.000Z&claimed_at=lt.2026-12-24T23:00:00.000Z" +
-        "&select=email_key,status,claimed_at,survey_submission_id&order=id.asc",
+        "&select=email_key,status,claimed_at,survey_submission_id,target&order=id.asc",
     ]);
     expect(mockSupabaseFetch).not.toHaveBeenCalled();
   });
@@ -100,6 +100,57 @@ describe("the holdout's readers (fetchHoldout)", () => {
     const [payments] = readsOf("payment");
     for (const part of ["is_test=is.false", "status=eq.succeeded", "amount=gt.0"])
       expect(payments).toMatch(new RegExp(`[?&]${part}&`));
+  });
+
+  // Its readers have no LoveIQ survey: the claim names their report.
+  it("reads a Libido Blueprint reader by the report the email is about, sent and kept back alike", async () => {
+    const report = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
+    const libido = (
+      n: number,
+      status: "sent" | "held",
+      payments: Row[] = [],
+      email = "a@b.example"
+    ) => {
+      db.email_journey_send!.push({
+        email_key: "libido_price_reminder",
+        status,
+        claimed_at: AT,
+        survey_submission_id: null,
+        target: `libido:${report(n)}`,
+      });
+      (db.libido_blueprint_response ??= []).push({
+        id: report(n),
+        libido_blueprint_contact: { email },
+        libido_blueprint_payment: payments,
+      });
+    };
+    const paid = (hours: number, over: Row = {}): Row => ({
+      is_test: false,
+      status: "paid",
+      amount_paid_cents: 699,
+      paid_at: later(hours),
+      ...over,
+    });
+    reader(1, "price_reminder", "sent");
+    pays(1, "initial", 1);
+    libido(1, "sent", [paid(0)]);
+    libido(2, "held", [paid(7 * 24 - 1)]);
+    libido(3, "held", [paid(7 * 24)]);
+    libido(4, "sent", [paid(1, { amount_paid_cents: 0 })]);
+    libido(5, "held", [paid(1, { is_test: true })]);
+    libido(6, "sent", [paid(1)], "mb@loveiq.org");
+    const read = await holdout();
+    expect(read.filter((r) => r.email === "libido_price_reminder")).toEqual([
+      { email: "libido_price_reminder", held: false, over: true, bought: true },
+      { email: "libido_price_reminder", held: true, over: true, bought: true },
+      { email: "libido_price_reminder", held: true, over: true, bought: false },
+      { email: "libido_price_reminder", held: false, over: true, bought: false },
+    ]);
+    // Next to LoveIQ's reader, whose own tables are asked for their survey alone.
+    expect(read[0]).toEqual({ email: "price_reminder", held: false, over: true, bought: true });
+    expect(readsOf("survey_submission")[0]).toContain("?id=in.(1)&");
+    db.libido_blueprint_response = null;
+    await expect(holdout()).rejects.toThrow(/Libido Blueprint/);
   });
 
   it("dates a payment without its own time by when it was written", async () => {
@@ -187,12 +238,22 @@ describe("the comparison (holdoutTable)", () => {
       "Rate without it",
       "Result",
     ]);
-    expect(rows.map((r) => [r.label, r.values[0]])).toEqual([
+    const ours = [
       ["Price reminder", "Buy the Core Archetype"],
       ["The rest of your report", "Buy the full report"],
       ["A chapter from your full report", "Buy the full report"],
       ["Your €10 credit", "Buy the full report"],
+    ];
+    expect(rows.map((r) => [r.label, r.values[0]])).toEqual([
+      ...ours,
+      ["Libido Blueprint I2: What the full report opens", "Buy the full report"],
+      ["Libido Blueprint I4: The rest is still waiting", "Buy the full report"],
+      ["Libido Blueprint U2: The rest of your report", "Buy the full report"],
+      ["Libido Blueprint U3: A chapter from a sample report", "Buy the full report"],
+      ["Libido Blueprint U5: Still your price", "Buy the full report"],
     ]);
+    // Assessment A's own page: its emails only.
+    expect(holdoutTable([], "assessment").rows.map((r) => [r.label, r.values[0]])).toEqual(ours);
     for (const r of rows) {
       expect(r.values.slice(1)).toEqual([0, 0, null, 0, 0, null, "None in this range"]);
       expect(r.muted).toBe(true);
@@ -240,7 +301,7 @@ describe("the comparison (holdoutTable)", () => {
   });
 
   it("can read the goal of every email with a holdout", () => {
-    for (const stage of HELD_OUT_EMAILS) {
+    for (const stage of [...HELD_OUT_EMAILS, ...LIBIDO_HELD_OUT]) {
       const def = EMAILS.find((d) => d.stages.includes(stage));
       expect(["buy_core", "buy_full"], stage).toContain(def?.goalKind);
     }

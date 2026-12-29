@@ -10,11 +10,14 @@ import {
   countedFrom,
   EMAILS,
   GOAL_DAYS,
+  LIBIDO_HELD_OUT,
+  LIBIDO_STAGES,
   NO_READER,
   OPENS_FROM,
 } from "@features/admin/server/ap/email-registry";
 import { UNLOCK_REASONS } from "@features/unlock-feedback/logic/reasons";
 
+import { TEAM } from "./libido-blueprint";
 import type { FieldRegistry, FieldTable } from "./types";
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
@@ -34,7 +37,13 @@ const CAMPAIGNS = EMAILS.flatMap((d) => {
   const from = countedFrom(d);
   return from ? d.unsub.map((c) => `(${q(c)}, date ${q(from)})`) : [];
 }).join(", ");
-const NO_READER_KEYS = NO_READER.map(q).join(", ");
+const NO_READER_KEYS = [...NO_READER, ...LIBIDO_STAGES].map(q).join(", ");
+/** The Libido Blueprint report a send is about, from its target (libido:<report>, or …-payer). */
+const REPORT = "substr(g.target, 8, 36)";
+/** When that report was first bought in the 7 days after the send, or after its claim. */
+const BOUGHT = (went: string) => `select min(p.paid_at) from libido_blueprint_payment p
+             where p.response_id::text = ${REPORT} and p.status = 'paid' and p.amount_paid_cents > 0
+               and p.paid_at >= ${went} and p.paid_at < ${went} + interval '${GOAL_DAYS} days'`;
 const REASONS = UNLOCK_REASONS.map(q).join(", ");
 /**
  * The emails with Mark's holdout, as features/email-journeys/logic/holdout.ts names them (written
@@ -62,11 +71,14 @@ const HELD_OUT_CORE = HOLDOUT_STAGES.filter((s) =>
  * newsletter issue's click is also kept by its link (clicked_main, clicked_other): either is a
  * click. Survey paused's emails, sent before there is a reader, come from their send log, with
  * their events by the email's id (kept: false before 5 Dec 2026, 20:23 Berlin, when no id was kept).
+ * So do the Libido Blueprint's, whose readers have no LoveIQ survey: their team is left out, and a
+ * purchase read, by the report each send names.
  */
 export const PER_READER = `with
   emails(stage, reader_from, goal) as (values
     ${STAGES}),
   staff as (select id from ap_team_user),
+  ${TEAM},
   ev as (
     select m.resend_id, max(m.stage) as stage, max(m.survey_submission_id) as sid,
            min(m.first_at) filter (where m.event_type = 'sent') as sent_ev_at,
@@ -143,8 +155,9 @@ export const PER_READER = `with
       end as goal_at
       from per_reader p),
   no_reader as (
-    select g.resend_id, g.email_key as stage, g.sent_at,
+    select g.resend_id, g.email_key as stage, g.sent_at, x.goal,
            (g.sent_at at time zone 'Europe/Berlin')::date as day,
+           case when x.goal = 'buy_full' then (${BOUGHT("g.sent_at")}) end as goal_at,
            exists (select 1 from resend_webhook_event w where w.message_id = g.resend_id) as kept,
            (select min(w.received_at) from resend_webhook_event w
              where w.message_id = g.resend_id and w.event_type = 'email.delivered') as delivered_at,
@@ -159,6 +172,7 @@ export const PER_READER = `with
       from email_journey_send g
       join emails x on x.stage = g.email_key
      where g.email_key in (${NO_READER_KEYS}) and g.status = 'sent'
+       and not exists (select 1 from team t where t.id::text = ${REPORT})
        and (g.sent_at at time zone 'Europe/Berlin')::date between greatest(:from::date, x.reader_from) and :to::date),
   counted as (
     select g.resend_id, g.stage, g.sid, g.sent_at, g.day, g.goal, g.goal_at, true as kept,
@@ -170,7 +184,7 @@ export const PER_READER = `with
              or (g.goal = 'answer' and g.goal_at is not null)) as delivered
       from goals g
     union all
-    select n.resend_id, n.stage, null, n.sent_at, n.day, '', null, n.kept,
+    select n.resend_id, n.stage, null, n.sent_at, n.day, n.goal, n.goal_at, n.kept,
            n.delivered_at, n.opened_at, n.clicked_at, null, null, n.bounced_at, n.complained_at,
            n.clicked_at is not null,
            coalesce(n.opened_at, n.clicked_at) is not null,
@@ -204,14 +218,14 @@ const T_TALLY = PROD(
 );
 const T_JOURNEY = PROD(
   "email_journey_send",
-  "email_key ('survey_paused', 'survey_paused_2'), status ('sent'), sent_at, resend_id",
+  "email_key ('survey_paused', 'survey_paused_2', the Libido Blueprint's 'libido_…'), target, status ('sent'), sent_at, resend_id",
   "Period: by the Berlin day each email was sent",
-  "Survey paused's send log (from 19 Oct 2026; its second email from its start on 18 Nov 2026): it goes to an unfinished survey, so no reader is kept with it, and the team's own tests are in."
+  "Survey paused's send log (from 19 Oct 2026; its second email from its start on 18 Nov 2026): it goes to an unfinished survey, so no reader is kept with it, and the team's own tests are in. The Libido Blueprint's readers have no LoveIQ survey: target names their report, and the team's are left out by its details email or a test payment."
 );
 const T_HOOK = PROD(
   "resend_webhook_event",
   "message_id, event_type ('email.sent', 'email.delivered', 'email.opened', 'email.clicked', 'email.bounced', 'email.complained'), received_at",
-  "Joined to survey paused's sends by the email's id",
+  "Joined to the send log by the email's id",
   "The email service's events, with the email's id from 5 Dec 2026 (20:23 Berlin): survey paused's emails sent before have no delivery, opens or clicks, and count as sent only."
 );
 const T_UF = PROD(
@@ -262,7 +276,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per email sent",
     formula: { num: "Emails sent in the range" },
-    caveat: CAVEAT_SOURCES,
+    caveat: `${CAVEAT_SOURCES} The Libido Blueprint's emails show no share: they follow a survey of their own.`,
     tables: [T_MSG, T_TALLY, T_UF, T_JOURNEY],
     query: {
       lang: "SQL",
@@ -409,7 +423,7 @@ select count(*) as unsubscribes
     per: "per email",
     formula: { num: "One goal per email, set in the email registry" },
     caveat:
-      "An email sent before its reader has a survey (survey paused) or to someone else (share, invite) has no reader to follow: its goal reads “not tracked”.",
+      "An email sent before its reader has a survey (survey paused) or to someone else (share, invite) has no reader to follow: its goal reads “not tracked”. So does a Libido Blueprint email that sells nothing: hold the pointer over the words for the reason.",
     tables: [T_MSG],
     query: {
       lang: "SQL",
@@ -433,9 +447,15 @@ select stage, reader_from as counted_from, goal
       mult: "× 100",
     },
     caveat:
-      "Read per reader only, and only for emails whose 7 days are over: a younger email can't have missed its goal yet. A report already open when the email arrives counts only if it is opened again. A goal reached for another reason (the reader came back by themselves) counts too: it is what happened after the email, not proof the email caused it. Emails of the last 7 days are still inside their window. A report opened means a person's report session: not the team's own look, nor, from 13 Dec 2026, Google's ad crawler's (it opens report links too, and was 43 of the 62 gift emails counted as opened from 12 Nov to 11 Dec 2026). A purchase is a paid one (gifts and €0 codes are not).",
+      "Read per reader only, and only for emails whose 7 days are over: a younger email can't have missed its goal yet. A report already open when the email arrives counts only if it is opened again. A goal reached for another reason (the reader came back by themselves) counts too: it is what happened after the email, not proof the email caused it. Emails of the last 7 days are still inside their window. A report opened means a person's report session: not the team's own look, nor, from 13 Dec 2026, Google's ad crawler's (it opens report links too, and was 43 of the 62 gift emails counted as opened from 12 Nov to 11 Dec 2026). A purchase is a paid one (gifts and €0 codes are not). For the Libido Blueprint it is one of the report the email was about.",
     tables: [
       T_MSG,
+      T_JOURNEY,
+      PROD(
+        "libido_blueprint_payment",
+        "response_id, status, is_test, amount_paid_cents, paid_at",
+        "After each Libido Blueprint send, 7 days"
+      ),
       PROD(
         "report_session",
         "personal_report_id, user_id, user_agent, started_at",
@@ -520,11 +540,11 @@ select date_trunc('week', d)::date as week, sum(sent) as sent, sum(kept) as sent
       mult: "× 100, once for each group",
     },
     caveat:
-      "Each email draws on its own, so a reader kept back from one can still get the others, and both groups of an email get those alike. A purchase is a paid one: opening the Core Archetype for €0 isn't. Sent and Kept back count every reader in the range; buyers, rates and the result only those whose 7 days are over. A result needs 30 such readers in each group, then 5 who bought and 5 who didn't, and a gap chance alone would give less than 1 time in 20. An email that was refused on its way out is in neither group.",
+      "Each email draws on its own, so a reader kept back from one can still get the others, and both groups of an email get those alike. A purchase is a paid one: opening the Core Archetype for €0 isn't. Sent and Kept back count every reader in the range; buyers, rates and the result only those whose 7 days are over. A result needs 30 such readers in each group, then 5 who bought and 5 who didn't, and a gap chance alone would give less than 1 time in 20. An email that was refused on its way out is in neither group. The Libido Blueprint's emails that sell nothing keep 2 in 10 readers back too, and aren't here: there is no purchase to compare.",
     tables: [
       PROD(
         "email_journey_send",
-        "email_key, status ('sent', 'held'), claimed_at, survey_submission_id",
+        "email_key, status ('sent', 'held'), claimed_at, survey_submission_id, target (a Libido Blueprint reader's report)",
         "Period: by the Berlin day the email went, or would have gone (claimed_at)",
         "The emails' own log: one row per email and reader. A reader kept back has a 'held' row and gets nothing, and stays kept back."
       ),
@@ -543,6 +563,16 @@ select date_trunc('week', d)::date as week, sum(sent) as sent, sum(kept) as sent
         "survey_submission",
         "id, user_id, utm_tracker",
         "The team's accounts and our own probes are left out"
+      ),
+      PROD(
+        "libido_blueprint_payment",
+        "response_id, status, is_test, amount_paid_cents, paid_at",
+        "The 7 days after each row's claimed_at; paid, over €0. A test payment leaves its whole run out"
+      ),
+      PROD(
+        "libido_blueprint_contact",
+        "response_id, email",
+        "Read only to leave the team's runs out"
       ),
     ],
     query: {
@@ -571,7 +601,15 @@ select date_trunc('week', d)::date as week, sum(sent) as sent, sum(kept) as sent
                 and coalesce(pm.payment_date_time, pm.created_date_time) >= r.claimed_at
                 and coalesce(pm.payment_date_time, pm.created_date_time)
                     < r.claimed_at + interval '${GOAL_DAYS} days') as bought
-      from r)
+      from r),
+  ${TEAM},
+  l as (
+    select g.email_key, g.status = 'held' as held, g.claimed_at + interval '${GOAL_DAYS} days' <= now() as done,
+           (${BOUGHT("g.claimed_at")}) is not null as bought
+      from email_journey_send g
+     where g.email_key in (${LIBIDO_HELD_OUT.map(q).join(", ")}) and g.status in ('sent', 'held')
+       and (g.claimed_at at time zone 'Europe/Berlin')::date between :from::date and :to::date
+       and not exists (select 1 from team t where t.id::text = ${REPORT}))
 select email_key,
        count(*) filter (where not held) as sent,
        count(*) filter (where done and bought and not held) as bought_with_it,
@@ -581,7 +619,8 @@ select email_key,
        count(*) filter (where done and bought and held) as bought_without_it,
        round(100.0 * count(*) filter (where done and bought and held)
              / nullif(count(*) filter (where done and held), 0), 1) as rate_without_it
-  from b
+  from (select email_key, held, done, bought from b
+        union all select email_key, held, done, bought from l) x
  group by email_key
  order by email_key;`,
     },

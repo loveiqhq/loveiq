@@ -79,6 +79,14 @@ const SHORT: Record<Funnel, string> = {
   shared: "Sharing",
 };
 
+/** The Assessment pill (Every email, overall), and the assessment's name in the CSV. */
+const ASSESSMENT = {
+  A: { text: "Assessment A", cls: FUNNEL_PILL.full },
+  libido: { text: "Libido Blueprint", cls: FUNNEL_PILL.gate },
+  none: { text: "No assessment", cls: FUNNEL_PILL.shared },
+};
+const assessmentOf = (r: EmailRow) => ASSESSMENT[r.assessment ?? "none"];
+
 /** The Type pill under the Assessment pill (Every email, overall): grey and yellow, as drawn. */
 const TYPE_PILL: Record<EmailKind, { text: string; cls: string }> = {
   systemic: { text: "Systemic", cls: "bg-ap-ground text-ap-muted" },
@@ -303,7 +311,7 @@ function ClicksLine({
   );
 }
 
-/** Whether a row is in a tab: an assessment ("A", "none"), a newsletter ("nl:<key>") or a funnel. */
+/** Whether a row is in a tab: an assessment ("A", "libido", "none"), a newsletter ("nl:<key>") or a funnel. */
 function inTab(r: EmailRow, tab: string, overall: boolean): boolean {
   if (tab === "all") return true;
   if (!overall) return r.funnel === tab || r.also.includes(tab as Funnel);
@@ -322,7 +330,8 @@ function EveryEmail({ data }: { data: Data }) {
   const tabs = overall
     ? [
         { value: "all", label: "All emails" },
-        { value: "A", label: "Assessment A" },
+        { value: "A", label: ASSESSMENT.A.text },
+        { value: "libido", label: ASSESSMENT.libido.text },
         { value: "none", label: "Not tied to an assessment" },
         ...NEWSLETTERS.map((n) => ({ value: `nl:${n.key}`, label: `Newsletter: ${n.name}` })),
       ]
@@ -336,11 +345,17 @@ function EveryEmail({ data }: { data: Data }) {
   // A tab the range no longer has (pay to start's, after a later range is picked) reads as all.
   const tab = tabs.some((t) => t.value === picked) ? picked : "all";
 
-  // A newsletter's tab with none of its issues sent says so, whatever the search.
+  // A tab whose emails show from their first send (a newsletter's, the Libido Blueprint's) says so
+  // while it has none, whatever the search.
   const newsletterTab = NEWSLETTERS.find((n) => `nl:${n.key}` === tab);
+  const [what, each] = newsletterTab
+    ? [`${newsletterTab.name} newsletter issue`, "issue"]
+    : tab === "libido"
+      ? ["Libido Blueprint email", "email"]
+      : [];
   const tabEmpty =
-    newsletterTab && !data.rows.some((r) => r.version === null && inTab(r, tab, overall))
-      ? `No ${newsletterTab.name} newsletter issue is in this table yet. Each issue shows here once it is sent.`
+    what && !data.rows.some((r) => r.version === null && inTab(r, tab, overall))
+      ? `No ${what} is in this table yet. Each ${each} shows here once it is sent.`
       : null;
 
   const shown = useMemo(() => {
@@ -483,10 +498,7 @@ function EveryEmail({ data }: { data: Data }) {
           {shown.map((r) => {
             const own = data.scope === "overall" || tab === "all" || r.funnel === tab;
             const group = overall
-              ? {
-                  text: r.assessment ? "Assessment A" : "No assessment",
-                  cls: r.assessment ? FUNNEL_PILL.full : FUNNEL_PILL.shared,
-                }
+              ? assessmentOf(r)
               : r.funnel
                 ? {
                     text: own ? SHORT[r.funnel] : `Counted under ${SHORT[r.funnel]}`,
@@ -667,6 +679,8 @@ function SentVsKeptBack({ data }: { data: Data }) {
         Every email, buyers, rates and results count only readers whose 7 days are over. To read the
         whole test, choose a range from the email’s first send. “You choose the price” goes to
         everyone, so it isn’t here.
+        {data.scope === "overall" &&
+          " Of the Libido Blueprint’s emails, only those that sell its report can be read this way."}
       </p>
     </Card>
   );
@@ -1289,13 +1303,7 @@ function toCsv(d: Data): Array<{ name: string; table: Table }> {
               : `${r.name} (${d.rows.find((x) => x.key === r.key && x.version === null)?.name ?? ""})`,
           values: [
             r.version ?? "",
-            d.scope === "overall"
-              ? r.assessment
-                ? "Assessment A"
-                : "No assessment"
-              : r.funnel
-                ? FUNNEL_NAMES[r.funnel]
-                : "",
+            d.scope === "overall" ? assessmentOf(r).text : r.funnel ? FUNNEL_NAMES[r.funnel] : "",
             TYPE_PILL[r.kind].text,
             r.goal,
             v(r.stat, (s) => s.sent),

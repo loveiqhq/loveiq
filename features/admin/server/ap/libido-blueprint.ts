@@ -30,6 +30,7 @@ import { reportingDay } from "@shared/time/reporting-day";
 import { countRows, fetchAllRows, supabaseFetch } from "../supabase";
 import { head, type Column, type PageHead, type Table, type Tile } from "./common";
 import { cookieAnswers, type CookieDay } from "./cookie-consent";
+import { GOAL_DAYS } from "./email-registry";
 import { bucketCaption, comparisonRange, trendBuckets, windowOf, type ApFilters } from "./filters";
 import { fmt, type GoodWhen, type Unit } from "./format";
 import { ratio, sameAge } from "./metrics";
@@ -147,6 +148,50 @@ const isTeam = (r: TeamMarks | null) =>
   !!r &&
   (isStaffEmail(r.libido_blueprint_contact?.email) ||
     r.libido_blueprint_payment.some((p) => p.is_test));
+
+/**
+ * The readers of the test's emails, for AP › Emails, by their claims' targets (email_journey_send,
+ * store.ts sendTarget): for one that went at `went`, when its report was first bought in the GOAL_DAYS
+ * after, a paid purchase only. Null for the team's own run. Asks nothing when none went, as these
+ * tables come with the launch.
+ */
+export async function fetchEmailReaders(
+  targets: string[]
+): Promise<(target: string, went: string) => { boughtAt: string | null } | null> {
+  const reportOf = (target: string) => target.replace(/^libido:|-payer$/g, "");
+  const ids = [...new Set(targets.map(reportOf))];
+  const buys = new Map<string, number[]>();
+  // 100 at a time, to keep the URLs short.
+  for (let i = 0; i < ids.length; i += 100) {
+    const rows = await fetchAllRows<{
+      id: string;
+      libido_blueprint_contact: TeamMarks["libido_blueprint_contact"];
+      libido_blueprint_payment: Array<
+        Pick<PaymentRow, "status" | "amount_paid_cents" | "paid_at"> & { is_test: boolean }
+      >;
+    }>(
+      `/rest/v1/libido_blueprint_response?id=in.(${ids.slice(i, i + 100).join(",")})` +
+        "&select=id,libido_blueprint_contact(email),libido_blueprint_payment(is_test,status,amount_paid_cents,paid_at)&order=id.asc"
+    );
+    if (!rows) throw new Error("AP emails: the Libido Blueprint's readers could not be read");
+    for (const r of rows) {
+      if (isTeam(r)) continue;
+      const paid = r.libido_blueprint_payment.filter(
+        (p) => p.status === "paid" && p.paid_at && (p.amount_paid_cents ?? 0) > 0
+      );
+      buys.set(
+        r.id,
+        paid.map((p) => Date.parse(p.paid_at!)).sort((a, b) => a - b)
+      );
+    }
+  }
+  return (target, went) => {
+    const from = Date.parse(went);
+    const paid = buys.get(reportOf(target));
+    const at = paid?.find((t) => t >= from && t < from + GOAL_DAYS * 86_400_000);
+    return paid ? { boughtAt: at === undefined ? null : new Date(at).toISOString() } : null;
+  };
+}
 
 /**
  * The surveys finished from `from` to `to` (Berlin days) and the checkouts started or paid in those

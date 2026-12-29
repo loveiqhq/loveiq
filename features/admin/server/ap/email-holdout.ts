@@ -1,7 +1,9 @@
 /**
  * Mark's holdout on the Choose to Pay emails, read out: each email's readers who got it against
  * the 2 in 10 kept back from it (features/email-journeys/logic/holdout.ts), by how many bought
- * what the email sells. The draw is random, so the gap between the two is the email's own doing.
+ * what the email sells. The draw is random, so the gap between the two is the email's own doing. The
+ * Libido Blueprint's emails that sell its report are read the same way, by the report each is about
+ * (features/libido-blueprint/logic/journey.ts); those that sell nothing can't be.
  *
  * ONE CLOCK FOR BOTH. `claimed_at` is the hour the job sent the email or, for a reader kept back,
  * would have: a purchase counts in the GOAL_DAYS after it, in both groups. The counting is Every
@@ -17,8 +19,9 @@ import { reportingDayStart } from "@shared/time/reporting-day";
 
 import type { Table } from "./common";
 import { addDays } from "./days";
-import { EMAILS, GOAL_DAYS, type GoalKind } from "./email-registry";
+import { EMAILS, GOAL_DAYS, LIBIDO_HELD_OUT, type GoalKind, type Scope } from "./email-registry";
 import { classifySource } from "./facts";
+import { fetchEmailReaders } from "./libido-blueprint";
 import { ratio } from "./metrics";
 import { teamUserIds } from "./team";
 
@@ -39,6 +42,8 @@ const plansOf = (goal: GoalKind | undefined): readonly string[] =>
 const GOAL_MS = GOAL_DAYS * 86_400_000;
 
 const defOf = (stage: string) => EMAILS.find((d) => d.stages.includes(stage));
+
+const READ_OUT: readonly string[] = [...HELD_OUT_EMAILS, ...LIBIDO_HELD_OUT];
 
 /** Every row, or a throw: an unread table must never read as nobody having bought. */
 async function all<T>(path: string): Promise<T[]> {
@@ -72,19 +77,24 @@ export async function fetchHoldout(
     email_key: string;
     status: "sent" | "held";
     claimed_at: string;
-    survey_submission_id: number;
+    /** Null for a Libido Blueprint reader: their claim's target names their report. */
+    survey_submission_id: number | null;
+    target: string;
   }>(
-    `/rest/v1/email_journey_send?email_key=in.(${HELD_OUT_EMAILS.join(",")})&status=in.(sent,held)` +
+    `/rest/v1/email_journey_send?email_key=in.(${READ_OUT.join(",")})&status=in.(sent,held)` +
       `&claimed_at=gte.${reportingDayStart(from).toISOString()}` +
       `&claimed_at=lt.${reportingDayStart(addDays(to, 1)).toISOString()}` +
-      "&select=email_key,status,claimed_at,survey_submission_id&order=id.asc"
+      "&select=email_key,status,claimed_at,survey_submission_id,target&order=id.asc"
   );
   if (log.length === 0) return [];
 
+  const libidoReader = await fetchEmailReaders(
+    log.filter((r) => LIBIDO_HELD_OUT.includes(r.email_key)).map((r) => r.target)
+  );
   const team = await teamUserIds();
   const readers = new Set<number>();
   const buys = new Map<number, Array<{ plan: string | null; at: number }>>();
-  const ids = [...new Set(log.map((r) => r.survey_submission_id))];
+  const ids = [...new Set(log.flatMap((r) => r.survey_submission_id ?? []))];
   // 100 at a time, to keep the URLs short.
   for (let i = 0; i < ids.length; i += 100) {
     const some = ids.slice(i, i + 100).join(",");
@@ -117,20 +127,30 @@ export async function fetchHoldout(
     }
   }
 
-  return log
-    .filter((r) => readers.has(r.survey_submission_id))
-    .map((r) => {
+  return log.flatMap((r): HoldoutReader[] => {
+    const went = Date.parse(r.claimed_at);
+    const sid = r.survey_submission_id;
+    let bought: boolean;
+    if (sid === null) {
+      const reader = libidoReader(r.target, r.claimed_at);
+      if (!reader) return [];
+      bought = reader.boughtAt !== null;
+    } else {
+      if (!readers.has(sid)) return [];
       const plans = plansOf(defOf(r.email_key)?.goalKind);
-      const went = Date.parse(r.claimed_at);
-      return {
+      bought = (buys.get(sid) ?? []).some(
+        (b) => b.plan !== null && plans.includes(b.plan) && b.at >= went && b.at < went + GOAL_MS
+      );
+    }
+    return [
+      {
         email: r.email_key,
         held: r.status === "held",
         over: went + GOAL_MS <= now.getTime(),
-        bought: (buys.get(r.survey_submission_id) ?? []).some(
-          (b) => b.plan !== null && plans.includes(b.plan) && b.at >= went && b.at < went + GOAL_MS
-        ),
-      };
-    });
+        bought,
+      },
+    ];
+  });
 }
 
 interface Group {
@@ -158,8 +178,11 @@ function resultOf(sent: Group, held: Group): string {
   }
 }
 
-/** Sent vs. kept back: a row per email with a holdout, listed before its first send too. */
-export function holdoutTable(readers: HoldoutReader[]): Table {
+/**
+ * Sent vs. kept back: a row per email with a holdout, listed before its first send too; on Assessment
+ * A's own page, its emails alone.
+ */
+export function holdoutTable(readers: HoldoutReader[], scope: Scope = "overall"): Table {
   return {
     columns: [
       { label: "Email", unit: "text" },
@@ -172,7 +195,7 @@ export function holdoutTable(readers: HoldoutReader[]): Table {
       { label: "Rate without it", unit: "pct" },
       { label: "Result", unit: "text" },
     ],
-    rows: HELD_OUT_EMAILS.map((stage) => {
+    rows: (scope === "overall" ? READ_OUT : HELD_OUT_EMAILS).map((stage) => {
       const groupOf = (held: boolean): Group => {
         const group = readers.filter((r) => r.email === stage && r.held === held);
         const over = group.filter((r) => r.over);

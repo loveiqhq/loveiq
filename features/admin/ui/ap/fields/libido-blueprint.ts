@@ -21,7 +21,7 @@ const PICKS = `${LIBIDO_MENU.map((t) => `${eur(t.cents)} (${t.option})`).join(",
  * The team's own runs, as the page leaves them out: a details email of ours (the default of
  * ADMIN_TEST_EMAIL_REGEX) or a payment made with one (is_test).
  */
-const TEAM = `team as (
+export const TEAM = `team as (
     select response_id as id from libido_blueprint_contact where email ~* '^.+@loveiq\\.org$'
     union
     select response_id from libido_blueprint_payment where is_test)`;
