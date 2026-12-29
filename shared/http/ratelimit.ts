@@ -99,7 +99,7 @@ function checkMemoryRateLimit(key: string, config: RateLimitConfig): RateLimitRe
 
 // Periodically clean up stale entries from memory store (every 5 minutes)
 if (typeof setInterval !== "undefined") {
-  setInterval(() => {
+  const cleanUp = setInterval(() => {
     const now = Date.now();
     memoryStore.forEach((hits, key) => {
       const valid = hits.filter((t) => t > now - 300_000); // Keep last 5 min
@@ -110,6 +110,8 @@ if (typeof setInterval !== "undefined") {
       }
     });
   }, 300_000);
+  // A script that only loads this module still ends (the Edge's timer is a number, hence the ?.).
+  (cleanUp as unknown as { unref?: () => void }).unref?.();
 }
 
 /**
