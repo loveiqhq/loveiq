@@ -183,8 +183,8 @@ describe("proxy middleware", () => {
     delete process.env.STAGING_PASSWORD;
   });
 
-  it("sets Content-Security-Policy header", () => {
-    proxy(makeNextRequest());
+  it("sets Content-Security-Policy header", async () => {
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy");
     expect(csp).toBeDefined();
     expect(csp).toContain("default-src 'self'");
@@ -198,9 +198,9 @@ describe("proxy middleware", () => {
    * Safari throws a SecurityError out of the WebSocket constructor, which escaped
    * the effect and replaced every admin page with the app error boundary.
    */
-  it("allows the Supabase Realtime socket in connect-src, over https and wss", () => {
+  it("allows the Supabase Realtime socket in connect-src, over https and wss", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://abcdefgh.supabase.co";
-    proxy(makeNextRequest());
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy") ?? "";
     const connectSrc = csp.split(";").find((part) => part.trim().startsWith("connect-src")) ?? "";
     expect(connectSrc).toContain("https://abcdefgh.supabase.co");
@@ -209,27 +209,27 @@ describe("proxy middleware", () => {
     delete process.env.NEXT_PUBLIC_SUPABASE_URL;
   });
 
-  it("omits the Supabase entry rather than throwing when the URL is unusable", () => {
+  it("omits the Supabase entry rather than throwing when the URL is unusable", async () => {
     // middleware runs on every request: a malformed value must not 500 the site
     process.env.NEXT_PUBLIC_SUPABASE_URL = "not a url";
-    expect(() => proxy(makeNextRequest())).not.toThrow();
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy") ?? "";
     expect(csp).not.toContain("wss://not a url");
     delete process.env.NEXT_PUBLIC_SUPABASE_URL;
   });
 
-  it("sets X-Frame-Options to DENY", () => {
-    proxy(makeNextRequest());
+  it("sets X-Frame-Options to DENY", async () => {
+    await proxy(makeNextRequest());
     expect(mockResponseHeaders.get("X-Frame-Options")).toBe("DENY");
   });
 
-  it("sets X-Content-Type-Options to nosniff", () => {
-    proxy(makeNextRequest());
+  it("sets X-Content-Type-Options to nosniff", async () => {
+    await proxy(makeNextRequest());
     expect(mockResponseHeaders.get("X-Content-Type-Options")).toBe("nosniff");
   });
 
-  it("sets Strict-Transport-Security with preload-eligible attrs (R-12)", () => {
-    proxy(makeNextRequest());
+  it("sets Strict-Transport-Security with preload-eligible attrs (R-12)", async () => {
+    await proxy(makeNextRequest());
     const hsts = mockResponseHeaders.get("Strict-Transport-Security");
     // 2 years + includeSubDomains + preload = the trio required to submit
     // to hstspreload.org. See proxy.ts comment for the rationale.
@@ -238,13 +238,13 @@ describe("proxy middleware", () => {
     expect(hsts).toContain("preload");
   });
 
-  it("sets Referrer-Policy", () => {
-    proxy(makeNextRequest());
+  it("sets Referrer-Policy", async () => {
+    await proxy(makeNextRequest());
     expect(mockResponseHeaders.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
   });
 
-  it("sets Permissions-Policy", () => {
-    proxy(makeNextRequest());
+  it("sets Permissions-Policy", async () => {
+    await proxy(makeNextRequest());
     const pp = mockResponseHeaders.get("Permissions-Policy");
     expect(pp).toContain("geolocation=()");
     expect(pp).toContain("camera=()");
@@ -265,8 +265,8 @@ describe("proxy middleware", () => {
     }
   });
 
-  it("sets Cross-Origin-Opener-Policy", () => {
-    proxy(makeNextRequest());
+  it("sets Cross-Origin-Opener-Policy", async () => {
+    await proxy(makeNextRequest());
     expect(mockResponseHeaders.get("Cross-Origin-Opener-Policy")).toBe("same-origin-allow-popups");
   });
 
@@ -317,8 +317,8 @@ describe("proxy middleware", () => {
     }
   });
 
-  it("sets CSRF cookie when not present", () => {
-    proxy(makeNextRequest());
+  it("sets CSRF cookie when not present", async () => {
+    await proxy(makeNextRequest());
     expect(mockCookiesSet).toHaveBeenCalledWith(
       "__csrf",
       expect.any(String),
@@ -331,8 +331,8 @@ describe("proxy middleware", () => {
     );
   });
 
-  it("does not set CSRF cookie when already present", () => {
-    proxy(
+  it("does not set CSRF cookie when already present", async () => {
+    await proxy(
       makeNextRequest(
         "http://localhost:3000/",
         "existing-token",
@@ -345,16 +345,16 @@ describe("proxy middleware", () => {
     expect(csrfCall).toBeUndefined();
   });
 
-  it("T-02: does NOT mint __liq_vid before analytics consent", () => {
-    proxy(makeNextRequest());
+  it("T-02: does NOT mint __liq_vid before analytics consent", async () => {
+    await proxy(makeNextRequest());
     const visitorCall = mockCookiesSet.mock.calls.find(
       (call) => call[0] === "__liq_vid" || call[0] === "__Host-liq_vid"
     );
     expect(visitorCall).toBeUndefined();
   });
 
-  it("mints __liq_vid after CookieYes analytics consent is granted (T-02)", () => {
-    proxy(makeNextRequest("http://localhost:3000/", undefined, undefined, "analytics:yes"));
+  it("mints __liq_vid after CookieYes analytics consent is granted (T-02)", async () => {
+    await proxy(makeNextRequest("http://localhost:3000/", undefined, undefined, "analytics:yes"));
     expect(mockCookiesSet).toHaveBeenCalledWith(
       "__liq_vid",
       "test-uuid-1234-5678-9abc-def012345678",
@@ -367,16 +367,16 @@ describe("proxy middleware", () => {
     );
   });
 
-  it("does NOT mint __liq_vid when consent says analytics:no (T-02)", () => {
-    proxy(makeNextRequest("http://localhost:3000/", undefined, undefined, "analytics:no"));
+  it("does NOT mint __liq_vid when consent says analytics:no (T-02)", async () => {
+    await proxy(makeNextRequest("http://localhost:3000/", undefined, undefined, "analytics:no"));
     const visitorCall = mockCookiesSet.mock.calls.find(
       (call) => call[0] === "__liq_vid" || call[0] === "__Host-liq_vid"
     );
     expect(visitorCall).toBeUndefined();
   });
 
-  it("does not re-mint __liq_vid when a valid UUID cookie is already present", () => {
-    proxy(
+  it("does not re-mint __liq_vid when a valid UUID cookie is already present", async () => {
+    await proxy(
       makeNextRequest("http://localhost:3000/", undefined, "550e8400-e29b-41d4-a716-446655440000")
     );
     const visitorCall = mockCookiesSet.mock.calls.find(
@@ -385,16 +385,18 @@ describe("proxy middleware", () => {
     expect(visitorCall).toBeUndefined();
   });
 
-  it("re-mints __liq_vid when the existing value is malformed AND consent is granted (T-02)", () => {
-    proxy(makeNextRequest("http://localhost:3000/", undefined, "not-a-uuid", "analytics:yes"));
+  it("re-mints __liq_vid when the existing value is malformed AND consent is granted (T-02)", async () => {
+    await proxy(
+      makeNextRequest("http://localhost:3000/", undefined, "not-a-uuid", "analytics:yes")
+    );
     const visitorCall = mockCookiesSet.mock.calls.find(
       (call) => call[0] === "__liq_vid" || call[0] === "__Host-liq_vid"
     );
     expect(visitorCall).toBeDefined();
   });
 
-  it("logs API requests via logger", () => {
-    proxy(makeNextRequest("http://localhost:3000/api/contact"));
+  it("logs API requests via logger", async () => {
+    await proxy(makeNextRequest("http://localhost:3000/api/contact"));
     expect(logger.info).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "api_request",
@@ -403,20 +405,20 @@ describe("proxy middleware", () => {
     );
   });
 
-  it("does not log non-API requests", () => {
-    proxy(makeNextRequest("http://localhost:3000/about"));
+  it("does not log non-API requests", async () => {
+    await proxy(makeNextRequest("http://localhost:3000/about"));
     expect(logger.info).not.toHaveBeenCalled();
   });
 
-  it("CSP includes recaptcha domains", () => {
-    proxy(makeNextRequest());
+  it("CSP includes recaptcha domains", async () => {
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy");
     expect(csp).toContain("www.google.com/recaptcha/");
     expect(csp).toContain("www.gstatic.com/recaptcha/");
   });
 
-  it("CSP includes Stripe domains for embedded checkout", () => {
-    proxy(makeNextRequest());
+  it("CSP includes Stripe domains for embedded checkout", async () => {
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy");
     expect(csp).toContain("https://js.stripe.com");
     expect(csp).toContain("https://api.stripe.com");
@@ -424,8 +426,8 @@ describe("proxy middleware", () => {
     expect(csp).toContain("https://checkout.stripe.com");
   });
 
-  it("CSP includes Google Fonts for Stripe iframe typography", () => {
-    proxy(makeNextRequest());
+  it("CSP includes Google Fonts for Stripe iframe typography", async () => {
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy");
     expect(csp).toContain("https://fonts.googleapis.com");
     expect(csp).toContain("https://fonts.gstatic.com");
@@ -434,8 +436,8 @@ describe("proxy middleware", () => {
   // Regression guard: these hosts were missing for a long time, so GA4 and Ads
   // /collect calls were refused by CSP and the numbers were silently lossy.
   // A dropped entry here loses analytics data without failing any build.
-  it("CSP includes every GA4 + Google Ads measurement endpoint", () => {
-    proxy(makeNextRequest());
+  it("CSP includes every GA4 + Google Ads measurement endpoint", async () => {
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy");
     for (const host of [
       "https://www.google-analytics.com",
@@ -453,8 +455,8 @@ describe("proxy middleware", () => {
 
   // Per directive, not anywhere in the policy: the hosts above sat in connect-src only,
   // and Safari sends the Ads conversion pings as images, so img-src refused them.
-  it("CSP lets the Google Ads conversion hosts load as images and as requests", () => {
-    proxy(makeNextRequest());
+  it("CSP lets the Google Ads conversion hosts load as images and as requests", async () => {
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy") ?? "";
     const sources = (name: string) =>
       csp
@@ -473,9 +475,9 @@ describe("proxy middleware", () => {
     }
   });
 
-  it("CSP includes the configured PostHog host and a blob: worker source", () => {
+  it("CSP includes the configured PostHog host and a blob: worker source", async () => {
     process.env.NEXT_PUBLIC_POSTHOG_HOST = "https://eu.i.posthog.com";
-    proxy(makeNextRequest());
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy");
     // The SDK pulls the recorder/assets from sibling subdomains, and session
     // replay needs a blob: worker (which default-src 'self' would block).
@@ -485,19 +487,19 @@ describe("proxy middleware", () => {
     delete process.env.NEXT_PUBLIC_POSTHOG_HOST;
   });
 
-  it("survives an unparseable NEXT_PUBLIC_POSTHOG_HOST instead of 500ing", () => {
+  it("survives an unparseable NEXT_PUBLIC_POSTHOG_HOST instead of 500ing", async () => {
     // This runs in middleware on every request, so a bad env value must
     // degrade to "no PostHog CSP entry", never throw.
     process.env.NEXT_PUBLIC_POSTHOG_HOST = "eu.i.posthog.com";
-    expect(() => proxy(makeNextRequest())).not.toThrow();
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy");
     expect(csp).toContain("default-src 'self'");
     expect(csp).not.toContain("posthog.com");
     delete process.env.NEXT_PUBLIC_POSTHOG_HOST;
   });
 
-  it("CSP allows Google Ads remarketing pixels on local country domains", () => {
-    proxy(makeNextRequest());
+  it("CSP allows Google Ads remarketing pixels on local country domains", async () => {
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy");
     // CSP cannot wildcard a TLD, so these are enumerated. A few representative
     // markets, including .ba (our own region) which we caught being blocked.
@@ -511,8 +513,8 @@ describe("proxy middleware", () => {
     }
   });
 
-  it("keeps the CSP header within a sane size budget", () => {
-    proxy(makeNextRequest());
+  it("keeps the CSP header within a sane size budget", async () => {
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy") ?? "";
     // This header goes out on every page and API response. Enumerating all ~190
     // Google country domains measured at 6.7KB; the curated list is ~3.4KB.
@@ -521,8 +523,8 @@ describe("proxy middleware", () => {
     expect(csp.length).toBeLessThan(4500);
   });
 
-  it("CSP includes frame-ancestors 'none'", () => {
-    proxy(makeNextRequest());
+  it("CSP includes frame-ancestors 'none'", async () => {
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy");
     expect(csp).toContain("frame-ancestors 'none'");
   });
@@ -1444,10 +1446,10 @@ describe("proxy — consent-independent daily unique-visit count", () => {
  * traffic is overwhelmingly US.
  */
 describe("CSP — the cookie banner is our own", () => {
-  it("lets no consent-banner vendor load, connect or frame anything", () => {
+  it("lets no consent-banner vendor load, connect or frame anything", async () => {
     // CookieYes was replaced by shared/ui/consent/ConsentBanner.tsx on 4 Dec 2026; a host
     // left in the CSP would be a door nothing uses.
-    proxy(makeNextRequest());
+    await proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy") ?? "";
     expect(csp).toContain("connect-src");
     expect(csp).not.toMatch(/cookieyes/i);
