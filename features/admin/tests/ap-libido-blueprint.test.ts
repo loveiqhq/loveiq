@@ -221,7 +221,7 @@ describe("fetchLibidoBlueprint", () => {
             state_of_desire_opt_in_at: "2026-12-01T23:30:00+00:00",
           },
           libido_blueprint_request: [
-            { kind: "novelty_guide", cancelled_at: null },
+            { kind: "stress_guide", cancelled_at: null },
             { kind: "therapist", cancelled_at: "2026-12-03T09:00:00+00:00" },
             { kind: "retake_reminder", cancelled_at: null },
           ],
@@ -245,7 +245,7 @@ describe("fetchLibidoBlueprint", () => {
       retake: true,
       newsletter: true,
       stateOfDesire: true,
-      requests: ["novelty_guide", "retake_reminder"],
+      requests: ["stress_guide", "retake_reminder"],
       source: null,
       campaign: null,
       wentToCheckout: false,
@@ -356,7 +356,7 @@ const READS: LibidoReads = {
       unlockedAt: "2026-12-08T10:00:00Z",
       newsletter: true,
       stateOfDesire: true,
-      requests: ["novelty_guide", "retake_reminder"],
+      requests: ["stress_guide", "retake_reminder"],
       source: "google",
       campaign: "c1",
       wentToCheckout: true,
@@ -373,11 +373,11 @@ const READS: LibidoReads = {
     survey("2026-12-10", {
       unlockedAt: "2026-12-18T10:00:00Z",
       newsletter: true,
-      requests: ["novelty_guide", "stress_guide"],
+      requests: ["stress_guide"],
     }),
     survey("2026-12-14", {
       unlockedAt: "2026-12-14T12:00:00Z",
-      requests: ["therapist", "novelty_guide"],
+      requests: ["therapist", "stress_guide"],
       wentToCheckout: true,
       paidCents: 1999,
     }),
@@ -385,7 +385,7 @@ const READS: LibidoReads = {
     survey("2026-12-02", { unlockedAt: "2026-12-02T10:00:00Z" }),
     survey("2026-12-03", { unlockedAt: "2026-12-15T10:00:00Z" }),
     survey("2026-12-05"),
-    survey("2026-12-06", { requests: ["novelty_guide"] }),
+    survey("2026-12-06", { requests: ["stress_guide"] }),
   ],
   checkouts: [
     checkout({ paidDay: "2026-12-08", status: "paid", paidCents: 699 }),
@@ -569,9 +569,8 @@ describe("buildLibidoBlueprintPage", () => {
   it("tables the requests still on by kind, the range's own only", () => {
     expect(build().requests.rows.map((r) => [r.label, ...r.values])).toEqual([
       ["Retake reminder", 1],
-      ["Stress guide, notify me", 1],
+      ["Stress guide, notify me", 3],
       ["Help finding a therapist", 1],
-      ["Novelty and Play guide, notify me", 3],
     ]);
   });
 

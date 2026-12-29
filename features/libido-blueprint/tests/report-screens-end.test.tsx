@@ -88,14 +88,13 @@ describe("Your next step (14)", () => {
       "C14-MIRA-FOOT",
     ])
       expect(screen.getByText(id)).toBeInTheDocument();
-    // Mark, 21 Dec: the Body Confidence guide sells at its one price, €3.99, with no picker (M1);
-    // Novelty and Play isn't written yet, so it is coming soon with a "notify me" (M2). Mira has no button.
-    expect(screen.getAllByText("C14-GUIDE-BADGE")).toHaveLength(1);
-    expect(screen.getByText("Coming soon")).toBeInTheDocument();
+    // Mark, 21 and 29 Dec: both guides sell at their one price, €3.99, with no picker. Mira has no button.
+    expect(screen.getAllByText("C14-GUIDE-BADGE")).toHaveLength(2);
+    expect(screen.queryByText("Coming soon")).not.toBeInTheDocument();
     expect(screen.queryByText("C14-GUIDE-OPEN-BTN")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
       "C14-GUIDE-BTN→",
-      "Notify me when it’s ready",
+      "C14-GUIDE-BTN→",
       "Maybe later",
     ]);
   });
@@ -114,8 +113,8 @@ describe("Your next step (14)", () => {
     expect(
       screen.getByText("A point without a title.").closest("li")!.querySelector("br")
     ).toBeNull();
-    expect(screen.getByText("money back")).toBeInTheDocument();
-    expect(screen.getByText("paid once")).toBeInTheDocument();
+    expect(screen.getAllByText("money back")).toHaveLength(2);
+    expect(screen.getAllByText("paid once")).toHaveLength(2);
     // Mira doesn't come with Novelty and Play yet (Mark, 28 Dec 2026).
     expect(screen.getByText("C14-GUIDE-NP-B2")).toBeInTheDocument();
     expect(screen.queryByText("C14-GUIDE-NP-B3")).not.toBeInTheDocument();
@@ -129,26 +128,17 @@ describe("Your next step (14)", () => {
     expect(go).toHaveBeenCalledWith("track");
   });
 
-  it("the Body Confidence guide buys at its one price, and Novelty and Play takes a notify me (M1, M2)", async () => {
+  it("each guide buys at its one price (M1)", async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
     const p = payloadOf("Mia", { "C14-GUIDE-BTN": "Get my guide for {price}" });
     render(<NextStep {...props(p, "next_step")} onAction={onAction} />);
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Get my guide for €3.99" }));
+    const [body, novelty] = screen.getAllByRole("button", { name: "Get my guide for €3.99" });
+    await user.click(body!);
     expect(onAction).toHaveBeenLastCalledWith({ kind: "guide", guide: "BC", cents: 399 });
-
-    const notify = screen.getByRole("button", { name: "Notify me when it’s ready" });
-    expect(notify).toHaveAttribute("aria-pressed", "false");
-    await user.click(notify);
-    expect(notify).toHaveAttribute("aria-pressed", "true");
-    expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "NP", on: true });
-    const thanks = /We’ll email you the day it’s ready\./;
-    expect(screen.getByText(thanks)).toHaveAttribute("role", "status");
-    // A second press takes it back, as the therapist's button does.
-    await user.click(notify);
-    expect(onAction).toHaveBeenLastCalledWith({ kind: "soon", key: "NP", on: false });
-    expect(screen.queryByText(thanks)).not.toBeInTheDocument();
+    await user.click(novelty!);
+    expect(onAction).toHaveBeenLastCalledWith({ kind: "guide", guide: "NP", cents: 399 });
   });
 
   it("Lena: the therapist and the stress guide, through onAction", async () => {
@@ -213,7 +203,6 @@ describe("Your next step (14)", () => {
   it("a notify me that couldn't be saved is taken back, and says so", async () => {
     const user = userEvent.setup();
     for (const [person, role, name] of [
-      ["Mia", "button", "Notify me when it’s ready"],
       ["Lena", "button", "C14-SOON-A-BTN"],
       ["Lena", "checkbox", "C14-SOON-B-BTN"],
     ] as const) {
@@ -240,8 +229,8 @@ describe("Your next step (14)", () => {
     const user = userEvent.setup();
     let answer = (_: boolean) => {};
     const onAction = vi.fn(() => new Promise<boolean>((done) => (answer = done)));
-    render(<NextStep {...props(payloadOf("Mia"), "next_step")} onAction={onAction} />);
-    const notify = screen.getByRole("button", { name: "Notify me when it’s ready" });
+    render(<NextStep {...props(payloadOf("Lena"), "next_step")} onAction={onAction} />);
+    const notify = screen.getByRole("button", { name: "C14-SOON-A-BTN" });
     await user.click(notify);
     await user.click(notify);
     expect(onAction).toHaveBeenCalledTimes(1);
@@ -250,46 +239,53 @@ describe("Your next step (14)", () => {
     expect(notify).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("the guide's button opens the guide's own checkout: one per press, and it says when it can't", async () => {
-    const user = userEvent.setup();
-    let answer = (_: Response) => {};
-    fetchMock.mockImplementation((url) =>
-      url === "/api/stripe/guide"
-        ? new Promise<Response>((done) => (answer = done))
-        : Promise.resolve(new Response("{}"))
-    );
-    render(<NextStep {...props(payloadOf("Mia"), "next_step")} onAction={vi.fn()} />);
-    const buy = screen.getByRole("button", { name: "C14-GUIDE-BTN" });
-    await user.click(buy);
-    await user.click(buy);
-    const checkouts = fetchMock.mock.calls.filter(([url]) => url === "/api/stripe/guide");
-    expect(checkouts).toHaveLength(1);
-    expect(JSON.parse(String(checkouts[0]![1]!.body))).toMatchObject({
-      guide: "body_confidence",
-      displayedPriceCents: 399,
-      gaClientId: "1.2",
-    });
-    // The guide's events count the press as this report's.
-    const counted = fetchMock.mock.calls.find(([url]) => url === "/api/mira/event");
-    expect(JSON.parse(String(counted![1]!.body))).toEqual({
-      type: "guide",
-      name: "buy_click",
-      detail: "libido-report",
-    });
-    expect(buy).toBeDisabled();
-    expect(screen.getByRole("status")).toHaveTextContent("Opening secure checkout…");
+  it.each([
+    [0, { guide: "body_confidence" }, {}],
+    [1, { guide: "novelty_play" }, { guide: "novelty_play" }],
+  ])(
+    "guide %i's button opens its own checkout: one per press, and it says when it can't",
+    async (card, sold, named) => {
+      const user = userEvent.setup();
+      let answer = (_: Response) => {};
+      fetchMock.mockImplementation((url) =>
+        url === "/api/stripe/guide"
+          ? new Promise<Response>((done) => (answer = done))
+          : Promise.resolve(new Response("{}"))
+      );
+      render(<NextStep {...props(payloadOf("Mia"), "next_step")} onAction={vi.fn()} />);
+      const buy = screen.getAllByRole("button", { name: "C14-GUIDE-BTN" })[card]!;
+      await user.click(buy);
+      await user.click(buy);
+      const checkouts = fetchMock.mock.calls.filter(([url]) => url === "/api/stripe/guide");
+      expect(checkouts).toHaveLength(1);
+      expect(JSON.parse(String(checkouts[0]![1]!.body))).toMatchObject({
+        ...sold,
+        displayedPriceCents: 399,
+        gaClientId: "1.2",
+      });
+      // The guide's events count the press as this report's.
+      const counted = fetchMock.mock.calls.find(([url]) => url === "/api/mira/event");
+      expect(JSON.parse(String(counted![1]!.body))).toEqual({
+        type: "guide",
+        name: "buy_click",
+        detail: "libido-report",
+        ...named,
+      });
+      expect(buy).toBeDisabled();
+      expect(screen.getByText("Opening secure checkout…")).toHaveAttribute("role", "status");
 
-    answer(new Response("{}", { status: 503 }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Please try again.");
-    expect(buy).toBeEnabled();
-  });
+      answer(new Response("{}", { status: 503 }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Please try again.");
+      expect(buy).toBeEnabled();
+    }
+  );
 
   it("in the stories, a card's button does not turn the page", async () => {
     const user = userEvent.setup();
-    render(<LibidoReportStories payload={payloadOf("Mia")} />);
+    render(<LibidoReportStories payload={payloadOf("Lena")} />);
     await user.click(screen.getByRole("button", { name: "Go to story 14: Your next step" }));
     expect(screen.getByText("14 of 16")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Notify me when it’s ready" }));
+    await user.click(screen.getByRole("button", { name: "C14-SOON-A-BTN" }));
     expect(screen.getByText("14 of 16")).toBeInTheDocument();
   });
 });
@@ -304,9 +300,9 @@ describe("what the reader asked for stays on", () => {
 
   it("when they turn to another story and back", async () => {
     const user = userEvent.setup();
-    render(<LibidoReportStories payload={payloadOf("Mia", REMIND_ROWS)} />);
+    render(<LibidoReportStories payload={payloadOf("Lena", REMIND_ROWS)} />);
     await go(user, "Your next step");
-    await user.click(screen.getByRole("button", { name: "Notify me when it’s ready" }));
+    await user.click(screen.getByRole("button", { name: "C14-SOON-A-BTN" }));
     await go(user, "Track your change");
     await user.click(screen.getByRole("radio", { name: "later" }));
     await user.click(screen.getByRole("button", { name: "remind me" }));
@@ -320,14 +316,14 @@ describe("what the reader asked for stays on", () => {
     );
     expect(screen.getByRole("radio", { name: "later" })).toBeChecked();
     await go(user, "Your next step");
-    const notify = screen.getByRole("button", { name: "Notify me when it’s ready" });
+    const notify = screen.getByRole("button", { name: "C14-SOON-A-BTN" });
     expect(notify).toHaveAttribute("aria-pressed", "true");
 
     // Taken back, it stays off too.
     await user.click(notify);
     await go(user, "Track your change");
     await go(user, "Your next step");
-    expect(screen.getByRole("button", { name: "Notify me when it’s ready" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "C14-SOON-A-BTN" })).toHaveAttribute(
       "aria-pressed",
       "false"
     );
@@ -336,13 +332,13 @@ describe("what the reader asked for stays on", () => {
   it("not when it couldn't be saved", async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(async () => new Response("{}", { status: 500 }));
-    render(<LibidoReportStories payload={payloadOf("Mia", REMIND_ROWS)} />);
+    render(<LibidoReportStories payload={payloadOf("Lena", REMIND_ROWS)} />);
     await go(user, "Your next step");
-    await user.click(screen.getByRole("button", { name: "Notify me when it’s ready" }));
+    await user.click(screen.getByRole("button", { name: "C14-SOON-A-BTN" }));
     await screen.findByRole("alert");
     await go(user, "Track your change");
     await go(user, "Your next step");
-    expect(screen.getByRole("button", { name: "Notify me when it’s ready" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "C14-SOON-A-BTN" })).toHaveAttribute(
       "aria-pressed",
       "false"
     );

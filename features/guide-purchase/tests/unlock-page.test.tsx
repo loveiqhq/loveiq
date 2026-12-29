@@ -379,8 +379,8 @@ describe("the paywall's buttons", () => {
       await flush();
       expect(guideTrack.trackGuide.mock.calls).toEqual([
         ["unlock_view", "cancelled"],
-        ["buy_click", "unlock-sticky"],
-        ["checkout_failed", reason],
+        ["buy_click", "unlock-sticky", "body_confidence"],
+        ["checkout_failed", reason, "body_confidence"],
       ]);
       expect(analytics.track).toHaveBeenCalledWith(
         "begin_checkout",
@@ -414,7 +414,11 @@ describe("the paywall's buttons", () => {
       });
       expect(screen.getByRole("alert").textContent).toBe(UNLOCK_COPY.checkout.unreachable);
       expect((cardButton() as HTMLButtonElement).disabled).toBe(false);
-      expect(guideTrack.trackGuide).toHaveBeenCalledWith("checkout_failed", "timeout");
+      expect(guideTrack.trackGuide).toHaveBeenCalledWith(
+        "checkout_failed",
+        "timeout",
+        "body_confidence"
+      );
     } finally {
       vi.useRealTimers();
     }

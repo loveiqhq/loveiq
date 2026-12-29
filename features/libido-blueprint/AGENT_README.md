@@ -150,9 +150,9 @@ before building on any core file.
 - What could tell something about the person goes to PostHog only, `track`'s third argument: a
   question's id (who gets it follows from the answers), a report page, and the reason, tile, card or
   guide an event is about. Google gets the event's name and what is the same for everyone.
-- Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on the Body
-  Confidence card, straight to the guide's checkout (its own hook, `useGuideCheckout`, source
-  `libido-report`); M2 Novelty & Play is "Coming soon" with a notify me, no price asked; M3 each
+- Decided in the Slack handover channel: Mark on 21 Dec 2026, M1 one price, €3.99, on each guide's
+  card, straight to that guide's checkout (its own hook, `useGuideCheckout`, source `libido-report`);
+  M2 Novelty & Play was "Coming soon" until that guide was built (Mark, 29 Dec 2026); M3 each
   State of Desire tick posts one line with the address in the survey channel, so he can send the 5€
   code (the journey bot's, the webhook only where the bot can't); M4 the reviews; M5 the guide; M8
   the board's three faces on the therapist card, which are AI-made and named as nobody. On 23 Dec

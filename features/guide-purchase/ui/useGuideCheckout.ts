@@ -96,7 +96,7 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
       if (inFlight.current) return;
       inFlight.current = true;
       setState({ status: "redirecting", message: null, place });
-      trackGuide("buy_click", source);
+      trackGuide("buy_click", source, guide);
       const euros = priceCents / 100;
       // By its full address: the report also sells the guides on the company's site.
       const guideUrl = siteUrl + GUIDES[guide].path;
@@ -112,7 +112,7 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
       const fail = (message: string, reason: CheckoutFailure) => {
         inFlight.current = false;
         setState({ status: "error", message, place });
-        trackGuide("checkout_failed", reason);
+        trackGuide("checkout_failed", reason, guide);
         track("guide_checkout_failed", { guide, place: source, reason });
       };
       // No answer in time frees the buttons, which would otherwise wait for the browser's own

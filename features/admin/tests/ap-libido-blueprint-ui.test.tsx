@@ -39,7 +39,7 @@ const READS: LibidoReads = {
       retake: false,
       newsletter: true,
       stateOfDesire: true,
-      requests: ["novelty_guide"],
+      requests: ["stress_guide"],
       source: "google",
       campaign: "c1",
       wentToCheckout: true,
@@ -170,9 +170,8 @@ describe("the Libido Blueprint page", () => {
     ]);
     expect(rowsOf("Request")).toEqual([
       ["Retake reminder", "0"],
-      ["Stress guide, notify me", "0"],
+      ["Stress guide, notify me", "1"],
       ["Help finding a therapist", "0"],
-      ["Novelty and Play guide, notify me", "1"],
     ]);
     expect(rowsOf("Answer")).toEqual([
       ["Answers", "4", "—"],

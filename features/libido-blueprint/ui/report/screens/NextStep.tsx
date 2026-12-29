@@ -1,7 +1,11 @@
 import Image from "next/image";
 import type { FC, ReactNode } from "react";
 
-import { BODY_CONFIDENCE_GUIDE, GUIDE_PRICE_CENTS } from "@features/guide-purchase/logic/journey";
+import {
+  BODY_CONFIDENCE_GUIDE,
+  GUIDE_PRICE_CENTS,
+  NOVELTY_PLAY_GUIDE,
+} from "@features/guide-purchase/logic/journey";
 import { UNLOCK_COPY } from "@features/guide-purchase/ui/unlockContent";
 import { useGuideCheckout } from "@features/guide-purchase/ui/useGuideCheckout";
 import { GradientText, IconTile } from "@features/survey/ui/sheets/parts";
@@ -16,18 +20,16 @@ import { Faces, MiraAvatar } from "./reason-product";
 /** What a card's button asks for (ui/report/actions.ts does it unless a test passes `onAction`). */
 export type NextStepAction =
   | { kind: "guide"; guide: "BC" | "NP"; cents: number }
-  | { kind: "soon"; key: "A" | "B" | "NP"; on: boolean }
+  | { kind: "soon"; key: "A" | "B"; on: boolean }
   | { kind: "explore" };
 
 type Text = (id?: string) => string;
 
 /** One price everywhere, the guide's own (Mark, 21 Dec 2026, M1): the report shows what its page asks. */
 const GUIDE_PRICE = `€${(GUIDE_PRICE_CENTS / 100).toFixed(2)}`;
-/** Our words, not the Text Library's: the library has no rows for what isn't ready yet (M2). */
-const COMING_SOON = "Coming soon";
-const NOTIFY = "Notify me when it’s ready";
-const NOTIFIED = "Thanks. This guide is still being written. We’ll email you the day it’s ready.";
-/** The team looks for one by hand (Mark, 23 Dec 2026, M15; server/therapistRequest.ts). */
+/** Each guide card's guide, by gen.py's name for it. */
+const GUIDE = { BC: BODY_CONFIDENCE_GUIDE, NP: NOVELTY_PLAY_GUIDE } as const;
+/** Ours: the team looks for one by hand (Mark, 23 Dec 2026, M15; server/therapistRequest.ts). */
 const THERAPIST_ASKED = "Thanks. We’ll look for a therapist who fits you and email you.";
 /** Answers false when a "notify me" couldn't be stored. */
 type Act = (a: NextStepAction) => void | Promise<boolean>;
@@ -97,12 +99,17 @@ const Ticked: FC<{ className: string }> = ({ className }) => (
 );
 
 /**
- * Body Confidence at its one price, by its own page's checkout (Mark, 21 Dec 2026, M1): one press
- * opens one, and a checkout that can't open says why here.
+ * A guide at its one price, by its own page's checkout (Mark, 21 Dec 2026, M1): one press opens one,
+ * and a checkout that can't open says why here.
  */
-const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
+const BuyGuide: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; act: Act }> = ({
+  guide,
+  ids,
+  t,
+  act,
+}) => {
   const { start, state } = useGuideCheckout({
-    guide: BODY_CONFIDENCE_GUIDE,
+    guide: GUIDE[guide],
     priceCents: GUIDE_PRICE_CENTS,
   });
   const opening = state.status === "redirecting";
@@ -114,7 +121,7 @@ const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
         disabled={opening}
         aria-busy={opening || undefined}
         onClick={() => {
-          void act({ kind: "guide", guide: "BC", cents: GUIDE_PRICE_CENTS });
+          void act({ kind: "guide", guide, cents: GUIDE_PRICE_CENTS });
           void start("card", "libido-report");
         }}
         className={GUIDE_BUTTON}
@@ -147,58 +154,21 @@ const BuyGuide: FC<{ ids: CardIds; t: Text; act: Act }> = ({ ids, t, act }) => {
   );
 };
 
-/** Novelty and Play, which isn't written yet (M2), or a therapist: a press keeps the wish and says so. */
-const NotifyButton: FC<{
-  which: "NP" | "A";
-  label: string;
-  thanks: string;
-  held: Held;
-  act: Act;
-}> = ({ which, label, thanks, held, act }) => {
-  const { on, failed, set } = useSavedSwitch(held(which), (next) =>
-    act({ kind: "soon", key: which, on: next })
-  );
-  return (
-    <>
-      <button
-        type="button"
-        aria-pressed={on}
-        onClick={() => void set(!on)}
-        className={which === "NP" ? GUIDE_BUTTON : BUTTON}
-      >
-        {on && (
-          <Svg size={14} stroke="#fff" width={3}>
-            {TICK}
-          </Svg>
-        )}
-        {label}
-      </button>
-      {on && (
-        <p role="status" className="text-center text-[13px] leading-[19px] text-[#3f3a4d]">
-          {thanks}
-        </p>
-      )}
-      {failed && <NotSaved />}
-    </>
-  );
-};
-
 /**
- * A guide, one that sells and one that is coming: the boards' box (Piece-5edd, NP-Guide-Card-Box). It
- * asks the one price Mark chose on 21 Dec 2026 (M1), so their price choice of 15 Dec isn't here.
+ * A guide: the boards' box (Piece-5edd, NP-Guide-Card-Box). It asks the one price Mark chose on
+ * 21 Dec 2026 (M1), so their price choice of 15 Dec isn't here.
  */
-const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; held: Held; act: Act }> = ({
+const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; act: Act }> = ({
   guide,
   ids,
   t,
-  held,
   act,
 }) => (
   <div
     className={`relative mt-3.5 flex flex-col gap-3.5 rounded-[20px] border-[1.5px] border-[#baa2fa] bg-[#f5f6ff] px-[18px] pb-5 pt-[30px] ${JAKARTA}`}
   >
     <span className="absolute -top-[13.5px] left-1/2 flex h-6 -translate-x-1/2 items-center whitespace-nowrap rounded-full bg-[linear-gradient(180deg,#6668f7,#5c5ef2)] px-[13px] text-[12px] font-bold uppercase text-white shadow-[0_6px_12px_-2px_rgba(254,106,61,0.28)]">
-      {guide === "NP" ? COMING_SOON : t(ids.badge)}
+      {t(ids.badge)}
     </span>
     <h2 className="font-serif text-[24px] font-bold leading-[30px] text-[#5558f0] [text-wrap:balance]">
       {t(ids.head)}
@@ -217,11 +187,7 @@ const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; held: Held; act
         </li>
       ))}
     </ul>
-    {guide === "NP" ? (
-      <NotifyButton which="NP" label={NOTIFY} thanks={NOTIFIED} held={held} act={act} />
-    ) : (
-      <BuyGuide ids={ids} t={t} act={act} />
-    )}
+    <BuyGuide guide={guide} ids={ids} t={t} act={act} />
   </div>
 );
 
@@ -251,19 +217,37 @@ const MiraCard: FC<{ ids: CardIds; t: Text }> = ({ ids, t }) => (
 
 type SoonProps = { ids: CardIds; t: Text; held: Held; act: Act };
 
-/** The therapist (gen.py's "soon" card A, open since Mark's M15). */
-const TherapistCard: FC<SoonProps> = ({ ids, t, held, act }) => (
-  <div className={CARD}>
-    <div className="flex items-center gap-3">
-      <Faces shadow="shadow-[0_0_0_1px_#e6e3eb,0_6px_14px_-6px_rgba(60,30,110,0.35)]" />
-      <h2 className={HEAD}>
-        <Tail text={t(ids.head)} words={2} newLine />
-      </h2>
+/** The therapist (gen.py's "soon" card A, open since Mark's M15): a press keeps the wish and says so. */
+const TherapistCard: FC<SoonProps> = ({ ids, t, held, act }) => {
+  const { on, failed, set } = useSavedSwitch(held("A"), (next) =>
+    act({ kind: "soon", key: "A", on: next })
+  );
+  return (
+    <div className={CARD}>
+      <div className="flex items-center gap-3">
+        <Faces shadow="shadow-[0_0_0_1px_#e6e3eb,0_6px_14px_-6px_rgba(60,30,110,0.35)]" />
+        <h2 className={HEAD}>
+          <Tail text={t(ids.head)} words={2} newLine />
+        </h2>
+      </div>
+      <p className={`${TEXT} text-[13px]`}>{t(ids.text)}</p>
+      <button type="button" aria-pressed={on} onClick={() => void set(!on)} className={BUTTON}>
+        {on && (
+          <Svg size={14} stroke="#fff" width={3}>
+            {TICK}
+          </Svg>
+        )}
+        {t(ids.button)}
+      </button>
+      {on && (
+        <p role="status" className="text-center text-[13px] leading-[19px] text-[#3f3a4d]">
+          {THERAPIST_ASKED}
+        </p>
+      )}
+      {failed && <NotSaved />}
     </div>
-    <p className={`${TEXT} text-[13px]`}>{t(ids.text)}</p>
-    <NotifyButton which="A" label={t(ids.button)} thanks={THERAPIST_ASKED} held={held} act={act} />
-  </div>
-);
+  );
+};
 
 /** Coming soon, B: the stress guide, its cover and a "notify me" tick. */
 const StressCard: FC<SoonProps> = ({ ids, t, held, act }) => {
@@ -388,8 +372,7 @@ const Card: FC<{ card: NextStepCard; t: Text; held: Held; act: Act }> = ({
   held,
   act,
 }) => {
-  if (card.kind === "guide")
-    return <GuideCard guide={card.key} ids={card.ids} t={t} held={held} act={act} />;
+  if (card.kind === "guide") return <GuideCard guide={card.key} ids={card.ids} t={t} act={act} />;
   if (card.kind === "mira") return <MiraCard ids={card.ids} t={t} />;
   if (card.kind === "soon") {
     const Soon = card.key === "A" ? TherapistCard : StressCard;

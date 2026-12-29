@@ -275,12 +275,7 @@ export interface StoredResponse {
 }
 
 /** What a reader can ask for on the report's last pages (libido_blueprint_request.kind). */
-export const REQUEST_KINDS = [
-  "retake_reminder",
-  "stress_guide",
-  "therapist",
-  "novelty_guide",
-] as const;
+export const REQUEST_KINDS = ["retake_reminder", "stress_guide", "therapist"] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
 /** One that still stands: the reminder with its day, and when it was asked for. */
 export interface HeldRequest {
@@ -291,8 +286,8 @@ export interface HeldRequest {
 
 /**
  * A reader's reminder or notify-me request, one row per report and kind. Turning it off stamps
- * cancelled_at and leaves the day as it was. The table's price column is unused since 21 Dec 2026,
- * when the Novelty guide's card became a notify me (Mark, M2).
+ * cancelled_at and leaves the day as it was. The table's price column and its kind "novelty_guide"
+ * are unused: that guide sells from the report (Mark, 29 Dec 2026).
  */
 export async function saveRequest(
   responseId: string,

@@ -48,19 +48,11 @@ describe("the report's last-page buttons", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("the guide that isn't written yet takes a notify me, on and off (M2)", () => {
-    nextStepAction({ kind: "soon", key: "NP", on: true });
+  it("the coming-soon cards: therapist (A) and the stress guide (B), on and off", () => {
+    nextStepAction({ kind: "soon", key: "A", on: true });
     expect(assign).not.toHaveBeenCalled();
     const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/libido-blueprint/request");
-    expect(sent()).toEqual({ token: TOKEN, kind: "novelty_guide", on: true });
-    fetchMock.mockClear();
-    nextStepAction({ kind: "soon", key: "NP", on: false });
-    expect(sent()).toEqual({ token: TOKEN, kind: "novelty_guide", on: false });
-  });
-
-  it("the coming-soon cards: therapist (A) and the stress guide (B), on and off", () => {
-    nextStepAction({ kind: "soon", key: "A", on: true });
     expect(sent()).toEqual({ token: TOKEN, kind: "therapist", on: true });
     fetchMock.mockClear();
     nextStepAction({ kind: "soon", key: "B", on: false });
@@ -83,7 +75,7 @@ describe("the report's last-page buttons", () => {
           )) as unknown as typeof fetchMock
       );
       const saved = vi.fn();
-      void nextStepAction({ kind: "soon", key: "NP", on: true }).then(saved);
+      void nextStepAction({ kind: "soon", key: "B", on: true }).then(saved);
       await vi.advanceTimersByTimeAsync(14_900);
       expect(saved).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(200);
@@ -96,14 +88,14 @@ describe("the report's last-page buttons", () => {
 
   it("answers whether a promise was stored, so the page can take back one that wasn't", async () => {
     const day = new Date(2027, 0, 15);
-    expect(await nextStepAction({ kind: "soon", key: "NP", on: true })).toBe(true);
+    expect(await nextStepAction({ kind: "soon", key: "B", on: true })).toBe(true);
     expect(await remindAction(day)).toBe(true);
     for (const answer of [
       () => Promise.reject(new Error("offline")),
       () => Promise.resolve(new Response("{}", { status: 500 })),
     ]) {
       fetchMock.mockImplementationOnce(answer);
-      expect(await nextStepAction({ kind: "soon", key: "NP", on: true })).toBe(false);
+      expect(await nextStepAction({ kind: "soon", key: "B", on: true })).toBe(false);
       fetchMock.mockImplementationOnce(answer);
       expect(await remindAction(day)).toBe(false);
     }

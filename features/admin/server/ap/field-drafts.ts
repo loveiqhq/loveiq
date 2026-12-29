@@ -518,7 +518,7 @@ export const DRAFTS: Record<string, TableDraft> = {
   libido_blueprint_request: {
     fields: {
       response_id: "The test whose report the request came from, in libido_blueprint_response.",
-      kind: "retake_reminder (a reminder to take the test again), therapist (help finding one), stress_guide or novelty_guide (a note when that guide is ready).",
+      kind: "retake_reminder (a reminder to take the test again), therapist (help finding one), stress_guide (a note when that guide is ready).",
       created_at: "When it was first asked for.",
       updated_at: "Last change to the row.",
       cancelled_at: "When the person turned it off. Empty while it's on.",

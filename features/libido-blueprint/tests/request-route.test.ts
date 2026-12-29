@@ -99,7 +99,8 @@ describe("POST /api/libido-blueprint/request", () => {
     ["a reminder without its day", { kind: "retake_reminder", on: true }],
     ["a reminder in the past", { kind: "retake_reminder", on: true, remindOn: inDays(-1) }],
     ["a reminder years away", { kind: "retake_reminder", on: true, remindOn: inDays(500) }],
-    ["a price: no card asks for one", { kind: "novelty_guide", on: true, price: "€3,99" }],
+    ["a price: no card asks for one", { kind: "stress_guide", on: true, price: "€3,99" }],
+    ["the guide that sells by now", { kind: "novelty_guide", on: true }],
     ["an extra field", { kind: "therapist", on: true, email: "a@b.c" }],
     ["a malformed token", { kind: "therapist", on: true, token: "../x" }],
   ])("refuses %s", async (_name, body) => {
@@ -139,9 +140,9 @@ describe("POST /api/libido-blueprint/request", () => {
   });
 
   it("stores a notify-me for a guide that isn't written yet, with no day", async () => {
-    expect((await post({ kind: "novelty_guide", on: true })).status).toBe(200);
+    expect((await post({ kind: "stress_guide", on: true })).status).toBe(200);
     expect(JSON.parse(String(upsert()![1]!.body))).toMatchObject({
-      kind: "novelty_guide",
+      kind: "stress_guide",
       remind_on: null,
       cancelled_at: null,
     });
@@ -214,7 +215,7 @@ describe("a therapist request reaches the people who match by hand (Mark, 23 Dec
 
   it("posts nothing for a press that changes nothing, for a guide, or for a row not stored", async () => {
     await post({ kind: "therapist", on: false });
-    await post({ kind: "novelty_guide", on: true });
+    await post({ kind: "stress_guide", on: true });
     report[0]!.libido_blueprint_request = held;
     await post({ kind: "therapist", on: true });
     report[0]!.libido_blueprint_request = [];

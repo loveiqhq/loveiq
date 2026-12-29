@@ -1,8 +1,8 @@
 /**
  * What the buttons on the report's last pages do (Your next step, Track your change). Every press is
- * a named event; a request that makes a promise (a reminder, "notify me", the guide that isn't
- * written yet) is stored against this report (POST /api/libido-blueprint/request), so the promise
- * can be kept once the emails are on. The report is found by its own address, nothing else.
+ * a named event; a request that makes a promise (a reminder, "notify me") is stored against this
+ * report (POST /api/libido-blueprint/request), so the promise can be kept once the emails are on. The
+ * report is found by its own address, nothing else.
  */
 import { track } from "@features/analytics/client";
 import { getCsrfToken } from "@shared/http/csrf-client";
@@ -17,7 +17,7 @@ export const EXPLORE_ASSESSMENTS = `${siteUrl}/?utm_source=libido_blueprint&utm_
 
 type RequestBody =
   | { kind: "retake_reminder"; on: boolean; remindOn?: string }
-  | { kind: "stress_guide" | "therapist" | "novelty_guide"; on: boolean };
+  | { kind: "stress_guide" | "therapist"; on: boolean };
 
 /**
  * Stores one request for the report on this page; false when it couldn't be (no link, offline, no
@@ -38,7 +38,7 @@ export async function sendRequest(body: RequestBody): Promise<boolean> {
 }
 
 /** Each coming-soon card's request. */
-export const SOON_REQUEST = { A: "therapist", B: "stress_guide", NP: "novelty_guide" } as const;
+export const SOON_REQUEST = { A: "therapist", B: "stress_guide" } as const;
 
 /** Answers false when a "notify me" couldn't be stored. */
 export async function nextStepAction(a: NextStepAction): Promise<boolean> {
