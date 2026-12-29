@@ -318,9 +318,8 @@ const QUESTIONS: { q: string; more?: string; height: number }[] = [
     height: 175,
   },
   { q: "What switches your libido on, and what switches it off?", height: 99 },
-  { q: "What might be behind it?", height: 62 },
-  { q: "What can you stop worrying about?", height: 62 },
-  { q: "What’s one next step that fits you?", height: 62 },
+  { q: "What might be behind it?", height: 124 },
+  { q: "What’s one next step that fits\u00a0you?", height: 62 },
 ];
 
 export function questions(): Block {
@@ -354,7 +353,7 @@ ${bigHeading("The questions", "your report", " answers.")}
 </table>`),
     text: [
       "The questions your report answers",
-      ...QUESTIONS.map(({ q, more }) => `- ${q}${more ? ` ${more}` : ""}`),
+      ...QUESTIONS.map(({ q, more }) => `- ${plain(q)}${more ? ` ${more}` : ""}`),
       DEPENDS,
     ],
   };
