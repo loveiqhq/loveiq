@@ -1773,7 +1773,7 @@ export const trackSurveySheetShown = (params: {
  * for the premium survey upsell whether premium was picked when Next was pressed (its
  * click-through; nothing is sold). Those go to PostHog, not GA4, which sees only that it closed;
  * our own survey_sheet_event keeps all of it. A micro-reward's statistics close the same way,
- * `via` "timer" when their 4 seconds ran out (EchoCloseVia).
+ * `via` "timer" when their 6 seconds ran out (EchoCloseVia).
  */
 export const trackSurveySheetClosed = (
   params: { sheet: SurveySheetId | MicroRewardApId; question_id: string },

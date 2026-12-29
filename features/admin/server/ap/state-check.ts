@@ -28,10 +28,10 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["report_gate_choose_price", true, "Choose your price"],
   ["report_initial_unlock_gate", true, "the pre-unlock page"],
   ["survey_2", true, "Survey 2.0"],
-  // Mark's test of Survey 2.0's last questions (card "New Survey 2.0 iteration"), built switched off.
-  ["survey_2_details", false, "the test of Survey 2.0's last questions"],
-  // Mark's six micro-rewards (card "Six micro-rewards in survey"), built switched off.
-  ["survey_2_micro_rewards", false, "the micro-rewards test"],
+  // Mark's test of Survey 2.0's last questions (card "New Survey 2.0 iteration"), on since 25 Dec 2026.
+  ["survey_2_details", true, "the test of Survey 2.0's last questions"],
+  // Mark's six micro-rewards (card "Six micro-rewards in survey"), on since 25 Dec 2026.
+  ["survey_2_micro_rewards", true, "the micro-rewards test"],
   ["survey_guide_all", true, "the short guide for every survey run"],
   ["guide_paywall", true, "the body confidence guide's sale"],
   ["initial_unlock_gift_email", true, "the gift email (E07)"],
@@ -45,15 +45,15 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["email_i2", true, "email I2"],
   ["email_i3_v2", true, "email I3"],
   ["email_i4", true, "email I4"],
-  // Mark's Choose to Pay emails (16 Dec 2026), built switched off.
-  ["email_i3_price", false, "the “You choose the price” email"],
-  ["email_i4_price", false, "the “Price reminder” email"],
+  // Mark's Choose to Pay emails (16 Dec 2026), on since 25 Dec 2026.
+  ["email_i3_price", true, "the “You choose the price” email"],
+  ["email_i4_price", true, "the “Price reminder” email"],
   ["email_r1_v2", true, "email R1"],
   ["email_r2", true, "email R2"],
   ["email_u1_v2", true, "email U1"],
-  ["email_u2", false, "the “Rest of your report” email"],
-  ["email_u3", false, "the “Chapter from your full report” email"],
-  ["email_u5", false, "the “Your €10 credit” email"],
+  ["email_u2", true, "the “Rest of your report” email"],
+  ["email_u3", true, "the “Chapter from your full report” email"],
+  ["email_u5", true, "the “Your €10 credit” email"],
   ["email_c1_v2", true, "email C1"],
   ["email_c2", true, "email C2"],
   ["email_c3_c4_v2", true, "emails C3 and C4"],

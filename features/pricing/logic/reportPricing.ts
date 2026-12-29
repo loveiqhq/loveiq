@@ -1497,6 +1497,13 @@ async function persistQuote({
     method: "POST",
   });
 
+  // Two first requests can both find no stored quote. The unique index then refuses the second
+  // insert (409), which takes the row the first one wrote.
+  if (response.status === 409) {
+    const winner = await fetchStoredQuote({ personalReportId: context.personalReportId, plan });
+    return { row: winner, snapshotOverride: null };
+  }
+
   if (!response.ok) {
     throw new Error("pricing_quote_create_failed");
   }

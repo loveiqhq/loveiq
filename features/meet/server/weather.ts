@@ -26,11 +26,15 @@ export async function weatherLine(f: typeof fetch = fetch): Promise<string> {
   const parts = await Promise.all(
     CITIES.map(async (c) => {
       try {
-        const r = await f(
-          `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&current=temperature_2m,weather_code` +
-            "&daily=temperature_2m_min,temperature_2m_max,weather_code&forecast_days=2&timezone=auto",
-          { signal: AbortSignal.timeout(4_000) }
-        );
+        const ask = () =>
+          f(
+            `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&current=temperature_2m,weather_code` +
+              "&daily=temperature_2m_min,temperature_2m_max,weather_code&forecast_days=2&timezone=auto",
+            { signal: AbortSignal.timeout(4_000) }
+          );
+        // once more: one request failed in a test call, and he had no forecast for Sarajevo (25 Dec)
+        let r = await ask().catch(() => null);
+        if (!r?.ok) r = await ask();
         if (!r.ok) return "";
         const { current: now, daily } = (await r.json()) as {
           current?: { temperature_2m?: unknown; weather_code?: unknown };

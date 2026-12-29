@@ -38,6 +38,8 @@ function harness(
     present?: boolean;
     drafts?: boolean;
     tile?: string;
+    /** The pictures of a page of ours; null when it doesn't open. */
+    photos?: string[] | null;
   } = {}
 ) {
   const state = { guests: o.guests ?? false };
@@ -62,6 +64,10 @@ function harness(
     tile: vi.fn(async (_name: string) => o.tile ?? null),
     board: vi.fn(async (html: string) => {
       boards.push(html);
+    }),
+    photo: vi.fn(async () => {
+      if (o.photos === null) throw new Error("net::ERR_TIMED_OUT");
+      return o.photos ?? ["AAA", "BBB", "CCC"];
     }),
     present: vi.fn(async () => {
       events.push("present");
@@ -121,6 +127,14 @@ function harness(
         t += 250;
         await agent.tick();
         await agent.idle();
+      }
+    },
+    /** What a caption block says now; the clock moves without waiting for work in flight. */
+    caption: async (id: string, speaker: string, text: string, ms: number) => {
+      agent.onCaptions([{ id, speaker, text }], t);
+      for (const end = t + ms; t < end;) {
+        t += 250;
+        await agent.tick();
       }
     },
     chatIn: (sender: string, text: string) => agent.onChat(sender, text),
@@ -643,5 +657,104 @@ describe("the month's forecast, when asked (20 Dec)", () => {
     );
     await h.say("Eman", "Jarvis, how will the month end?");
     expect(h.chats.join("\n")).toContain("At this month's pace so far (14 of 31 days)");
+  });
+});
+
+/** "Show me": a page of ours as a visitor meets it, on his own screen (Eman, 24 Dec 2026). */
+describe("meet agent: show me the page", () => {
+  it("puts three phone screens of the paywall side by side and says where they're from", async () => {
+    const h = harness();
+    await h.say("Mark", "Jarvis, show me the paywall on a phone.");
+    expect(h.io.photo).toHaveBeenCalledWith(expect.objectContaining({ phone: true }));
+    expect(h.boards).toHaveLength(1);
+    expect(h.boards[0]!.match(/data:image\/jpeg;base64,(?:AAA|BBB|CCC)"/g)).toHaveLength(3);
+    expect(h.events).toEqual(["present"]);
+    expect(h.said.join(" ")).toContain("Here's the paywall on a phone, from staging.");
+    expect(h.drafter.ask).not.toHaveBeenCalled();
+  });
+
+  /** Drafts that end only when told to, in the order they were asked for. */
+  const slowDrafts = (h: ReturnType<typeof harness>) => {
+    const ends: (() => void)[] = [];
+    h.drafter.ask.mockImplementation(
+      () =>
+        new Promise((r) =>
+          ends.push(() => r({ text: DRAFT_REPLY, isError: false, ms: 10, firstTextMs: 5 }))
+        )
+    );
+    return ends;
+  };
+
+  // 25 Dec live: "payw." stood in the captions for a third of a second, and he drafted a paywall
+  it("starts over when the last word was only half there", async () => {
+    const h = harness();
+    const ends = slowDrafts(h);
+    await h.caption("a", "Mark", "Jarvis, show me the payw.", 1_000);
+    await vi.waitFor(() => expect(ends).toHaveLength(1));
+    await h.caption("a", "Mark", "Jarvis, show me the paywall.", 250);
+    ends[0]!();
+    await h.wait(3_000);
+    expect(h.said.join(" ")).toContain("Here's the paywall on a phone");
+    expect(h.boards).toHaveLength(1);
+    expect(h.boards[0]).toContain("data:image/jpeg;base64,AAA");
+  });
+
+  it("makes the whole draft when the request had only begun", async () => {
+    const h = harness();
+    const ends = slowDrafts(h);
+    await h.caption("a", "Mark", "Jarvis, draft a simpler check.", 1_000);
+    await vi.waitFor(() => expect(ends).toHaveLength(1));
+    await h.caption("a", "Mark", "Jarvis, draft a simpler checkout.", 250);
+    await vi.waitFor(() => expect(ends).toHaveLength(2));
+    expect(h.drafter.ask.mock.calls[1]![0]).toContain("draft a simpler checkout.");
+    // the dropped one ends first, and the other is still being made
+    ends[0]!();
+    await h.caption("b", "Mark", "Jarvis, draft a new banner.", 1_000);
+    await vi.waitFor(() => expect(h.said.at(-1)).toBe("Still working on the last draft."));
+    ends[1]!();
+    await h.wait(3_000);
+    expect(h.boards).toHaveLength(1);
+  });
+
+  it("draws no page of its own when someone wants the live one changed", async () => {
+    const h = harness({ mode: "correct" });
+    await h.say("Mark", "Jarvis, show me the paywall on a phone.");
+    await h.say("Mark", "Make the button bigger.");
+    await h.wait(6_000);
+    expect(h.boards).toHaveLength(1);
+    expect(h.drafter.ask).not.toHaveBeenCalled();
+  });
+
+  it("still drafts what doesn't exist yet", async () => {
+    const h = harness();
+    await h.say("Mark", "Jarvis, show me a draft of a simpler paywall.");
+    expect(h.io.photo).not.toHaveBeenCalled();
+    expect(h.drafter.ask).toHaveBeenCalled();
+  });
+
+  it("says so when the page doesn't open, and shares nothing", async () => {
+    for (const photos of [null, []]) {
+      const h = harness({ photos });
+      await h.say("Mark", "Jarvis, show us the landing page.");
+      expect(h.said.join(" ")).toContain("I couldn't open the landing page just now.");
+      expect(h.events).toEqual([]);
+    }
+  });
+
+  it("opens nothing with a guest on the call", async () => {
+    const h = harness({ guests: true });
+    await h.say("Mark", "Jarvis, show me the paywall.");
+    expect(h.io.photo).not.toHaveBeenCalled();
+    expect(h.boards).toEqual([]);
+  });
+
+  it("keeps it off screen when a guest comes while the page opens", async () => {
+    const h = harness();
+    h.io.photo.mockImplementation(async () => {
+      h.guestJoins();
+      return ["AAA"];
+    });
+    await h.say("Mark", "Jarvis, show me the paywall.");
+    expect(h.events).toEqual([]);
   });
 });

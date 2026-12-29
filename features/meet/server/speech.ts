@@ -35,3 +35,15 @@ export function createSentenceSplitter() {
     },
   };
 }
+
+/** Plays a sentence as it comes in, and no more of it once he was stopped (review, 25 Dec). */
+export async function playUntil<T>(
+  stopped: () => boolean,
+  parts: AsyncIterable<T> | Iterable<T>,
+  play: (part: T) => Promise<unknown>
+) {
+  for await (const part of parts) {
+    if (stopped()) return;
+    await play(part);
+  }
+}

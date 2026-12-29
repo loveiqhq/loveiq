@@ -425,7 +425,7 @@ describe("the micro-rewards test on the page", () => {
         ).toEqual(first);
   });
 
-  it("is listed among the switches AP assumes, off", () => {
-    expect(SWITCHES.find(([key]) => key === "survey_2_micro_rewards")?.[1]).toBe(false);
+  it("is listed among the switches AP assumes, on since 25 Dec 2026", () => {
+    expect(SWITCHES.find(([key]) => key === "survey_2_micro_rewards")?.[1]).toBe(true);
   });
 });

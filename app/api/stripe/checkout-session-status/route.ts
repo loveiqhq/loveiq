@@ -11,6 +11,7 @@ import {
   type StripeCheckoutSessionStatusResponse,
 } from "@features/checkout/server/stripeCheckout";
 import { processStripeWebhookEvent } from "@features/checkout/server/fulfillment";
+import { CHECKOUT_SESSION_ID_REGEX } from "@features/pay-to-start/logic/journey";
 import {
   getReportAccessPlanForSubmission,
   isCheckoutSessionRecorded,
@@ -24,7 +25,7 @@ import logger from "@shared/observability/logger";
 export const runtime = "nodejs";
 
 const sessionStatusSchema = z.object({
-  session_id: z.string().min(1).max(255),
+  session_id: z.string().regex(CHECKOUT_SESSION_ID_REGEX),
 });
 
 const RATE_LIMIT_CONFIG = {
@@ -160,7 +161,7 @@ export async function GET(request: Request) {
   });
 
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid input." }, { status: 400 });
+    return NextResponse.json({ error: "Unable to process request." }, { status: 400 });
   }
 
   try {
@@ -291,6 +292,11 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     logger.error({ error }, "Stripe checkout session status lookup failed");
-    return NextResponse.json({ error: "Unable to process request." }, { status: 500 });
+    // An id Stripe doesn't know is the caller's mistake: a 5xx here rings the on-call phone.
+    const unknownId = (error as { code?: string }).code === "resource_missing";
+    return NextResponse.json(
+      { error: "Unable to process request." },
+      { status: unknownId ? 404 : 500 }
+    );
   }
 }
