@@ -73,6 +73,8 @@ beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("DEPLOY_ENV", "production");
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://www.loveiq.org");
+  // The same name points report-parity.test.ts at a file of another shape.
+  vi.stubEnv("LIBIDO_TEXTS", "");
 });
 
 /** Each email, and the link its button opens (null: it has none). */
@@ -176,6 +178,8 @@ describe("every Libido Blueprint email", () => {
       expect(part).not.toMatch(/guarantee|money.?back|anonymous/i);
       // Chapters and pages differ from reader to reader.
       expect(part).not.toMatch(/\d+ (more )?(pages|chapters)/i);
+      if (/worrying|in the way/i.test(part))
+        expect(part).toContain("Some chapters depend on your answers.");
       expect(part).not.toMatch(/[–—[\]]/);
     }
   });

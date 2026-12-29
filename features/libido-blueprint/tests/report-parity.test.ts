@@ -72,6 +72,8 @@ describe.skipIf(!TEXTS || !ENGINE)("report engine against Sanjin's answer key", 
     delete expected.name;
     delete expected.profile;
     expected.results.health = expected.results.health.map((c: string) => C6.get(c) ?? c);
+    // His engine sells chapter 12 to everyone; ours only where the report has it.
+    if (expected.ch12.skip) expected.ch6.list.splice(2, 1);
     const got = JSON.parse(JSON.stringify(buildReport(asProfile(profiles[name]!), texts)));
     expect(got).toEqual(expected);
   });

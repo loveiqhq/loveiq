@@ -189,7 +189,7 @@ const INSIDE = [
   {
     icon: "icon-turn-ons.png",
     title: "What’s behind it",
-    body: "What might be behind your desire right now, and what you can stop worrying about.",
+    body: "What might be behind your desire right now.",
   },
   {
     icon: "icon-partner.png",
@@ -254,6 +254,9 @@ const FREE = `<span style="display:inline-block; padding:1px 5px; border:1px sol
 export const lock = (size: number, alt = "") =>
   `<img src="${e(picture("icon-lock.png"))}" width="${size}" height="${size}" alt="${e(alt)}" style="display:inline-block; border:0; width:${size}px; height:${size}px; vertical-align:middle;">`;
 
+/** Two of them are left out where they don't fit: "What you can stop worrying about", "What’s in the way". */
+const DEPENDS = "Some chapters depend on your answers.";
+
 /** `marked`: each chapter says whether it is free or still locked. */
 function chapterList(marked = false): string {
   const chapter = (name: string, first: boolean, free: boolean) => `
@@ -276,6 +279,7 @@ function chapterList(marked = false): string {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1.5px solid #e6dcfa; border-radius:18px; background-color:${C.card}; box-shadow:0 22px 54px -20px rgba(103,60,120,0.3);">
   <tr><td style="padding:8px 10px 7px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${parts.join("")}</table>
+    <div style="padding:8px 6px 6px; font-family:${SANS}; font-size:11px; line-height:15px; color:${C.muted};">${DEPENDS}</div>
   </td></tr>
 </table>`;
 }
@@ -298,7 +302,7 @@ export function chapterMap(): Block {
     </td>
   </tr>
 </table>`),
-    text: ["Your report, in 3 parts", `- ${plain(open)}`, `- ${plain(more)}`],
+    text: ["Your report, in 3 parts", `- ${plain(open)}`, `- ${plain(more)}`, DEPENDS],
   };
 }
 
@@ -351,6 +355,7 @@ ${bigHeading("The questions", "your report", " answers.")}
     text: [
       "The questions your report answers",
       ...QUESTIONS.map(({ q, more }) => `- ${q}${more ? ` ${more}` : ""}`),
+      DEPENDS,
     ],
   };
 }
@@ -373,12 +378,12 @@ const REASONS = [
   },
   {
     title: "Learn ",
-    accent: "what you can stop worrying about.",
+    accent: "what might be behind your desire.",
     ink: gradientTextStyle(
       C.partRed,
       "linear-gradient(105deg,#bf66d9 0%,#d05976 60%,#fe6839 100%)"
     ),
-    body: "What your answers don’t point to, what’s in the way, and one next step that fits you.",
+    body: "The reasons that fit your answers, what helps with each, and one next step that fits you.",
   },
 ];
 

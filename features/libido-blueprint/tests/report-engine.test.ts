@@ -60,6 +60,16 @@ describe("the seven test people (Engine · Final)", () => {
   });
 });
 
+describe("the paywall's list", () => {
+  it("names “What you can stop worrying about” only where the report has it", () => {
+    const list = (who: "Mia" | "Lena") =>
+      buildReport(PEOPLE[who].input as EngineProfile, IDS).ch6.list;
+    expect(list("Mia")).toEqual(["C06-LIST-1", "C06-LIST-2", "C06-LIST-3", "C06-LIST-4"]);
+    // Nothing is ruled out for Lena, so she would pay for a page she doesn't get.
+    expect(list("Lena")).toEqual(["C06-LIST-1", "C06-LIST-2", "C06-LIST-4"]);
+  });
+});
+
 describe("a finished survey into the engine", () => {
   const mia = buildReport(engineProfile(MIA, scoreLibidoBlueprint(MIA)), IDS);
 
