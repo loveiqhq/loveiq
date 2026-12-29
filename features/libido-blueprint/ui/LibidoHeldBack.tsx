@@ -90,7 +90,7 @@ export default function LibidoHeldBack({
     <main
       id="main-content"
       data-clarity-mask="true"
-      className="flex min-h-dvh items-center justify-center bg-[#f6f3fb] px-5 py-10 font-sans text-[#3f3a4d]"
+      className="flex min-h-[calc(100dvh-var(--liq-consent-h,0px))] items-center justify-center bg-[#f6f3fb] px-5 py-10 font-sans text-[#3f3a4d]"
     >
       <PageColour colour="#f6f3fb" />
       <div className="w-full max-w-[430px] rounded-[28px] bg-white px-6 py-8 shadow-[0_24px_60px_rgba(22,16,33,0.12)]">

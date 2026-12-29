@@ -210,6 +210,12 @@ describe("/libido-blueprint/report/<token>/why", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("stands above the cookie banner, which most readers of an email still have to answer", async () => {
+    await open("privacy");
+    // The body keeps the banner's height free below (app/globals.css).
+    expect(screen.getByRole("main")).toHaveClass("min-h-[calc(100dvh-var(--liq-consent-h,0px))]");
+  });
+
   it("leads back to the report, and to its prices while it is locked", async () => {
     const links = () => screen.getAllByRole("link").map((a) => a.getAttribute("href"));
     await open("other");
