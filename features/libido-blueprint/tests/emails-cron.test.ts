@@ -274,6 +274,7 @@ describe("GET /api/cron/libido-emails", () => {
       [72, "mia@example.com", "libido_rest_of_report"],
       [96, "mia@example.com", "libido_chapter_teaser"],
       [144, "mia@example.com", "libido_still_yours"],
+      [168, "mia@example.com", "libido_what_held_you_back"],
     ]);
     expect(sends.every((s) => s.status === "sent" && s.resend_id === "m1")).toBe(true);
   });
@@ -415,6 +416,7 @@ describe("GET /api/cron/libido-emails", () => {
       [102, "libido_rest_of_report"],
       [126, "libido_chapter_teaser"],
       [174, "libido_still_yours"],
+      [198, "libido_what_held_you_back"],
     ]);
     for (const mail of mails().slice(2)) expect(mail.text).toContain(reportPathAgain(retake)!);
   });

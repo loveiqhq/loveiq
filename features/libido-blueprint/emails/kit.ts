@@ -363,6 +363,46 @@ export const offer = (from: string): Block => ({
   text: `Your full report: every chapter in full, from ${from}. You choose the price.`,
 });
 
+/** The same panel in the email that asks instead of selling: its line is the only way to the prices. */
+export function stillOpen(from: string, href: string): Block {
+  const [kicker, line] = ["If you change your mind", "Your full report, at a price you choose"];
+  return {
+    html: pricePanel({ kicker, line, now: `from ${from}`, chip: "You choose the price" }).replace(
+      e(line),
+      `<a href="${e(href)}" target="_blank" rel="noopener noreferrer" style="color:${C.body}; text-decoration:underline;">${e(line)}</a>`
+    ),
+    text: [`${kicker}: ${line}, from ${from}.`, href],
+  };
+}
+
+/** Answers to tap. Label and arrow open the same link, so the whole row does. */
+export function answers(list: { label: string; href: string }[]): Block {
+  const link = (a: { href: string }, inner: string, padding: string, rest = "") =>
+    `<a href="${e(a.href)}" target="_blank" rel="noopener noreferrer"${rest} style="display:block; padding:${padding}; font-family:${SANS}; font-size:15px; line-height:22px; font-weight:600; color:${C.ink}; text-decoration:none;">${inner}</a>`;
+  return {
+    html: row(
+      list
+        .map(
+          (a, i) => `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="${i ? "margin-top:10px; " : ""}border-collapse:separate; border:1.5px solid ${C.line}; border-radius:14px; background-color:${C.card};"><tr>
+  <td>${link(a, e(a.label), "14px 0 14px 18px")}</td>
+  <td width="46" align="right" valign="middle" style="width:46px;">${link(a, `<span style="color:${C.pink};">&rarr;</span>`, "14px 18px 14px 0", ' aria-hidden="true" tabindex="-1"')}</td>
+</tr></table>`
+        )
+        .join("")
+    ),
+    text: list.map((a) => `${a.label}\n${a.href}`).join("\n\n"),
+  };
+}
+
+/** The last words, small and in the middle. */
+export const closing = (words: string): Block => ({
+  html: row(
+    `<p style="margin:0; text-align:center; font-family:${SANS}; font-size:14px; line-height:22px; color:${C.muted};">${e(words)}</p>`
+  ),
+  text: words,
+});
+
 /** Chapters worth opening next, each with its own link. */
 export function picks(
   heading: string,

@@ -77,6 +77,12 @@ const T_REQUEST = PROD(
   "The requests of the range's finished surveys that are still on (cancelled_at empty).",
   "One row per report and kind. Turning one off stamps cancelled_at; turning it on again clears it."
 );
+const T_HELD_BACK = PROD(
+  "libido_blueprint_request",
+  "response_id, kind, answer",
+  "The answers of the range's finished surveys (kind held_back).",
+  "One row per report. A reader who changes their answer changes the row, so the last one counts."
+);
 
 /** How far people get (features/libido-blueprint/logic/steps.ts). */
 const T_STEPS = PROD(
@@ -426,6 +432,29 @@ select q.kind, count(*) as active
  order by 1;`,
     },
     related: ["libido.unlocked"],
+  },
+  "libido.heldback": {
+    label: "What held readers back",
+    what: "The answers to our last email, “What held you back?”: one tap in the email, kept when the page behind it opens in a browser, and the reader can change it there. The words are the email's.",
+    stat: "Count",
+    per: "per report, its last answer",
+    formula: {
+      num: "Answers of the range's finished surveys, by answer",
+      den: "All answers of the range's finished surveys",
+    },
+    caveat: `Only readers who asked for our hints and insights and hadn't bought get that email, a week after their survey, so the newest surveys have no answer yet. Whoever answers has the email: it says nothing about readers who never opened it. ${LEFT_OUT}`,
+    tables: [T_RESPONSE, T_HELD_BACK, T_CONTACT, T_PAYMENT],
+    query: {
+      lang: "SQL",
+      text: `${FINISHED}
+select q.answer, count(*) as answers
+  from finished f
+  join libido_blueprint_request q on q.response_id = f.id
+ where q.kind = 'held_back'
+ group by 1
+ order by 1;`,
+    },
+    related: ["libido.requests", "libido.unlock-rate"],
   },
   "libido.cookies": {
     label: "Cookie banner",

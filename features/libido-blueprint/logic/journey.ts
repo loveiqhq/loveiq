@@ -24,6 +24,7 @@ export const FOLLOW_UPS = {
   libido_rest_of_report: { flag: "email_libido_u2", hours: 72, after: "survey" },
   libido_chapter_teaser: { flag: "email_libido_u3", hours: 96, after: "survey" },
   libido_still_yours: { flag: "email_libido_u5", hours: 144, after: "survey" },
+  libido_what_held_you_back: { flag: "email_libido_u6", hours: 168, after: "survey" },
   libido_back_into_report: { flag: "email_libido_c2", hours: 24, after: "payment" },
 } satisfies Record<string, Rule>;
 

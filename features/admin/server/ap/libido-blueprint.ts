@@ -1,7 +1,7 @@
 /**
  * AP-Analytics, Reports › Libido Blueprint: the survey and its paid report (features/libido-blueprint),
  * read from their own tables, never ap_facts. Counts only: a details email is read here to leave the
- * team out and goes no further, and no name or answer is read at all.
+ * team out and goes no further, and no name or survey answer is read at all.
  *
  * The company site's cookie answers are the one read from another table (cookie-consent.ts).
  *
@@ -19,6 +19,7 @@
  * The tables come with the launch (staging only until then): on a database without them the page
  * says so rather than failing.
  */
+import { HELD_BACK } from "@features/libido-blueprint/logic/heldBack";
 import { LIBIDO_MENU, LIBIDO_PRICE_OPTIONS } from "@features/libido-blueprint/logic/payment";
 import { LIBIDO_STEPS, type LibidoStepName } from "@features/libido-blueprint/logic/steps";
 import type { RequestKind } from "@features/libido-blueprint/server/store";
@@ -45,6 +46,8 @@ export interface LibidoSurvey {
   stateOfDesire: boolean;
   /** The kinds of its requests still on. */
   requests: string[];
+  /** The answer to "What held you back?", our last email's question. */
+  heldBack: string | null;
   /** What brought the visit that finished it, as LibidoStep's. */
   source: string | null;
   campaign: string | null;
@@ -108,7 +111,12 @@ interface ResponseRow extends TeamMarks {
     newsletter_optin: boolean;
     state_of_desire_opt_in_at: string | null;
   } | null;
-  libido_blueprint_request: Array<{ kind: string; cancelled_at: string | null }>;
+  libido_blueprint_request: Array<{
+    kind: string;
+    cancelled_at: string | null;
+    /** held_back only. */
+    answer: string | null;
+  }>;
 }
 interface PaymentRow {
   response_id: string;
@@ -125,7 +133,7 @@ const SURVEYS =
   "utm_source,utm_campaign," +
   "libido_blueprint_contact(email,newsletter_optin,state_of_desire_opt_in_at)," +
   "libido_blueprint_payment(is_test,status,amount_paid_cents)," +
-  "libido_blueprint_request(kind,cancelled_at)";
+  "libido_blueprint_request(kind,cancelled_at,answer)";
 const CHECKOUTS =
   "/rest/v1/libido_blueprint_payment?select=response_id,created_at,paid_at,status,price_option," +
   "amount_paid_cents,libido_blueprint_response(libido_blueprint_contact(email),libido_blueprint_payment(is_test))";
@@ -200,8 +208,9 @@ export async function fetchLibidoBlueprint(
         newsletter: r.libido_blueprint_contact?.newsletter_optin === true,
         stateOfDesire: !!r.libido_blueprint_contact?.state_of_desire_opt_in_at,
         requests: r.libido_blueprint_request
-          .filter((q) => q.cancelled_at === null)
+          .filter((q) => q.cancelled_at === null && q.answer === null)
           .map((q) => q.kind),
+        heldBack: r.libido_blueprint_request.find((q) => q.answer !== null)?.answer ?? null,
         source: r.utm_source,
         campaign: r.utm_campaign,
         wentToCheckout: r.libido_blueprint_payment.length > 0,
@@ -410,6 +419,11 @@ const REQUEST_COLUMNS: Column[] = [
   { label: "Request", unit: "text" },
   { label: "Active", unit: "count", info: "libido.requests" },
 ];
+const HELD_BACK_COLUMNS: Column[] = [
+  { label: "What held them back", unit: "text" },
+  { label: "Count", unit: "count", info: "libido.heldback" },
+  { label: "Of all answers", unit: "pct", info: "libido.heldback" },
+];
 const COOKIE_COLUMNS: Column[] = [
   { label: "Answer", unit: "text" },
   { label: "Count", unit: "count", info: "libido.cookies" },
@@ -431,6 +445,8 @@ export interface LibidoBlueprintPayload extends PageHead {
   prices: Table;
   /** The requests still on, by kind. */
   requests: Table;
+  /** The answers to "What held you back?". */
+  heldBack: Table;
   /** What the company site's visitors answer to its cookie banner, on the test's pages and its others. */
   cookies: Table;
 }
@@ -471,6 +487,7 @@ export function buildLibidoBlueprintPage(input: {
       sources: { columns: SOURCE_COLUMNS, rows: [] },
       prices: { columns: PRICE_COLUMNS, rows: [] },
       requests: { columns: REQUEST_COLUMNS, rows: [] },
+      heldBack: { columns: HELD_BACK_COLUMNS, rows: [] },
       cookies: { columns: COOKIE_COLUMNS, rows: [] },
     };
   }
@@ -547,6 +564,7 @@ export function buildLibidoBlueprintPage(input: {
     .filter((r) => r.label !== "Other" || r.values[0]! + r.values[1]! > 0);
 
   const asked = surveys.flatMap((s) => s.requests);
+  const answers = surveys.flatMap((s) => s.heldBack ?? []);
 
   return {
     ...pageHead,
@@ -563,6 +581,13 @@ export function buildLibidoBlueprintPage(input: {
         label,
         values: [asked.filter((k) => k === kind).length],
       })),
+    },
+    heldBack: {
+      columns: HELD_BACK_COLUMNS,
+      rows: Object.entries(HELD_BACK).map(([code, label]) => {
+        const n = answers.filter((a) => a === code).length;
+        return { label, values: [n, ratio(n, answers.length)] };
+      }),
     },
     cookies: {
       columns: COOKIE_COLUMNS,

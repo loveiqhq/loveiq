@@ -3,7 +3,8 @@
  * last pages (Track your change, Your next step), stored so the promise on screen can be kept: the
  * retake reminder with its day, the coming-soon cards, and the therapist, whom the team looks for by
  * hand (one post in #expert-talks). Only on an unlocked report, found by its private link's token.
- * Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true".
+ * And the answer to "What held you back?" (kind held_back), which readers of a locked report give on
+ * /libido-blueprint/report/<token>/why. Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true".
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -13,9 +14,11 @@ import {
   libidoBlueprintEnabled,
   REQUEST_KINDS,
   responseByToken,
+  saveHeldBack,
   saveRequest,
 } from "@features/libido-blueprint/server/store";
 import { postTherapistRequest } from "@features/libido-blueprint/server/therapistRequest";
+import { UNLOCK_REASONS } from "@features/unlock-feedback/logic/reasons";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
@@ -25,17 +28,19 @@ const DAY_MS = 86_400_000;
 /** The furthest retake the card offers is six months; a year leaves room and refuses nonsense. */
 const MAX_REMIND_DAYS = 400;
 
-const schema = z
-  .object({
-    token: z.string().regex(LIBIDO_TOKEN_REGEX),
+const token = z.string().regex(LIBIDO_TOKEN_REGEX);
+const schema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    token,
     kind: z.enum(REQUEST_KINDS),
     on: z.boolean(),
     remindOn: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .nullish(),
-  })
-  .strict();
+  }),
+  z.strictObject({ token, kind: z.literal("held_back"), answer: z.enum(UNLOCK_REASONS) }),
+]);
 
 /** A day after today and within a year, as the card's 4 weeks, 3 months and 6 months are. */
 function laterDay(day: string | null | undefined): day is string {
@@ -61,14 +66,19 @@ export async function POST(request: Request) {
   }
   const parsed = schema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
-  const { token, kind, on, remindOn } = parsed.data;
-  if (kind === "retake_reminder" && on && !laterDay(remindOn)) {
+  const asked = parsed.data;
+  if (asked.kind === "retake_reminder" && asked.on && !laterDay(asked.remindOn)) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
 
   try {
-    const stored = await responseByToken(token);
+    const stored = await responseByToken(asked.token);
     if (!stored) return NextResponse.json({ error: "Not found." }, { status: 404 });
+    if (asked.kind === "held_back") {
+      await saveHeldBack(stored.id, asked.answer);
+      return NextResponse.json({ ok: true });
+    }
+    const { kind, on, remindOn } = asked;
     // These cards are on the paid pages: nothing is asked for before payment.
     if (!stored.unlocked_at) return NextResponse.json({ error: "Not found." }, { status: 403 });
     // The team looks for a therapist by hand (Mark, 23 Dec 2026, M15): it hears of each change once.
@@ -93,7 +103,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ ok: true });
   } catch (err) {
-    logger.error({ err, kind }, "libido-blueprint: a report request was not saved");
+    logger.error({ err, kind: asked.kind }, "libido-blueprint: a report request was not saved");
     return NextResponse.json({ error: "Please try again." }, { status: 500 });
   }
 }

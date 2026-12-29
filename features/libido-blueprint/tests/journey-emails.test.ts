@@ -14,6 +14,7 @@ import {
   type FollowUpParams,
 } from "@features/libido-blueprint/emails/journey";
 import { stateOfDesireEmail } from "@features/libido-blueprint/emails/state-of-desire";
+import { HELD_BACK } from "@features/libido-blueprint/logic/heldBack";
 import { FOLLOW_UPS, type FollowUp } from "@features/libido-blueprint/logic/journey";
 import { reportTextsFromRows } from "@features/libido-blueprint/server/store";
 
@@ -41,8 +42,10 @@ const followUp = (key: FollowUp, more: Partial<FollowUpParams> = {}) =>
     texts,
     ...more,
   });
+/** The one that asks: its answers are its buttons. */
+const ASKS = "libido_what_held_you_back";
 /** The story each follow-up's button opens the report at (ui/report/ReportStories.tsx). */
-const STORY: Record<FollowUp, string> = {
+const STORY: Record<Exclude<FollowUp, typeof ASKS>, string> = {
   libido_full_report: "unlock",
   libido_choose_price: "unlock",
   libido_price_reminder: "unlock",
@@ -52,6 +55,7 @@ const STORY: Record<FollowUp, string> = {
   libido_back_into_report: "turn_ons",
 };
 const NAMES = Object.keys(FOLLOW_UPS) as FollowUp[];
+const WITH_BUTTON = Object.keys(STORY) as (keyof typeof STORY)[];
 
 // As on the live site: every link and picture is on the company's own address.
 beforeEach(() => {
@@ -93,7 +97,10 @@ const EMAILS = {
   ...Object.fromEntries(
     NAMES.map((key) => [
       key,
-      { email: (name: string | null) => followUp(key, { name }), opens: REPORT },
+      {
+        email: (name: string | null) => followUp(key, { name }),
+        opens: key === ASKS ? null : REPORT,
+      },
     ])
   ),
 };
@@ -117,7 +124,6 @@ describe("every Libido Blueprint email", () => {
     const { html, text } = t.email("Mia");
     if (!t.opens) {
       expect(html).not.toContain('class="btn"');
-      expect(html + text).not.toContain("/report/");
       return;
     }
     const href = /<a class="btn" href="([^"]+)"/.exec(html)![1]!;
@@ -195,7 +201,7 @@ describe("SD, the State of Desire code", () => {
 });
 
 describe("the follow-ups", () => {
-  it.each(NAMES)("%s: every link into the report is its own, and names a story", (key) => {
+  it.each(WITH_BUTTON)("%s: every link into the report is its own, and names a story", (key) => {
     const { html, text } = followUp(key);
     const links = [...html.matchAll(/ href="(https[^"]+)"/g)].map(([, href]) => href!);
     const into = links.filter((href) => href !== OUT.replace("&", "&amp;"));
@@ -207,7 +213,10 @@ describe("the follow-ups", () => {
       expect(url.hash).toMatch(/^#(unlock|turn_ons|reason_1|next_step)$/);
     }
     expect(into[0]).toMatch(new RegExp(`#${STORY[key]}$`));
-    // The way out, in both parts, and why it came.
+  });
+
+  it.each(NAMES)("%s: says why it came, and the way out", (key) => {
+    const { html, text } = followUp(key);
     expect(html).toContain(`<a href="${OUT.replace("&", "&amp;")}"`);
     expect(text).toContain(`Unsubscribe: ${OUT}`);
     for (const part of [html, text])
@@ -272,6 +281,52 @@ describe("the follow-ups", () => {
   });
 });
 
+describe("U6, What held you back?", () => {
+  const { html, text } = followUp(ASKS);
+  const links = [...html.matchAll(/<a href="([^"]+)"([^>]*)>(.*?)<\/a>/g)].map(
+    ([, href, rest, label]) => ({
+      url: new URL(href!.replaceAll("&amp;", "&")),
+      hidden: rest!.includes('aria-hidden="true"'),
+      label,
+    })
+  );
+  const answers = links.filter(({ url }) => url.pathname.endsWith("/why"));
+
+  it("gives each answer a link of its own, the whole row, in both parts", () => {
+    const said = answers.filter((a) => !a.hidden);
+    expect(new Map(said.map(({ url, label }) => [url.searchParams.get("r"), label]))).toEqual(
+      new Map(Object.entries(HELD_BACK))
+    );
+    // The arrow beside each opens the same link, and isn't read out a second time.
+    expect(answers.filter((a) => a.hidden).map(({ url }) => url.href)).toEqual(
+      said.map(({ url }) => url.href)
+    );
+    for (const { url, label } of said) {
+      expect(url.origin + url.pathname).toBe(`${REPORT}/why`);
+      expect(url.search).toContain(`&utm_source=email&utm_medium=nurture&utm_campaign=${ASKS}`);
+      expect(text).toContain(`${label}\n${url.href}`);
+    }
+  });
+
+  it("shows them in another order each time, Something else last", () => {
+    const order = () =>
+      [...followUp(ASKS).html.matchAll(/\/why\?r=([a-z_]+)/g)]
+        .map(([, code]) => code)
+        .filter((code, i, all) => all.indexOf(code) === i);
+    const drawn = Array.from({ length: 30 }, order);
+    expect(new Set(drawn.map(String)).size).toBeGreaterThan(1);
+    expect(new Set(drawn.map((codes) => codes.at(-1)))).toEqual(new Set(["other"]));
+  });
+
+  it("still opens the prices for whoever changes their mind", () => {
+    const prices = links.filter(({ url }) => url.hash === "#unlock");
+    expect(prices).toHaveLength(1);
+    expect(prices[0]!.url.href).toContain(`${REPORT}?utm_source=email`);
+    expect(text).toContain(prices[0]!.url.href);
+    for (const part of [words(html), text]) expect(part).toContain("If you change your mind");
+  });
+});
+
 describe("the report-ready email", () => {
   it("names the reader in the subject when they gave a name", () => {
     expect(reportReadyEmail({ name: "Mia", reportUrl: REPORT }).subject).toBe(
@@ -303,6 +358,7 @@ describe("the paid email", () => {
     // Another payer's copy, or a report whose link can't be made again.
     const without = reportPaidEmail({ name: null, amountText: "€6.99", reportUrl: null });
     expect(without.subject).toBe("Your full report is open");
+    expect(without.html + without.text).not.toContain("/report/");
     for (const part of [words(without.html), without.text])
       expect(part).toContain("the email we sent when you finished the survey");
   });

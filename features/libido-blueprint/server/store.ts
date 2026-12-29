@@ -8,6 +8,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { DESIRE_SHEET_COPY_VERSION } from "@features/survey/surveySheetsCopy";
+import type { UnlockReason } from "@features/unlock-feedback/logic/reasons";
 import { signingKey } from "@shared/auth/signing-key";
 import { reportingDay } from "@shared/time/reporting-day";
 import { sanitizeUtmSource } from "@shared/url/utm";
@@ -326,7 +327,10 @@ export interface StoredResponse {
   libido_blueprint_request?: HeldRequest[];
 }
 
-/** What a reader can ask for on the report's last pages (libido_blueprint_request.kind). */
+/**
+ * What a reader can ask for on the report's last pages (libido_blueprint_request.kind). The table also
+ * holds held_back, the answer to our last email (saveHeldBack).
+ */
 export const REQUEST_KINDS = ["retake_reminder", "stress_guide", "therapist"] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
 /** One that still stands: the reminder with its day, and when it was asked for. */
@@ -347,17 +351,32 @@ export async function saveRequest(
   on: boolean,
   remindOn: string | null
 ): Promise<void> {
-  const now = new Date().toISOString();
   // Asked for again, it is due again, whether or not an earlier one went out.
-  const row = on
-    ? { remind_on: remindOn, cancelled_at: null, sent_at: null }
-    : { cancelled_at: now };
+  await writeRequest(
+    responseId,
+    kind,
+    on
+      ? { remind_on: remindOn, cancelled_at: null, sent_at: null }
+      : { cancelled_at: new Date().toISOString() }
+  );
+}
+
+/** A reader's answer to "What held you back?": one per report, the last one given. */
+export const saveHeldBack = (responseId: string, answer: UnlockReason): Promise<void> =>
+  writeRequest(responseId, "held_back", { answer });
+
+async function writeRequest(responseId: string, kind: string, row: object): Promise<void> {
   const res = await supabaseFetch(
     "/rest/v1/libido_blueprint_request?on_conflict=response_id,kind",
     {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-      body: JSON.stringify({ response_id: responseId, kind, ...row, updated_at: now }),
+      body: JSON.stringify({
+        response_id: responseId,
+        kind,
+        ...row,
+        updated_at: new Date().toISOString(),
+      }),
     }
   );
   if (!res.ok) throw new Error(`libido_blueprint_request write failed: ${res.status}`);
@@ -432,7 +451,7 @@ export async function saveReasonParagraphs(responseId: string, ai: StoredAi): Pr
 export async function responseByToken(token: string): Promise<StoredResponse | null> {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
   const res = await supabaseFetch(
-    `/rest/v1/libido_blueprint_response?select=id,created_at,answers,result,unlocked_at,ai,libido_blueprint_request(kind,remind_on,updated_at)&libido_blueprint_request.cancelled_at=is.null&report_token_hash=eq.${hashToken(token)}&limit=1`
+    `/rest/v1/libido_blueprint_response?select=id,created_at,answers,result,unlocked_at,ai,libido_blueprint_request(kind,remind_on,updated_at)&libido_blueprint_request.cancelled_at=is.null&libido_blueprint_request.kind=neq.held_back&report_token_hash=eq.${hashToken(token)}&limit=1`
   );
   if (!res.ok) throw new Error(`libido_blueprint_response read failed: ${res.status}`);
   const [row] = (await res.json()) as StoredResponse[];

@@ -36,7 +36,7 @@ export default function ApLibidoBlueprint() {
       <PageHeader
         crumbs={["Reports", "Libido Blueprint"]}
         title="Libido Blueprint"
-        description="The survey and its paid report: how many open it, start it and finish it, open a checkout and pay, at what price, and what they ask for on the report's last pages. Counts only, never an email, a name or an answer."
+        description="The survey and its paid report: how many open it, start it and finish it, open a checkout and pay, at what price, and what they ask for on the report's last pages. Counts only, never an email, a name or a survey answer."
       />
       <ApFilterBar
         fixed={["assessment", "funnel", "source", "device", "tier", "visitor"]}
@@ -101,6 +101,15 @@ export default function ApLibidoBlueprint() {
                   description="What readers of the range's finished surveys asked for on the report's last pages, still on."
                 />
                 <DataTable table={data.requests} />
+              </Card>
+              <Card id="heldback" labelledBy="h-heldback">
+                <SectionHead
+                  id="h-heldback"
+                  title="What held readers back"
+                  info="libido.heldback"
+                  description="What readers of the range's finished surveys answered to our last email, “What held you back?”, sent a week after the survey while the report is locked."
+                />
+                <DataTable table={data.heldBack} />
               </Card>
               <Card id="cookies" labelledBy="h-cookies">
                 <SectionHead

@@ -8,16 +8,20 @@
 import { eur } from "@features/email-journeys/emails/facts";
 import { e, hiLine, type KitEmail } from "@features/email-journeys/emails/kit";
 import { CHOOSE_PRICE_CUSTOM_MIN_CENTS } from "@features/report/logic/choosePrice";
+import { rotateReasons, type UnlockReason } from "@features/unlock-feedback/logic/reasons";
 import { EMAIL_LINKS, tagEmailLink, type EmailLink } from "@shared/emails/email-link";
 import { COMPANY_SITE } from "@shared/env/company-site";
 
+import { HELD_BACK } from "../logic/heldBack";
 import { SURVEY_MINUTES } from "../logic/items";
 import type { FollowUp } from "../logic/journey";
 import type { ReportTexts } from "../logic/report";
 import type { ScreenKey } from "../server/reportView";
 import {
+  answers,
   body,
   chapterMap,
+  closing,
   companyEmail,
   cta,
   hiddenTurnOn,
@@ -30,6 +34,7 @@ import {
   progress,
   questions,
   smallPrint,
+  stillOpen,
   testOrigin,
   title,
   titleAccent,
@@ -208,7 +213,11 @@ const followUp =
   (
     link: EmailLink,
     write: (
-      a: FollowUpParams & { hi: string; at: (story: ScreenKey) => string }
+      a: FollowUpParams & {
+        hi: string;
+        at: (story: ScreenKey) => string;
+        why: (answer: UnlockReason) => string;
+      }
     ) => Pick<KitEmail, "subject"> & { previewText: string; blocks: Block[] }
   ) =>
   (a: FollowUpParams): KitEmail => {
@@ -219,6 +228,7 @@ const followUp =
         name,
         hi: hiLine(name),
         at: (story) => tagEmailLink(`${a.reportUrl}#${story}`, link),
+        why: (answer) => tagEmailLink(`${a.reportUrl}/why?r=${answer}`, link),
       }),
       reason:
         "You get this email because you asked for our hints and insights when you took the test.",
@@ -335,6 +345,22 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
       offer(MIN_PRICE),
       cta(at("unlock"), "Choose my price"),
       whyUnlock(),
+    ],
+  })),
+
+  /** U6: opening a link keeps nothing (mail scanners do); the page's script does (ui/LibidoHeldBack). */
+  libido_what_held_you_back: followUp(EMAIL_LINKS.libidoWhatHeldYouBack, ({ hi, at, why }) => ({
+    subject: "One question about your report",
+    previewText: "Tell us what held you back. One tap is enough.",
+    blocks: [
+      title("What held you back?"),
+      lead(
+        `${hi}\nYou took the test a week ago, and the rest of your report is still locked. We’d like to know why, so we can make the test better.`
+      ),
+      lead("Tap the answer that fits. It takes one tap, and it helps us decide what to change."),
+      answers(rotateReasons().map((r) => ({ label: HELD_BACK[r], href: why(r) }))),
+      stillOpen(MIN_PRICE, at("unlock")),
+      closing("One tap is enough. This is the last email we send about your full report."),
     ],
   })),
 

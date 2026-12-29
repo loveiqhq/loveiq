@@ -511,17 +511,19 @@ export const DRAFTS: Record<string, TableDraft> = {
       email: "The address the report belongs to.",
       name: "The name the person gave. It's optional.",
       country: "No longer asked: empty on newer rows.",
-      newsletter_optin: "Said yes to our newsletter on the last screen.",
+      newsletter_optin:
+        "Said yes to our free hints and insights on the last screen. Our emails after the test go only to them.",
       optin_terms_version: "The version of the words that yes was given under.",
     },
   },
   libido_blueprint_request: {
     fields: {
       response_id: "The test whose report the request came from, in libido_blueprint_response.",
-      kind: "retake_reminder (a reminder to take the test again), therapist (help finding one), stress_guide (a note when that guide is ready).",
+      kind: "retake_reminder (a reminder to take the test again), therapist (help finding one), stress_guide (a note when that guide is ready) or held_back (their answer to our last email).",
       created_at: "When it was first asked for.",
       updated_at: "Last change to the row.",
       cancelled_at: "When the person turned it off. Empty while it's on.",
+      answer: "held_back only: what kept them from buying the full report, by the email's answer.",
     },
   },
   libido_blueprint_step: {

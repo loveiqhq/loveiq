@@ -40,6 +40,7 @@ const READS: LibidoReads = {
       newsletter: true,
       stateOfDesire: true,
       requests: ["stress_guide"],
+      heldBack: null,
       source: "google",
       campaign: "c1",
       wentToCheckout: true,
@@ -52,6 +53,7 @@ const READS: LibidoReads = {
       newsletter: false,
       stateOfDesire: false,
       requests: [],
+      heldBack: "too_expensive",
       source: null,
       campaign: null,
       wentToCheckout: false,
@@ -137,6 +139,7 @@ describe("the Libido Blueprint page", () => {
     expect(screen.getByRole("button", { name: "About Where visits come from" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Price picks" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Requests from the report" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "About What held readers back" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Cookie banner" })).toBeTruthy();
   });
 
@@ -172,6 +175,9 @@ describe("the Libido Blueprint page", () => {
       ["Retake reminder", "0"],
       ["Stress guide, notify me", "1"],
       ["Help finding a therapist", "0"],
+    ]);
+    expect(rowsOf("What held them back").filter(([, n]) => n !== "0")).toEqual([
+      ["It was more than I wanted to pay", "1", "100.0%"],
     ]);
     expect(rowsOf("Answer")).toEqual([
       ["Answers", "4", "—"],

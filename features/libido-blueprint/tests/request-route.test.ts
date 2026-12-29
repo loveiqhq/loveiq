@@ -161,6 +161,48 @@ describe("POST /api/libido-blueprint/request", () => {
   });
 });
 
+describe("What held you back? (U6)", () => {
+  // Asked while the full report is still locked, unlike the cards on its last pages.
+  beforeEach(() => (report = [{ id: "r1", unlocked_at: null }]));
+
+  it("keeps the answer with the report's requests, the last one given", async () => {
+    expect((await post({ kind: "held_back", answer: "privacy" })).status).toBe(200);
+    const [url, init] = upsert()!;
+    expect(String(url)).toContain("on_conflict=response_id,kind");
+    expect(new Headers(init!.headers).get("Prefer")).toContain("resolution=merge-duplicates");
+    expect(JSON.parse(String(init!.body))).toEqual({
+      response_id: "r1",
+      kind: "held_back",
+      answer: "privacy",
+      updated_at: expect.any(String),
+    });
+    // Bought in the meantime, it still counts.
+    report[0]!.unlocked_at = "2026-12-29T19:00:00Z";
+    expect((await post({ kind: "held_back", answer: "other" })).status).toBe(200);
+  });
+
+  it.each([
+    ["no answer", { kind: "held_back" }],
+    ["an answer we don't offer", { kind: "held_back", answer: "Too much money" }],
+    ["an answer switched off", { kind: "held_back", answer: "other", on: false }],
+    ["an answer to a request", { kind: "therapist", on: true, answer: "other" }],
+  ])("refuses %s", async (_name, body) => {
+    report[0]!.unlocked_at = "2026-12-29T19:00:00Z";
+    expect((await post(body)).status).toBe(400);
+    expect(upsert()).toBeUndefined();
+  });
+
+  it("answers 404 for a report it doesn't know, and 500 when it couldn't be kept", async () => {
+    report = [];
+    expect((await post({ kind: "held_back", answer: "other" })).status).toBe(404);
+    report = [{ id: "r1", unlocked_at: null }];
+    write = new Response("nope", { status: 500 });
+    expect((await post({ kind: "held_back", answer: "result_off" })).status).toBe(500);
+    // The log names the request, never what was answered.
+    expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toContain("result_off");
+  });
+});
+
 describe("a therapist request reaches the people who match by hand (Mark, 23 Dec 2026, M15)", () => {
   const held = [{ kind: "therapist", remind_on: null, updated_at: "2026-12-23T10:00:00Z" }];
   const sent = () => vi.mocked(postJourneyMessage).mock.calls.map(([message]) => message);
@@ -247,6 +289,8 @@ describe("what the reader has on comes back with their report", () => {
     const url = decodeURIComponent(String(vi.mocked(supabaseFetch).mock.calls[0]![0]));
     expect(url).toContain("libido_blueprint_request(kind,remind_on,updated_at)");
     expect(url).toContain("&libido_blueprint_request.cancelled_at=is.null&");
+    // An answer to an email isn't something they have on.
+    expect(url).toContain("&libido_blueprint_request.kind=neq.held_back&");
   });
 
   it("a reminder whose day has passed is done, and nothing shows before payment", () => {

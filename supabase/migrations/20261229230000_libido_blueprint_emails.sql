@@ -7,10 +7,14 @@
 --                           for the receipt's copy to a buyer who isn't the reader. The rule's name is the
 --                           one Postgres gave the inline CHECK of 20261108230000: if production's differs,
 --                           the DROP fails and nothing here changes.
+--   libido_blueprint_request
+--                           keeps one more kind, held_back: the answer to our last email, "What held you
+--                           back?". Its codes are UNLOCK_REASONS (features/unlock-feedback/logic/reasons.ts).
 --   system_flags            a switch for each follow-up, all OFF (features/libido-blueprint/logic/journey.ts).
 --
 -- APPLY BEFORE THE DEPLOY: without it a survey is saved under another id than its link was made from.
--- Its link still opens it, but no later email can carry it.
+-- Its link still opens it, but no later email can carry it. AP's Libido Blueprint page can't be read
+-- either: it asks for the new column.
 -- Rollback: supabase/rollbacks/20261229230000_libido_blueprint_emails_down.sql
 
 BEGIN;
@@ -45,6 +49,21 @@ ALTER TABLE public.email_journey_send DROP CONSTRAINT email_journey_send_target_
 ALTER TABLE public.email_journey_send ADD CONSTRAINT email_journey_send_target_check
   CHECK (target ~ '^(session|sub|prepaid|libido):[A-Za-z0-9-]{1,64}$');
 
+ALTER TABLE public.libido_blueprint_request
+  ADD COLUMN IF NOT EXISTS answer text,
+  DROP CONSTRAINT libido_blueprint_request_kind_check,
+  ADD CONSTRAINT libido_blueprint_request_kind_check
+    CHECK (kind IN ('retake_reminder', 'stress_guide', 'therapist', 'novelty_guide', 'held_back')),
+  DROP CONSTRAINT IF EXISTS libido_blueprint_request_answer_check,
+  ADD CONSTRAINT libido_blueprint_request_answer_check
+    CHECK (CASE WHEN kind = 'held_back'
+                THEN answer IS NOT NULL
+                     AND answer IN ('too_expensive', 'low_value', 'free_enough', 'unclear_content',
+                                    'result_off', 'privacy', 'time_commitment', 'other')
+                ELSE answer IS NULL END);
+COMMENT ON COLUMN public.libido_blueprint_request.answer IS
+  'held_back only: the reader''s last answer to our email "What held you back?".';
+
 INSERT INTO public.system_flags (key, enabled, description) VALUES
   ('email_libido_i2', false,
     'Libido Blueprint, I2 "What the full report opens": 3 hours after the survey, while the report is locked. 2 in 10 held out.'),
@@ -58,6 +77,8 @@ INSERT INTO public.system_flags (key, enabled, description) VALUES
     'Libido Blueprint, U3 "A chapter from a sample report": four days after the survey, while the report is locked. 2 in 10 held out.'),
   ('email_libido_u5', false,
     'Libido Blueprint, U5 "Still your price": six days after the survey, while the report is locked. 2 in 10 held out.'),
+  ('email_libido_u6', false,
+    'Libido Blueprint, U6 "What held you back?": a week after the survey, while the report is locked. The last one. 2 in 10 held out.'),
   ('email_libido_c2', false,
     'Libido Blueprint, C2 "Back into your report": a day after the full report was bought. 2 in 10 held out.'),
   ('email_libido_sd', false,
