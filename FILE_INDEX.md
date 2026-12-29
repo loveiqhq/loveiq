@@ -79,7 +79,7 @@
 
 | Task                     | Files                                                                                                                                                          |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Skip the landing page    | `proxy.ts` (`resolveLandingVariant`), `shared/experiments/landingVariant.ts`, switch `landing_skip_test`; its logo: `features/survey/ui/SurveyGuide.tsx`       |
+| Skip the landing page    | `proxy.ts` (`resolveLandingVariant`), `shared/experiments/landingVariant.ts`, switch `landing_skip_test`; logo `features/survey/ui/guide/SurveyGuide.tsx`      |
 | Landing page composition | `features/landing/ui/white/LandingPageWhite.tsx` (arm A), `features/landing/ui/painpoint/LandingPagePainPoint.tsx` (arm B)                                     |
 | New page (arm B)         | `features/landing/ui/painpoint/` (`P*.tsx`; copy `painPointContent.ts`, classes `ppStyles.ts`, button `PCta.tsx`; image `public/images/painpoint/`)            |
 | Shared landing logic     | `features/landing/logic/landingPick.ts` (question 1's pick), `liveTakers.ts` (the live number), `faqHash.ts` (`faq_expanded`'s key)                            |
