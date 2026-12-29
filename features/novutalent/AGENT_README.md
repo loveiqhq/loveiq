@@ -22,22 +22,21 @@ Everything here is off until `NOVUTALENT_LLM_KEY` is set.
    a brief also the client's own details wherever an answer repeats them. Each visitor (IP) gets
    at most 20 model calls a day (`novutalent-ai-ip-day`), checked first, and all visitors
    together 200 a UTC day (`novutalent-ai-day`); past either, both jobs answer as on a model
-   failure. A brief Google's reCAPTCHA couldn't check (its circuit open) gets no flags and no PDF,
-   and its email says it wasn't checked.
-3. **Profile brief PDF.** `server/profile-pdf.ts` draws Mark's three-page ProfileBriefPDF with
-   `pdf-lib` and the brief email attaches it, for the team to check and send to the client.
+   failure. A brief Google's reCAPTCHA couldn't check (its circuit open) gets no flags, and its
+   email says it wasn't checked.
 
-A model or PDF failure never blocks a brief: the email goes without flags or without the PDF.
+A model failure never blocks a brief: the email goes without flags.
+
+The profile brief PDF came off the email on 28 Dec 2026: Mark is designing a new one, and until then
+the team writes each profile brief by hand. The code that drew the old one is in git history
+(`server/profile-pdf.ts`, last in 21410d795).
 
 **Keep in step with the site:** `ROLES` and the other choices in `server/ai.ts` mirror the form's
-buttons and dropdowns in the site's `public/start.html`, and `profile-pdf.ts` reads the answers by
-the form's question labels. The PDF shows the direct hire price only while the way-of-working
-button's value is exactly "Full-time hire". Change both together. The privacy page's section 7
-names Anthropic.
+buttons and dropdowns in the site's `public/start.html`. The brief route and `PEOPLE` in
+`server/ai.ts` (the answers that name people, which never go to Claude) match answers by the form's
+question labels. Change both together. The privacy page's section 7 names Anthropic.
 
-**Tests:** `__tests__/api/novutalent-jd.test.ts`, `__tests__/api/novutalent-brief.test.ts`,
-`__tests__/api/novutalent-profile-pdf.test.ts` (the PDF keeps every answer on its pages, and
-prices a full-time hire as a direct hire).
+**Tests:** `__tests__/api/novutalent-jd.test.ts`, `__tests__/api/novutalent-brief.test.ts`.
 
 **Does NOT belong:** the brief email itself (`app/api/novutalent/brief/route.ts`) and the site's
 pages.
