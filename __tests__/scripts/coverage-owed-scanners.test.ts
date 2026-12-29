@@ -6,6 +6,7 @@ import {
   recordingSettled,
   requeueAction,
   scannersByTrigger,
+  watchesEverything,
 } from "@/scripts/lib/scanners-by-trigger.mjs";
 
 /**
@@ -16,24 +17,24 @@ import {
  */
 describe("which scanners still owe a finished reader a look", () => {
   const TRIGGERS = ["survey_started", "report_viewed", "dead_click", "rage_click"];
-  const sc = (id: string, trigger: string, sampling_mode: string) => ({
+  const sc = (id: string, trigger: string, sampling_rate: number) => ({
     id,
     name: id,
-    sampling_mode,
+    sampling_rate,
     query: { events: [{ id: trigger }] },
   });
   const byTrigger = scannersByTrigger([
-    sc("survey", "survey_started", "comprehensive"),
-    sc("report", "report_viewed", "comprehensive"),
-    sc("dead", "dead_click", "focused"),
-    sc("rage", "rage_click", "comprehensive"),
+    sc("survey", "survey_started", 1),
+    sc("report", "report_viewed", 1),
+    sc("dead", "dead_click", 0.5),
+    sc("rage", "rage_click", 1),
   ]);
   const owed = (counts: number[], seen: string[]) =>
     owedScanners(counts, TRIGGERS, byTrigger, new Set(seen))
       .map((s: { id: string }) => s.id)
       .sort();
 
-  it("owes a comprehensive scanner every session its trigger matched", () => {
+  it("owes a scanner that watches everything each session its trigger matched", () => {
     // Submission 2183: opened by the rage-click scanner alone.
     expect(owed([1, 1, 65, 1], ["rage"])).toEqual(["report", "survey"]);
   });
@@ -43,8 +44,8 @@ describe("which scanners still owe a finished reader a look", () => {
     expect(owed([1, 0, 0, 0], ["survey"])).toEqual([]);
   });
 
-  it("owes a focused scanner only a reader nothing else opened", () => {
-    // Focused skips by design; that is a spend decision, not a miss.
+  it("owes a scanner that samples only a reader nothing else opened", () => {
+    // Sampling skips by design; that is a spend decision, not a miss.
     expect(owed([1, 0, 3, 0], ["survey"])).toEqual([]);
     expect(owed([1, 0, 3, 0], [])).toEqual(["dead", "survey"]);
   });
@@ -54,11 +55,18 @@ describe("which scanners still owe a finished reader a look", () => {
       {
         id: "x",
         name: "x",
-        sampling_mode: "comprehensive",
+        sampling_rate: 1,
         query: { events: [{ id: "survey_started" }, { id: "report_viewed" }] },
       },
     ]);
     expect(owedScanners([1, 1, 0, 0], TRIGGERS, both, new Set()).length).toBe(1);
+  });
+
+  it("says so when PostHog no longer sends the setting, instead of owing nobody", () => {
+    // PostHog dropped sampling_mode on 2026-11-18, and the hourly job stayed green for six weeks.
+    expect(() => watchesEverything({ name: "LoveIQ survey UX", sampling_mode: "x" })).toThrow(
+      /no sampling_rate for LoveIQ survey UX/
+    );
   });
 });
 
@@ -151,7 +159,7 @@ describe("when the re-queue may ask for a look", () => {
  */
 describe("a finished reader who started the survey in an earlier visit", () => {
   const TRIGGERS = ["survey_started", "report_viewed", "dead_click", "rage_click"];
-  const survey = { id: "s", name: "LoveIQ survey UX", sampling_mode: "comprehensive" };
+  const survey = { id: "s", name: "LoveIQ survey UX", sampling_rate: 1 };
   const byTrigger = new Map([["survey_started", [survey]]]);
 
   it("still counts as having started it", () => {

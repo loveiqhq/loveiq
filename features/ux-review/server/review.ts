@@ -983,7 +983,7 @@ export function buildScorecardMessage(
    * (2026-09-28) none does, and the rule must stay testable with none live.
    */
   sampledOnPurpose: ReadonlySet<string> = new Set(
-    UX_SCANNERS.filter((sc) => sc.samplingMode !== "comprehensive").map((sc) => sc.name)
+    UX_SCANNERS.filter((sc) => sc.samplingRate < 1).map((sc) => sc.name)
   )
 ): { text: string; blocks: SlackBlock[] } {
   const n = (s: ScannerScore) => s.right + s.wrong;

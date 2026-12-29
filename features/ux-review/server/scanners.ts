@@ -48,8 +48,8 @@ export interface UxScanner {
   name: string;
   /** PostHog event that selects the sessions this scanner watches. */
   triggerEvent: string;
-  /** `focused` drops the lowest-quality sessions; `comprehensive` takes them all. */
-  samplingMode: "focused" | "balanced" | "comprehensive";
+  /** Share of the matching sessions it watches, 0 to 1. PostHog ended its sampling modes on 2026-11-18. */
+  samplingRate: number;
   /** Measured monthly credits at sampling_rate 1 on the lite model. */
   estimatedMonthlyCredits: number;
   /** Per-scanner spend cap per billing period. */
@@ -208,8 +208,8 @@ export const UX_SCANNERS: readonly UxScanner[] = [
     name: "LoveIQ survey UX",
     role: "champion",
     triggerEvent: "survey_started",
-    // COMPREHENSIVE, not focused — see SAMPLING below the scanner list.
-    samplingMode: "comprehensive",
+    // Every session: see SAMPLING above the scanner list.
+    samplingRate: 1,
     estimatedMonthlyCredits: 2800,
     creditLimit: 4000,
     scannerVersion: 2,
@@ -243,8 +243,8 @@ export const UX_SCANNERS: readonly UxScanner[] = [
     name: "LoveIQ report UX",
     role: "champion",
     triggerEvent: "report_viewed",
-    // COMPREHENSIVE, not focused — see SAMPLING below the scanner list.
-    samplingMode: "comprehensive",
+    // Every session: see SAMPLING above the scanner list.
+    samplingRate: 1,
     estimatedMonthlyCredits: 1600,
     creditLimit: 2200,
     scannerVersion: 2,
@@ -279,7 +279,7 @@ export const UX_SCANNERS: readonly UxScanner[] = [
     name: "LoveIQ rage-click cause",
     role: "champion",
     triggerEvent: "rage_click",
-    samplingMode: "comprehensive",
+    samplingRate: 1,
     estimatedMonthlyCredits: 370,
     creditLimit: 500,
     scannerVersion: 2,

@@ -50,6 +50,7 @@ import {
   recordingSettled,
   requeueAction,
   scannersByTrigger,
+  watchesEverything,
 } from "./lib/scanners-by-trigger.mjs";
 
 const PROJECT = "244778";
@@ -264,12 +265,12 @@ for (const m of misses) {
  * only ever sees people who FINISHED. Measured 2026-09-25 over 7 days: PostHog's
  * "comprehensive" sweep never even tried 48 of 253 watchable survey sessions and
  * 13 of 111 report sessions, mostly people who left partway: the ones the
- * scanners exist for, and nothing sent them back. For each comprehensive
- * scanner, a session that fired its trigger, has 10s of activity (PostHog's
+ * scanners exist for, and nothing sent them back. For each scanner
+ * that watches everything, a session that fired its trigger, has 10s of activity (PostHog's
  * own minimum; MIN_WATCHABLE_ACTIVE_MS in review.ts, held equal by a test),
  * fired six hours ago, whose recording has been over for an hour
  * (recordingSettled) and was never opened by it is owed a look, exactly as a
- * finisher is. Focused scanners skip by design.
+ * finisher is. A scanner that samples skips by design.
  */
 const STARTER_DAYS = Number(process.env.STARTER_DAYS ?? 7);
 const finisherSids = new Set(subs.map((s) => s.posthog_session_id));
@@ -277,7 +278,7 @@ const starters = [];
 for (const [trigger, scanners] of byTrigger) {
   if (!/^[$a-z_]+$/.test(trigger)) continue; // interpolated into HogQL below
   for (const sc of scanners) {
-    if (sc.sampling_mode !== "comprehensive" || !SAFE_ID.test(String(sc.id))) continue;
+    if (!watchesEverything(sc) || !SAFE_ID.test(String(sc.id))) continue;
     const rows = await hog(`SELECT t.sid, t.at, r.last FROM (
         SELECT toString($session_id) AS sid, min(timestamp) AS at FROM events
         WHERE event = '${trigger}' AND timestamp > now() - INTERVAL ${STARTER_DAYS} DAY

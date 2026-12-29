@@ -1568,9 +1568,9 @@ describe("the scanner scorecard", () => {
     expect(throttled).toMatch(/48%\) ⚠/);
   });
 
-  it("samples on purpose only what git says is not comprehensive", () => {
+  it("samples on purpose only what git says is below 1", () => {
     // Every scanner live today watches everything, so none may carry the excuse.
-    expect(UX_SCANNERS.filter((s) => s.samplingMode !== "comprehensive")).toEqual([]);
+    expect(UX_SCANNERS.map((s) => s.samplingRate)).toEqual([1, 1, 1]);
   });
 
   it("reads triggered, watchable and watched in that order, with one join", async () => {

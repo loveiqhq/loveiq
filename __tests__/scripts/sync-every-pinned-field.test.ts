@@ -19,8 +19,8 @@ const SRC = readFileSync(resolve(process.cwd(), "scripts/sync-vision-scanners.ts
   .replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 describe("the scanner sync", () => {
-  it("compares sampling mode, not only the prompt", () => {
-    expect(SRC).toMatch(/live\.sampling_mode !== scanner\.samplingMode/);
+  it("compares the sampling rate, not only the prompt", () => {
+    expect(SRC).toMatch(/live\.sampling_rate !== scanner\.samplingRate/);
   });
 
   it("compares the credit cap, not only the prompt", () => {

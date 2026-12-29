@@ -61,8 +61,7 @@ function body(scanner: UxScanner, forCreate: boolean) {
       kind: "RecordingsQuery",
       events: [{ id: scanner.triggerEvent, type: "events", name: scanner.triggerEvent }],
     },
-    sampling_mode: scanner.samplingMode,
-    sampling_rate: 1,
+    sampling_rate: scanner.samplingRate,
     provider: "google",
     model: "gemini-3.5-flash-lite",
     credit_limit: scanner.creditLimit,
@@ -81,7 +80,7 @@ async function main(): Promise<void> {
       id: string;
       name: string;
       scanner_config?: { prompt?: string };
-      sampling_mode?: string;
+      sampling_rate?: number;
       credit_limit?: number | null;
     }>;
   };
@@ -135,8 +134,8 @@ async function main(): Promise<void> {
      */
     const drifted: string[] = [];
     if (live.scanner_config?.prompt !== scanner.prompt) drifted.push("prompt");
-    if (live.sampling_mode !== scanner.samplingMode) {
-      drifted.push(`sampling_mode ${live.sampling_mode} -> ${scanner.samplingMode}`);
+    if (live.sampling_rate !== scanner.samplingRate) {
+      drifted.push(`sampling_rate ${live.sampling_rate} -> ${scanner.samplingRate}`);
     }
     if (live.credit_limit !== scanner.creditLimit) {
       drifted.push(`credit_limit ${live.credit_limit} -> ${scanner.creditLimit}`);
