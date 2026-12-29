@@ -9,7 +9,6 @@
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { columnPrivacy, isExported, unclassifiedColumns } from "@features/admin/server/team-export";
-import { LIBIDO_PRIVATE_TABLES } from "@features/libido-blueprint/server/store";
 
 import { DRAFTS } from "./field-drafts";
 import { rangeLabel, SURVEY_TRACKING_FROM } from "./filters";
@@ -141,13 +140,14 @@ type OpenApiDefinitions = Record<
   }
 >;
 
+const LIBIDO_LISTED = /^libido_blueprint_(response|contact|request|step)$/;
+
 /**
  * What the catalog and the explorer list: the tables the team's copy holds, and the Libido
  * Blueprint's answers, details, requests and steps, masked like LoveIQ's (Eman, as data protection
  * officer, 27 Dec 2026). The licence allows no copy of its questionnaire wording: never listed.
  */
-export const isListed = (table: string): boolean =>
-  isExported(table) || (LIBIDO_PRIVATE_TABLES.has(table) && table !== "libido_blueprint_text");
+export const isListed = (table: string): boolean => isExported(table) || LIBIDO_LISTED.test(table);
 
 /** The listed tables of the schema, read from PostgREST's description of itself. */
 export function schemaOf(definitions: OpenApiDefinitions): SchemaTable[] {

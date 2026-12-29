@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { buildCatalog, isListed } from "@features/admin/server/ap/catalog";
+import { LIBIDO_PRIVATE_TABLES } from "@features/libido-blueprint/server/store";
 import { visitSource } from "@features/admin/server/ap/facts";
 import { fillRange } from "@features/admin/ui/ap/field-info";
 import { FIELDS } from "@features/admin/ui/ap/fields";
@@ -90,6 +91,21 @@ describe("the field info cards", () => {
     // The switches are the one table the catalog leaves out: a card may say only it isn't there.
     const said = Object.values(FIELDS).flatMap((d) => d.tables.filter((t) => t.unlisted));
     expect([...new Set(said.map((t) => t.table))]).toEqual(["system_flags"]);
+  });
+
+  // What the copies leave out (LIBIDO_PRIVATE_TABLES) isn't shown here by that alone.
+  it("lists a private table of the Libido Blueprint only by name", () => {
+    const kept = LIBIDO_PRIVATE_TABLES as Set<string>;
+    expect([...kept].filter(isListed)).toEqual([
+      "libido_blueprint_response",
+      "libido_blueprint_contact",
+      "libido_blueprint_request",
+      "libido_blueprint_step",
+    ]);
+    kept.add("libido_blueprint_new");
+    const listed = isListed("libido_blueprint_new");
+    kept.delete("libido_blueprint_new");
+    expect(listed).toBe(false);
   });
 
   it("name each table once", () => {
