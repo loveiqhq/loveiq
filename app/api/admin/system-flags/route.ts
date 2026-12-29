@@ -108,6 +108,8 @@ const ALLOWED_KEYS = new Set([
   "email_libido_u5",
   "email_libido_u6",
   "email_libido_c2",
+  "email_libido_c3",
+  "email_libido_c4",
   "email_libido_sd",
 ]);
 

@@ -458,7 +458,7 @@ export function invite(a: { heading: string; body: string; tag: (url: string) =>
     </tr></table>
     <div style="padding-top:14px; font-family:${SERIF}; font-size:20px; line-height:26px; font-weight:500; letter-spacing:-0.2px; color:${C.ink};">${e(a.heading)}</div>
     <div style="padding-top:14px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">${e(a.body)}</div>
-    <div style="padding-top:8px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">${address}<strong style="word-break:break-word;">${TEST_PAGE.replace("https://", "")}</strong></div>
+    <div style="padding-top:8px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">${address}<strong style="word-break:break-word;">${TEST_PAGE.replace("https://", "").replace(/[^/]+$/, '<wbr><span style="white-space:nowrap;">$&</span>')}</strong></div>
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 0;"><tr>
       <td style="border:1.5px solid ${C.violet}; border-radius:9999px; background-color:${C.card};"><a href="${e(a.tag(TEST_PAGE))}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:12px 22px; font-family:${SANS}; font-size:14px; line-height:20px; font-weight:700; color:${C.deepViolet}; text-decoration:none; border-radius:9999px;">See the page they’ll open&nbsp;&rarr;</a></td>
     </tr></table>
