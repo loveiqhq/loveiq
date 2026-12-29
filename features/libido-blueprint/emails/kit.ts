@@ -31,7 +31,7 @@ import {
   type Step,
   GRADIENT,
 } from "@features/email-journeys/emails/kit";
-import { getEmailSiteUrl } from "@shared/emails/site-url";
+import { getEmailImageBaseUrl, getEmailSiteUrl } from "@shared/emails/site-url";
 import { buildUnsubscribeUrl } from "@shared/emails/unsubscribe-token";
 import { fontFaces } from "@shared/emails/web-fonts";
 import { COMPANY_SITE } from "@shared/env/company-site";
@@ -43,7 +43,9 @@ const SENDER: Sender = { team: "Your Applied Psychometrics team", support: SUPPO
 
 /** Where the test lives: on the company's site once live, on the app's own address elsewhere. */
 export const testOrigin = () => (isProductionSite() ? COMPANY_SITE : getEmailSiteUrl());
-export const picture = (file: string) => `${testOrigin()}/libido-blueprint/images/email/${file}`;
+/** Where pictures and fonts load from: the same place, or EMAIL_IMAGE_BASE_URL's. */
+const fileOrigin = () => getEmailImageBaseUrl(testOrigin());
+export const picture = (file: string) => `${fileOrigin()}/libido-blueprint/images/email/${file}`;
 
 /** Out of every email that sells or informs, from the one named. Undefined without a secret to sign it. */
 export function unsubscribeUrl(address: string, email: string): string | undefined {
@@ -66,7 +68,11 @@ export const rich = (copy: string) =>
     .replaceAll("\n", "<br>");
 export const plain = (copy: string) => copy.replaceAll("**", "").replaceAll("\u00a0", " ");
 
-export const title = (words: string): Block => ({ html: heading(words), text: plain(words) });
+/** "\n": where the board breaks it, which a phone has no room for. */
+export const title = (words: string): Block => ({
+  html: heading(words).replace("\n", ' <br class="wide">'),
+  text: plain(words).replace("\n", " "),
+});
 /** With some of its words in italics and gradient, "\n" beside them, and a board's own size. */
 export const titleAccent = (
   before: string,
@@ -513,13 +519,17 @@ export function invite(a: { heading: string; body: string; tag: (url: string) =>
 
 const PHONE = `<style>
   @media only screen and (max-width: 520px) {
-    .big { font-size: 30px !important; line-height: 36px !important; }
+    h1, .big { font-size: 30px !important; line-height: 36px !important; text-wrap: balance; }
     .question { height: auto !important; padding-bottom: 16px !important; }
     .question-top { height: 8px !important; }
     .below { padding-top: 28px !important; }
     .wide { display: none !important; }
   }
 </style>`;
+
+/** A narrow screen would split "turn-offs" at its hyphen. In the words only: a picture's address has it too. */
+const unsplit = (html: string) =>
+  html.replace(/(?<=>[^<>]*)\bturn-o(?:n|ff)s?\b/gi, '<span style="white-space:nowrap;">$&</span>');
 
 export function companyEmail(a: {
   subject: string;
@@ -538,11 +548,11 @@ export function companyEmail(a: {
       siteUrl: testOrigin(),
       title: a.subject,
       previewText: a.previewText,
-      rows: [...a.blocks.map((b) => b.html), signOff(sender)],
+      rows: [...a.blocks.map((b) => unsplit(b.html)), signOff(sender)],
       reason: a.reason,
       unsubscribeUrl: a.unsubscribeUrl,
       logo: `<img src="${e(picture("lockup.png"))}" width="148" height="38" alt="Applied Psychometrics" style="display:block; border:0; width:148px; height:38px;">`,
-      head: `\n${fontFaces(testOrigin())}\n${PHONE}`,
+      head: `\n${fontFaces(fileOrigin())}\n${PHONE}`,
     }),
     text: joinText([
       ...a.blocks.map((b) => b.text),
