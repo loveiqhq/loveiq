@@ -120,6 +120,14 @@ test.describe("Mira's sign-in code screen on a 1024px screen", () => {
   });
 });
 
+/** Gradient words cut at their box's edge: the box is their colour, so what reaches past it is gone. */
+const cutGradients = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".bg-clip-text")]
+      .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth)
+      .map((el) => el.textContent)
+  );
+
 for (const { name, guide, landing, figure } of [
   {
     name: "the body confidence guide",
@@ -134,15 +142,17 @@ for (const { name, guide, landing, figure } of [
     figure: "4 in 10",
   },
 ])
-  test.describe(`${name} on a small phone`, () => {
+  test.describe(`${name} on a small screen`, () => {
     // The guide itself (?preview=1 opens it outside production, sold or not): "Almost half" can't
-    // wrap, and at 44px its card was wider than the screen below 340px.
-    for (const width of [320, 340, 360]) {
+    // wrap, and at 44px its card was wider than the screen below 340px. On a phone and on a tablet
+    // the Novelty and Play guide's "4 months" was wider than its third of the card.
+    for (const width of [320, 340, 360, 768]) {
       test(`fits a ${width}px screen`, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
         await page.goto(`${guide}?preview=1`);
         await expect(page.getByText(figure).first()).toBeVisible();
         expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+        expect(await cutGradients(page)).toEqual([]);
       });
     }
 

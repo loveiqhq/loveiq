@@ -77,12 +77,12 @@ export function QuickWins({
               </ul>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-[10px] pt-[18px] border-0 border-t border-solid border-ap-line">
+          {/* Thirds, but never narrower than a column's longest word: the board's cut "4 months". */}
+          <div className="grid grid-cols-[repeat(3,minmax(min-content,1fr))] gap-[10px] pt-[18px] border-0 border-t border-solid border-ap-line">
             {outside.stats.map((s) => (
-              // 20px on phones: at the board's 28px "4 months" is wider than its column, which cuts it.
-              <div key={s.figure} className="min-w-0 flex flex-col gap-[4px]">
+              <div key={s.figure} className="flex flex-col gap-[4px]">
                 <span
-                  className={`font-serif font-semibold text-[28px] max-[640px]:text-[20px] leading-none ${GRAD_TEXT}`}
+                  className={`font-serif font-semibold text-[28px] max-[340px]:text-[24px] leading-none ${GRAD_TEXT}`}
                 >
                   {s.figure}
                 </span>
