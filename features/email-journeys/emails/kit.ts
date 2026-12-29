@@ -153,8 +153,10 @@ export interface ButtonOptions {
   notes?: string[];
   /** The "Or paste this link into your browser" line. On for every main button. */
   pasteLink?: boolean;
-  /** Across the whole card, larger and without the arrow (the State of Desire code's board). */
+  /** Across the whole card, larger and without the arrow, its notes larger too. */
   wide?: boolean;
+  /** Under all of it, trusted HTML. */
+  below?: string;
 }
 
 /**
@@ -167,6 +169,7 @@ export function button({
   notes = [],
   pasteLink = true,
   wide = false,
+  below = "",
 }: ButtonOptions): string {
   const url = e(href);
   const text = wide ? e(label) : `${e(label)}&nbsp;&rarr;`;
@@ -174,7 +177,7 @@ export function button({
   const notesHtml = notes
     .map(
       (n) =>
-        `<p style="margin:12px 0 0; text-align:center; font-family:${SANS}; font-size:13px; line-height:20px; color:${C.muted};">${n}</p>`
+        `<p style="margin:12px 0 0; text-align:center; font-family:${SANS}; font-size:${wide ? "14px; line-height:21px" : "13px; line-height:20px"}; color:${C.muted};">${n}</p>`
     )
     .join("");
   const paste = pasteLink ? pasteLine(href, "center") : "";
@@ -194,7 +197,7 @@ export function button({
     </td>
   </tr>
 </table>
-${notesHtml}${paste}`);
+${notesHtml}${paste}${below}`);
 }
 
 /** The "Or paste this link into your browser" line, for mail apps that block buttons. */
@@ -563,18 +566,30 @@ export function pricePanel({ kicker, line, was, now, chip }: PricePanel): string
 export interface Sender {
   team: string;
   support: string;
+  /** For an email people sign themselves: the last line, the thanks, and who they are. */
+  line?: string;
+  thanks?: string;
+  role?: string;
 }
 const LOVEIQ: Sender = { team: "Your LoveIQ team", support: "hello@loveiq.org" };
 
 /** "Something not working?" and the sign-off, above the card's end. */
-export function signOff({ team, support }: Sender = LOVEIQ): string {
+export function signOff({ team, support, line, thanks, role }: Sender = LOVEIQ): string {
+  const last = line
+    ? e(line)
+    : `Something not working? Write to <a href="mailto:${support}" style="color:${C.linkViolet}; font-weight:600;">${support}</a> and we&rsquo;ll sort it out.`;
   return row(
     `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
   <tr><td style="padding-top:24px; border-top:1px solid ${C.line};">
-    <p style="margin:0 0 16px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">Something not working? Write to <a href="mailto:${support}" style="color:${C.linkViolet}; font-weight:600;">${support}</a> and we&rsquo;ll sort it out.</p>
-    <div style="font-family:${SERIF}; font-style:italic; font-size:17px; line-height:24px; color:${C.body};">With kindness,</div>
-    <div style="font-family:${SERIF}; font-size:17px; line-height:24px; font-weight:600; color:${C.ink};">${e(team)}</div>
+    <p style="margin:0 0 16px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">${last}</p>
+    <div style="font-family:${SERIF}; font-style:italic; font-size:17px; line-height:24px; color:${C.body};">${e(thanks ?? "With kindness,")}</div>
+    <div style="font-family:${SERIF}; font-size:17px; line-height:24px; font-weight:600; color:${C.ink};">${e(team)}</div>${
+      role
+        ? `
+    <div style="padding-top:2px; font-family:${SANS}; font-size:13px; line-height:20px; color:${C.muted};">${e(role)}</div>`
+        : ""
+    }
   </td></tr>
 </table>`,
     "8px 40px 40px"
@@ -696,13 +711,14 @@ export function textSteps(list: Step[], title = "WHERE YOU ARE NOW"): string[] {
 export function textFooter(
   reason: string,
   unsubscribeUrl?: string,
-  { team, support }: Sender = LOVEIQ
+  { team, support, line, thanks, role }: Sender = LOVEIQ
 ): string[] {
   return [
-    `Questions? Reply to this email or write to ${support}.`,
+    line ?? `Questions? Reply to this email or write to ${support}.`,
     "",
-    "With kindness,",
+    thanks ?? "With kindness,",
     team,
+    ...(role ? [role] : []),
     "",
     "-- ",
     "Applied Psychometrics UG · Berlin",

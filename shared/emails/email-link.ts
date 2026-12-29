@@ -42,6 +42,7 @@ export const EMAIL_LINKS = {
   libidoPriceReminder: { medium: "nurture", campaign: "libido_price_reminder" },
   libidoRestOfReport: { medium: "nurture", campaign: "libido_rest_of_report" },
   libidoChapterTeaser: { medium: "nurture", campaign: "libido_chapter_teaser" },
+  libidoFounderCall: { medium: "nurture", campaign: "libido_founder_call" },
   libidoStillYours: { medium: "nurture", campaign: "libido_still_yours" },
   libidoWhatHeldYouBack: { medium: "nurture", campaign: "libido_what_held_you_back" },
   libidoBackIntoReport: { medium: "nurture", campaign: "libido_back_into_report" },

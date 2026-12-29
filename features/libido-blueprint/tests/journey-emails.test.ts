@@ -22,6 +22,7 @@ const REPORT = `https://appliedpsychometrics.org/libido-blueprint/report/${"a".r
 const TEST = "https://appliedpsychometrics.org/libido-blueprint";
 const SHOP = "https://shop.example/state-of-desire";
 const OUT = "https://appliedpsychometrics.org/api/libido-blueprint/unsubscribe?token=t&src=s";
+const BOOKING = "https://calendar.example/mark-and-marcus";
 
 /** The private rows U3's sample is written from, in made-up words of the same shape. */
 const texts = reportTextsFromRows(
@@ -40,14 +41,20 @@ const followUp = (key: FollowUp, more: Partial<FollowUpParams> = {}) =>
     unsubscribeUrl: OUT,
     yesterday: true,
     texts,
+    bookingUrl: BOOKING,
     ...more,
   });
 /** The one that asks: its answers are its buttons. */
 const ASKS = "libido_what_held_you_back";
+/** The founders' own: its button opens their booking page. */
+const CALL = "libido_founder_call";
 /** The two that invite somebody else to the test. */
 const INVITES = ["libido_invite_friend", "libido_invite_again"] as const;
 /** The story each follow-up's button opens the report at (ui/report/ReportStories.tsx). */
-const STORY: Record<Exclude<FollowUp, typeof ASKS | (typeof INVITES)[number]>, string> = {
+const STORY: Record<
+  Exclude<FollowUp, typeof ASKS | typeof CALL | (typeof INVITES)[number]>,
+  string
+> = {
   libido_full_report: "unlock",
   libido_choose_price: "unlock",
   libido_price_reminder: "unlock",
@@ -101,7 +108,7 @@ const EMAILS = {
       key,
       {
         email: (name: string | null) => followUp(key, { name }),
-        opens: key in STORY ? REPORT : null,
+        opens: key in STORY ? REPORT : key === CALL ? BOOKING : null,
       },
     ])
   ),
@@ -129,13 +136,15 @@ describe("every Libido Blueprint email", () => {
       return;
     }
     const href = /<a class="btn" href="([^"]+)"/.exec(html)![1]!;
-    expect(href.startsWith(`${t.opens}?utm_source=email&amp;`)).toBe(true);
+    // The booking page is Google's: our tags would tell it which email this was.
+    if (t.opens === BOOKING) expect(href).toBe(BOOKING);
+    else expect(href.startsWith(`${t.opens}?utm_source=email&amp;`)).toBe(true);
     expect(html).toContain(`xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}"`);
     expect(html).toContain(`Or paste this link into your browser: <a href="${href}"`);
     expect(text).toContain(href.replaceAll("&amp;", "&"));
   });
 
-  it.each(ALL)("%s: comes from the company, with its own logo and pictures", (_key, { email }) => {
+  it.each(ALL)("%s: comes from the company, with its own logo and pictures", (key, { email }) => {
     const { html, text } = email("Mia");
     const pictures = [...html.matchAll(/<img src="([^"]+)"[^>]* alt="([^"]*)"/g)];
     expect(pictures[0]![2]).toBe("Applied Psychometrics");
@@ -146,7 +155,9 @@ describe("every Libido Blueprint email", () => {
       expect(existsSync(`public${path}`)).toBe(true);
     }
     for (const part of [words(html), text]) {
-      expect(part).toContain("Your Applied Psychometrics team");
+      expect(part).toContain(
+        key === CALL ? "Founders of Applied Psychometrics" : "Your Applied Psychometrics team"
+      );
       expect(part.replaceAll("hello@loveiq.org", "")).not.toMatch(/loveiq/i);
     }
   });
@@ -249,10 +260,11 @@ describe("the follow-ups", () => {
         unsubscribeUrl: OUT,
         yesterday: true,
         texts,
+        bookingUrl: BOOKING,
       });
       for (const part of [html, text]) {
         expect(part).not.toContain("€0.50");
-        if (FOLLOW_UPS[key].after === "survey") expect(part).toContain("€1.99");
+        if (FOLLOW_UPS[key].after === "survey" && key !== CALL) expect(part).toContain("€1.99");
       }
     }
     vi.doUnmock("@features/report/logic/choosePrice");
@@ -326,6 +338,46 @@ describe("U6, What held you back?", () => {
     expect(prices[0]!.url.href).toContain(`${REPORT}?utm_source=email`);
     expect(text).toContain(prices[0]!.url.href);
     for (const part of [words(html), text]) expect(part).toContain("If you change your mind");
+  });
+});
+
+describe("U4, the founders' call", () => {
+  const { subject, html, text } = followUp(CALL);
+
+  it("offers the full report for a call, step by step, and is signed by both", () => {
+    expect(subject).toBe("Mia, your full report, free for a 20-minute call");
+    expect(followUp(CALL, { name: null }).subject).toBe(
+      "Your full report, free for a 20-minute call"
+    );
+    expect(text).toContain("Your Full Report, Free for a 20-Minute Call");
+    expect(text).toContain(
+      [
+        "1. Pick a time. Google Calendar sends you a Google Meet link.",
+        "2. Talk with Mark and Marcus for 20 minutes.",
+        "3. After the call, we email you a one-time code that opens your full report. It works for 14 days.",
+      ].join("\n")
+    );
+    for (const part of [words(html), text]) {
+      expect(part).toContain("Reply to this email and we’ll find one.");
+      expect(part).toMatch(
+        /Thank you for helping us make the test better,\s+Mark and Marcus\s+Founders of Applied Psychometrics/
+      );
+      expect(part).not.toMatch(/With kindness|Something not working|Questions\?/);
+    }
+  });
+
+  it("leads back to the report for whoever would rather read", () => {
+    const back = `${REPORT}?utm_source=email&utm_medium=nurture&utm_campaign=${CALL}`;
+    expect(html).toContain(
+      `<a href="${back.replaceAll("&", "&amp;")}" target="_blank" rel="noopener noreferrer"`
+    );
+    for (const part of [words(html), text])
+      expect(part).toContain("No thanks, take me to my report");
+    expect(text).toContain(back);
+  });
+
+  it("never goes out without a booking page", () => {
+    expect(() => followUp(CALL, { bookingUrl: undefined })).toThrow("booking");
   });
 });
 

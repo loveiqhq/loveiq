@@ -26,8 +26,15 @@ import { previousReportingDay, reportingDay } from "@shared/time/reporting-day";
 
 import { FOLLOW_UP_EMAILS } from "../emails/journey";
 import { testOrigin, unsubscribeUrl } from "../emails/kit";
-import { CATCH_UP_HOURS, FOLLOW_UPS, isHeldOut, rule, type FollowUp } from "../logic/journey";
-import { asCompany } from "./emails";
+import {
+  CATCH_UP_HOURS,
+  FOLLOW_UPS,
+  FOUNDER_CALLS_A_WEEK,
+  isHeldOut,
+  rule,
+  type FollowUp,
+} from "../logic/journey";
+import { FROM_FOUNDERS, asCompany } from "./emails";
 import { STATE_OF_DESIRE, codesGoByEmail, sendStateOfDesireCodes } from "./stateOfDesire";
 import { reportPathAgain, reportTexts, sendTarget } from "./store";
 
@@ -108,6 +115,18 @@ function isDue(name: FollowUp, id: string, reader: Reader): boolean {
   return name !== "libido_price_reminder" || priceEmail(reader) !== undefined;
 }
 
+const CALL: FollowUp = "libido_founder_call";
+/** Where a call with Mark and Marcus is booked. Without it nobody is invited to one. */
+const bookingUrl = () => /^https:\/\/\S+$/.exec(process.env.LIBIDO_FOUNDER_CALL_URL ?? "")?.[0];
+
+async function callsAreFull(nowMs: number): Promise<boolean> {
+  const invited = await getJson<unknown[]>(
+    `/rest/v1/email_journey_send?email_key=eq.${CALL}&status=in.(claimed,sent)` +
+      `&claimed_at=gt.${iso(nowMs - 7 * 24 * HOUR)}&select=id&limit=${FOUNDER_CALLS_A_WEEK}`
+  );
+  return invited.length >= FOUNDER_CALLS_A_WEEK;
+}
+
 // ponytail: each reader is read again every hour of the catch-up time. Leave out in one read those who
 // already have the email once a run comes near its budget (cron_run says "stopped at the budget").
 async function sendFollowUp(name: FollowUp, ctx: JourneyContext): Promise<StageCounts> {
@@ -124,7 +143,8 @@ async function sendFollowUp(name: FollowUp, ctx: JourneyContext): Promise<StageC
       !reader ||
       !isDue(name, report.id, reader) ||
       !(await mayEmail(email)) ||
-      (await isRestricted(email))
+      (await isRestricted(email)) ||
+      (name === CALL && (await callsAreFull(ctx.nowMs)))
     ) {
       counts.skipped++;
       return;
@@ -145,6 +165,7 @@ async function sendFollowUp(name: FollowUp, ctx: JourneyContext): Promise<StageC
       unsubscribeUrl: wayOut,
       yesterday: reportingDay(new Date(spokenOf)) === previousReportingDay(new Date(ctx.nowMs)),
       texts: name === "libido_chapter_teaser" ? await reportTexts() : undefined,
+      bookingUrl: name === CALL ? bookingUrl() : undefined,
     });
     const outcome = await claimAndSend(ctx.resend, claim, {
       to: email,
@@ -152,7 +173,7 @@ async function sendFollowUp(name: FollowUp, ctx: JourneyContext): Promise<StageC
       stage: name,
       unsubscribeUrl: wayOut,
       listId: LIST,
-      ...asCompany(report.id),
+      ...asCompany(report.id, name === CALL ? FROM_FOUNDERS : undefined),
     });
     tally(counts, outcome);
   });
@@ -168,7 +189,9 @@ export const runLibidoJourney = (ctx: JourneyContext): Promise<JourneyRun> =>
     },
     ...NAMES.map((name) => ({
       name,
-      isOn: () => isFeatureEnabled(rule(name).flag, false),
+      isOn: async () =>
+        (name !== CALL || bookingUrl() !== undefined) &&
+        (await isFeatureEnabled(rule(name).flag, false)),
       run: () => sendFollowUp(name, ctx),
     })),
   ]);

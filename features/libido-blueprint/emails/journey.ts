@@ -6,7 +6,7 @@
  * what the report found: that stays behind the private link.
  */
 import { eur } from "@features/email-journeys/emails/facts";
-import { e, hiLine, type KitEmail } from "@features/email-journeys/emails/kit";
+import { e, hiLine, type KitEmail, type Sender } from "@features/email-journeys/emails/kit";
 import { CHOOSE_PRICE_CUSTOM_MIN_CENTS } from "@features/report/logic/choosePrice";
 import { rotateReasons, type UnlockReason } from "@features/unlock-feedback/logic/reasons";
 import { EMAIL_LINKS, tagEmailLink, type EmailLink } from "@shared/emails/email-link";
@@ -18,17 +18,20 @@ import type { FollowUp } from "../logic/journey";
 import type { ReportTexts } from "../logic/report";
 import type { ScreenKey } from "../server/reportView";
 import {
+  SUPPORT_EMAIL,
   answers,
   body,
   chapterMap,
   closing,
   companyEmail,
   cta,
+  ctaOr,
   hiddenTurnOn,
   inside,
   invite,
   keepThis,
   lead,
+  numbered,
   offer,
   picks,
   progress,
@@ -208,6 +211,8 @@ export interface FollowUpParams {
   yesterday: boolean;
   /** For U3 only: the rows its sample is written from. */
   texts?: ReportTexts;
+  /** For U4 only: where a call with the founders is booked. */
+  bookingUrl?: string;
 }
 
 /** A follow-up: every link opens the report at a story, by name (ui/report/ReportStories.tsx). */
@@ -220,7 +225,7 @@ const followUp =
         tag: (url: string) => string;
         at: (story: ScreenKey) => string;
       }
-    ) => Pick<KitEmail, "subject"> & { previewText: string; blocks: Block[] }
+    ) => Pick<KitEmail, "subject"> & { previewText: string; blocks: Block[]; signedBy?: Sender }
   ) =>
   (a: FollowUpParams): KitEmail => {
     const name = greetingName(a.name);
@@ -249,6 +254,15 @@ const whereYouAre = () =>
       detail: "Turn-ons, turn-offs, what’s behind them and your next step",
     },
   ]);
+
+/** U4 is Mark's and Marcus's own invitation. An answer to it reaches the inbox we read. */
+const FOUNDERS: Sender = {
+  team: "Mark and Marcus",
+  support: SUPPORT_EMAIL,
+  line: "None of the times work for you? Reply to this email and we’ll find one.",
+  thanks: "Thank you for helping us make the test better,",
+  role: "Founders of Applied Psychometrics",
+};
 
 /** By the email's name in logic/journey.ts, in the order they go out. */
 export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail> = {
@@ -335,6 +349,40 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
       ]),
     ],
   })),
+
+  /** U4 */
+  libido_founder_call: followUp(
+    EMAIL_LINKS.libidoFounderCall,
+    ({ name, hi, tag, reportUrl, bookingUrl }) => {
+      if (!bookingUrl) throw new Error("U4 needs a booking page to invite to");
+      const why =
+        "Mark and Marcus, who built this test, want to hear what your report got right and what it missed.";
+      return {
+        subject: `${name ? `${name}, your` : "Your"} full report, free for a 20-minute call`,
+        previewText: why,
+        blocks: [
+          titleAccent("Your Full Report, ", "Free", "\nfor a 20-Minute Call", [36, 43]),
+          lead(
+            `${hi}\n${why} Talk with them on a 20-minute video call, and your full report is on us.`
+          ),
+          numbered([
+            "Pick a time. Google Calendar sends you a Google Meet link.",
+            "Talk with Mark and Marcus for 20 minutes.",
+            "After the call, we email you a one-time code that opens your full report. It works for 14 days.",
+          ]),
+          ctaOr(
+            {
+              href: bookingUrl,
+              label: "Book a 20-Minute Call",
+              note: "Book with the email you took the test with, so your code reaches you.",
+            },
+            { href: tag(reportUrl), label: "No thanks, take me to my report" }
+          ),
+        ],
+        signedBy: FOUNDERS,
+      };
+    }
+  ),
 
   /** U5 */
   libido_still_yours: followUp(EMAIL_LINKS.libidoStillYours, ({ hi, at }) => ({

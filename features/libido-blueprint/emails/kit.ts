@@ -10,6 +10,7 @@ import {
   SANS,
   SERIF,
   accentHeading,
+  badge,
   button,
   e,
   gradientEndHeading,
@@ -109,6 +110,48 @@ export const smallPrint = (html: string[], text: string[]): Block => ({
 export const cta = (href: string, label: string, notes: string[] = [], wide = false): Block => ({
   html: button({ href, label, notes: notes.map(e), wide }),
   text: [`${label}:`, href, ...notes],
+});
+
+/** The wide button, and a quieter link under it for whoever wants something else. */
+export const ctaOr = (
+  main: { href: string; label: string; note: string },
+  or: { href: string; label: string }
+): Block => ({
+  html: button({
+    href: main.href,
+    label: main.label,
+    notes: [e(main.note)],
+    wide: true,
+    below: `<p style="margin:14px 0 0; text-align:center; font-family:${SANS}; font-size:15px; line-height:22px; font-weight:600;"><a href="${e(or.href)}" target="_blank" rel="noopener noreferrer" style="color:${C.body}; text-decoration:underline;">${e(or.label)}</a></p>`,
+  }),
+  text: [`${main.label}:`, main.href, main.note, "", `${or.label}:`, or.href],
+});
+
+/** What happens next, one step after the other. A ring of one colour where gradients aren't drawn. */
+export const numbered = (list: string[]): Block => ({
+  html: row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.page}" style="background-color:${C.page}; border-radius:20px;">
+  <tr><td class="panel-pad" style="padding:24px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${list
+      .map((words, i) => {
+        const disc = badge(
+          `padding:1.5px; border-radius:9999px; background-color:${C.pink}; background-image:${GRADIENT};`,
+          badge(
+            `width:25px; height:25px; border-radius:9999px; background-color:#fcf9ff; text-align:center; vertical-align:middle; font-family:${SANS}; font-size:14px; line-height:25px; font-weight:700; color:#3a2a55;`,
+            String(i + 1)
+          )
+        );
+        return `
+      <tr>
+        <td width="42" valign="top" style="width:42px; padding-top:${i ? 19 : 1}px;">${disc}</td>
+        <td valign="top" style="padding-top:${i ? 18 : 0}px; font-family:${SANS}; font-size:17px; line-height:26px; color:${C.ink};">${e(words)}</td>
+      </tr>`;
+      })
+      .join("")}
+    </table>
+  </td></tr>
+</table>`),
+  text: list.map((words, i) => `${i + 1}. ${words}`),
 });
 
 /** One picture for every reader, of letters that spell nothing: no email carries a result. */
@@ -486,14 +529,16 @@ export function companyEmail(a: {
   reason: string;
   /** For a reader who gets our hints and insights: the footer's way out of them. */
   unsubscribeUrl?: string;
+  signedBy?: Sender;
 }): KitEmail {
+  const sender = a.signedBy ?? SENDER;
   return {
     subject: a.subject,
     html: shell({
       siteUrl: testOrigin(),
       title: a.subject,
       previewText: a.previewText,
-      rows: [...a.blocks.map((b) => b.html), signOff(SENDER)],
+      rows: [...a.blocks.map((b) => b.html), signOff(sender)],
       reason: a.reason,
       unsubscribeUrl: a.unsubscribeUrl,
       logo: `<img src="${e(picture("lockup.png"))}" width="148" height="38" alt="Applied Psychometrics" style="display:block; border:0; width:148px; height:38px;">`,
@@ -501,7 +546,7 @@ export function companyEmail(a: {
     }),
     text: joinText([
       ...a.blocks.map((b) => b.text),
-      textFooter(a.reason, a.unsubscribeUrl, SENDER),
+      textFooter(a.reason, a.unsubscribeUrl, sender),
     ]),
   };
 }

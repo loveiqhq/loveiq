@@ -75,6 +75,8 @@ INSERT INTO public.system_flags (key, enabled, description) VALUES
     'Libido Blueprint, U2 "The rest of your report": three days after the survey, while the report is locked. 2 in 10 held out.'),
   ('email_libido_u3', false,
     'Libido Blueprint, U3 "A chapter from a sample report": four days after the survey, while the report is locked. 2 in 10 held out.'),
+  ('email_libido_u4', false,
+    'Libido Blueprint, U4 "A call with Mark and Marcus": five days after the survey, while the report is locked, 20 invitations a week. Needs the booking page (LIBIDO_FOUNDER_CALL_URL) and somebody who sends the free code after each call. 2 in 10 held out.'),
   ('email_libido_u5', false,
     'Libido Blueprint, U5 "Still your price": six days after the survey, while the report is locked. 2 in 10 held out.'),
   ('email_libido_u6', false,
