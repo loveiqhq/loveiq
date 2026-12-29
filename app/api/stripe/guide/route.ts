@@ -32,6 +32,7 @@ import {
   setPurchaseSession,
   type GuidePurchase,
 } from "@features/guide-purchase/server/purchase";
+import { BUY_PLACES } from "@features/guides/server/events";
 import { onCompanySite } from "@shared/env/company-site";
 import { cleanTrackingText } from "@features/pay-to-start/server/checkout";
 import { verifyCsrfToken } from "@shared/http/csrf";
@@ -68,9 +69,21 @@ const bodySchema = z.object({
   gaConsent: z.boolean().nullable().optional(),
   /** The browser's anonymous PostHog id, joined to the buyer by the purchase event. */
   posthogDistinctId: z.string().max(200).nullable().optional(),
+  /** The button pressed (BUY_PLACES). */
+  place: z.string().optional(),
   /** The page's attribution snapshot (shared/url/utm.ts); over 1,000 characters is dropped. */
   utmTracker: z.string().transform(cleanTrackingText).nullable().optional(),
 });
+
+/** The tracker with the button that sold the guide, so its sales can be told apart (guideSource). */
+function withPlace(tracker: string | null, place: string | undefined): string | null {
+  if (!place || !BUY_PLACES.has(place)) return tracker;
+  try {
+    return JSON.stringify({ ...JSON.parse(tracker ?? "{}"), place });
+  } catch {
+    return tracker;
+  }
+}
 
 function reply(body: GuideCheckoutResponse, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE });
@@ -212,10 +225,12 @@ export async function POST(request: Request) {
       reuse = existing;
     }
 
-    const utmTracker =
+    const utmTracker = withPlace(
       parsed.data.utmTracker && parsed.data.utmTracker.length <= 1000
         ? parsed.data.utmTracker
-        : null;
+        : null,
+      parsed.data.place
+    );
     const token = reuse?.token ?? generateGuideToken();
     const purchase =
       reuse ??

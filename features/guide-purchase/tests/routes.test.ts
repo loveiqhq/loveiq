@@ -251,6 +251,25 @@ describe("POST /api/stripe/guide", () => {
     });
   });
 
+  it("keeps the button a sale came from beside how the visitor arrived, never for Stripe", async () => {
+    const kept = async (body: Record<string, unknown>) => {
+      vi.mocked(createPendingPurchase).mockClear();
+      await post({ ...VALID, ...body });
+      return vi.mocked(createPendingPurchase).mock.calls[0]?.[0].utmTracker;
+    };
+    const ad = '{"utm_source":"ig"}';
+    expect(await kept({ utmTracker: ad, place: "libido-report" })).toBe(
+      '{"utm_source":"ig","place":"libido-report"}'
+    );
+    expect(await kept({ place: "landing-card" })).toBe('{"place":"landing-card"}');
+    expect(JSON.stringify(sessionsCreate.mock.calls)).not.toMatch(/libido-report|landing-card/);
+    // A button that isn't ours, and a tracker that can't be read.
+    expect(await kept({ utmTracker: ad, place: "<b>" })).toBe(ad);
+    expect(await kept({ utmTracker: "utm_source=ig", place: "landing-card" })).toBe(
+      "utm_source=ig"
+    );
+  });
+
   it("sells whatever odd tracking text a browser sends, without what would throw", async () => {
     const odd = "a\0😀\ud83d"; // Postgres refuses a NUL, Stripe's library half an emoji.
     const tracking = { gaClientId: odd, gaSessionId: odd, posthogDistinctId: odd };

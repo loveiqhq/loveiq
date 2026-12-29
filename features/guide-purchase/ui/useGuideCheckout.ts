@@ -135,6 +135,7 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
           body: JSON.stringify({
             guide,
             displayedPriceCents: priceCents,
+            place: source,
             gaClientId: ga.clientId,
             gaSessionId: ga.sessionId,
             gaConsent: ga.consent,

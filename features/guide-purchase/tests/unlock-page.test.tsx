@@ -283,6 +283,7 @@ describe("the paywall's buttons", () => {
     expect(JSON.parse(String(init.body))).toEqual({
       guide: "body_confidence",
       displayedPriceCents: 399,
+      place: "unlock-card",
       gaClientId: "ga.1",
       gaSessionId: "s.1",
       gaConsent: true,

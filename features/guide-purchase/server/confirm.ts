@@ -401,10 +401,13 @@ function paidLine({
 }): string {
   const traffic = classifyTraffic(purchase.utm_tracker);
   const via = [traffic.source, traffic.campaign].filter(Boolean).map((v) => escapeSlack(v ?? ""));
+  const report = purchase.utm_tracker?.includes('"place":"libido-report"')
+    ? ", from the Libido Blueprint's report"
+    : "";
   const parts = [
     `${internalTag}:moneybag: ${GUIDES[purchase.guide].name}: *${amountText}* paid`,
     email ? escapeSlack(maskEmail(email)) : "no email",
-    via.length > 0 ? `${traffic.bucket} (${via.join(" / ")})` : traffic.bucket,
+    (via.length > 0 ? `${traffic.bucket} (${via.join(" / ")})` : traffic.bucket) + report,
   ];
   if (purchase.amount_cents !== purchase.list_price_cents) {
     parts.push(

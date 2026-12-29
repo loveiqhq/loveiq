@@ -50,8 +50,9 @@ const ISSUE_NAMES = new Map(SERIES.map((s) => [s.stage, s.name]));
 
 /**
  * Where a guide buyer came from, by the tracker their checkout kept (the last tagged page they
- * came in on): a newsletter issue by its name, else the source AP reads for a survey finisher
- * (classifySource), untagged by its referring site. Unreadable or none: Direct / untagged.
+ * came in on): the Libido Blueprint's report when its button sold the guide, a newsletter issue by
+ * its name, else the source AP reads for a survey finisher (classifySource), untagged by its
+ * referring site. Unreadable or none: Direct / untagged.
  */
 export function guideSource(tracker: string | null): string {
   let t: Record<string, unknown> = {};
@@ -67,6 +68,7 @@ export function guideSource(tracker: string | null): string {
     const v = t[k];
     return typeof v === "string" && v.trim() ? v.trim() : null;
   };
+  if (s("place") === "libido-report") return "Libido Blueprint report";
   const issue =
     s("utm_medium") === "newsletter" ? ISSUE_NAMES.get(s("utm_campaign") ?? "") : undefined;
   if (issue) return issue;

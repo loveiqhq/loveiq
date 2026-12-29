@@ -196,6 +196,23 @@ describe("confirmGuideSession", () => {
     }
   });
 
+  it("says in #payments when a guide was sold in the Libido Blueprint's report", async () => {
+    vi.mocked(markPurchasePaid).mockResolvedValue(
+      row({
+        status: "paid",
+        amount_cents: 399,
+        utm_tracker: '{"utm_source":"instagram","place":"libido-report"}',
+      })
+    );
+    await confirm(checkoutSession());
+    const paid = mockNotifySlack.mock.calls.find(([input]) => input.kind === "guide_paid");
+    expect(paid?.[0].text).toContain(
+      "Organic (instagram), from the Libido Blueprint's report · purchase #7"
+    );
+    expect(sendGa4PurchaseEvent).toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(sendGa4PurchaseEvent).mock.calls)).not.toContain("libido");
+  });
+
   it("runs the first payment's effects: the email, #payments and both purchase events", async () => {
     await confirm(checkoutSession());
     expect(sendGuideConfirmationEmail).toHaveBeenCalledWith({

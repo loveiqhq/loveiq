@@ -21,7 +21,9 @@ than a report: its own table, cookie, checkout, status page and email.
 
 0. The landing page `/guides/body-confidence` (`features/guide-landing`) sells the guide: its
    offer card's button is this checkout (`useGuideCheckout`, the same route and price check). So is
-   each guide's card in the Libido Blueprint's report, its presses named `libido-report`.
+   each guide's card in the Libido Blueprint's report, its presses named `libido-report`. The sale
+   keeps the button pressed in its `utm_tracker` (`place`), so AP › Payment counts the report's
+   sales under "Libido Blueprint report" (`guideSource`) and #payments names it.
 1. `/mira/guide` (`app/mira/guide/page.tsx`) asks `guideAccess()`
    (`features/guides/server/access.ts`): "locked" redirects to the landing page (step 0), "full"
    draws the whole guide. Under both offers, "Already bought it? Use the link in your

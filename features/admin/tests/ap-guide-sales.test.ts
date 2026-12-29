@@ -172,6 +172,12 @@ describe("AP · the guides' sales", () => {
       "Google Ads"
     );
     expect(guideSource(t({ referrer_host: "www.google.com" }))).toBe("Organic search");
+    // Sold in the Libido Blueprint's report, whatever brought the reader to that test. Another
+    // button names no source.
+    expect(guideSource(t({ utm_source: "google", gclid: "abc", place: "libido-report" }))).toBe(
+      "Libido Blueprint report"
+    );
+    expect(guideSource(t({ place: "landing-card" }))).toBe("Direct / untagged");
     // No tracker, or one that can't be read: untagged.
     expect(guideSource(null)).toBe("Direct / untagged");
     expect(guideSource("{not json")).toBe("Direct / untagged");

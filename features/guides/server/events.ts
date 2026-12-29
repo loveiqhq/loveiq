@@ -63,7 +63,7 @@ const UNLOCK_VIEWS = new Set(["none", "cancelled", "refunded", "unpaid", "invali
  * The buy buttons: the landing page's offer card and its links, the paywall's card and bar, and the
  * card in the Libido Blueprint's report.
  */
-const BUY_PLACES = new Set([
+export const BUY_PLACES = new Set([
   "landing-card",
   "landing-link",
   "unlock-card",
