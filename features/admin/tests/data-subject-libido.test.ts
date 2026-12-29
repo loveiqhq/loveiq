@@ -14,7 +14,7 @@ vi.mock("@shared/observability/logger", () => ({
 }));
 
 import { deleteDataSubject, exportDataSubject } from "@features/admin/server/data-subject";
-import { reportStepsId } from "@features/libido-blueprint/server/store";
+import { reportLink, reportStepsId } from "@features/libido-blueprint/server/store";
 
 const R1 = "11111111-2222-4333-8444-555555555555";
 const R2 = "66666666-7777-4888-9999-aaaaaaaaaaaa";
@@ -41,6 +41,7 @@ let asked: string[] | null;
 let contacts: Array<
   Omit<(typeof CONTACTS)[number], "state_of_desire_opt_in_at"> & {
     state_of_desire_opt_in_at: string | null;
+    libido_blueprint_response?: { report_token_hash: string | null };
   }
 >;
 const calls = () =>
@@ -101,6 +102,28 @@ describe("DSAR export covers the Libido Blueprint (Art. 15)", () => {
     const result = await exportDataSubject("mia@example.com");
     expect(result.ok).toBe(false);
     expect(result.warnings.join(" ")).toMatch(/libido_blueprint_contact/);
+  });
+});
+
+describe("a report whose link was made with another secret", () => {
+  it.each([
+    ["export", exportDataSubject],
+    ["erasure", deleteDataSubject],
+  ])("has steps nobody can find again, and the %s says so", async (_which, request) => {
+    const warned = async (...hashes: (string | null)[]) => {
+      contacts = CONTACTS.map((c, i) => ({
+        ...c,
+        libido_blueprint_response: { report_token_hash: hashes[i] ?? null },
+      }));
+      const { ok: complete, warnings } = await request("mia@example.com");
+      expect(complete).toBe(true);
+      return warnings.filter((w) => w.startsWith("libido_blueprint_step:"));
+    };
+    // Theirs, and one erased before: nothing to say.
+    expect(await warned(reportLink(R1).hash, null)).toEqual([]);
+    expect(await warned(reportLink(R1).hash, "made-with-an-older-secret")).toEqual([
+      expect.stringContaining("1 report"),
+    ]);
   });
 });
 

@@ -1,8 +1,9 @@
 /**
  * The Libido Blueprint's follow-ups, sent by the hourly job (app/api/cron/libido-emails). When each is
  * due, its switch and its holdout: logic/journey.ts. Who gets one is here, and read again right before
- * each send: a reader who said yes to our hints and insights, about the newest of their reports, each
- * email once however often they retake the test, and no more offers once they have bought.
+ * each send: a reader who said yes to our hints and insights, about the newest of their reports (after
+ * a payment, about the one they paid for), each email once however often they retake the test, and no
+ * more offers once they have bought.
  */
 import { fetchAllRows } from "@features/admin/server/supabase";
 import {
@@ -34,7 +35,7 @@ import {
   rule,
   type FollowUp,
 } from "../logic/journey";
-import { FROM_FOUNDERS, asCompany } from "./emails";
+import { FOLLOW_UPS_TO, FROM_FOUNDERS, asCompany, mailboxHasRoom } from "./emails";
 import { STATE_OF_DESIRE, codesGoByEmail, sendStateOfDesireCodes } from "./stateOfDesire";
 import { reportPathAgain, reportTexts, sendTarget } from "./store";
 
@@ -153,6 +154,10 @@ async function sendFollowUp(name: FollowUp, ctx: JourneyContext): Promise<StageC
     if (isHeldOut(name, report.id)) {
       if (await recordHoldout(claim)) counts.held++;
       else counts.skipped++;
+      return;
+    }
+    if (!(await mailboxHasRoom(email, FOLLOW_UPS_TO))) {
+      counts.skipped++;
       return;
     }
     const wayOut = unsubscribeUrl(email, name);

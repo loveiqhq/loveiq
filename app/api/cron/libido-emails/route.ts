@@ -49,9 +49,10 @@ export async function GET(request: Request) {
       outOfTime: () => Date.now() - startedAtMs > 20_000,
     });
     message = describeRun(run);
-    if (run.failed > 0 && run.sent === 0) {
+    // Whoever a run doesn't reach waits an hour, and CATCH_UP_HOURS at most: then their email is lost.
+    if (run.stoppedEarly || (run.failed > 0 && run.sent === 0)) {
       status = "error";
-      logger.error({ cron: NAME, reason: message }, "libido-emails: none of the emails went");
+      logger.error({ cron: NAME, reason: message }, "libido-emails: a run left emails unsent");
     }
     return NextResponse.json({ success: true, ...run });
   } catch (err) {

@@ -79,7 +79,11 @@
 
 import { createHash } from "crypto";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
-import { reportStepsId, sendTarget } from "@features/libido-blueprint/server/store";
+import {
+  reportPathAgain,
+  reportStepsId,
+  sendTarget,
+} from "@features/libido-blueprint/server/store";
 import { deleteAccount } from "@features/mira/server/store";
 import logger from "@shared/observability/logger";
 
@@ -364,17 +368,32 @@ async function deleteMira(emailNorm: string, result: DsrResult): Promise<void> {
   result.rowsAffected.mira_user = deleted;
 }
 
+interface LibidoSurvey {
+  response_id: string;
+  state_of_desire_opt_in_at: string | null;
+  libido_blueprint_response?: { report_token_hash: string | null };
+}
+
 /** The Libido Blueprint surveys this address gave (one details row each), or null if unreadable. */
-async function libidoSurveys(
-  emailNorm: string,
-  result: DsrResult
-): Promise<Array<{ response_id: string; state_of_desire_opt_in_at: string | null }> | null> {
+async function libidoSurveys(emailNorm: string, result: DsrResult): Promise<LibidoSurvey[] | null> {
   try {
     const res = await supabaseFetch(
       `/rest/v1/libido_blueprint_contact?email=eq.${encodeURIComponent(emailNorm)}` +
-        "&select=response_id,state_of_desire_opt_in_at"
+        "&select=response_id,state_of_desire_opt_in_at,libido_blueprint_response(report_token_hash)"
     );
-    if (res.ok) return await res.json();
+    if (res.ok) {
+      const surveys = (await res.json()) as LibidoSurvey[];
+      // Steps are found by an id made from the report's link, so with the secret that made the link.
+      const lost = surveys.filter(({ response_id: id, libido_blueprint_response: r }) => {
+        return r?.report_token_hash && !reportPathAgain({ id, ...r });
+      }).length;
+      if (lost) {
+        result.warnings.push(
+          `libido_blueprint_step: UNSUBSCRIBE_SECRET has changed since ${lost} report(s) were made, so their steps can't be found (DPIA 8.7)`
+        );
+      }
+      return surveys;
+    }
   } catch (err) {
     logger.warn({ err }, "DSR: Libido Blueprint lookup threw");
   }
