@@ -237,6 +237,22 @@ describe("confirmLibidoSession: paid", () => {
     );
   });
 
+  // Outside the euro area Stripe charges the price in the buyer's own currency; our books stay in euros.
+  it("emails what the buyer paid in their own currency, and counts it in euros", async () => {
+    await confirm(
+      checkoutSession({
+        presentment_details: { presentment_amount: 1423, presentment_currency: "bam" },
+      })
+    );
+    expect(sendLibidoUnlockedEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ amountCents: 1423, currency: "BAM" })
+    );
+    expect(slackOf("libido_blueprint_paid")?.text).toContain("*€6.99* paid");
+    expect(sendPosthogPurchaseEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ value: 6.99, currency: "EUR" })
+    );
+  });
+
   it("puts the purchase on the survey's person in PostHog and ties no one else to it: a partner may pay", async () => {
     await confirm(checkoutSession());
     expect(contactFor).toHaveBeenCalledWith(RESPONSE_ID);
