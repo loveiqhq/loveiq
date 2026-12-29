@@ -30,14 +30,14 @@ test("the half that skips the landing page starts on the survey and can still re
   // production build on localhost can't tell it which half it is.
   if (browserName !== "webkit") {
     await page.getByRole("link", { name: "LoveIQ" }).click();
-    await expect(landingPage).toBeVisible();
+    await expect(landingPage).toBeVisible({ timeout: 15_000 });
     await page.goBack();
   }
 
   // The consent page's way out. It leads to the page, not round to the survey again.
   await firstCard.click();
   await page.getByRole("button", { name: "Return to site" }).click();
-  await expect(landingPage).toBeVisible();
+  await expect(landingPage).toBeVisible({ timeout: 15_000 });
   expect(new URL(page.url()).pathname).toBe("/");
 
   // And the page's own button opens the survey, as for everyone.

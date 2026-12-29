@@ -502,7 +502,10 @@ its switch is on.
   cards record `guide_card_1..3`, `guide_back_2..3` and `guide_skip_1..3` in `funnel_event`;
   `consent_view`, `consent_back` and `survey_engine_mount` are recorded as before. People "Skip
   the landing page" sent straight here ([`features/landing`](../features/landing/AGENT_README.md))
-  also see our logo above the cards, linked to the site; nobody else does.
+  also see our logo above the cards, linked to the site; nobody else does. The cards and the
+  consent fit the screen without scrolling, above the cookie banner while it is up: their sizes
+  give way as the free height shrinks (`FIT_SCREEN` in
+  [`SurveyGuide.tsx`](../features/survey/ui/guide/SurveyGuide.tsx), `e2e/survey-guide-fit.spec.ts`).
 - **The short guide for every run.** Mark (8 Dec 2026): "Ideally it is rolled out 100% to gather
   data faster". While its own switch, `survey_guide_all`, is on, every run opens on the guide
   ([`guideSwitch.ts`](../features/survey/server/guideSwitch.ts), read default off; `?guide=all`
