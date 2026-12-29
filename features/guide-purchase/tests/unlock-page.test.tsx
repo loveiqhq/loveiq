@@ -457,7 +457,10 @@ describe("the novelty and play guide's paywall", () => {
       "/guides/novelty-and-play/read"
     );
     const section = screen
-      .getByRole("heading", { level: 2, name: "Six practices. Three stages. From 5 minutes." })
+      .getByRole("heading", {
+        level: 2,
+        name: "Six practices. Three stages. From\u00a05\u00a0minutes.",
+      })
       .closest("section")!;
     for (const words of [
       "Stage 1 · weeks 1–2",

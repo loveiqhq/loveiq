@@ -120,13 +120,24 @@ test.describe("Mira's sign-in code screen on a 1024px screen", () => {
   });
 });
 
-/** Gradient words cut at their box's edge: the box is their colour, so what reaches past it is gone. */
-const cutGradients = (page: Page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll(".bg-clip-text")]
-      .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth)
-      .map((el) => el.textContent)
-  );
+/**
+ * Words too wide for where they stand: gradient words past their box (the box is their colour, so
+ * the rest isn't drawn), and list items past the edge of their card, unless they're in a strip that
+ * swipes.
+ */
+const cutWords = (page: Page) =>
+  page.evaluate(() => {
+    const gradients = [...document.querySelectorAll(".bg-clip-text")].filter(
+      (el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth
+    );
+    const items = [...document.querySelectorAll("li")].filter((li) => {
+      const card = li.closest('[class*="rounded-["]');
+      const right = li.getBoundingClientRect().left + li.scrollWidth;
+      const swipes = li.closest(".overflow-x-auto");
+      return card && card !== li && !swipes && right > card.getBoundingClientRect().right;
+    });
+    return [...gradients, ...items].map((el) => el.textContent);
+  });
 
 for (const { name, guide, landing, figure } of [
   {
@@ -152,7 +163,7 @@ for (const { name, guide, landing, figure } of [
         await page.goto(`${guide}?preview=1`);
         await expect(page.getByText(figure).first()).toBeVisible();
         expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
-        expect(await cutGradients(page)).toEqual([]);
+        expect(await cutWords(page)).toEqual([]);
       });
     }
 

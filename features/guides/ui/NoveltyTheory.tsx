@@ -103,7 +103,8 @@ function PartOne({ copy }: { copy: Copy["one"] }) {
 function PartTwo({ copy }: { copy: Copy["two"] }) {
   return (
     <Part title={copy.title} paragraphs={copy.paragraphs}>
-      <div className="grid grid-cols-2 gap-[10px]">
+      {/* Side by side while each has 140px, else stacked: "Reassurance" ran out of its card. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-[10px]">
         {[
           { ...copy.love, bg: "bg-ap-lilac" },
           { ...copy.desire, bg: "bg-[#fff1ea]" },

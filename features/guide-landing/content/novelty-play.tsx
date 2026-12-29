@@ -57,7 +57,7 @@ export const NOVELTY_PLAY_LANDING: LandingCopy = {
   theory: {
     claim: (
       <>
-        Often it’s not the person. <span className="glp-grad">It’s the routine.</span>
+        Often it’s not the person. <span className="glp-grad">It’s&nbsp;the&nbsp;routine.</span>
       </>
     ),
     paragraphs: [
@@ -151,7 +151,7 @@ export const NOVELTY_PLAY_LANDING: LandingCopy = {
   ],
   stages: {
     title: "Six practices. Three stages.",
-    grad: "From 5 minutes.",
+    grad: "From\u00a05\u00a0minutes.",
     cards: [
       {
         kicker: "Stage 1 · weeks 1–2",
