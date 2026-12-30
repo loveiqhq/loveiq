@@ -5,6 +5,7 @@
  * An email is a list of blocks, each with its HTML and its plain text, so the two parts can't drift
  * apart. The company's site hands the app only what lies under /libido-blueprint, so the pictures do.
  */
+import { GUARANTEE_DAYS } from "@features/email-journeys/emails/facts";
 import {
   C,
   SANS,
@@ -113,8 +114,12 @@ export const smallPrint = (html: string[], text: string[]): Block => ({
   text: text.join("\n\n"),
 });
 
+/** In a note, the guarantee stays on one line: a phone would split it at a hyphen. */
+const whole = (note: string) =>
+  e(note).replace(GUARANTEE, '<span style="white-space:nowrap;">$&</span>');
+
 export const cta = (href: string, label: string, notes: string[] = [], wide = false): Block => ({
-  html: button({ href, label, notes: notes.map(e), wide }),
+  html: button({ href, label, notes: notes.map(whole), wide }),
   text: [`${label}:`, href, ...notes],
 });
 
@@ -359,7 +364,17 @@ ${bigHeading("The questions", "your report", " answers.")}
   };
 }
 
-const REASONS = [
+/** The main report's guarantee (Mark, 30 Dec 2026). */
+export const GUARANTEE = `${GUARANTEE_DAYS}-day money-back guarantee`;
+
+const REASONS: { title: string; titleInk?: string; accent: string; ink: string; body: string }[] = [
+  {
+    title: `${GUARANTEE}. `,
+    titleInk: C.green,
+    accent: "Zero risk.",
+    ink: "color:#8887f6;",
+    body: `Learn what switches your libido on and off, and what might be behind it. If it doesn’t land within ${GUARANTEE_DAYS} days, every cent back, no questions asked.`,
+  },
   {
     title: "Your turn-ons and turn-offs, ",
     accent: "explained.",
@@ -394,7 +409,7 @@ export const whyUnlock = (): Block => ({
 <div style="height:24px; line-height:24px; font-size:0;">&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line}; border-radius:20px; background-color:${C.card}; box-shadow:0 2px 5px rgba(20,15,33,0.05);">
   <tr><td class="panel-pad" style="padding:22px 24px;">
-    <div style="font-family:${SERIF}; font-size:23px; line-height:30px; font-weight:600; letter-spacing:-0.2px; color:${C.ink};">${e(r.title)}<em style="font-weight:400; ${r.ink}">${e(r.accent)}</em></div>
+    <div style="font-family:${SERIF}; font-size:23px; line-height:30px; font-weight:600; letter-spacing:-0.2px; color:${r.titleInk ?? C.ink};">${e(r.title)}<em style="font-weight:400; ${r.ink}">${e(r.accent)}</em></div>
     <div style="padding-top:10px; font-family:${SANS}; font-size:16px; line-height:24px; font-weight:300; color:${C.body};">${e(r.body)}</div>
   </td></tr>
 </table>`

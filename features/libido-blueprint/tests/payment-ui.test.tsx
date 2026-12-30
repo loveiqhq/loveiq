@@ -127,6 +127,7 @@ describe("the price sheet", () => {
     expect(screen.getByText("€3.99")).toBeInTheDocument();
     expect(screen.getByText("€19.99")).toBeInTheDocument();
     expect(cta()).toHaveAccessibleName("Unlock for €6.99");
+    expect(screen.getByText("14-day money-back guarantee.")).toBeVisible();
     // A page's number tells how many reasons came before it: PostHog only.
     expect(analytics.track).toHaveBeenCalledWith("libido_price_sheet_opened", undefined, {
       from: "unlock",

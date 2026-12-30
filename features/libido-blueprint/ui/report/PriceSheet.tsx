@@ -4,7 +4,7 @@
  * The price sheet over the Libido Blueprint report: what the paywall's Unlock opens (ReportStories
  * owns it). The main report's "Choose your price" (features/report/ui/gate/GateChoosePrice.tsx) in
  * the report's own dress: the menu that report shows its default half (logic/payment.ts), its tile
- * notes and own-amount words, one button that follows the pick, then Stripe. It sits on the survey's
+ * notes, own-amount words and guarantee, one button that follows the pick, then Stripe. It sits on the survey's
  * sheet shell, so it rises, holds the focus and closes (scrim, Esc, a swipe down) as those sheets do.
  *
  * The press sends the report's token (from this page's own address) and the price shown; the server
@@ -24,8 +24,9 @@ import {
   parseAmountCents,
   type ChoosePriceOption,
 } from "@features/report/logic/choosePrice";
+import { INITIAL_UNLOCK_GUARANTEE_DAYS } from "@features/report/logic/initialUnlockGate";
 import { GATE_CHOOSE_COPY, tileNote } from "@features/report/ui/gate/gateChoosePriceContent";
-import { euros } from "@features/report/ui/gate/gateContent";
+import { euros, GATE_COPY } from "@features/report/ui/gate/gateContent";
 import { useCloseOnBack } from "@features/report/ui/hooks/useCloseOnBack";
 import { GradientText } from "@features/survey/ui/sheets/parts";
 import SurveySheetShell, {
@@ -50,12 +51,15 @@ import {
   safeStoryHash,
   type LibidoCheckoutResponse,
 } from "../../logic/payment";
+import { Guarantee } from "./Guarantee";
 
 export const PRICE_SHEET_COPY = {
   title: { lead: "Choose a price that’s ", emph: "fair to you" },
   lead: "Pick one or set your own. Any price opens your full report.",
   close: "Close",
   scrim: "Back to your report",
+  /** The main report's, in its own words (Mark, 30 Dec 2026). */
+  guarantee: GATE_COPY.card.guarantee(INITIAL_UNLOCK_GUARANTEE_DAYS),
   oneTime: "One-time payment, no subscription.",
   opening: "Opening the secure checkout…",
   errors: {
@@ -459,9 +463,12 @@ export const LibidoPriceSheet: FC<LibidoPriceSheetProps> = ({ open, onClose }) =
           {cents === null ? own.cta.empty : own.cta.paid(cents)}
           <span aria-hidden="true">→</span>
         </button>
-        <p className="-mt-1 text-center text-[12.5px] leading-[18px] text-[#5f5a6e]">
-          {PRICE_SHEET_COPY.oneTime}
-        </p>
+        <div className="-mt-1 flex flex-col gap-1">
+          <Guarantee>{PRICE_SHEET_COPY.guarantee}</Guarantee>
+          <p className="text-center text-[12.5px] leading-[18px] text-[#5f5a6e]">
+            {PRICE_SHEET_COPY.oneTime}
+          </p>
+        </div>
         <p role="status" className="sr-only">
           {busy ? PRICE_SHEET_COPY.opening : ""}
         </p>

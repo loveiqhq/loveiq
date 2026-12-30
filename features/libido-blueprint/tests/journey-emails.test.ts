@@ -65,6 +65,13 @@ const STORY: Record<
   libido_still_yours: "unlock",
   libido_back_into_report: "turn_ons",
 };
+/** Where Mark's boards draw the guarantee: LoveIQ's own (Mark, 30 Dec 2026). */
+const GUARANTEED = [
+  "libido_full_report",
+  "libido_choose_price",
+  "libido_rest_of_report",
+  "libido_still_yours",
+];
 const NAMES = Object.keys(FOLLOW_UPS) as FollowUp[];
 const WITH_BUTTON = Object.keys(STORY) as (keyof typeof STORY)[];
 
@@ -175,7 +182,7 @@ describe("every Libido Blueprint email", () => {
   it.each(ALL)("%s: promises nothing we don't keep", (_key, { email }) => {
     const { html, text } = email("Mia");
     for (const part of [words(html), text]) {
-      expect(part).not.toMatch(/guarantee|money.?back|anonymous/i);
+      expect(part).not.toMatch(/anonymous/i);
       // Chapters and pages differ from reader to reader.
       expect(part).not.toMatch(/\d+ (more )?(pages|chapters)/i);
       // A report can leave these two out: a list may name them, and says so. No sentence promises one,
@@ -184,6 +191,15 @@ describe("every Libido Blueprint email", () => {
         expect(part).toContain("Some chapters depend on your answers.");
       expect(part).not.toMatch(/what you can stop worrying|What can you stop worrying/);
       expect(part).not.toMatch(/[–—[\]]/);
+    }
+  });
+
+  it.each(ALL)("%s: names the money-back guarantee where its board does", (key, { email }) => {
+    const { html, text } = email("Mia");
+    for (const part of [words(html), text]) {
+      const named = part.match(/.{7}money.?back.{10}|guarantee/gi) ?? [];
+      expect(named.length > 0).toBe(GUARANTEED.includes(key));
+      if (named.length) expect(part).toContain("14-day money-back guarantee");
     }
   });
 
@@ -277,6 +293,21 @@ describe("the follow-ups", () => {
       }
     }
     vi.doUnmock("@features/report/logic/choosePrice");
+  });
+
+  it("say what the guarantee is, first among the reasons to unlock", () => {
+    for (const key of ["libido_choose_price", "libido_still_yours"] as const) {
+      const { html, text } = followUp(key);
+      for (const part of [words(html), text]) {
+        const reasons = part.slice(part.search(/Why unlock your/));
+        expect(reasons).toMatch(
+          /^Why unlock your\s+full report\s*\?\s+(- )?14-day money-back guarantee\.\s+Zero risk\./i
+        );
+        expect(reasons).toContain(
+          "If it doesn’t land within 14 days, every cent back, no questions asked."
+        );
+      }
+    }
   });
 
   it("show a card of the report's own words, marked as a sample", () => {
@@ -451,6 +482,16 @@ describe("the paid email", () => {
       expect(part).toContain("the email we sent when you finished the survey");
   });
 
+  it("tells the buyer how to use the guarantee", () => {
+    for (const reportUrl of [REPORT, null]) {
+      const { html, text } = reportPaidEmail({ name: "Mia", amountText: "€6.99", reportUrl });
+      for (const part of [words(html), text])
+        expect(part).toContain(
+          "If your report doesn’t land, reply to this email within 14 days and we’ll refund you in full, no questions asked."
+        );
+    }
+  });
+
   it("invites two people to take the test, and never to open the report", () => {
     const { html, text } = reportPaidEmail({ name: null, amountText: "€6.99", reportUrl: REPORT });
     const page = "https://appliedpsychometrics.org/libido-test";
@@ -482,6 +523,14 @@ describe("on a phone", () => {
     const { html, text } = built("i4");
     expect(html).toContain('report <br class="wide">is still waiting.</h1>');
     expect(text).toContain("The rest of your report is still waiting.");
+  });
+
+  // At 375 pixels I2's line under the button read "14-day money-" and "back guarantee".
+  it("keeps the guarantee under a button on one line", () => {
+    for (const key of ["i2", "u2"])
+      expect(built(key).html, key).toContain(
+        '<span style="white-space:nowrap;">14-day money-back guarantee</span>'
+      );
   });
 
   it("never splits “turn-offs” at its hyphen", () => {

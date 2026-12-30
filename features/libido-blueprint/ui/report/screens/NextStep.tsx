@@ -11,6 +11,7 @@ import { useGuideCheckout } from "@features/guide-purchase/ui/useGuideCheckout";
 import { GradientText, IconTile } from "@features/survey/ui/sheets/parts";
 
 import { nextStepAction, SOON_REQUEST } from "../actions";
+import { Guarantee } from "../Guarantee";
 import { Md } from "../Md";
 import { NotSaved, useSavedSwitch } from "../savedSwitch";
 import { s, type ScreenProps } from "../types";
@@ -138,14 +139,7 @@ const BuyGuide: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; act: Act }> = ({
         </p>
       )}
       <div className="flex flex-col gap-2">
-        {/* The board's green (#00892f) one shade darker: 4.5:1 on this card. */}
-        <p className="flex items-center justify-center gap-2 text-[14px] font-bold leading-5 text-[#00832d]">
-          <Svg size={20} stroke="currentColor" width={2.4}>
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            <path d="M9 12l2 2 4-4" />
-          </Svg>
-          {guarantee}
-        </p>
+        <Guarantee>{guarantee}</Guarantee>
         <p className="text-center font-sans text-[13px] leading-5 text-[#4b5563]">
           {once.join(" · ")}
         </p>
