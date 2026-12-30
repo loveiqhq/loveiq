@@ -283,7 +283,7 @@ describe("GET /api/cron/libido-emails", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("writes to a reader who said yes, once each, when Mark's board says", async () => {
+  it("writes to a reader once each, when Mark's board says", async () => {
     survey();
     await hours(0, 240);
     expect(sent()).toEqual([

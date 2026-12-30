@@ -138,6 +138,9 @@ describe("the privacy policy on the Libido Blueprint", () => {
     expect(text).toContain(
       "Emails about your Libido Blueprint report, with offers and a request for a review: Art. 6(1)(f) GDPR (legitimate interest in telling you what the full report holds and in hearing how it was). You can stop them at any time with the link in each, or object under Art. 21 GDPR using the contact details in section 1."
     );
+    expect(text).toContain(
+      "Marketing communications: Art. 6(1)(a) GDPR (consent), except the emails about your Libido Blueprint report below"
+    );
     expect(text).toContain("Which emails we sent you, and whether you opened or clicked them");
     // The last one's question (kind held_back), and why nobody is asked for a consent to it.
     expect(text).toContain(
