@@ -140,7 +140,9 @@ before building on any core file.
   blurs stand-in words), and the page blurred behind the paywall's card repeats the teaser's words.
   Payment (`server/confirm.ts`, `app/api/stripe/libido-blueprint`) sets `unlocked_at`; a full refund or
   an opened dispute clears it, and a dispute that leaves the money with us (`won`, `warning_closed`)
-  sets it again. No second checkout opens while an earlier one can still be paid. Each reason page's paragraph is written by the model once, after payment
+  sets it again. The guarantee is LoveIQ's (Mark, 30 Dec 2026), on the price sheet, in four follow-ups
+  and in the paid email: refund in Stripe whoever asks within 14 days. No second checkout opens while
+  an earlier one can still be paid. Each reason page's paragraph is written by the model once, after payment
   (`server/aiParagraphs.ts`: AI Prompt · Final, the `checks.py` rules, 1,000 calls a day at most), else
   our stand-in sentences show. The model isn't asked for D13's `:high` page: its card holds too few
   facts, and it made up feelings to reach its length (25 runs, 28 Dec 2026). The stand-in there leaves

@@ -5,7 +5,7 @@
  * looks at the screen, so neither names the topic. And no email says what the reader answered or
  * what the report found: that stays behind the private link.
  */
-import { eur } from "@features/email-journeys/emails/facts";
+import { eur, GUARANTEE_DAYS } from "@features/email-journeys/emails/facts";
 import { e, hiLine, type KitEmail, type Sender } from "@features/email-journeys/emails/kit";
 import { CHOOSE_PRICE_CUSTOM_MIN_CENTS } from "@features/report/logic/choosePrice";
 import { rotateReasons, type UnlockReason } from "@features/unlock-feedback/logic/reasons";
@@ -18,6 +18,7 @@ import type { FollowUp } from "../logic/journey";
 import type { ReportTexts } from "../logic/report";
 import type { ScreenKey } from "../server/reportView";
 import {
+  GUARANTEE,
   SUPPORT_EMAIL,
   answers,
   body,
@@ -130,6 +131,7 @@ export function reportPaidEmail(a: {
   const order = `Your order: the full report of the Libido Blueprint, ${a.amountText} with all taxes included. You pay once, and there’s no subscription. The seller is Applied Psychometrics UG (haftungsbeschränkt), Hasenheide 62, 10967 Berlin, Germany.`;
   const consent =
     "At checkout, you asked us to open it straight away, before the 14 days to withdraw were over. You also confirmed that you knew this ends your right of withdrawal.";
+  const guarantee = `If your report doesn’t land, reply to this email within ${GUARANTEE_DAYS} days and we’ll refund you in full, no questions asked.`;
   const terms = [
     { label: "terms & conditions", url: tag(`${COMPANY_SITE}/terms`) },
     { label: "digital content terms", url: tag(`${COMPANY_SITE}/subscription-terms`) },
@@ -138,8 +140,9 @@ export function reportPaidEmail(a: {
     [
       e(order),
       `${consent} Our ${terms.map((t) => `<a href="${e(t.url)}" style="color:#6b5b95;">${e(t.label)}</a>`).join(" and ")} apply.`,
+      e(guarantee),
     ],
-    [order, consent, terms.map((t) => `Our ${t.label}: ${t.url}`).join("\n")]
+    [order, consent, terms.map((t) => `Our ${t.label}: ${t.url}`).join("\n"), guarantee]
   );
   const foot = {
     reason: "You get this email because you bought the full report.",
@@ -277,7 +280,9 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
         "You will unlock **every other chapter in full**: your turn-ons and turn-offs, what’s behind them, and your next step."
       ),
       hiddenTurnOn(),
-      cta(at("unlock"), "Unlock my full report", [`You choose the price, from ${MIN_PRICE}`]),
+      cta(at("unlock"), "Unlock my full report", [
+        `You choose the price, from ${MIN_PRICE} · ${GUARANTEE}`,
+      ]),
       chapterMap(),
     ],
   })),
@@ -330,7 +335,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
       ),
       questions(),
       offer(MIN_PRICE),
-      cta(at("unlock"), "Unlock my full report", ["No subscription"]),
+      cta(at("unlock"), "Unlock my full report", [`${GUARANTEE} · No subscription`]),
     ],
   })),
 
