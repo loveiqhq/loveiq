@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import type { HELP } from "@features/guides/content/body-confidence";
 
 /** "When a guide isn’t enough": where a professional helps more than a guide can. */
-export function Help({ copy }: { copy: typeof HELP }) {
+export function Help({ copy, children }: { copy: typeof HELP; children?: ReactNode }) {
   return (
     <section className="bg-white py-[72px]">
       <div className="wrap">
@@ -27,6 +28,7 @@ export function Help({ copy }: { copy: typeof HELP }) {
           <div className="flex flex-col gap-[10px]">
             <h2 className="m-0 font-serif font-medium text-[30px] text-ap-ink">{copy.title}</h2>
             <p className="m-0 text-[16px] leading-[1.65] text-ap-body">{copy.text}</p>
+            {children}
           </div>
         </div>
       </div>

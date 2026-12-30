@@ -19,7 +19,7 @@ const ALL = strings(C, "");
 
 /** Where a number is no claim: colours, durations, a label's place, dates of works, links. */
 const NOT_CLAIMS =
-  /\.(ink|bg|cover|url|by|authors|src|meta|time|freq|weeks|slide|star|step|next|label|top3)$|\.next\[\d+\]$|^(weeks|matchQuestions|sources)\b|^quickWins\.outside\.source$/;
+  /\.(ink|bg|cover|url|doi|by|authors|src|meta|time|freq|weeks|slide|star|step|next|label|top3)$|\.next\[\d+\]$|^(weeks|matchQuestions|sources)\b|^quickWins\.outside\.source$/;
 
 describe("the novelty and play guide's words", () => {
   it("list every figure with its source", () => {
@@ -88,14 +88,15 @@ describe("the novelty and play guide's words", () => {
   });
 
   it("name the 15+ research papers they promise, each in the sources at the foot", () => {
-    const research = C.sources.text
-      .split("Research: ")[1]!
-      .split(" · Masters & Johnson (1970)")[0]!;
-    const papers = research.split(" · ");
-    for (const paper of papers) expect(paper).toMatch(/^[^(]+ \(\d{4}\), [A-Z]/);
+    const { papers, books } = C.sources;
+    for (const { authors, journal, doi } of papers) {
+      expect(authors).toMatch(/^[^(]+ \(\d{4}\)$/);
+      expect(journal).toMatch(/^[A-Z]/);
+      expect(doi, authors).toMatch(/^10\.\d{4}\/\S+$/);
+    }
     expect(papers.length).toBeGreaterThanOrEqual(15);
     // Every study or book a practice, a quick win or the library leans on is named there too.
-    const named = C.sources.text.split(" · ");
+    const named = [...papers.map((q) => `${q.authors}, ${q.journal}`), ...books.split(" · ")];
     const year = (s: string) => [...s.matchAll(/([A-Z][\p{L}’]+)[^()]*\((\d{4})\)/gu)];
     const cited = [
       ...C.practices.map((p) => p.basis.src),

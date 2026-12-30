@@ -35,6 +35,7 @@ import {
 import * as NOVELTY from "@features/guides/content/novelty-play";
 import * as NOVELTY_LISTS from "@features/guides/content/novelty-play-lists";
 import type { HeroCopy } from "@features/guides/ui/Hero";
+import type { SourcesCopy } from "@features/guides/ui/SourcesFooter";
 import miraConfig from "@features/mira/content/mira-config.json";
 
 /**
@@ -92,7 +93,8 @@ export type GuideContent = Omit<
   | "chatStart"
   | "chatStartChips"
   | "crisis"
-> & { hero: HeroCopy };
+  | "sources"
+> & { hero: HeroCopy; sources: SourcesCopy };
 
 /** Everything the novelty and play guide's page draws: the same props, its own words. */
 export const NOVELTY_CONTENT = {

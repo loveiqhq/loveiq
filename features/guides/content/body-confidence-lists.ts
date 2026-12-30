@@ -46,7 +46,14 @@ export type LibraryItem = {
   cover?: string;
 };
 
-export type Paper = { authors: string; journal: string; title: string; found: string };
+export type Paper = {
+  authors: string;
+  journal: string;
+  title: string;
+  found: string;
+  /** Its address at doi.org, where the guide links its papers. */
+  doi?: string;
+};
 
 export type Shift = { shadow: string; shift: string; text: string; src: string };
 

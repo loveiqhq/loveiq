@@ -22,14 +22,15 @@ import { Specialists } from "./Specialists";
  * keeps off until it may store what it asks for.
  *
  * What a guide has of its own comes from its route: `theory` (its explanation, and Mira's card
- * where she is on the page) and `quickWins`, under the practices. `redrawn` is the look of the
- * later board: filled steps, and labels in sentence case.
+ * where she is on the page), `quickWins`, under the practices, and `helpLines`, where no Mira has
+ * them. `redrawn` is the look of the later board: filled steps, and labels in sentence case.
  */
 export function GuidePage({
   content: c,
   specialists,
   theory,
   quickWins,
+  helpLines,
   mira = false,
   redrawn = false,
 }: {
@@ -37,6 +38,7 @@ export function GuidePage({
   specialists: boolean;
   theory: ReactNode;
   quickWins?: ReactNode;
+  helpLines?: ReactNode;
   mira?: boolean;
   redrawn?: boolean;
 }) {
@@ -68,7 +70,7 @@ export function GuidePage({
               questions={c.matchQuestions}
             />
           ) : null}
-          <Help copy={c.help} />
+          <Help copy={c.help}>{helpLines}</Help>
           <RatePhone copy={c.rate} share={c.share} />
         </main>
         <SourcesFooter copy={c.sources} mira={mira} />

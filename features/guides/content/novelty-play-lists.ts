@@ -598,6 +598,7 @@ export const TOP3: Array<{ i: number; label: string }> = [
 export const PAPERS: Paper[] = [
   {
     authors: "Coulter & Malouff (2013)",
+    doi: "10.1037/a0031719",
     journal: "Couple and Family Psychology",
     title:
       "Effects of an intervention designed to enhance romantic relationship excitement: a randomized-control trial",
@@ -606,6 +607,7 @@ export const PAPERS: Paper[] = [
   },
   {
     authors: "Muise et al. (2019)",
+    doi: "10.1037/pspi0000148",
     journal: "Journal of Personality and Social Psychology",
     title:
       "Broadening your horizons: self-expanding activities promote desire and satisfaction in established romantic relationships",
@@ -614,6 +616,7 @@ export const PAPERS: Paper[] = [
   },
   {
     authors: "Aron et al. (2000)",
+    doi: "10.1037/0022-3514.78.2.273",
     journal: "Journal of Personality and Social Psychology",
     title:
       "Couples’ shared participation in novel and arousing activities and experienced relationship quality",
@@ -622,12 +625,14 @@ export const PAPERS: Paper[] = [
   },
   {
     authors: "Tsapelas, Aron & Orbuch (2009)",
+    doi: "10.1111/j.1467-9280.2009.02332.x",
     journal: "Psychological Science",
     title: "Marital boredom now predicts less satisfaction 9 years later",
     found: "Boredom in year 7 of marriage predicted lower satisfaction in year 16, in 123 couples.",
   },
   {
     authors: "O’Leary et al. (2012)",
+    doi: "10.1177/1948550611417015",
     journal: "Social Psychological and Personality Science",
     title: "Is long-term love more than a rare phenomenon? If so, what are its correlates?",
     found:
@@ -635,6 +640,7 @@ export const PAPERS: Paper[] = [
   },
   {
     authors: "Birnbaum et al. (2016)",
+    doi: "10.1037/pspi0000069",
     journal: "Journal of Personality and Social Psychology",
     title:
       "Intimately connected: the importance of partner responsiveness for experiencing sexual desire",
@@ -643,6 +649,7 @@ export const PAPERS: Paper[] = [
   },
   {
     authors: "Murray et al. (2017)",
+    doi: "10.1080/00224499.2016.1168352",
     journal: "Journal of Sex Research",
     title:
       "A qualitative exploration of factors that affect sexual desire among men aged 30 to 65 in long-term relationships",
@@ -651,6 +658,7 @@ export const PAPERS: Paper[] = [
   },
   {
     authors: "Sims & Meana (2010)",
+    doi: "10.1080/0092623X.2010.498727",
     journal: "Journal of Sex & Marital Therapy",
     title:
       "Why did passion wane? A qualitative study of married women’s attributions for declines in sexual desire",
@@ -659,6 +667,7 @@ export const PAPERS: Paper[] = [
   },
   {
     authors: "Bhat et al. (2025)",
+    doi: "10.1038/s41443-025-01187-3",
     journal: "International Journal of Impotence Research",
     title:
       "Evaluation of efficacy of sexual novelty as a novel therapeutic strategy to treat Hypoactive Sexual Desire Disorder in women in monogamous heterosexual relationships attributing reduced sexual desire to sexual boredom: A prospective randomized study",
@@ -667,6 +676,7 @@ export const PAPERS: Paper[] = [
   },
   {
     authors: "Frederick et al. (2017)",
+    doi: "10.1080/00224499.2015.1137854",
     journal: "Journal of Sex Research",
     title:
       "What keeps passion alive? Sexual satisfaction is associated with sexual communication, mood setting, sexual variety, oral sex, orgasm, and sex frequency",
