@@ -199,6 +199,10 @@ describe("Libido Blueprint screens", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     // The newsletter switch starts off (DET.OPTIN).
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    // What a yes covers (the DPO, 30 Dec 2026): other words need a new OPTIN_TERMS_VERSION.
+    expect(screen.getByRole("switch")).toHaveAccessibleDescription(
+      "Insights on desire, intimacy and new tests, and offers for your full report. We see which emails you open and click, to improve them."
+    );
     await fillDetails(user);
 
     expect(fetchMock).toHaveBeenCalledOnce();

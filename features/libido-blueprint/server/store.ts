@@ -45,8 +45,8 @@ export const SPEC_VERSION = "1.5";
  * has the rest, research (Mark, 23 Dec 2026, M13) and PostHog's recording (Eman, 27 Dec 2026).
  */
 export const CONSENT_VERSION = "libido-consent-2026-12-23";
-/** The newsletter switch's wording (DET.OPTIN, Applied Psychometrics since 16 Dec 2026), kept with a yes. */
-export const OPTIN_TERMS_VERSION = "libido-optin-2026-12-16";
+/** The newsletter switch's wording (DET.OPTIN; offers and clicks named since 30 Dec 2026), kept with a yes. */
+export const OPTIN_TERMS_VERSION = "libido-optin-2026-12-30";
 
 export interface LicensedText {
   text: string;
