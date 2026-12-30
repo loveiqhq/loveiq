@@ -1145,20 +1145,22 @@ and its emails carry the Applied Psychometrics name.
    wait for the visitor's yes in the cookie banner; PostHog records the survey and the report
    without it. It gets the answers too, and copies of our tables and of Stripe.
 10. Follow-up emails, from Mark's boards of 2026-12-29: built and all off, each behind a switch of its
-    own (`email_libido_i2`, `i3`, `i4`, `u2` to `u6`, `c2` to `c4`; `logic/journey.ts`). An
+    own (`email_libido_i2`, `i3`, `i4`, `u2` to `u6`, `c2` to `c5`; `logic/journey.ts`). An
     hourly job (`/api/cron/libido-emails`, `server/journey.ts`) sends them only to readers who switched
     on "free Applied Psychometrics hints and insights" on the last screen.
     - A reader who doesn't buy gets up to eight in the week after the survey: what the full report
       opens, two about choosing a price, the rest of the report, a sample chapter, an invitation to a
       call with Mark and Marcus, "still yours", and the question what held them back.
-    - A buyer gets up to three in the five days after the payment, about the report that was paid for,
-      not the newest one: a way back into it, and two that invite somebody else to take the test.
+    - A buyer gets up to four in the week after the payment: a way back into the report that was paid
+      for, not the newest one, two that invite somebody else to take the test, and a request for a
+      review on Trustpilot (8.7, 16). A buyer who got their money back or disputed the payment is asked
+      for one too, because Trustpilot forbids choosing whom to ask.
     - Who gets one follows from time, the payment and that yes, never from an answer. No email says what
       a person answered or what their report found.
     - Each has a one-click unsubscribe, which stops all of them and LoveIQ's marketing. A payment ends
       the offers. A bounce, a spam complaint, an erasure or a LoveIQ reader's restriction ends all of
       them.
-    - Two in ten readers, drawn by the report's id, are left out of each new email but one, so we can
+    - Two in ten readers, drawn by the report's id, are left out of each new email but two, so we can
       see whether it sells anything.
     - What held them back: each of the eight answers is a link to a page of the report, whose script
       keeps the one that was tapped. Opening the link alone keeps nothing, since mail scanners open
@@ -1670,6 +1672,11 @@ address or a report link.
 
     A reader doesn't confirm the address first, so nobody checks that it's theirs (single opt-in, as
     LoveIQ's newsletter). The DPO accepted that the same day (LB10).
+
+    The request for a review (`email_libido_c5`) came later that day and waits for the DPO's own yes:
+    neither the words under the switch nor the policy lines agreed above named it. The policy (3.7) now
+    does, as proposed. The link to Trustpilot carries nothing about the reader or the email, and the
+    email says that a review is public and needn't mention results or answers.
 
     The invitation to a call needs two more things before its switch goes on. Its booking page is Google
     Calendar's, so Google joins the recipients in 8.3, the ROPA and the policy, with what a reader types

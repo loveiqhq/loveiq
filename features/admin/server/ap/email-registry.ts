@@ -202,6 +202,12 @@ const LIBIDO: Array<Pick<EmailDef, "key" | "name" | "goal" | "goalKind" | "goalN
     goalNote: "We can’t see who was invited. Go by its clicks.",
   },
   {
+    key: "libido_trustpilot_review",
+    name: "Libido Blueprint C5: Write a review",
+    goal: "Write a review",
+    goalNote: "Trustpilot doesn’t tell us who wrote one. Go by its clicks.",
+  },
+  {
     key: "libido_retake_reminder",
     name: "Libido Blueprint retake reminder",
     goal: "Take the test again",

@@ -50,11 +50,14 @@ const followUp = (key: FollowUp, more: Partial<FollowUpParams> = {}) =>
 const ASKS = "libido_what_held_you_back";
 /** The founders' own: its button opens their booking page. */
 const CALL = "libido_founder_call";
+/** The one that asks for a review: on LoveIQ's page, by Mark's choice (30 Dec 2026). */
+const REVIEW = "libido_trustpilot_review";
+const TRUSTPILOT = "https://www.trustpilot.com/evaluate/loveiq.org";
 /** The two that invite somebody else to the test. */
 const INVITES = ["libido_invite_friend", "libido_invite_again"] as const;
 /** The story each follow-up's button opens the report at (ui/report/ReportStories.tsx). */
 const STORY: Record<
-  Exclude<FollowUp, typeof ASKS | typeof CALL | (typeof INVITES)[number]>,
+  Exclude<FollowUp, typeof ASKS | typeof CALL | typeof REVIEW | (typeof INVITES)[number]>,
   string
 > = {
   libido_full_report: "unlock",
@@ -72,6 +75,8 @@ const GUARANTEED = [
   "libido_rest_of_report",
   "libido_still_yours",
 ];
+/** Where a button leads that isn't ours. Our tags would tell that site which email it was. */
+const ELSEWHERE: Partial<Record<string, string>> = { [CALL]: BOOKING, [REVIEW]: TRUSTPILOT };
 const NAMES = Object.keys(FOLLOW_UPS) as FollowUp[];
 const WITH_BUTTON = Object.keys(STORY) as (keyof typeof STORY)[];
 
@@ -119,7 +124,7 @@ const EMAILS = {
       key,
       {
         email: (name: string | null) => followUp(key, { name }),
-        opens: key in STORY ? REPORT : key === CALL ? BOOKING : null,
+        opens: key in STORY ? REPORT : (ELSEWHERE[key] ?? null),
       },
     ])
   ),
@@ -147,8 +152,7 @@ describe("every Libido Blueprint email", () => {
       return;
     }
     const href = /<a class="btn" href="([^"]+)"/.exec(html)![1]!;
-    // The booking page is Google's: our tags would tell it which email this was.
-    if (t.opens === BOOKING) expect(href).toBe(BOOKING);
+    if (Object.values(ELSEWHERE).includes(t.opens)) expect(href).toBe(t.opens);
     else expect(href.startsWith(`${t.opens}?utm_source=email&amp;`)).toBe(true);
     expect(html).toContain(`xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}"`);
     expect(html).toContain(`Or paste this link into your browser: <a href="${href}"`);
@@ -169,7 +173,12 @@ describe("every Libido Blueprint email", () => {
       expect(part).toContain(
         key === CALL ? "Founders of Applied Psychometrics" : "Your Applied Psychometrics team"
       );
-      expect(part.replaceAll("hello@loveiq.org", "")).not.toMatch(/loveiq/i);
+      // C5 says whose page the review goes on, since that page names LoveIQ only.
+      const own = part
+        .replaceAll("hello@loveiq.org", "")
+        .replaceAll(key === REVIEW ? TRUSTPILOT : "\0", "")
+        .replace(key === REVIEW ? "on the page of LoveIQ, our other test." : "\0", "");
+      expect(own).not.toMatch(/loveiq/i);
     }
   });
 
@@ -446,6 +455,38 @@ describe("C3 and C4, the invitations", () => {
   });
 });
 
+describe("C5, the review", () => {
+  const { subject, html, text } = followUp(REVIEW);
+
+  it("asks for an honest one, and steers nobody to the good ones (Trustpilot's rules)", () => {
+    expect(subject).toBe("Mia, would you tell others how Applied Psychometrics was for you?");
+    expect(followUp(REVIEW, { name: null }).subject).toBe(
+      "Would you tell others how Applied Psychometrics was for you?"
+    );
+    for (const part of [words(html), text]) {
+      expect(part).toContain("Honest reviews, good or bad, help others decide");
+      expect(part).not.toMatch(
+        /positive|happy|love it|five stars|5 stars|discount|code|gift|free/i
+      );
+    }
+  });
+
+  it("draws five stars alike, all of them the button's link, read out once", () => {
+    const stars = [...html.matchAll(/<a href="([^"]+)"([^>]*)>★<\/a>/g)];
+    expect(stars.map(([, href]) => href)).toEqual(Array(5).fill(TRUSTPILOT));
+    expect(new Set(stars.map(([, , rest]) => / style="[^"]*"/.exec(rest!)![0])).size).toBe(1);
+    expect(stars.filter(([, , rest]) => !rest!.includes('aria-hidden="true"'))).toHaveLength(1);
+  });
+
+  it("says that a review is public, and leaves the reader's report out of it", () => {
+    expect(html + text).not.toContain("/report/");
+    for (const part of [words(html), text]) {
+      expect(part).toContain("Your review is public, so share only what you’re comfortable with.");
+      expect(part).toContain("It asks you to sign in before you post.");
+    }
+  });
+});
+
 describe("the report-ready email", () => {
   it("names the reader in the subject when they gave a name", () => {
     expect(reportReadyEmail({ name: "Mia", reportUrl: REPORT }).subject).toBe(
@@ -596,6 +637,7 @@ describe("trial sends (scripts/email-trials.ts --libido)", () => {
       "Libido C2 · 1 day after the payment.",
       "Libido C3 · 3 days after the payment.",
       "Libido C4 · 5 days after the payment.",
+      "Libido C5 · 7 days after the payment.",
       "Libido SD · 10 to 70 minutes after the survey, to a reader who ticked for the code.",
       "Libido RT · On the day the reader asked to be reminded.",
     ]);

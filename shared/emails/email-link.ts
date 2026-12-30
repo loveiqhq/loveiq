@@ -48,6 +48,7 @@ export const EMAIL_LINKS = {
   libidoBackIntoReport: { medium: "nurture", campaign: "libido_back_into_report" },
   libidoInviteFriend: { medium: "nurture", campaign: "libido_invite_friend" },
   libidoInviteAgain: { medium: "nurture", campaign: "libido_invite_again" },
+  libidoTrustpilotReview: { medium: "nurture", campaign: "libido_trustpilot_review" },
   libidoStateOfDesire: { medium: "nurture", campaign: "libido_state_of_desire" },
 } as const;
 

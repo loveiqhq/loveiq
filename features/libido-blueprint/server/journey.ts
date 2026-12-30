@@ -66,7 +66,7 @@ const wantsFollowUps = (contact: { newsletter_optin: boolean }) => contact.newsl
 
 /** The reports whose moment for this email has come, or came within the catch-up time. */
 async function reportsDue(name: FollowUp, nowMs: number): Promise<Report[]> {
-  const { after, hours } = rule(name);
+  const { after, hours, everyone } = rule(name);
   const until = nowMs - hours * HOUR;
   const between = (column: string) =>
     `&${column}=lte.${iso(until)}&${column}=gt.${iso(until - CATCH_UP_HOURS * HOUR)}`;
@@ -76,8 +76,11 @@ async function reportsDue(name: FollowUp, nowMs: number): Promise<Report[]> {
     "/rest/v1/libido_blueprint_response?select=" +
       (after === "survey"
         ? `${columns}&unlocked_at=is.null${between("created_at")}`
-        : `${columns},libido_blueprint_payment!inner(paid_at)&unlocked_at=not.is.null` +
-          "&libido_blueprint_payment.status=eq.paid&libido_blueprint_payment.is_test=is.false" +
+        : `${columns},libido_blueprint_payment!inner(paid_at)&libido_blueprint_payment.is_test=is.false` +
+          // Trustpilot forbids choosing whom to ask, so neither a refund nor a dispute stops the review's.
+          (everyone
+            ? "&libido_blueprint_payment.status=in.(paid,refunded)"
+            : "&unlocked_at=not.is.null&libido_blueprint_payment.status=eq.paid") +
           between("libido_blueprint_payment.paid_at")) +
       "&order=created_at.asc,id.asc"
   );

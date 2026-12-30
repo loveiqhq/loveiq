@@ -249,12 +249,12 @@ export default function PrivacyPolicyPage() {
               </p>
               <p className="mb-4">
                 If you switch on hints and insights, we also send you emails about the report and
-                the survey: up to eight in the week after the survey, and up to three in the week
-                after you buy the full report. Once you buy it, the offers stop. Every one of these
-                emails has a link that stops them all. They don&apos;t say what you answered or what
-                your report found. We count how many readers buy after an email, to see which ones
-                help. If you don&apos;t buy, the last one asks what held you back. Your answer helps
-                us improve the survey and the report.
+                the survey: up to eight in the week after the survey, and up to four in the week
+                after you buy the full report, the last of them asking for a review. Once you buy
+                it, the offers stop. Every one of these emails has a link that stops them all. They
+                don&apos;t say what you answered or what your report found. We count how many
+                readers buy after an email, to see which ones help. If you don&apos;t buy, the last
+                one asks what held you back. Your answer helps us improve the survey and the report.
               </p>
               <p>
                 If you press Pause, your answers stay in that browser, so you can continue within 7

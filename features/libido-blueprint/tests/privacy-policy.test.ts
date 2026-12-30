@@ -129,10 +129,10 @@ describe("the privacy policy on the Libido Blueprint", () => {
       Object.values(FOLLOW_UPS)
         .filter((rule) => rule.after === when)
         .map((rule) => rule.hours);
-    expect([after("survey").length, after("payment").length]).toEqual([8, 3]);
+    expect([after("survey").length, after("payment").length]).toEqual([8, 4]);
     expect(Math.max(...after("survey"), ...after("payment"))).toBe(7 * 24);
     expect(text).toContain(
-      "If you switch on hints and insights, we also send you emails about the report and the survey: up to eight in the week after the survey, and up to three in the week after you buy the full report. Once you buy it, the offers stop. Every one of these emails has a link that stops them all. They don't say what you answered or what your report found."
+      "If you switch on hints and insights, we also send you emails about the report and the survey: up to eight in the week after the survey, and up to four in the week after you buy the full report, the last of them asking for a review. Once you buy it, the offers stop. Every one of these emails has a link that stops them all. They don't say what you answered or what your report found."
     );
     expect(text).toContain("Which emails we sent you, and whether you opened or clicked them");
     // The last one's question (kind held_back), and why nobody is asked for a consent to it.

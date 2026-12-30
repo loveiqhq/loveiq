@@ -31,6 +31,8 @@ describe("the follow-ups", () => {
       libido_back_into_report: [24, "payment"],
       libido_invite_friend: [72, "payment"],
       libido_invite_again: [120, "payment"],
+      // Its board says "a thumbs up", which this report can't give.
+      libido_trustpilot_review: [168, "payment"],
     });
   });
 
@@ -46,10 +48,10 @@ describe("the follow-ups", () => {
     }
   });
 
-  it("keep back 2 in 10 readers each, and none of You choose the price", () => {
+  it("keep back 2 in 10 readers each, and none of the price email and the review's", () => {
     for (const name of names) {
       const share = held(name).length / readers.length;
-      if (name === "libido_choose_price") expect(share).toBe(0);
+      if (["libido_choose_price", "libido_trustpilot_review"].includes(name)) expect(share).toBe(0);
       else expect(share).toBeCloseTo(0.2, 1);
     }
   });
@@ -68,8 +70,9 @@ describe("the follow-ups", () => {
   });
 
   it("each have a switch that ships off and that the team can move", () => {
-    const seeds = read("supabase/migrations/20261229230000_libido_blueprint_emails.sql");
-    const undo = read("supabase/rollbacks/20261229230000_libido_blueprint_emails_down.sql");
+    const files = ["20261229230000_libido_blueprint_emails", "20261230150000_libido_review_email"];
+    const seeds = files.map((f) => read(`supabase/migrations/${f}.sql`)).join("\n");
+    const undo = files.map((f) => read(`supabase/rollbacks/${f}_down.sql`)).join("\n");
     const admin = read("app/api/admin/system-flags/route.ts");
     const flags = [...seeds.matchAll(/^ {2}\('(email_libido_[a-z0-9]+)', false,$/gm)].map(
       (m) => m[1]

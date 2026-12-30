@@ -204,13 +204,20 @@ before building on any core file.
   `SLACK_EXPERT_TALKS_CHANNEL_ID`, else an alert says which survey's request nobody saw).
 - The follow-up emails: `logic/journey.ts` has each one's hour, switch and holdout, `server/journey.ts`
   who gets it. All off. Only readers who switched on "hints and insights" get them. A purchase ends the
-  offers, and a buyer's three are about the report that was paid for, not the newest one. Two differences
+  offers, and a buyer's four are about the report that was paid for, not the newest one. Two differences
   from Mark's boards, on purpose: U2, U4 ("opened their free report") and I3 ("reached the paywall") go
   to every such reader whose report is locked, because the report opens by itself after the last question
   and "opened" is only in the step counter, which the DPIA keeps for counting; C3 and C4 ("if they
   haven't invited anyone") go to every such buyer, because nothing records whether somebody passed the
-  test's link on. The DPO said yes on 30 Dec 2026 (DPIA §8.7, 16); the address isn't confirmed first. Before a switch goes on: Mark's yes to its trial. The
-  day it does, `live: true` in `features/admin/server/ap/email-registry.ts`.
+  test's link on. The DPO said yes on 30 Dec 2026 (DPIA §8.7, 16), to all but C5; the
+  address isn't confirmed first. Before a switch goes on: Mark's yes to its trial. The day it does,
+  `live: true` in `features/admin/server/ap/email-registry.ts`.
+- C5 asks for a review on LoveIQ's Trustpilot page (Mark, 30 Dec 2026). Its board sends it after a
+  thumbs up, which this report can't give and Trustpilot forbids as a filter: every buyer is asked, also
+  after a refund or a dispute, in the same words and with no holdout. All five stars open the same page, since
+  Trustpilot's form takes no star from an address.
+- Not built: R1 and R2 ("You paused"). The survey asks for the email on its last screen, so nobody could
+  get them; Mark keeps their designs for the day it asks earlier (30 Dec 2026).
 - "A call with Mark and Marcus" (U4, day 5, the report still locked): goes out only while
   `LIBIDO_FOUNDER_CALL_URL` names their booking page and `email_libido_u4` is on, to at most
   `FOUNDER_CALLS_A_WEEK` readers in any 7 days (`logic/journey.ts`). Nothing here knows who booked or

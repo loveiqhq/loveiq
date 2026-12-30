@@ -80,6 +80,7 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["email_libido_c2", false, "Libido Blueprint email C2"],
   ["email_libido_c3", false, "Libido Blueprint email C3"],
   ["email_libido_c4", false, "Libido Blueprint email C4"],
+  ["email_libido_c5", false, "Libido Blueprint email C5"],
   ["email_libido_sd", false, "the State of Desire code by email"],
 ];
 
