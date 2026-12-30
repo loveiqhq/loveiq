@@ -32,10 +32,10 @@ export async function sendLibidoUnlockedEmail(email: LibidoUnlockedEmail): Promi
     reportPathOf(email.responseId).catch(() => null),
   ]);
   const to: Omit<Parameters<typeof sendReportPaidEmail>[0], "amountText" | "responseId">[] = contact
-    ? [{ to: contact.email, name: contact.name, reportPath, hints: contact.newsletter_optin }]
+    ? [{ to: contact.email, name: contact.name, reportPath }]
     : [];
   if (email.stripeEmail && email.stripeEmail !== contact?.email.toLowerCase())
-    to.push({ to: email.stripeEmail, name: null, reportPath: null, hints: false, payer: true });
+    to.push({ to: email.stripeEmail, name: null, reportPath: null, payer: true });
   const amount = email.amountCents / (WHOLE.test(email.currency) ? 1 : 100);
   const amountText = new Intl.NumberFormat("en-IE", {
     style: "currency",

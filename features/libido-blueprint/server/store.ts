@@ -45,8 +45,8 @@ export const SPEC_VERSION = "1.5";
  * has the rest, research (Mark, 23 Dec 2026, M13) and PostHog's recording (Eman, 27 Dec 2026).
  */
 export const CONSENT_VERSION = "libido-consent-2026-12-23";
-/** The newsletter switch's wording (DET.OPTIN; offers and clicks named since 30 Dec 2026), kept with a yes. */
-export const OPTIN_TERMS_VERSION = "libido-optin-2026-12-30";
+/** The newsletter switch's wording (DET.OPTIN; clicks named since 30 Dec 2026), kept with a yes. */
+export const OPTIN_TERMS_VERSION = "libido-optin-2026-12-30.2";
 
 export interface LicensedText {
   text: string;
@@ -258,19 +258,15 @@ export async function saveSurvey(s: Survey, c: Contact): Promise<void> {
   if (!res.ok) throw new Error(`libido_blueprint_save failed: ${res.status}`);
 }
 
-/** The details screen's address, name and yes to hints for this report, or null. */
+/** The details screen's address and name for this report, or null. */
 export async function contactFor(
   responseId: string
-): Promise<{ email: string; name: string | null; newsletter_optin: boolean } | null> {
+): Promise<{ email: string; name: string | null } | null> {
   const res = await supabaseFetch(
-    `/rest/v1/libido_blueprint_contact?select=email,name,newsletter_optin&response_id=eq.${encodeURIComponent(responseId)}&limit=1`
+    `/rest/v1/libido_blueprint_contact?select=email,name&response_id=eq.${encodeURIComponent(responseId)}&limit=1`
   );
   if (!res.ok) return null;
-  const [row] = (await res.json()) as {
-    email: string;
-    name: string | null;
-    newsletter_optin: boolean;
-  }[];
+  const [row] = (await res.json()) as { email: string; name: string | null }[];
   return row ?? null;
 }
 

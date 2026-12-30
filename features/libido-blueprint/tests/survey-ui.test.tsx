@@ -201,7 +201,11 @@ describe("Libido Blueprint screens", () => {
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
     // What a yes covers (the DPO, 30 Dec 2026): other words need a new OPTIN_TERMS_VERSION.
     expect(screen.getByRole("switch")).toHaveAccessibleDescription(
-      "Insights on desire, intimacy and new tests, and offers for your full report. We see which emails you open and click, to improve them."
+      "Insights on desire, intimacy and new tests. We see which emails you open and click, to improve them."
+    );
+    // The follow-ups come whatever the switch says, so the field that asks for the address says so.
+    expect(screen.getByRole("textbox", { name: /your email/ })).toHaveAccessibleDescription(
+      "Use an inbox you check. A private one works best. We’ll send your report there, and emails about it, some with offers. Each has a link that stops them. Enter a valid email address."
     );
     await fillDetails(user);
 

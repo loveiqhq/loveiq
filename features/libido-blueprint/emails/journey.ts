@@ -14,7 +14,7 @@ import { COMPANY_SITE } from "@shared/env/company-site";
 
 import { HELD_BACK } from "../logic/heldBack";
 import { SURVEY_MINUTES } from "../logic/items";
-import type { FollowUp } from "../logic/journey";
+import { rule, type FollowUp } from "../logic/journey";
 import type { ReportTexts } from "../logic/report";
 import type { ScreenKey } from "../server/reportView";
 import {
@@ -56,6 +56,12 @@ const MIN_PRICE = eur(CHOOSE_PRICE_CUSTOM_MIN_CENTS);
 /** Where a review goes: LoveIQ's profile (Mark, 30 Dec 2026). */
 const TRUSTPILOT = "https://www.trustpilot.com/evaluate/loveiq.org";
 
+/** The footer's reason: what the reader did, by what the email follows. */
+const BECAUSE = {
+  survey: "You get this email because you finished the test.",
+  payment: "You get this email because you bought the full report.",
+};
+
 const KEEP = "Keep this email. Your link brings you back to your report.";
 
 /**
@@ -73,7 +79,6 @@ export function greetingName(name: string | null | undefined): string | null {
 export function reportReadyEmail(a: {
   name: string | null;
   reportUrl: string;
-  /** For a reader our hints and insights go to, here and in C1. */
   unsubscribeUrl?: string;
 }): KitEmail {
   const name = greetingName(a.name);
@@ -106,7 +111,7 @@ export function reportReadyEmail(a: {
       ]),
       inside(),
     ],
-    reason: "You get this email because you finished the test.",
+    reason: BECAUSE.survey,
     unsubscribeUrl: a.unsubscribeUrl,
   });
 }
@@ -150,7 +155,7 @@ export function reportPaidEmail(a: {
     [order, consent, terms.map((t) => `Our ${t.label}: ${t.url}`).join("\n"), guarantee]
   );
   const foot = {
-    reason: "You get this email because you bought the full report.",
+    reason: BECAUSE.payment,
     unsubscribeUrl: a.unsubscribeUrl,
   };
   if (!a.reportUrl)
@@ -226,7 +231,7 @@ export interface FollowUpParams {
 /** A follow-up: every link opens the report at a story, by name (ui/report/ReportStories.tsx). */
 const followUp =
   (
-    link: EmailLink,
+    link: Extract<EmailLink, { campaign: FollowUp }>,
     write: (
       a: FollowUpParams & {
         hi: string;
@@ -246,8 +251,7 @@ const followUp =
         tag,
         at: (story) => tag(`${a.reportUrl}#${story}`),
       }),
-      reason:
-        "You get this email because you asked for our hints and insights when you took the test.",
+      reason: BECAUSE[rule(link.campaign).after],
       unsubscribeUrl: a.unsubscribeUrl,
     });
   };

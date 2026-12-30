@@ -132,7 +132,11 @@ describe("the privacy policy on the Libido Blueprint", () => {
     expect([after("survey").length, after("payment").length]).toEqual([8, 4]);
     expect(Math.max(...after("survey"), ...after("payment"))).toBe(7 * 24);
     expect(text).toContain(
-      "If you switch on hints and insights, we also send you emails about the report and the survey: up to eight in the week after the survey, and up to four in the week after you buy the full report, the last of them asking for a review. Once you buy it, the offers stop. Every one of these emails has a link that stops them all. They don't say what you answered or what your report found."
+      "We also send you emails about the report and the survey: up to eight in the week after the survey, and up to four in the week after you buy the full report, the last of them asking for a review. They come whether or not you switch on hints and insights. Once you buy it, the offers stop. Every one of these emails has a link that stops them all. They don't say what you answered or what your report found."
+    );
+    // Nobody is asked for a yes to them, so the policy names the ground and how to object.
+    expect(text).toContain(
+      "Emails about your Libido Blueprint report, with offers and a request for a review: Art. 6(1)(f) GDPR (legitimate interest in telling you what the full report holds and in hearing how it was). You can stop them at any time with the link in each, or object under Art. 21 GDPR using the contact details in section 1."
     );
     expect(text).toContain("Which emails we sent you, and whether you opened or clicked them");
     // The last one's question (kind held_back), and why nobody is asked for a consent to it.

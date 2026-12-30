@@ -512,7 +512,7 @@ export const DRAFTS: Record<string, TableDraft> = {
       name: "The name the person gave. It's optional.",
       country: "No longer asked: empty on newer rows.",
       newsletter_optin:
-        "Said yes to our free hints and insights on the last screen. Our follow-up emails about the report go only to them.",
+        "Said yes to our free hints and insights on the last screen. Our follow-up emails about the report go to every reader, whatever this says.",
       optin_terms_version: "The version of the words that yes was given under.",
     },
   },

@@ -442,7 +442,7 @@ select q.kind, count(*) as active
       num: "Answers of the range's finished surveys, by answer",
       den: "All answers of the range's finished surveys",
     },
-    caveat: `Only readers who asked for our hints and insights and hadn't bought get that email, a week after their survey, so the newest surveys have no answer yet. Whoever answers has the email: it says nothing about readers who never opened it. ${LEFT_OUT}`,
+    caveat: `Only readers who hadn't bought get that email, a week after their survey, so the newest surveys have no answer yet. Whoever answers has the email: it says nothing about readers who never opened it. ${LEFT_OUT}`,
     tables: [T_RESPONSE, T_HELD_BACK, T_CONTACT, T_PAYMENT],
     query: {
       lang: "SQL",

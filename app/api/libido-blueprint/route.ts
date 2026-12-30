@@ -145,7 +145,6 @@ export async function POST(request: Request) {
         name: contact.name ?? null,
         reportPath,
         responseId: id,
-        hints: contact.optin,
       });
     });
     return NextResponse.json({ success: true, reportUrl: reportPath });

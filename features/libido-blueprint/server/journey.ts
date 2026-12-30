@@ -1,9 +1,9 @@
 /**
  * The Libido Blueprint's follow-ups, sent by the hourly job (app/api/cron/libido-emails). When each is
  * due, its switch and its holdout: logic/journey.ts. Who gets one is here, and read again right before
- * each send: a reader who said yes to our hints and insights, about the newest of their reports (after
- * a payment, about the one they paid for), each email once however often they retake the test, and no
- * more offers once they have bought.
+ * each send: every reader, whatever they answered about our hints and insights (the DPO, 30 Dec 2026),
+ * until they unsubscribe. About the newest of their reports (after a payment, about the one they paid
+ * for), each email once however often they retake the test, and no more offers once they have bought.
  */
 import { fetchAllRows } from "@features/admin/server/supabase";
 import {
@@ -40,19 +40,18 @@ import { STATE_OF_DESIRE, codesGoByEmail, sendStateOfDesireCodes } from "./state
 import { reportPathAgain, reportTexts, sendTarget } from "./store";
 
 const NAMES = Object.keys(FOLLOW_UPS) as FollowUp[];
-const LIST = "Applied Psychometrics hints and insights <hints.appliedpsychometrics.org>";
+const LIST = "Applied Psychometrics emails about your report <report.appliedpsychometrics.org>";
 
 interface Report {
   id: string;
   created_at: string;
   report_token_hash: string | null;
-  libido_blueprint_contact: { email: string; name: string | null; newsletter_optin: boolean };
+  libido_blueprint_contact: { email: string; name: string | null };
 }
 /** All an address has with us: its reports, newest first, and the follow-ups it got or was kept from. */
 interface Reader {
   reports: {
     response_id: string;
-    newsletter_optin: boolean;
     libido_blueprint_response: {
       unlocked_at: string | null;
       libido_blueprint_payment: { status: string }[];
@@ -61,17 +60,13 @@ interface Reader {
   sends: { email_key: FollowUp; status: string; claimed_at: string }[];
 }
 
-/** Whom a follow-up may be sent to at all. The one place to widen it. */
-const wantsFollowUps = (contact: { newsletter_optin: boolean }) => contact.newsletter_optin;
-
 /** The reports whose moment for this email has come, or came within the catch-up time. */
 async function reportsDue(name: FollowUp, nowMs: number): Promise<Report[]> {
   const { after, hours, everyone } = rule(name);
   const until = nowMs - hours * HOUR;
   const between = (column: string) =>
     `&${column}=lte.${iso(until)}&${column}=gt.${iso(until - CATCH_UP_HOURS * HOUR)}`;
-  const columns =
-    "id,created_at,report_token_hash,libido_blueprint_contact!inner(email,name,newsletter_optin)";
+  const columns = "id,created_at,report_token_hash,libido_blueprint_contact!inner(email,name)";
   const rows = await fetchAllRows<Report>(
     "/rest/v1/libido_blueprint_response?select=" +
       (after === "survey"
@@ -91,7 +86,7 @@ async function reportsDue(name: FollowUp, nowMs: number): Promise<Report[]> {
 async function readerOf(email: string): Promise<Reader> {
   const reports = await getJson<Reader["reports"]>(
     `/rest/v1/libido_blueprint_contact?email=eq.${encodeURIComponent(email)}` +
-      "&select=response_id,newsletter_optin,libido_blueprint_response(unlocked_at,libido_blueprint_payment(status))" +
+      "&select=response_id,libido_blueprint_response(unlocked_at,libido_blueprint_payment(status))" +
       "&order=created_at.desc"
   );
   const targets = reports.map((r) => sendTarget(r.response_id)).join(",");
@@ -107,7 +102,7 @@ const priceEmail = ({ sends }: Reader) =>
 function isDue(name: FollowUp, id: string, reader: Reader): boolean {
   const { reports, sends } = reader;
   const newest = reports[0];
-  if (!newest || !wantsFollowUps(newest) || sends.some((s) => s.email_key === name)) return false;
+  if (!newest || sends.some((s) => s.email_key === name)) return false;
   if (rule(name).after === "payment") return true;
   // A refund ends them too: that reader has had the full report and given it back.
   const bought = reports.some(
@@ -136,7 +131,7 @@ async function callsAreFull(nowMs: number): Promise<boolean> {
 async function sendFollowUp(name: FollowUp, ctx: JourneyContext): Promise<StageCounts> {
   const counts = emptyCounts();
   const reports = (await reportsDue(name, ctx.nowMs)).filter(
-    ({ libido_blueprint_contact: c }) => wantsFollowUps(c) && !isStaffEmail(c.email)
+    ({ libido_blueprint_contact: c }) => !isStaffEmail(c.email)
   );
   counts.candidates = reports.length;
   await eachCandidate(ctx, counts, reports, async (report) => {
