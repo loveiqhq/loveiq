@@ -157,8 +157,9 @@ export const ResearchSheet: FC<SheetProps> = (props) => {
         </h2>
       </div>
       <p className="font-serif text-[19px] leading-[26px] text-[#161021]">
-        <GradientText>34%</GradientText> of women and <GradientText>15%</GradientText> of men went 3
-        months or more without interest in sex in the past year.
+        Among sexually active people, <GradientText>34%</GradientText> of women and{" "}
+        <GradientText>15%</GradientText> of men went 3 months or more without interest in sex in the
+        past year.
         <span className="mt-2 block font-sans text-[12px] leading-[17px] text-[#6b6678]">
           Mitchell, Natsal-3, The Lancet - 15,000 people
         </span>

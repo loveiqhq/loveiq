@@ -9,7 +9,7 @@ import { DRAFT_KEY } from "@features/libido-blueprint/logic/draft";
 import { ITEMS as SURVEY, type Item } from "@features/libido-blueprint/logic/items";
 import { PART_STEP } from "@features/libido-blueprint/logic/steps";
 import LibidoBlueprintSurvey from "@features/libido-blueprint/ui/LibidoBlueprintSurvey";
-import { SHEET_AFTER } from "@features/libido-blueprint/ui/LibidoSheets";
+import { ResearchSheet, SHEET_AFTER } from "@features/libido-blueprint/ui/LibidoSheets";
 import { __resetOverlayHistoryForTests } from "@shared/ui/overlay-history";
 
 vi.mock("@features/analytics/client", () => ({ track: vi.fn(), pingFunnelEvent: vi.fn() }));
@@ -576,6 +576,13 @@ describe("Libido Blueprint screens", () => {
     expect(screen.getByText("This one is for adults")).toBeInTheDocument();
     expect(reset).toHaveBeenCalledOnce();
     reset.mockRestore();
+  });
+
+  it("the research screen says whom its numbers are about: sexually active people (Sanjin, 30 Dec 2026)", () => {
+    render(<ResearchSheet open onClose={vi.fn()} />);
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Among sexually active people, 34% of women and 15% of men went 3 months or more without interest in sex in the past year."
+    );
   });
 });
 
