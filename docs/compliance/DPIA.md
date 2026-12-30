@@ -1144,8 +1144,8 @@ and its emails carry the Applied Psychometrics name.
    too. And the analytics tools in 8.3. On the company's site Google Analytics and Clarity
    wait for the visitor's yes in the cookie banner; PostHog records the survey and the report
    without it. It gets the answers too, and copies of our tables and of Stripe.
-10. Follow-up emails, from Mark's boards of 2026-12-29: proposed, built and all off, each behind a
-    switch of its own (`email_libido_i2`, `i3`, `i4`, `u2` to `u6`, `c2` to `c4`; `logic/journey.ts`). An
+10. Follow-up emails, from Mark's boards of 2026-12-29: built and all off, each behind a switch of its
+    own (`email_libido_i2`, `i3`, `i4`, `u2` to `u6`, `c2` to `c4`; `logic/journey.ts`). An
     hourly job (`/api/cron/libido-emails`, `server/journey.ts`) sends them only to readers who switched
     on "free Applied Psychometrics hints and insights" on the last screen.
     - A reader who doesn't buy gets up to eight in the week after the survey: what the full report
@@ -1388,7 +1388,7 @@ address or a report link.
   (`features/analytics/server/posthog.ts`). A partner may pay, so neither the address paid with nor
   the paying browser's id goes with it (since 2026-12-27); without the survey's address nothing is
   sent.
-- The page behind "What held you back?" (proposed, 2026-12-29) belongs to the report: PostHog records it
+- The page behind "What held you back?" (2026-12-29) belongs to the report: PostHog records it
   whatever the visitor answered on cookies, and gets the answer as an event (`libido_held_back`).
   Google and Clarity don't: the page is masked, and `proxy.ts` takes the answer out of the address
   before any script runs.
@@ -1443,7 +1443,7 @@ address or a report link.
   age or older." and "I agree that Applied Psychometrics processes my answers, including answers
   about my sex life and my mood, worry and stress, to create my report. I can withdraw my consent
   at any time.", and the terms by continuing. The payment, its emails and the paid report: contract
-  (Art. 6(1)(b)). Proposed on 2026-12-29: the follow-ups rest on the yes to hints and insights
+  (Art. 6(1)(b)). Agreed on 2026-12-30 (8.9): the follow-ups rest on the yes to hints and insights
   (Art. 6(1)(a), § 7 UWG; open: 8.7, 16), the answer to "What held you back?" and the counts per email
   on our legitimate interest in improving the report and the emails (Art. 6(1)(f)), as LoveIQ's do
   (A6, A15).
@@ -1480,7 +1480,7 @@ address or a report link.
   yes (2026-12-23). They go live before launch. The lines on PostHog (§7.4) are new since 2026-12-27
   and name its copies for LoveIQ's data too, which no policy did before. That PostHog records the test
   after a no as well is said in the cookie banner, in its settings and in the policy, not at the tick.
-  The lines on the follow-ups (§3.7, §5, §7.4, §7.7) are proposed since 2026-12-29 (8.9).
+  The lines on the follow-ups (§3.7, §5, §7.4, §7.7) have the DPO's yes since 2026-12-30 (8.9).
 - **Rights**: staff export and erase on request (8.7, 1); there is no page to withdraw on, so the
   policy gives the addresses to write to (8.7, 2). Each follow-up has its own way out of all of them.
 
@@ -1503,7 +1503,7 @@ address or a report link.
   isn't indexed; never sent to Stripe or Slack; AP-Analytics, the count of AI robots' visits and the
   company brain leave the token out (2026-12-25); at most 3 emails a day to one mailbox; a plain
   subject and preview that never name the topic ("Your report is ready", "You asked us to remind you").
-  Raised by the follow-ups (proposed, 2026-12-29): up to eight more emails with the link go to the same
+  Raised by the follow-ups (2026-12-29, all off): up to eight more emails with the link go to the same
   unverified address, only after a yes to hints. Residual: medium, and LB3.
 - **LB3, analytics see the answers, the report and a working link (HIGH before, MEDIUM after; Eman,
   19 Dec 2026: the link stays as the main report's; the DPO accepted the answers in PostHog, 8.9)**:
@@ -1550,7 +1550,7 @@ address or a report link.
   no name or email in its notification text or in our logs; an erasure tells staff to delete either by
   hand, and taking a request back asks for the same. Residual: a post stays until someone deletes it.
   The State of Desire code by email (purpose 7, off) would keep most addresses out of Slack.
-- **LB10, follow-ups to somebody who never took the test (MEDIUM; proposed, 2026-12-29)**: nobody checks
+- **LB10, follow-ups to somebody who never took the test (MEDIUM; 2026-12-29)**: nobody checks
   that the address is the reader's, so one mistyped, or typed on purpose, gets up to eight emails in a
   week about a test on desire, with a link to the report. In place: only with the hints switch on; a
   subject and preview that never name the topic; one click stops them all; each email once, and at most
@@ -1661,15 +1661,15 @@ address or a report link.
     it, none of it built: PostHog knowing people by a random number instead of the email address, an
     end date for the taps, a switch that stops the recording of one report. Eman was offered the first
     two and keeps both as on loveiq.org: the email address, and no end date (2026-12-27).
-16. **The follow-up emails (proposed on 2026-12-29; they hold their own switches, not the launch)**. Before
-    the first of them goes on, the DPO decides:
-    - whether one yes at the survey's end is enough. Nobody checks that the address is the reader's
-      (single opt-in, as LoveIQ's newsletter). The other way is a link that confirms it first.
-    - whether the switch's words cover them: "Would you like to receive free Applied Psychometrics hints
-      and insights?" and "Insights on desire, intimacy and new tests. We see which emails are opened, to
-      improve them." Most of the follow-ups also offer the full report, which costs money, and we record
-      clicks as well as opens.
-    - the privacy policy's new lines (8.9).
+16. **The follow-up emails (they hold their own switches, not the launch)**. On 2026-12-30 the DPO agreed
+    that they go only to readers who switched on hints and insights, to the privacy policy's new lines
+    (8.9), and to new words under the switch, because most of them also offer the full report, which costs
+    money, and we record clicks as well as opens: "Insights on desire, intimacy and new tests, and offers
+    for your full report. We see which emails you open and click, to improve them." An earlier yes
+    (`libido-optin-2026-12-16`, staging only) was given to words without the offers.
+
+    Open before the first of them goes on: nobody checks that the address is the reader's (single opt-in,
+    as LoveIQ's newsletter). The other way is a link that confirms it first (LB10).
 
     The invitation to a call needs two more things before its switch goes on. Its booking page is Google
     Calendar's, so Google joins the recipients in 8.3, the ROPA and the policy, with what a reader types
@@ -1740,11 +1740,12 @@ On 2026-12-29 the DPO approved the balancing of 8.7, 15: after a no to cookies, 
 the survey and the report and keeps the answers. Condition 4 stands: research needs a balancing of its
 own.
 
-Proposed on 2026-12-29 and waiting for the DPO: the follow-up emails (8.2, 10; 8.7, 16), which raise LB2
-and add LB10; the answer to "What held you back?" with its cookie; the State of Desire code by email
-(8.2, 7), which lowers LB9; and the privacy policy's lines on all of them (3.7, 5, 7.4 and 7.7, and one
-word in 7.3, so that LoveIQ's promise of a free report isn't read as this survey's). Every switch stays
-off until the DPO's yes.
+On 2026-12-30 the DPO agreed to three things. The follow-up emails, which raise LB2 and add LB10, go only
+to readers who switched on hints and insights (8.2, 10). The switch says that offers come too (8.7, 16).
+And the privacy policy's lines (3.7, 5, 7.4 and 7.7, and one word in 7.3, so that LoveIQ's promise of a
+free report isn't read as this survey's) cover those emails, the answer to "What held you back?" with its
+cookie, and the State of Desire code by email (8.2, 7), which lowers LB9. Confirming the address first is
+still open (8.7, 16). Every switch stays off until Mark's yes to its trial.
 
 ## 9. Sign-off
 

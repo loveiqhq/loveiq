@@ -105,8 +105,8 @@ const LibidoDetails: FC<{
             Would you like to receive free Applied Psychometrics hints and insights?
           </p>
           <p id={`${id}-optin-about`} className={GUIDE}>
-            Insights on desire, intimacy and new tests. We see which emails are opened, to improve
-            them.
+            Insights on desire, intimacy and new tests, and offers for your full report. We see
+            which emails you open and click, to improve them.
           </p>
           <button
             type="button"
