@@ -385,6 +385,7 @@ describe("GET /api/cron/libido-emails", () => {
       [64, "mia@example.com", "libido_back_into_report"],
       [112, "mia@example.com", "libido_invite_friend"],
       [160, "mia@example.com", "libido_invite_again"],
+      [208, "mia@example.com", "libido_trustpilot_review"],
     ]);
   });
 
@@ -394,7 +395,7 @@ describe("GET /api/cron/libido-emails", () => {
     expect(names()).toEqual(["libido_full_report", "libido_choose_price", "libido_price_reminder"]);
   });
 
-  it("writes no more to a buyer who got their money back", async () => {
+  it("asks a buyer who got their money back for a review as well, and writes nothing else", async () => {
     const s = survey();
     await hours(0, 240, {
       10: () => pay(s, 9.5),
@@ -403,7 +404,7 @@ describe("GET /api/cron/libido-emails", () => {
         s.unlocked_at = null;
       },
     });
-    expect(names()).toEqual(["libido_full_report"]);
+    expect(names()).toEqual(["libido_full_report", "libido_trustpilot_review"]);
   });
 
   it("brings nobody back whose retake said no, and counts from the payment that stands", async () => {
@@ -454,6 +455,7 @@ describe("GET /api/cron/libido-emails", () => {
       "libido_back_into_report",
       "libido_invite_friend",
       "libido_invite_again",
+      "libido_trustpilot_review",
     ]);
   });
 

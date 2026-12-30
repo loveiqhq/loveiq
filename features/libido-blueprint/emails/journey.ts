@@ -21,6 +21,7 @@ import {
   GUARANTEE,
   SUPPORT_EMAIL,
   answers,
+  aside,
   body,
   chapterMap,
   closing,
@@ -30,13 +31,14 @@ import {
   hiddenTurnOn,
   inside,
   invite,
-  keepThis,
   lead,
+  note,
   numbered,
   offer,
   picks,
   progress,
   questions,
+  review,
   smallPrint,
   stillOpen,
   testOrigin,
@@ -50,6 +52,9 @@ import { sampleCard } from "./sample-card";
 
 /** The lowest price the paywall takes. */
 const MIN_PRICE = eur(CHOOSE_PRICE_CUSTOM_MIN_CENTS);
+
+/** Where a review goes: LoveIQ's profile (Mark, 30 Dec 2026). */
+const TRUSTPILOT = "https://www.trustpilot.com/evaluate/loveiq.org";
 
 const KEEP = "Keep this email. Your link brings you back to your report.";
 
@@ -456,7 +461,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
         },
       ]),
       cta(at("turn_ons"), "Continue reading"),
-      keepThis("Your link brings you back to your report."),
+      note("Keep this email", "Your link brings you back to your report."),
     ],
   })),
 
@@ -478,7 +483,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
     ],
   })),
 
-  /** C4, the last one. */
+  /** C4 */
   libido_invite_again: followUp(EMAIL_LINKS.libidoInviteAgain, ({ hi, tag }) => ({
     subject: "Why keep this to yourself?",
     previewText: "One invite, and someone close to you gets their own report.",
@@ -488,6 +493,40 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
         `${hi}\nWhen a partner or a friend takes the test too, the conversations that matter can get easier.`
       ),
       invite({ ...INVITE_TWO, tag }),
+    ],
+  })),
+
+  /**
+   * C5, the last one. Its board thanks for a thumbs up, which this report can't give: every buyer is
+   * asked, in the same words. No tags on the link: they'd tell Trustpilot which email this was.
+   */
+  libido_trustpilot_review: followUp(EMAIL_LINKS.libidoTrustpilotReview, ({ name, hi }) => ({
+    subject: `${name ? `${name}, would` : "Would"} you tell others how Applied Psychometrics was for you?`,
+    previewText:
+      "Good or bad, an honest review helps the next person decide. It takes about two minutes.",
+    blocks: [
+      titleAccent("Would you share how Applied Psychometrics was ", "for you", "?", [34, 41]),
+      lead(
+        `${hi}\nYou got your full report a week ago. We’d like to know how it was.`,
+        "Could you take two minutes to share your experience on Trustpilot? Honest reviews, good or bad, help others decide whether Applied Psychometrics is right for them."
+      ),
+      review({
+        href: TRUSTPILOT,
+        question: "How would you rate Applied Psychometrics?",
+        hint: "Tap a star to start your review",
+        label: "Write my review",
+        notes: [
+          "Opens Trustpilot. It asks you to sign in before you post.",
+          "Our reviews are on the page of LoveIQ, our other test.",
+        ],
+      }),
+      note(
+        "Your privacy comes first",
+        "Your review is public, so share only what you’re comfortable with. You don’t need to mention your results or your answers."
+      ),
+      aside(
+        "We’re a small team in Berlin. Your words help someone who is unsure whether a test like this is for them."
+      ),
     ],
   })),
 };

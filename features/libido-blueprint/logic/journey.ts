@@ -13,7 +13,7 @@ interface Rule {
   /** Hours after the survey was finished, or after the full report was paid. */
   hours: number;
   after: "survey" | "payment";
-  /** Mark: "Everyone in this step gets it". */
+  /** Nobody is kept back: Mark's "Everyone in this step gets it", or a rule that says whom to ask. */
   everyone?: true;
 }
 
@@ -29,6 +29,12 @@ export const FOLLOW_UPS = {
   libido_back_into_report: { flag: "email_libido_c2", hours: 24, after: "payment" },
   libido_invite_friend: { flag: "email_libido_c3", hours: 72, after: "payment" },
   libido_invite_again: { flag: "email_libido_c4", hours: 120, after: "payment" },
+  libido_trustpilot_review: {
+    flag: "email_libido_c5",
+    hours: 168,
+    after: "payment",
+    everyone: true,
+  },
 } satisfies Record<string, Rule>;
 
 export type FollowUp = keyof typeof FOLLOW_UPS;

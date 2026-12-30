@@ -101,6 +101,10 @@ export const body = (...copy: string[]): Block => ({
   html: paragraphs(copy.map(rich), 16, 26),
   text: copy.map(plain).join("\n\n"),
 });
+export const aside = (copy: string): Block => ({
+  html: paragraphs([rich(copy)], 15),
+  text: plain(copy),
+});
 /** What has to be said and nobody comes for. `text` where a link needs its address written out. */
 export const smallPrint = (html: string[], text: string[]): Block => ({
   html: row(
@@ -499,16 +503,55 @@ export function picks(
   };
 }
 
-export const keepThis = (words: string): Block => ({
+/** A last word on a panel of sand. */
+export const note = (heading: string, words: string): Block => ({
   html: row(`
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#faf6f4" style="background-color:#faf6f4; border:1px solid #f2e7dd; border-radius:20px;">
   <tr><td style="padding:20px 24px;">
-    <div style="font-family:${SERIF}; font-style:italic; font-size:17px; line-height:24px; color:#794f00;">Keep this email</div>
+    <div style="font-family:${SERIF}; font-style:italic; font-size:17px; line-height:24px; color:#794f00;">${e(heading)}</div>
     <div style="padding-top:6px; font-family:${SANS}; font-size:14px; line-height:22px; color:${C.body};">${e(words)}</div>
   </td></tr>
 </table>`),
-  text: `Keep this email. ${words}`,
+  text: `${heading}. ${words}`,
 });
+
+/**
+ * Asks for a review on Trustpilot: its logo over five stars, then the button. The stars are all alike
+ * and open the button's link, since Trustpilot's form takes no star from an address; one is read out.
+ * They share the panel's width, so a phone fits them.
+ */
+export function review(a: {
+  href: string;
+  question: string;
+  hint: string;
+  label: string;
+  notes: string[];
+}): Block {
+  const star = (rest: string) =>
+    `<td align="center" bgcolor="${C.card}" style="background-color:${C.card}; border:1px solid ${C.line}; border-radius:12px;"><a href="${e(a.href)}" target="_blank" rel="noopener noreferrer" ${rest} style="display:block; font-family:${SANS}; font-size:28px; line-height:46px; color:#c3bbd8; text-decoration:none;">★</a></td>`;
+  const icon = `<img src="${e(picture("icon-trustpilot.png"))}" width="16" height="15" alt="" style="border:0; width:16px; height:15px; vertical-align:-2px;">&nbsp;&nbsp;`;
+  return {
+    html:
+      row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.lilac}" style="background-color:${C.lilac}; border-radius:27px;">
+  <tr><td class="panel-pad" align="center" style="padding:28px 24px;">
+    <img src="${e(picture("trustpilot.png"))}" width="136" height="33" alt="Trustpilot" style="display:block; border:0; width:136px; height:33px; margin:0 auto;">
+    <div style="padding-top:14px; font-family:${SERIF}; font-size:20px; line-height:26px; font-weight:500; color:${C.ink};">${e(a.question)}</div>
+    <table role="presentation" align="center" width="272" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:272px; table-layout:fixed; border-collapse:separate; margin:14px auto 0;"><tr>
+      ${[`aria-label="${e(a.hint)}"`, ...Array<string>(4).fill('aria-hidden="true" tabindex="-1"')].map(star).join('<td width="8" style="width:8px; font-size:0;">&nbsp;</td>')}
+    </tr></table>
+    <div style="padding-top:14px; font-family:${SANS}; font-size:13px; line-height:20px; color:${C.muted};">${e(a.hint)}</div>
+  </td></tr>
+</table>`) +
+      button({
+        href: a.href,
+        label: a.label,
+        notes: a.notes.map((words, i) => (i ? "" : icon) + e(words)),
+        wide: true,
+      }),
+    text: [a.question, "", `${a.label}:`, a.href, ...a.notes],
+  };
+}
 
 /** The test's public page: what a reader passes on to someone else, never their own report's link. */
 const TEST_PAGE = `${COMPANY_SITE}/libido-test`;
