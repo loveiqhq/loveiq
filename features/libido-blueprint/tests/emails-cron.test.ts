@@ -349,7 +349,7 @@ describe("GET /api/cron/libido-emails", () => {
     expect(sent()).toHaveLength(1);
   });
 
-  it("goes to nobody who didn't say yes, works here, or left our lists", async () => {
+  it("goes to every reader, hints or not, but to nobody who works here or left our lists", async () => {
     survey({ email: "no@example.com", hints: false });
     survey({ email: "ann@loveiq.org" });
     survey({ email: "out@example.com" });
@@ -363,9 +363,12 @@ describe("GET /api/cron/libido-emails", () => {
           ? "unknown"
           : "clear"
     );
-    await hours(0, 160);
-    expect(send).not.toHaveBeenCalled();
-    expect(sends).toEqual([]);
+    await hours(0, 24);
+    expect(sent()).toEqual([
+      [3, "no@example.com", "libido_full_report"],
+      [24, "no@example.com", "libido_choose_price"],
+    ]);
+    expect(sends).toHaveLength(2);
   });
 
   it("goes nowhere once the survey was erased, or when the link no longer opens the report", async () => {
@@ -407,10 +410,7 @@ describe("GET /api/cron/libido-emails", () => {
     expect(names()).toEqual(["libido_full_report", "libido_trustpilot_review"]);
   });
 
-  it("brings nobody back whose retake said no, and counts from the payment that stands", async () => {
-    const s = survey();
-    pay(s, 1);
-    survey({ at: 5, hints: false });
+  it("counts from the payment that stands", async () => {
     const twice = survey({ email: "ann@example.com" });
     pay(twice, 1);
     twice.libido_blueprint_payment[0]!.status = "refunded";
@@ -443,11 +443,7 @@ describe("GET /api/cron/libido-emails", () => {
     for (const mail of mails().slice(2)) expect(mail.text).toContain(reportPathAgain(retake)!);
   });
 
-  it("stops when the retake says no, and sells nothing to someone who bought before", async () => {
-    survey();
-    await hours(0, 200, { 10: () => survey({ at: 9.5, hints: false }) });
-    expect(names()).toEqual(["libido_full_report"]);
-    send.mockClear();
+  it("sells nothing to someone who bought before", async () => {
     const bought = survey({ email: "ann@example.com", at: 200 });
     pay(bought, 200);
     await hours(201, 400, { 260: () => survey({ email: "ann@example.com", at: 259.5 }) });

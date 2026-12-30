@@ -148,12 +148,12 @@ description, the recipients, the risks, the open points to settle before launch 
   survey. #payments gets the amount, the price picked and the campaign; #ops gets the payment
   problems, and an unsubscribe with the address masked. Those two never get a name, a whole email
   address or a report link.
-- **Follow-up emails** (the DPO's yes on 2026-12-30, all off, each behind its own switch): up to eight in the
-  week after the survey to a reader who doesn't buy, up to four in the week after a payment (the last, a
-  request for a review on Trustpilot, still waits for the DPO's yes: DPIA §8.7, 16), only
-  to readers who switched on "hints and insights", with a one-click unsubscribe each. The answers don't
-  choose who gets one, and no email says what a person answered or what their report found. Nobody
-  checks that the address is the reader's, which the DPO accepted on 2026-12-30 ([DPIA.md](DPIA.md) §8.2, 10; §8.7, 16). An
+- **Follow-up emails** (all off, each behind its own switch): up to eight in the week after the survey to a
+  reader who doesn't buy, up to four in the week after a payment (the last, a request for a review on
+  Trustpilot). They go to every reader, whatever they answered about "hints and insights" (the DPO,
+  2026-12-30), with a one-click unsubscribe each: our legitimate interest (LAWFUL_BASIS A28). The answers
+  don't choose who gets one, and no email says what a person answered or what their report found. Nobody
+  checks that the address is the reader's ([DPIA.md](DPIA.md) §8.2, 10; LB10 and LB11; §8.7, 16). An
   invitation to a call would add Google Calendar as a recipient, so it waits for its line here.
 - **What they leave behind**: which emails a report got (`email_journey_send`, by the report's id, never
   the address), the answer to "What held you back?" (one of eight, with the person's requests; legitimate
@@ -472,6 +472,7 @@ Detailed implementation lives in `docs/runbooks/SECURITY.md` and the residual-ri
 
 ## 7. Change log
 
+- 2026-12-30: activity 32, the Libido Blueprint: the follow-up emails go to every reader, whatever they answered about hints and insights (Mark asked for it; decided by Eman, as the controller and as data protection officer). They rest on our legitimate interest instead of that yes. The survey's email field says that they come, the switch no longer names the offers (`libido-optin-2026-12-30.2`), and the first two emails show every reader the way out. The DPO also agreed to the request for a review (the entry below). DPIA §8 (LB10, LB11, §8.7, 16), LAWFUL_BASIS A28 and the privacy policy (§3.7, §5) say so. Every switch is still off.
 - 2026-12-30: activity 32, the Libido Blueprint, proposed and waiting for the DPO's yes, off: a fourth email after a payment asks the buyer for a review on Trustpilot, also one who got their money back or disputed the payment, because Trustpilot forbids choosing whom to ask. The privacy policy names it (DPIA §8.2, 10, and §8.7, 16).
 - 2026-12-30: activity 32, the Libido Blueprint: the DPO agreed to the entry of 2026-12-29 below: the follow-up emails go only to readers who switched on hints and insights, the switch names the offers and the clicks (`libido-optin-2026-12-30`), and the privacy policy's lines stand. A reader doesn't confirm the address first, which the DPO accepted the same day (DPIA §8.7, 16, and §8.9). Every switch is still off.
 - 2026-12-29: activity 32, the Libido Blueprint, proposed and waiting for the DPO's yes, all of it off: follow-up emails for readers who switched on hints and insights; the answer to "What held you back?", kept with the person's requests until they ask us to delete it, and the cookie that carries it from the email (`lb_answer`, an hour at most); the State of Desire code by email instead of the Slack line. AP's Emails page counts these emails, totals only. DPIA §8 (purpose 10, LB10, §8.7, 16), LAWFUL_BASIS A28 and the privacy policy (§3.7, §5, §7.4, §7.7) say so.

@@ -602,7 +602,7 @@ export function companyEmail(a: {
   blocks: Block[];
   /** "You get this email because …" */
   reason: string;
-  /** For a reader who gets our hints and insights: the footer's way out of them. */
+  /** The footer's way out of our follow-ups, for whoever gets them. */
   unsubscribeUrl?: string;
   signedBy?: Sender;
 }): KitEmail {

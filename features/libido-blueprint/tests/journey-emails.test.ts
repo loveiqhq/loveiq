@@ -266,10 +266,12 @@ describe("the follow-ups", () => {
     const { html, text } = followUp(key);
     expect(html).toContain(`<a href="${OUT.replace("&", "&amp;")}"`);
     expect(text).toContain(`Unsubscribe: ${OUT}`);
-    for (const part of [html, text])
-      expect(part).toContain(
-        "because you asked for our hints and insights when you took the test."
-      );
+    // What they did, never a wish for our hints: it goes to whoever left that switch off too.
+    const did = FOLLOW_UPS[key].after === "survey" ? "finished the test" : "bought the full report";
+    for (const part of [html, text]) {
+      expect(part).toContain(`You get this email because you ${did}.`);
+      expect(part).not.toMatch(/\bhints\b/i);
+    }
   });
 
   it("say yesterday only when it was", () => {

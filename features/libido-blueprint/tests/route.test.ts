@@ -234,7 +234,7 @@ describe("POST /api/libido-blueprint", () => {
     });
     expect(saved().p_contact).toMatchObject({
       newsletter_optin: true,
-      optin_terms_version: "libido-optin-2026-12-30",
+      optin_terms_version: "libido-optin-2026-12-30.2",
     });
   });
 

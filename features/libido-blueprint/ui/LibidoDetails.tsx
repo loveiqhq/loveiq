@@ -3,8 +3,9 @@
 /**
  * The details screen, the survey's last (Survey Spec v1.5, Flow step 10): name (optional), email and
  * the newsletter switch (off until switched on: a switch that starts on isn't valid consent), on one
- * screen. Next on it sends the survey; what is missing is named under its field. No country: dropped
- * on 19 Dec 2026, as Survey 2.0 dropped it.
+ * screen. Next on it sends the survey; what is missing is named under its field. The follow-ups about
+ * the report (server/journey.ts) come whatever the switch says, so the email field says that they do.
+ * No country: dropped on 19 Dec 2026, as Survey 2.0 dropped it.
  */
 import { useId, useRef, type FC } from "react";
 
@@ -76,7 +77,10 @@ const LibidoDetails: FC<{
           <label htmlFor={`${id}-email`} className={LABEL}>
             What’s your email? Feel free to use an anonymous one.
           </label>
-          <p className={GUIDE}>Use an inbox you check. A private one works best.</p>
+          <p id={`${id}-email-about`} className={GUIDE}>
+            Use an inbox you check. A private one works best. We’ll send your report there, and
+            emails about it, some with offers. Each has a link that stops them.
+          </p>
           <input
             ref={email}
             id={`${id}-email`}
@@ -88,7 +92,7 @@ const LibidoDetails: FC<{
             placeholder="e.g. name@example.com"
             value={value.email}
             aria-invalid={emailBad || undefined}
-            aria-describedby={emailBad ? `${id}-email-error` : undefined}
+            aria-describedby={`${id}-email-about${emailBad ? ` ${id}-email-error` : ""}`}
             onChange={(e) => set({ email: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === "Enter") onEnter();
@@ -105,8 +109,8 @@ const LibidoDetails: FC<{
             Would you like to receive free Applied Psychometrics hints and insights?
           </p>
           <p id={`${id}-optin-about`} className={GUIDE}>
-            Insights on desire, intimacy and new tests, and offers for your full report. We see
-            which emails you open and click, to improve them.
+            Insights on desire, intimacy and new tests. We see which emails you open and click, to
+            improve them.
           </p>
           <button
             type="button"

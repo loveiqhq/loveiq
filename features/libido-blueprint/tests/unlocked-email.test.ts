@@ -5,7 +5,7 @@ vi.mock("@features/libido-blueprint/server/emails", () => ({
   sendReportPaidEmail: vi.fn(async () => true),
 }));
 const LINK = "/libido-blueprint/report/abc123abc123abc123abc123";
-const MIA = { email: "mia@example.com", name: "Mia", newsletter_optin: true };
+const MIA = { email: "mia@example.com", name: "Mia" };
 vi.mock("@features/libido-blueprint/server/store", () => ({
   contactFor: vi.fn(async () => MIA),
   reportPathOf: vi.fn(async () => LINK),
@@ -58,16 +58,13 @@ describe("who gets the paid email", () => {
     ]);
   });
 
-  it("knows the reader's own yes to hints, and marks the other buyer's copy, who gave none", async () => {
+  it("marks the other buyer's copy", async () => {
     await mail("partner@example.com");
-    vi.mocked(contactFor).mockResolvedValueOnce({ ...MIA, newsletter_optin: false });
-    await mail(null);
     expect(
-      vi.mocked(sendReportPaidEmail).mock.calls.map(([a]) => [a.to, a.hints, a.payer ?? false])
+      vi.mocked(sendReportPaidEmail).mock.calls.map(([a]) => [a.to, a.payer ?? false])
     ).toEqual([
-      ["mia@example.com", true, false],
-      ["partner@example.com", false, true],
-      ["mia@example.com", false, false],
+      ["mia@example.com", false],
+      ["partner@example.com", true],
     ]);
   });
 

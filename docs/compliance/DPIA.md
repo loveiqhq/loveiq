@@ -1146,8 +1146,9 @@ and its emails carry the Applied Psychometrics name.
    without it. It gets the answers too, and copies of our tables and of Stripe.
 10. Follow-up emails, from Mark's boards of 2026-12-29: built and all off, each behind a switch of its
     own (`email_libido_i2`, `i3`, `i4`, `u2` to `u6`, `c2` to `c5`; `logic/journey.ts`). An
-    hourly job (`/api/cron/libido-emails`, `server/journey.ts`) sends them only to readers who switched
-    on "free Applied Psychometrics hints and insights" on the last screen.
+    hourly job (`/api/cron/libido-emails`, `server/journey.ts`) sends them to every reader, whatever they
+    answered to "free Applied Psychometrics hints and insights" on the last screen. The email field
+    there says that they come, that some have offers, and that each has a link that stops them.
     - A reader who doesn't buy gets up to eight in the week after the survey: what the full report
       opens, two about choosing a price, the rest of the report, a sample chapter, an invitation to a
       call with Mark and Marcus, "still yours", and the question what held them back.
@@ -1155,8 +1156,8 @@ and its emails carry the Applied Psychometrics name.
       for, not the newest one, two that invite somebody else to take the test, and a request for a
       review on Trustpilot (8.7, 16). A buyer who got their money back or disputed the payment is asked
       for one too, because Trustpilot forbids choosing whom to ask.
-    - Who gets one follows from time, the payment and that yes, never from an answer. No email says what
-      a person answered or what their report found.
+    - Who gets one follows from time and the payment, never from an answer. No email says what a person
+      answered or what their report found.
     - Each has a one-click unsubscribe, which stops all of them and LoveIQ's marketing. A payment ends
       the offers. A bounce, a spam complaint, an erasure or a LoveIQ reader's restriction ends all of
       them.
@@ -1445,10 +1446,10 @@ address or a report link.
   age or older." and "I agree that Applied Psychometrics processes my answers, including answers
   about my sex life and my mood, worry and stress, to create my report. I can withdraw my consent
   at any time.", and the terms by continuing. The payment, its emails and the paid report: contract
-  (Art. 6(1)(b)). Agreed on 2026-12-30 (8.9): the follow-ups rest on the yes to hints and insights
-  (Art. 6(1)(a), § 7 UWG; 8.7, 16), the answer to "What held you back?" and the counts per email
-  on our legitimate interest in improving the report and the emails (Art. 6(1)(f)), as LoveIQ's do
-  (A6, A15).
+  (Art. 6(1)(b)). Decided on 2026-12-30 (8.9): the follow-ups rest on our legitimate interest in
+  telling readers what the full report holds and in hearing how it was (Art. 6(1)(f); LB11), the
+  answer to "What held you back?" and the counts per email on our legitimate interest in improving
+  the report and the emails (Art. 6(1)(f)), as LoveIQ's do (A6, A15).
 - **PostHog in the survey and the report** has no consent: Eman wants it out of the tick, as it is in
   LoveIQ's survey (2026-12-27). So it rests on our legitimate interest in seeing how both are used and
   improving them (Art. 6(1)(f)) and, for the answers and the report, on Art. 9(2)(j) with § 27 BDSG
@@ -1482,7 +1483,7 @@ address or a report link.
   yes (2026-12-23). They go live before launch. The lines on PostHog (§7.4) are new since 2026-12-27
   and name its copies for LoveIQ's data too, which no policy did before. That PostHog records the test
   after a no as well is said in the cookie banner, in its settings and in the policy, not at the tick.
-  The lines on the follow-ups (§3.7, §5, §7.4, §7.7) have the DPO's yes since 2026-12-30 (8.9).
+  The lines on the follow-ups (§3.7, §5, §7.4, §7.7) follow the DPO's decisions of 2026-12-30 (8.9).
 - **Rights**: staff export and erase on request (8.7, 1); there is no page to withdraw on, so the
   policy gives the addresses to write to (8.7, 2). Each follow-up has its own way out of all of them.
 
@@ -1506,7 +1507,7 @@ address or a report link.
   company brain leave the token out (2026-12-25); at most 3 emails a day to one mailbox; a plain
   subject and preview that never name the topic ("Your report is ready", "You asked us to remind you").
   Raised by the follow-ups (2026-12-29, all off): up to eight more emails with the link go to the same
-  unverified address, only after a yes to hints. Residual: medium, and LB3.
+  unverified address. Residual: medium, and LB3.
 - **LB3, analytics see the answers, the report and a working link (HIGH before, MEDIUM after; Eman,
   19 Dec 2026: the link stays as the main report's; the DPO accepted the answers in PostHog, 8.9)**:
   PostHog records the survey and the report pages, and every event on a report page carries the
@@ -1554,11 +1555,18 @@ address or a report link.
   The State of Desire code by email (purpose 7, off) would keep most addresses out of Slack.
 - **LB10, follow-ups to somebody who never took the test (MEDIUM; 2026-12-29)**: nobody checks
   that the address is the reader's, so one mistyped, or typed on purpose, gets up to eight emails in a
-  week about a test on desire, with a link to the report. In place: only with the hints switch on; a
-  subject and preview that never name the topic; one click stops them all; each email once, and at most
-  3 a day to one mailbox, against misuse; no answer and no finding in them; nothing after a bounce or a
-  spam complaint. Residual: medium, accepted by the DPO on 2026-12-30 (8.7, 16). The other way was a
-  link that confirms the address before the first follow-up.
+  week about a test on desire, with a link to the report. In place: a subject and preview that never
+  name the topic; one click stops them all; each email once, and at most 3 a day to one mailbox, against
+  misuse; no answer and no finding in them; nothing after a bounce or a spam complaint. Residual: medium,
+  accepted by the DPO on 2026-12-30 (8.7, 16). The other way was a link that confirms the address before
+  the first follow-up.
+- **LB11, follow-ups without a yes to them (MEDIUM; 2026-12-30)**: most of them also offer the full
+  report, one asks for a review, and nobody is asked whether they want them. That is less certain ground
+  than a yes: a supervisory authority or a reader may ask for one (§ 7 UWG), all the more because having
+  taken this test may itself say something about a person's sex life (Art. 9). In place: the email field
+  says so before the address is typed; one click stops them all, from the first email on; no answer and
+  no finding chooses who gets one or stands in it; LB10's limits. Residual: medium, accepted by
+  the DPO on 2026-12-30 (8.7, 16). The other way was to send them only after a yes to hints and insights.
 
 ### 8.6 Retention
 
@@ -1632,8 +1640,8 @@ address or a report link.
    2026-12-23. Mark's other answers of that day changed the research basis (4) and the therapist
    request (10). It goes live first.
 10. **Promises without a sender**: the "notify me" requests for the guides have no email yet, and the
-    newsletter switch has its follow-ups, all off (16), but no newsletter (the retake reminder has its
-    email since 22 Dec 2026). A therapist request is
+    newsletter switch has no newsletter (the retake reminder has its email since 22 Dec 2026). A
+    therapist request is
     answered by a person (Mark, 2026-12-23): the #expert-talks post carries the name and email,
     never an answer or a result, names only the survey in its notification text, and ends with "How
     we match": write from a work email with a plain subject, ask the reader what they need, and tell
@@ -1663,20 +1671,20 @@ address or a report link.
     it, none of it built: PostHog knowing people by a random number instead of the email address, an
     end date for the taps, a switch that stops the recording of one report. Eman was offered the first
     two and keeps both as on loveiq.org: the email address, and no end date (2026-12-27).
-16. **The follow-up emails (they hold their own switches, not the launch)**. On 2026-12-30 the DPO agreed
-    that they go only to readers who switched on hints and insights, to the privacy policy's new lines
-    (8.9), and to new words under the switch, because most of them also offer the full report, which costs
-    money, and we record clicks as well as opens: "Insights on desire, intimacy and new tests, and offers
-    for your full report. We see which emails you open and click, to improve them." An earlier yes
-    (`libido-optin-2026-12-16`, staging only) was given to words without the offers.
+16. **The follow-up emails (they hold their own switches, not the launch)**. On 2026-12-30 the DPO first
+    agreed that they go only to readers who switched on hints and insights, and later that day decided
+    that they go to every reader, as Mark asked (8.9, LB11). So the switch's words no longer name the
+    offers, which a no wouldn't stop: "Insights on desire, intimacy and new tests. We see which emails you
+    open and click, to improve them." (`libido-optin-2026-12-30.2`; the two versions before it were on
+    staging only). The email field names them instead: "We’ll send your report there, and emails about it,
+    some with offers. Each has a link that stops them."
 
-    A reader doesn't confirm the address first, so nobody checks that it's theirs (single opt-in, as
-    LoveIQ's newsletter). The DPO accepted that the same day (LB10).
+    A reader doesn't confirm the address first, so nobody checks that it's theirs (as LoveIQ's
+    newsletter). The DPO accepted that the same day (LB10).
 
-    The request for a review (`email_libido_c5`) came later that day and waits for the DPO's own yes:
-    neither the words under the switch nor the policy lines agreed above named it. The policy (3.7) now
-    does, as proposed. The link to Trustpilot carries nothing about the reader or the email, and the
-    email says that a review is public and needn't mention results or answers.
+    The request for a review (`email_libido_c5`) has the DPO's yes too. The policy (3.7) names it. The
+    link to Trustpilot carries nothing about the reader or the email, and the email says that a review is
+    public and needn't mention results or answers.
 
     The invitation to a call needs two more things before its switch goes on. Its booking page is Google
     Calendar's, so Google joins the recipients in 8.3, the ROPA and the policy, with what a reader types
@@ -1753,6 +1761,10 @@ And the privacy policy's lines (3.7, 5, 7.4 and 7.7, and one word in 7.3, so tha
 free report isn't read as this survey's) cover those emails, the answer to "What held you back?" with its
 cookie, and the State of Desire code by email (8.2, 7), which lowers LB9. A reader doesn't confirm the
 address first, which the DPO accepted the same day (8.7, 16). Every switch stays off until Mark's yes to its trial.
+
+Changed later on 2026-12-30: the follow-ups go to every reader, whatever they answered about hints and
+insights (8.2, 10; 8.7, 16). Mark had asked for that, and Eman decided it as the controller and as DPO, which
+raises LB10 and adds LB11. The same day the DPO agreed to the request for a review among them.
 
 ## 9. Sign-off
 

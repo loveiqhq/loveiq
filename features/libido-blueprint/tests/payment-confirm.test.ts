@@ -158,7 +158,6 @@ beforeEach(() => {
   vi.mocked(contactFor).mockResolvedValue({
     email: "mia@example.com",
     name: "Mia",
-    newsletter_optin: false,
   });
   vi.mocked(unlockResponse).mockResolvedValue(undefined);
   vi.mocked(paidPaymentOf).mockResolvedValue(null);

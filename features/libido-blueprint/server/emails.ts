@@ -105,8 +105,6 @@ export const sendReportReadyEmail = (a: {
   name: string | null;
   reportPath: string;
   responseId: string;
-  /** They said yes to our hints and insights, so it shows how to stop those. */
-  hints: boolean;
 }) =>
   send(
     "libido_report_ready",
@@ -114,7 +112,7 @@ export const sendReportReadyEmail = (a: {
     reportReadyEmail({
       name: a.name,
       reportUrl: `${testOrigin()}${a.reportPath}`,
-      unsubscribeUrl: a.hints ? unsubscribeUrl(a.to, "libido_report_ready") : undefined,
+      unsubscribeUrl: unsubscribeUrl(a.to, "libido_report_ready"),
     }),
     a.responseId
   );
@@ -127,8 +125,7 @@ export const sendReportPaidEmail = (a: {
   /** Null for a buyer who isn't the reader, or when the link can't be made again. */
   reportPath: string | null;
   responseId: string;
-  hints: boolean;
-  /** The copy to a buyer who isn't the reader. */
+  /** The copy to a buyer who isn't the reader: no follow-ups go there, so it shows no way out of them. */
   payer?: boolean;
 }) =>
   send(
@@ -138,7 +135,7 @@ export const sendReportPaidEmail = (a: {
       name: a.name,
       amountText: a.amountText,
       reportUrl: a.reportPath && `${testOrigin()}${a.reportPath}`,
-      unsubscribeUrl: a.hints ? unsubscribeUrl(a.to, "libido_report_paid") : undefined,
+      unsubscribeUrl: a.payer ? undefined : unsubscribeUrl(a.to, "libido_report_paid"),
     }),
     a.responseId,
     a.payer ? "payer" : "reader"

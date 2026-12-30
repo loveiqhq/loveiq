@@ -27,7 +27,6 @@ const READY = {
   name: "Mia",
   reportPath: "/libido-blueprint/report/abc123abc123abc123abc123",
   responseId: "r1",
-  hints: false,
 };
 const PAID = { ...READY, amountText: "€6.99" };
 
@@ -144,13 +143,12 @@ describe("Libido Blueprint emails", () => {
     expect(noted().map(([method]) => method)).toEqual(["POST", "POST", "POST"]);
   });
 
-  it("show the way out of our hints to whoever said yes to them, and to nobody else", async () => {
+  it("show every reader the way out of our follow-ups, and none to the other buyer, who gets none", async () => {
     vi.stubEnv("LIBIDO_BLUEPRINT_EMAILS", "true");
     vi.stubEnv("UNSUBSCRIBE_SECRET", "a-secret-for-the-unsubscribe-links");
-    await sendReportReadyEmail({ ...READY, hints: true });
-    await sendReportPaidEmail({ ...PAID, hints: true });
     await sendReportReadyEmail(READY);
     await sendReportPaidEmail(PAID);
+    await sendReportPaidEmail({ ...PAID, payer: true });
     const wayOut = "https://www.loveiq.org/api/libido-blueprint/unsubscribe?token=";
     const mails = send.mock.calls.map(([payload]) => payload);
     for (const mail of mails.slice(0, 2))
