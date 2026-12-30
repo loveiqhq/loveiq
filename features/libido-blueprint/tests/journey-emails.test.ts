@@ -398,13 +398,14 @@ describe("C3 and C4, the invitations", () => {
       href!.replaceAll("&amp;", "&")
     );
     expect(links).toEqual([
+      "https://appliedpsychometrics.org/libido-test",
       `https://appliedpsychometrics.org/libido-test?utm_source=email&utm_medium=nurture&utm_campaign=${key}`,
       OUT,
     ]);
-    // What the reader passes on: no tags, so a friend's visit isn't counted as the reader's. A phone
-    // breaks it after the slash: at the hyphen's end of line, "libido-test" would read as one word.
-    expect(html).toContain(
-      '>appliedpsychometrics.org/<wbr><span style="white-space:nowrap;">libido-test</span></strong>'
+    // What the reader passes on: no tags and, for SES, no click tracking, so a friend's visit isn't
+    // counted as the reader's. A link of our own, because Gmail made one of the first half only.
+    expect(html).toMatch(
+      /<a ses:no-track href="[^"]+"[^>]*>appliedpsychometrics\.org\/libido-test<\/a>/
     );
     expect(text).toContain(
       "Send them this address: https://appliedpsychometrics.org/libido-test\n"
@@ -457,14 +458,18 @@ describe("the paid email", () => {
       expect(part).toContain(page);
       expect(part).toContain("they don’t see what it says");
     }
-    // The other links: the test's page and our terms, all tagged as this email's.
+    // The other links: the address to pass on as it is, then the test's page and our terms, tagged
+    // as this email's.
     const others = [...html.matchAll(/ href="(https[^"]+)"/g)].map(([, href]) => href!);
     expect(others.filter((href) => !href.startsWith(REPORT)).map((h) => h.split("?")[0])).toEqual([
+      page,
       page,
       "https://appliedpsychometrics.org/terms",
       "https://appliedpsychometrics.org/subscription-terms",
     ]);
-    for (const href of others) expect(href).toContain("&amp;utm_campaign=libido_report_paid");
+    expect(others.filter((href) => href === page)).toHaveLength(1);
+    for (const href of others.filter((h) => h !== page))
+      expect(href).toContain("&amp;utm_campaign=libido_report_paid");
   });
 });
 
