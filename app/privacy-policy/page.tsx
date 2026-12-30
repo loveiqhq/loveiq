@@ -296,7 +296,10 @@ export default function PrivacyPolicyPage() {
               <ul className="list-disc list-inside mb-4 space-y-1">
                 <li>Account and service delivery: Art. 6(1)(b) GDPR (contract)</li>
                 <li>Technical operation and security: Art. 6(1)(f) GDPR (legitimate interest)</li>
-                <li>Marketing communications: Art. 6(1)(a) GDPR (consent)</li>
+                <li>
+                  Marketing communications: Art. 6(1)(a) GDPR (consent), except the emails about
+                  your Libido Blueprint report below
+                </li>
                 <li>
                   Processing of sensitive psychometric, sexual, relationship and health data,
                   including your answers about mood, worry and stress: Art. 9(2)(a) GDPR (explicit
