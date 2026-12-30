@@ -6,8 +6,10 @@ import { GUIDE_META } from "@features/guides/content/novelty-play";
 import { guideAccess, showSpecialists } from "@features/guides/server/access";
 import { NOVELTY_CONTENT } from "@features/guides/server/content";
 import { GuidePage } from "@features/guides/ui/GuidePage";
+import { HelpLines } from "@features/guides/ui/HelpLines";
 import { NoveltyTheory } from "@features/guides/ui/NoveltyTheory";
 import { QuickWins } from "@features/guides/ui/QuickWins";
+import { headerCountry } from "@shared/http/request-country";
 import { PRIVATE_PAGE_METADATA } from "@shared/seo/private-page";
 
 // Drawn per request: the guide's switches, and the reader's purchase.
@@ -45,6 +47,7 @@ export default async function NoveltyGuidePage({
         specialists={specialists}
         theory={<NoveltyTheory copy={c.theory} tabs={c.whyTabs} />}
         quickWins={<QuickWins copy={c.quickWins} ideas={c.quickIdeas} />}
+        helpLines={<HelpLines country={headerCountry(request)} />}
         redrawn
       />
     </div>

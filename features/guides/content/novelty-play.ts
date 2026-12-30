@@ -1,5 +1,6 @@
 import * as FIRST from "./body-confidence";
 import type { Rich } from "./body-confidence";
+import { PAPERS } from "./novelty-play-lists";
 
 /**
  * The novelty and play guide's copy, from Mark's boards "NP-Guide-desktop" (1280) and
@@ -12,6 +13,8 @@ import type { Rich } from "./body-confidence";
  * - A line about a study says what that study found (checked 29 Dec 2026 against the papers'
  *   abstracts), and an exercise nobody has tested says so.
  * - The small labels are in sentence case (Mark, 14 Dec 2026).
+ * - Each paper links to its page at doi.org, as the canvas's checklist asks (each address checked
+ *   on Crossref, 30 Dec 2026).
  * - The theory's "The research" box has no button that opens it on the board, so its studies are
  *   named in the sources at the page's foot.
  *
@@ -421,7 +424,47 @@ export const HELP = {
 
 export const SOURCES = {
   title: "Sources",
-  text: "LoveIQ data: live survey, question 16001 “Which changes would actually improve your sex life over the next 3 months?”, all time to 21 Oct 2026, staff excluded (2,312 respondents; 1,249 women, 881 men; “More excitement, freshness, or playfulness”: 33% of women, 40% of men, 39% of people in exclusive relationships) · State of Desire 2026 report, Applied Psychometrics, data as of 14 Oct 2026 (2,369 people; 1,278 women, 900 men): want more variety in sex 77%; turned on by tension and being pursued 80%; shut down under pressure 42%; what makes me want sex: feeling wanted 65% vs 51%, fun and play 38% vs 49%, strong charge 33% vs 21%, trying something new 9% vs 19% (women vs men); partner not on the same page 24% of exclusive couples. Research: Coulter & Malouff (2013), Couple and Family Psychology · Reissman, Aron & Bergen (1993), Journal of Social and Personal Relationships · Muise et al. (2019), Journal of Personality and Social Psychology · Aron et al. (2000), Journal of Personality and Social Psychology · Tsapelas, Aron & Orbuch (2009), Psychological Science · O’Leary et al. (2012), Social Psychological and Personality Science · Birnbaum et al. (2016), Journal of Personality and Social Psychology · Murray et al. (2017), Journal of Sex Research · Sims & Meana (2010), Journal of Sex & Marital Therapy · Bhat et al. (2025), International Journal of Impotence Research · Frederick et al. (2017), Journal of Sex Research · Dawson, Suschinsky & Lalumière (2013), The Journal of Sexual Medicine · Bouchard et al. (2023), The Journal of Sexual Medicine · Bancroft & Janssen (2000), Neuroscience & Biobehavioral Reviews · Basson (2000), Journal of Sex & Marital Therapy · Berridge & Robinson (2016), American Psychologist · Vowels (2023), Sexual and Relationship Therapy · Masters & Johnson (1970), Human Sexual Inadequacy · Perel, Mating in Captivity, and TED · Kleinplatz & Ménard (2020), Magnificent Sex · Nagoski, Come As You Are.",
+  text: "LoveIQ data: live survey, question 16001 “Which changes would actually improve your sex life over the next 3 months?”, all time to 21 Oct 2026, staff excluded (2,312 respondents; 1,249 women, 881 men; “More excitement, freshness, or playfulness”: 33% of women, 40% of men, 39% of people in exclusive relationships) · State of Desire 2026 report, Applied Psychometrics, data as of 14 Oct 2026 (2,369 people; 1,278 women, 900 men): want more variety in sex 77%; turned on by tension and being pursued 80%; shut down under pressure 42%; what makes me want sex: feeling wanted 65% vs 51%, fun and play 38% vs 49%, strong charge 33% vs 21%, trying something new 9% vs 19% (women vs men); partner not on the same page 24% of exclusive couples. Research:",
+  papers: [
+    ...PAPERS,
+    {
+      authors: "Reissman, Aron & Bergen (1993)",
+      journal: "Journal of Social and Personal Relationships",
+      doi: "10.1177/026540759301000205",
+    },
+    {
+      authors: "Dawson, Suschinsky & Lalumière (2013)",
+      journal: "The Journal of Sexual Medicine",
+      doi: "10.1111/jsm.12032",
+    },
+    {
+      authors: "Bouchard et al. (2023)",
+      journal: "The Journal of Sexual Medicine",
+      doi: "10.1093/jsxmed/qdad067",
+    },
+    {
+      authors: "Bancroft & Janssen (2000)",
+      journal: "Neuroscience & Biobehavioral Reviews",
+      doi: "10.1016/S0149-7634(00)00024-5",
+    },
+    {
+      authors: "Basson (2000)",
+      journal: "Journal of Sex & Marital Therapy",
+      doi: "10.1080/009262300278641",
+    },
+    {
+      authors: "Berridge & Robinson (2016)",
+      journal: "American Psychologist",
+      doi: "10.1037/amp0000059",
+    },
+    {
+      authors: "Vowels (2023)",
+      journal: "Sexual and Relationship Therapy",
+      doi: "10.1080/14681994.2022.2026316",
+    },
+  ],
+  books:
+    "Masters & Johnson (1970), Human Sexual Inadequacy · Perel, Mating in Captivity, and TED · Kleinplatz & Ménard (2020), Magnificent Sex · Nagoski, Come As You Are.",
   note: FIRST.SOURCES.note,
 };
 

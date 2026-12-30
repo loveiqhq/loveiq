@@ -8,9 +8,10 @@ vi.mock("@features/guides/server/access", () => ({
   guideAccess: vi.fn(),
   showSpecialists: vi.fn(),
 }));
-const req = vi.hoisted(() => ({ cookie: "" }));
+const req = vi.hoisted(() => ({ cookie: "", country: "" }));
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers(req.cookie ? { cookie: req.cookie } : {}),
+  headers: async () =>
+    new Headers({ cookie: req.cookie, "cloudfront-viewer-country": req.country }),
 }));
 vi.mock("@features/guides/ui/track", async (actual) => ({
   ...(await actual<typeof import("@features/guides/ui/track")>()),
@@ -43,6 +44,7 @@ const words = (el: Element | null | undefined) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  req.country = "";
   vi.mocked(guideAccess).mockResolvedValue("full");
   vi.mocked(showSpecialists).mockResolvedValue(true);
 });
@@ -127,6 +129,55 @@ describe("the novelty and play guide's page", () => {
     );
     expect(trackGuide).toHaveBeenLastCalledWith("quick_win", "4-2");
     expect(words(wins)).toContain("15 ideas · keep it to one");
+  });
+
+  it("opens each of the library's studies at its publisher, and counts it", async () => {
+    render(await view());
+    fireEvent.click(screen.getByRole("tab", { name: /Research/ }));
+    const studies = within(screen.getByRole("tabpanel", { name: /Research/ })).getAllByRole("link");
+    expect(studies).toHaveLength(10);
+    for (const study of studies) {
+      expect(study).toHaveAttribute(
+        "href",
+        expect.stringMatching(/^https:\/\/doi\.org\/10\.\d{4}\//)
+      );
+      expect(study).toHaveAttribute("rel", "noopener noreferrer");
+    }
+    expect(studies[1]).toHaveAccessibleName(/^Broadening your horizons/);
+    fireEvent.click(studies[1]!);
+    expect(trackGuide).toHaveBeenCalledWith("resource_click", "research-2");
+  });
+
+  it("links every paper in the sources at its foot", async () => {
+    const foot = (await page()).querySelector("footer");
+    const papers = [...(foot?.querySelectorAll('a[href^="https://doi.org/10."]') ?? [])];
+    // The board's 17 (28 Dec 2026), books and talks apart.
+    expect(papers.map(words)).toHaveLength(17);
+    expect(new Set(papers.map((a) => a.getAttribute("href"))).size).toBe(17);
+    for (const a of papers) {
+      expect(words(a)).toMatch(/^\S[^(]+ \(\d{4}\)$/);
+      expect(a.getAttribute("rel")).toBe("noopener noreferrer");
+    }
+    expect(words(foot)).toContain(
+      "Research: Coulter & Malouff (2013), Couple and Family Psychology · Muise et al. (2019)"
+    );
+    expect(words(foot)).toContain(
+      "Vowels (2023), Sexual and Relationship Therapy · Masters & Johnson (1970)"
+    );
+  });
+
+  it("opens the help lines by country from its help card, the reader's first", async () => {
+    req.country = "DE";
+    render(await view());
+    const help = screen.getByRole("heading", { name: "When a guide isn’t enough" }).parentElement!;
+    fireEvent.click(within(help).getByRole("button", { name: "See help lines by country" }));
+    const panel = screen.getByRole("dialog", { name: "Support right now" });
+    const countries = within(panel).getAllByRole("heading", { level: 3 }).map(words);
+    expect(countries[0]).toMatch(/^Germany/);
+    expect(countries).toHaveLength(10);
+    expect(within(panel).getAllByRole("list")[0]).toHaveTextContent(/^TelefonSeelsorge: call/);
+    fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("spreads its three stages over four weeks", async () => {
