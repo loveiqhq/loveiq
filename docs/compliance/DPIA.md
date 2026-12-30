@@ -1444,7 +1444,7 @@ address or a report link.
   about my sex life and my mood, worry and stress, to create my report. I can withdraw my consent
   at any time.", and the terms by continuing. The payment, its emails and the paid report: contract
   (Art. 6(1)(b)). Agreed on 2026-12-30 (8.9): the follow-ups rest on the yes to hints and insights
-  (Art. 6(1)(a), § 7 UWG; open: 8.7, 16), the answer to "What held you back?" and the counts per email
+  (Art. 6(1)(a), § 7 UWG; 8.7, 16), the answer to "What held you back?" and the counts per email
   on our legitimate interest in improving the report and the emails (Art. 6(1)(f)), as LoveIQ's do
   (A6, A15).
 - **PostHog in the survey and the report** has no consent: Eman wants it out of the tick, as it is in
@@ -1555,8 +1555,8 @@ address or a report link.
   week about a test on desire, with a link to the report. In place: only with the hints switch on; a
   subject and preview that never name the topic; one click stops them all; each email once, and at most
   3 a day to one mailbox, against misuse; no answer and no finding in them; nothing after a bounce or a
-  spam complaint. Residual: medium. What would settle it: a link that confirms the address before the
-  first follow-up (8.7, 16).
+  spam complaint. Residual: medium, accepted by the DPO on 2026-12-30 (8.7, 16). The other way was a
+  link that confirms the address before the first follow-up.
 
 ### 8.6 Retention
 
@@ -1668,8 +1668,8 @@ address or a report link.
     for your full report. We see which emails you open and click, to improve them." An earlier yes
     (`libido-optin-2026-12-16`, staging only) was given to words without the offers.
 
-    Open before the first of them goes on: nobody checks that the address is the reader's (single opt-in,
-    as LoveIQ's newsletter). The other way is a link that confirms it first (LB10).
+    A reader doesn't confirm the address first, so nobody checks that it's theirs (single opt-in, as
+    LoveIQ's newsletter). The DPO accepted that the same day (LB10).
 
     The invitation to a call needs two more things before its switch goes on. Its booking page is Google
     Calendar's, so Google joins the recipients in 8.3, the ROPA and the policy, with what a reader types
@@ -1744,8 +1744,8 @@ On 2026-12-30 the DPO agreed to three things. The follow-up emails, which raise 
 to readers who switched on hints and insights (8.2, 10). The switch says that offers come too (8.7, 16).
 And the privacy policy's lines (3.7, 5, 7.4 and 7.7, and one word in 7.3, so that LoveIQ's promise of a
 free report isn't read as this survey's) cover those emails, the answer to "What held you back?" with its
-cookie, and the State of Desire code by email (8.2, 7), which lowers LB9. Confirming the address first is
-still open (8.7, 16). Every switch stays off until Mark's yes to its trial.
+cookie, and the State of Desire code by email (8.2, 7), which lowers LB9. A reader doesn't confirm the
+address first, which the DPO accepted the same day (8.7, 16). Every switch stays off until Mark's yes to its trial.
 
 ## 9. Sign-off
 

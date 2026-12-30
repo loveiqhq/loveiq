@@ -207,7 +207,7 @@ before building on any core file.
   to every such reader whose report is locked, because the report opens by itself after the last question
   and "opened" is only in the step counter, which the DPIA keeps for counting; C3 and C4 ("if they
   haven't invited anyone") go to every such buyer, because nothing records whether somebody passed the
-  test's link on. The DPO said yes on 30 Dec 2026 (DPIA §8.7, 16, with one point open: confirming the address first). Before a switch goes on: Mark's yes to its trial. The
+  test's link on. The DPO said yes on 30 Dec 2026 (DPIA §8.7, 16); the address isn't confirmed first. Before a switch goes on: Mark's yes to its trial. The
   day it does, `live: true` in `features/admin/server/ap/email-registry.ts`.
 - "A call with Mark and Marcus" (U4, day 5, the report still locked): goes out only while
   `LIBIDO_FOUNDER_CALL_URL` names their booking page and `email_libido_u4` is on, to at most

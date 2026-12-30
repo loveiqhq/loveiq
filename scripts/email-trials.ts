@@ -8,7 +8,8 @@
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org --only i2,c1 --send      # sends
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org --libido --send           # the Libido Blueprint's
  *
- * Needs SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY in the environment (`set -a; . ./.env.local; set +a`). Refuses any
+ * Needs SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY in the environment (`set -a; . ./.env.local; set +a`). Staging's
+ * keys also need SES_CONFIGURATION_SET=loveiq-staging, the only set they may send with. Refuses any
  * address outside @loveiq.org. Links are sample links: they show the real shape and open no
  * real report. Tagged `stage=trial` with no submission, so no metric counts them.
  *
