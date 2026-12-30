@@ -498,9 +498,12 @@ export const keepThis = (words: string): Block => ({
 /** The test's public page: what a reader passes on to someone else, never their own report's link. */
 const TEST_PAGE = `${COMPANY_SITE}/libido-test`;
 
-/** An invitation to pass the test on. `tag` marks the button's link as this email's. */
+/**
+ * An invitation to pass the test on. `tag` marks the button's link as this email's. The address
+ * itself is what a friend gets: no tag, and `ses:no-track` keeps SES from making it a tracking link.
+ */
 export function invite(a: { heading: string; body: string; tag: (url: string) => string }): Block {
-  const address = "Send them this address: ";
+  const address = "Send them this address:";
   return {
     html: row(`
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.lilac}" style="background-color:${C.lilac}; border-radius:27px;">
@@ -511,13 +514,13 @@ export function invite(a: { heading: string; body: string; tag: (url: string) =>
     </tr></table>
     <div style="padding-top:14px; font-family:${SERIF}; font-size:20px; line-height:26px; font-weight:500; letter-spacing:-0.2px; color:${C.ink};">${e(a.heading)}</div>
     <div style="padding-top:14px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">${e(a.body)}</div>
-    <div style="padding-top:8px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">${address}<strong style="word-break:break-word;">${TEST_PAGE.replace("https://", "").replace(/[^/]+$/, '<wbr><span style="white-space:nowrap;">$&</span>')}</strong></div>
+    <div style="padding-top:8px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">${address}<br><a ses:no-track href="${TEST_PAGE}" target="_blank" rel="noopener noreferrer" style="font-size:14px; color:${C.deepViolet}; text-decoration:underline; word-break:break-word;">${TEST_PAGE.replace("https://", "")}</a></div>
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 0;"><tr>
       <td style="border:1.5px solid ${C.violet}; border-radius:9999px; background-color:${C.card};"><a href="${e(a.tag(TEST_PAGE))}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:12px 22px; font-family:${SANS}; font-size:14px; line-height:20px; font-weight:700; color:${C.deepViolet}; text-decoration:none; border-radius:9999px;">See the page they’ll open&nbsp;&rarr;</a></td>
     </tr></table>
   </td></tr>
 </table>`),
-    text: [a.heading, a.body, address + TEST_PAGE],
+    text: [a.heading, a.body, `${address} ${TEST_PAGE}`],
   };
 }
 
