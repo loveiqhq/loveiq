@@ -150,8 +150,8 @@ export const NOVELTY_PLAY_LANDING: LandingCopy = {
     },
   ],
   stages: {
-    title: "Six practices. Three stages.",
-    grad: "From\u00a05\u00a0minutes.",
+    title: "Six practices. Three\u00a0stages.",
+    grad: "From\u00a0just\u00a05\u00a0minutes per\u00a0exercise.",
     cards: [
       {
         kicker: "Stage 1 · weeks 1–2",
