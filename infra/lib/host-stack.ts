@@ -22,8 +22,13 @@ import {
   staticBucketName,
 } from "./config";
 
-/** PostHog Cloud EU's egress addresses, from posthog.com/docs/cdp/sources/postgres (checked 4 Dec 2026). */
-export const POSTHOG_EU_EGRESS = ["3.75.65.221", "18.197.246.42", "3.120.223.253"];
+/** PostHog Cloud EU's egress addresses, from posthog.com/docs/cdp/sources/postgres (checked 1 Jan 2027). */
+export const POSTHOG_EU_EGRESS = [
+  "3.75.65.221/32",
+  "18.197.246.42/32",
+  "3.120.223.253/32",
+  "3.40.9.80/28",
+];
 
 /**
  * The app host: one EC2 instance running Docker Compose (caddy, web, jobs, cron, vector, and
@@ -116,7 +121,7 @@ export class HostStack extends Stack {
       // PostHog's data warehouse pulls prod's tables through posthog-relay (infra/host/posthog-relay).
       for (const ip of POSTHOG_EU_EGRESS) {
         this.hostSecurityGroup.addIngressRule(
-          ec2.Peer.ipv4(`${ip}/32`),
+          ec2.Peer.ipv4(ip),
           ec2.Port.tcp(5433),
           "PostHog warehouse (EU) to posthog-relay"
         );
