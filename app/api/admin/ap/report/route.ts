@@ -16,6 +16,7 @@ import {
   RETURN_PINGS_FROM,
   TOUR_TRACKING_FROM,
   fetchVotes,
+  fetchListens,
 } from "@features/admin/server/ap/report-page";
 import { readGateSeen } from "@features/admin/server/ap/gate-seen";
 import { FREE_GATE_ON_DAY } from "@features/admin/server/ap/payment";
@@ -67,6 +68,7 @@ export async function GET(request: Request) {
       tour,
       previousTour,
       votes,
+      listens,
       pings,
       gateSeen,
     ] = await Promise.all([
@@ -93,6 +95,11 @@ export async function GET(request: Request) {
       // them those say the votes could not be read, rather than the page failing.
       fetchVotes().catch((err: unknown) => {
         logger.warn({ err }, "AP report: chapter votes unavailable");
+        return null;
+      }),
+      // "Listen to your report". Without it, its line under Chapters says so.
+      fetchListens(filters.from, filters.to).catch((err: unknown) => {
+        logger.warn({ err }, "AP report: the chapters listened to unavailable");
         return null;
       }),
       // "Came back within 7 days": none to read for a range ending before they were recorded.
@@ -126,6 +133,7 @@ export async function GET(request: Request) {
         tour,
         previousTour,
         votes,
+        listens,
         pings,
         gateSeen,
         gateOn: await gateRead,

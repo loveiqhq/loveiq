@@ -26,6 +26,7 @@ import {
   useV4ReadingMinutes,
 } from "./V4ChapterHead";
 import { useV4ChapterLock } from "./V4ChapterLock";
+import V4Listen from "./V4Listen";
 import { useOnV4OpenChapter } from "./v4OpenChapter";
 
 /**
@@ -239,6 +240,7 @@ const V3Chapter: FC<Props> = ({ chapter, sectionId, children, feedbackWidget, ar
           />
           <V4ChapterChevron />
         </button>
+        <V4Listen sectionId={sectionId} />
 
         {/* 1:869 — outside the button (not part of the heading's name) and outside the
          * V2 body (the frozen `[class$="__body"] p` rule would restyle it). It folds away

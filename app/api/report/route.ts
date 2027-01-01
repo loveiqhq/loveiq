@@ -50,10 +50,11 @@ import { buildPartnership } from "@/data/report3-partnership";
 import { buildFantasy } from "@/data/report3-fantasy";
 import { buildArchetypeCard } from "@/data/report3-archetype-card";
 import { buildSummary } from "@/data/report3-summary";
+import { listenableChapters } from "@features/report/server/chapterAudio";
 import { buildChapterReadingTimes } from "@features/report/server/chapterReadingTimes";
 import { REPORT_V4_LEARN_MORE } from "@/data/report3-learn-more";
 import { splitArticleForReader } from "@features/report/server/contentGating";
-import { isSectionUnlockedForPlan } from "@features/report/server/access";
+import { isSectionUnlockedForPlan, mayReadChapter } from "@features/report/server/access";
 import { buildPartnershipCopy } from "@features/report/server/partnershipCopy";
 import { buildFantasyCopy } from "@features/report/server/fantasyCopy";
 import { buildReport2ChapterCopies, forV4Page } from "@features/report/server/report2ChapterCopies";
@@ -954,14 +955,14 @@ export async function GET(request: Request) {
      */
     // The initial unlock opens the same gate in full, for the reader's own archetype only;
     // a shared view shows it too, as it shows whatever the owner's plan opens.
-    const summaryUnlocked =
-      isSectionUnlockedForPlan({
+    const mayRead = (sectionId: string) =>
+      mayReadChapter({
+        sectionId,
         accessPlan,
         archetypeTier: contentArchetypeTier,
-        isPremium: true,
-        sectionId: "summary",
-      }) ||
-      (initialUnlock && contentArchetype === primaryArchetype);
+        initialUnlock: initialUnlock && contentArchetype === primaryArchetype,
+      });
+    const summaryUnlocked = mayRead("summary");
     const archetypeCard = isV4Request
       ? buildArchetypeCard(contentArchetype, { locked: !summaryUnlocked })
       : null;
@@ -971,6 +972,10 @@ export async function GET(request: Request) {
     // "Reading time: ~N min." over each chapter's title (the slimmed report, 16.10):
     // counted from the full copy on the server, the same for every plan.
     const chapterReadingTimes = isV4Request ? buildChapterReadingTimes(contentArchetype) : null;
+    // "Listen · 2 min" beside it, for a chapter this reader may read in full; behind its switch.
+    const chapterAudio = isV4Request
+      ? await listenableChapters(contentArchetype, mayRead)
+      : undefined;
 
     /**
      * Report 3.0's Typical Beliefs chapter — Figma 304:256, and 348:213 locked.
@@ -1281,6 +1286,7 @@ export async function GET(request: Request) {
         archetypeCard,
         summaryChapter,
         chapterReadingTimes,
+        chapterAudio,
         beliefsCopy,
         typicalBeliefs,
         typicalBeliefsArticle,

@@ -51,6 +51,13 @@ const ALLOWED_EVENTS = [
   "report_share_opened",
   "refer_friend_opened",
   "chapter_feedback_submitted",
+  // "Listen to your report": a chapter read aloud
+  "report_listen_started",
+  "report_listen_paused",
+  "report_listen_rewound",
+  "report_listen_finished",
+  "report_listen_failed",
+  "report_listen_left",
   // Survey + wizard funnel slot (Phase B.2)
   "wizard_slide_advanced",
   // The wizard's report map stepping through its deep dives (30.09)
@@ -143,6 +150,12 @@ function entityTypeFor(event: AllowedEvent): string {
     case "report_share_opened":
     case "refer_friend_opened":
     case "chapter_feedback_submitted":
+    case "report_listen_started":
+    case "report_listen_paused":
+    case "report_listen_rewound":
+    case "report_listen_finished":
+    case "report_listen_failed":
+    case "report_listen_left":
     case "report_chapter_stats":
     case "tour_started":
     case "tour_completed":

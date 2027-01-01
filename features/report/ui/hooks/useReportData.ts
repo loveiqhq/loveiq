@@ -130,6 +130,11 @@ export interface ReportData {
    */
   summaryChapter?: import("@/data/report3-summary").Report3SummaryView | null;
   /**
+   * The chapters this reader can listen to, by section id: each recording's length in seconds
+   * (server/chapterAudio.ts). Absent when there is none, and outside `?v4=1`.
+   */
+  chapterAudio?: Readonly<Record<string, number>>;
+  /**
    * Each V4 chapter's reading time in minutes, by section id (the slimmed report, 16.10):
    * counted on the server from the chapter's full copy, the same for every plan. NULL
    * outside `?v4=1`.

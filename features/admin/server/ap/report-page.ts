@@ -7,7 +7,7 @@ import { tourSteps, type TourAudience, type TourStepId } from "@features/report/
 import { TOUR_COPY } from "@features/report/ui/v3/guidedTourContent";
 import { WIZARD_DRAWER } from "@features/survey/ui/wizard/wizardContent";
 import { RETIRED_NAMES } from "@features/admin/ui/ap/retired-chapters";
-import { POSTGREST_MAX_ROWS, supabaseFetch } from "@features/admin/server/supabase";
+import { fetchAllRows, POSTGREST_MAX_ROWS, supabaseFetch } from "@features/admin/server/supabase";
 import { EMAIL_NAMES } from "@features/attribution/server/slack-journey";
 import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
@@ -455,6 +455,43 @@ export function maskContacts(text: string): string {
     .replace(/\+?\d[\d\s()./-]{5,}\d/g, (m) => (isPhoneRun(m) ? "[phone]" : m));
 }
 
+/** Readers who listened to a chapter, and how many of them to its end. */
+type Listened = { readers: number; finished: number };
+
+/**
+ * "Listen to your report" by chapter, on the range's Berlin days, whenever the reader finished the
+ * survey; the team's own left out. Heard to the end counts as listened to, wherever it began.
+ */
+export async function fetchListens(from: string, to: string): Promise<Map<string, Listened>> {
+  const query = new URLSearchParams({
+    select:
+      "event_type,section:metadata->>section_id,survey_submission_id,survey_submission(user_id)",
+    event_type: "in.(report_listen_started,report_listen_finished)",
+    order: "id.asc",
+  });
+  query.append("event_time", `gte.${reportingDayStart(from).toISOString()}`);
+  query.append("event_time", `lt.${reportingDayStart(addDays(to, 1)).toISOString()}`);
+  const staff = await teamUserIds();
+  const rows = await fetchAllRows<{
+    event_type: string;
+    section: string;
+    survey_submission_id: number;
+    survey_submission: { user_id: number | null } | null;
+  }>(`/rest/v1/analytics_event?${query}`);
+  if (!rows) throw new Error("analytics_event failed");
+  const by = new Map<string, { readers: Set<number>; finished: Set<number> }>();
+  for (const r of rows) {
+    if (staff.has(Number(r.survey_submission?.user_id))) continue;
+    const c = by.get(r.section) ?? { readers: new Set(), finished: new Set() };
+    c.readers.add(r.survey_submission_id);
+    if (r.event_type === "report_listen_finished") c.finished.add(r.survey_submission_id);
+    by.set(r.section, c);
+  }
+  return new Map(
+    [...by].map(([id, c]) => [id, { readers: c.readers.size, finished: c.finished.size }])
+  );
+}
+
 /**
  * Every chapter vote since voting began, whatever the range: the design's "live, all time"
  * (Marcus, 12 Oct 2026: the relative quantity of feedback given). The team's own are left out
@@ -823,6 +860,8 @@ export interface ReportPayload extends PageHead {
     showMore: number | null;
     learnMore: number | null;
     exercise: number | null;
+    /** Who listened to it in this range (fetchListens); null when that could not be read. */
+    listened: Listened | null;
     /** Clicked ÷ saw the chapter's paywall; null where nobody saw it. */
     paywall: number | null;
     paywallSeen: number;
@@ -1096,6 +1135,8 @@ export function buildReportPage(input: {
    * Null when they could not be read; left out, none.
    */
   votes?: Vote[] | null;
+  /** Who listened to each chapter (fetchListens); null when it could not be read. */
+  listens?: Map<string, Listened> | null;
   /** The report's pre-unlock gate now, read under "Free survey" only; null when it couldn't be. */
   gateOn?: boolean | null;
   /** The "Came back" rows (fetchReaderReturns); null when they could not be read. */
@@ -1818,6 +1859,7 @@ export function buildReportPage(input: {
       showMore: used(st?.show_all),
       learnMore: used(st?.learn_more),
       exercise: used(st?.try_this),
+      listened: input.listens ? (input.listens.get(c.id) ?? { readers: 0, finished: 0 }) : null,
       paywall: ratio(clicked, seen),
       paywallSeen: seen,
       paywallClicked: clicked,

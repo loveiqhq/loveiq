@@ -475,6 +475,15 @@ const WIZARD_EVENTS_T: FieldTable = {
   watch:
     "Recorded for everyone from 18 Sep 2026 (before, only with cookie consent); Skip Intro (wizard_skipped) from 16 Oct 2026.",
 };
+const LISTEN_T: FieldTable = {
+  source: "production",
+  table: "analytics_event",
+  columns:
+    "survey_submission_id, event_type (report_listen_started, report_listen_finished), event_time, metadata.section_id",
+  filters: "Period only (the day of listening): all traffic.",
+  watch:
+    "Written only while the switch report_listen is on. How far each reader got is in the same table: report_listen_paused, _rewound, _failed and _left, with metadata.position, length and seconds_heard.",
+};
 const CHAPTER_STATS_T: FieldTable = {
   source: "production",
   table: "analytics_event",
@@ -1757,6 +1766,33 @@ SELECT section_id AS chapter, count(*) FILTER (WHERE feedback = 'up') AS good,
     tables: [CHAPTER_STATS_T],
     query: { lang: "SQL", text: CHAPTERS },
     related: ["report.chapter_exercise", "report.chapter_show_more"],
+  },
+  "report.chapter_listened": {
+    label: "Listen to your report",
+    what: "Readers who had a chapter read to them (its Listen button), and how many of them heard it to the end.",
+    good: "up",
+    stat: "Count",
+    per: "per reader of the chapter's recording",
+    formula: { num: "Readers whose recording started, and those whose recording ended" },
+    caveat:
+      "By the day they listened, whenever they finished the survey. All traffic; the team's own are left out, and a friend listening to a shared report leaves no record.",
+    tables: [LISTEN_T, SUBS],
+    query: {
+      lang: "SQL",
+      text: `WITH ${RANGE}
+SELECT a.metadata->>'section_id' AS chapter,
+       count(DISTINCT a.survey_submission_id) AS listened,
+       count(DISTINCT a.survey_submission_id)
+         FILTER (WHERE a.event_type = 'report_listen_finished') AS to_the_end
+  FROM analytics_event a
+  JOIN survey_submission s ON s.id = a.survey_submission_id
+ CROSS JOIN b
+ WHERE a.event_type IN ('report_listen_started', 'report_listen_finished')
+   AND a.event_time >= b.since_ts AND a.event_time < b.until_ts
+   AND NOT EXISTS (SELECT 1 FROM staff WHERE staff.id = s.user_id)
+ GROUP BY 1 ORDER BY 2 DESC;`,
+    },
+    related: ["report.chapter_feedback", "report.chapter_reach"],
   },
   "report.chapter_exercise": {
     label: "Exercise CTR",

@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from "react";
 import type { Report3SummaryView } from "@/data/report3-summary";
 import V4PremiumCard from "./V4PremiumCard";
+import V4Listen from "./V4Listen";
 import V4Rating from "./V4Rating";
 import V4Runs from "./V4Runs";
 import { guardedUnlock } from "./v4Unlock";
@@ -73,6 +74,7 @@ const V4SummaryChapter: FC<Props> = ({ archetype, summary, onUnlock, feedback })
         <h2 className="rv4-summary__heading" data-node-id="1:739">
           Summary of the <span className="rv4-summary__archetype">{archetype}</span>
         </h2>
+        <V4Listen sectionId="summary" />
 
         {locked ? (
           <div className="rv4-summary__body" data-node-id="1665:3801">

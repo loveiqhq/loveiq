@@ -1,5 +1,6 @@
 import { reportSections } from "@/data/report-general";
 import type { ReportPurchasePlanId } from "@features/checkout/server/reportPurchase";
+import { INITIAL_UNLOCK_SECTION_ID } from "@features/report/logic/initialUnlock";
 
 export const ESSENTIALS_SECTION_IDS = [
   "summary",
@@ -166,6 +167,34 @@ export function isSectionUnlockedForPlan({
   if (!effectiveTier) return false;
   if (effectiveTier === "full_report") return true;
   return isSectionIncludedInEssentials(sectionId);
+}
+
+/**
+ * Whether a reader may read one chapter of an archetype's report in full: it is free, their plan
+ * or their tier for that archetype opens it, or the initial unlock does. A chapter the catalog
+ * doesn't list counts as paid.
+ */
+export function mayReadChapter({
+  sectionId,
+  accessPlan,
+  archetypeTier,
+  initialUnlock,
+}: {
+  sectionId: string;
+  accessPlan: ReportAccessPlan;
+  archetypeTier: "essentials" | "full_report" | null;
+  /** The reader holds it, and this archetype is their own: it opens no other. */
+  initialUnlock: boolean;
+}): boolean {
+  return (
+    (initialUnlock && sectionId === INITIAL_UNLOCK_SECTION_ID) ||
+    isSectionUnlockedForPlan({
+      accessPlan,
+      archetypeTier,
+      isPremium: reportSections.find((section) => section.id === sectionId)?.isPremium ?? true,
+      sectionId,
+    })
+  );
 }
 
 export function getUnlockedPremiumSectionIdsForPlan(accessPlan: ReportAccessPlan) {
