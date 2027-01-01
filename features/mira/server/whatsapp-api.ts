@@ -6,8 +6,8 @@ import logger from "@shared/observability/logger";
  * Meta's WhatsApp Cloud API, as far as Mira uses it: telling Meta's webhooks from anyone else's,
  * and sending text. A person is only ever the id WhatsApp gives them for our business (a
  * "business-scoped user ID" such as DE.13491208655302741918, whose first two letters are their
- * country). Their phone number, which some webhooks carry too, is never read, kept or logged, and
- * neither are their words.
+ * country). Their phone number, which some webhooks carry too, is never kept or logged, and neither
+ * are their words; it is used only to answer on Meta's own test number (testPhones).
  */
 const MESSAGES = (phoneNumberId: string) =>
   `https://graph.facebook.com/v27.0/${phoneNumberId}/messages`;
@@ -25,6 +25,8 @@ export type WhatsAppConfig = {
   token: string;
   verifyToken: string;
   appSecret: string;
+  /** On Meta's test number only: a person's id → the phone number they just wrote from. */
+  testPhones?: Map<string, string>;
 };
 
 /** The connection's settings, or null while one is missing: then Mira isn't on WhatsApp at all. */
@@ -89,10 +91,11 @@ function pieces(text: string): string[] {
 
 /** Sends text to a person who wrote in the last 24 hours (the only time WhatsApp allows it). */
 export async function sendText(config: WhatsAppConfig, to: string, text: string): Promise<boolean> {
+  const phone = config.testPhones?.get(to);
   for (const body of pieces(text)) {
     const sent = await call(config, {
       recipient_type: "individual",
-      recipient: to,
+      ...(phone ? { to: phone } : { recipient: to }),
       type: "text",
       text: { preview_url: false, body },
     });
