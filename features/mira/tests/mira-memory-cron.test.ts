@@ -90,7 +90,7 @@ describe("mira-memory: sign-in leftovers (22 Nov 2026)", () => {
     vi.stubEnv("META_APP_SECRET", "1");
     await run();
     vi.unstubAllEnvs();
-    expect(touched().map(([, init]) => init?.method)).toEqual(["DELETE", "PATCH"]);
+    expect(touched().map(([, init]) => init?.method)).toEqual(["DELETE", "PATCH", "DELETE"]);
   });
 
   it("deletes expired passkey challenges, day-old email changes and devices unseen for 90 days", async () => {

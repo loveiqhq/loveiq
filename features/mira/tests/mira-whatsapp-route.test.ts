@@ -91,6 +91,18 @@ describe("/api/mira/whatsapp", () => {
     expect((await DELETE(request("DELETE"))).status).toBe(200);
   });
 
+  it("hands out nothing when the sign-in can't be checked again, and keeps what was connected", async () => {
+    db.tables.mira_whatsapp = [{ user_id: LEA, wa_user: "DE.1", code_hash: null }];
+    const { handle } = db;
+    db.handle = async (p, i) =>
+      p.startsWith("/rest/v1/mira_session") ? new Response("{}", { status: 503 }) : handle(p, i);
+    expect((await ask()).status).toBe(503);
+    expect(db.tables.mira_whatsapp).toMatchObject([{ wa_user: "DE.1", code_hash: null }]);
+    db.tables.mira_whatsapp = [];
+    expect((await ask()).status).toBe(503);
+    expect(db.tables.mira_whatsapp).toEqual([]);
+  });
+
   it("hands out nothing to a device signed out while it was asking", async () => {
     db.tables.mira_session = [];
     expect((await ask()).status).toBe(401);

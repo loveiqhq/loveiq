@@ -299,6 +299,7 @@ describe("connecting an account", () => {
       { user_id: "never", wa_user: null, pending_wa_user: "DE.9", code_expires_at: past },
       { user_id: "asked-again", wa_user: "DE.8", code_hash: "x", code_expires_at: past },
       { user_id: "waiting", wa_user: null, pending_wa_user: "DE.7", code_expires_at: soon },
+      { user_id: "dropped", wa_user: null, pending_wa_user: null, code_expires_at: null },
     ];
     await forgetUnanswered();
     expect(db.tables.mira_whatsapp).toMatchObject([
