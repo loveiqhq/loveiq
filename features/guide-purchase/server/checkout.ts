@@ -53,6 +53,8 @@ export interface GuideSessionInput {
   gaClientId: string | null;
   gaSessionId: string | null;
   gaConsent: boolean;
+  /** False leaves the sale out of Google Analytics and PostHog. */
+  measured: boolean;
   posthogDistinctId: string | null;
   utmTracker: string | null;
   requestIp: string | null;
@@ -103,6 +105,7 @@ export function buildGuideSessionParams(
       gaClientId: toMetadataValue(input.gaClientId),
       gaSessionId: toMetadataValue(input.gaSessionId),
       gaAnalyticsConsent: input.gaConsent ? "1" : "0",
+      measured: input.measured ? "1" : "0",
       posthogDistinctId: toMetadataValue(input.posthogDistinctId),
       utmSource,
       utmCampaign,

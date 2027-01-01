@@ -292,6 +292,18 @@ describe("the paywall's buttons", () => {
     );
   });
 
+  it("a payment still settling opens our own page, which is no checkout begun", async () => {
+    // From the Libido Blueprint's report, on the company's site.
+    setLocation("https://appliedpsychometrics.org/libido-blueprint/report/x");
+    const url = "https://www.loveiq.org/mira/guide/checkout?session_id=cs_1";
+    fetchMock.mockReturnValue(json({ state: "redirect", url }));
+    render(await view());
+    fireEvent.click(cardButton());
+    await flush();
+    expect(assign).toHaveBeenCalledWith(url);
+    expect(posthog.capture).not.toHaveBeenCalledWith("checkout_started", expect.anything());
+  });
+
   it("start one checkout however often they are pressed", async () => {
     fetchMock.mockReturnValue(new Promise(() => {}));
     render(await view());
@@ -307,7 +319,7 @@ describe("the paywall's buttons", () => {
     render(await view());
     fireEvent.click(stickyButton());
     await flush();
-    expect(assign).toHaveBeenCalledWith("/mira/guide");
+    expect(assign).toHaveBeenCalledWith("https://www.loveiq.org/mira/guide");
   });
 
   it("reload the page when the price changed under it, never charging a price not shown", async () => {
@@ -324,7 +336,7 @@ describe("the paywall's buttons", () => {
     render(await view());
     fireEvent.click(cardButton());
     await flush();
-    expect(assign).toHaveBeenCalledWith("/mira/guide");
+    expect(assign).toHaveBeenCalledWith("https://www.loveiq.org/mira/guide");
   });
 
   it("say why it didn't go through, beside the button pressed, and can be pressed again", async () => {

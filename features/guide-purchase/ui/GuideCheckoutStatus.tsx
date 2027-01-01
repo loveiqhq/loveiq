@@ -138,7 +138,8 @@ export function GuideCheckoutStatus() {
           if (reportedPurchase.current !== body.purchase.transaction_id) {
             reportedPurchase.current = body.purchase.transaction_id;
             trackGuide("checkout_status", "paid");
-            trackReportPurchase({ ...body.purchase, journey: GUIDE_JOURNEY });
+            if (body.measured !== false)
+              trackReportPurchase({ ...body.purchase, journey: GUIDE_JOURNEY });
           }
           setView({ kind: "complete" });
           timer = setTimeout(() => {

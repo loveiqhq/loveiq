@@ -208,7 +208,9 @@ describe("the Emails page", () => {
         "0.0%",
         "Too early: 9 of 30 kept-back readers so far",
       ]);
-      expect(within(card).getAllByRole("rowheader")).toHaveLength(4);
+      // Assessment A's four on both pages, the Libido Blueprint's five on the overall one.
+      expect(within(card).getAllByRole("rowheader")).toHaveLength(scope === "overall" ? 9 : 4);
+      expect(card.textContent!.includes("the Libido Blueprint")).toBe(scope === "overall");
       // In the page's section links and in the CSV too.
       expect(screen.getByRole("link", { name: "Sent vs. kept back" }).getAttribute("href")).toBe(
         "#sent-vs-kept-back"
@@ -500,6 +502,59 @@ describe("Every email's type", () => {
   });
 });
 
+describe("the Libido Blueprint's emails", () => {
+  const page = (msgs: Msg[]) =>
+    buildEmailsPage({
+      data: { msgs, tallies: [], unsubs: [], finished: [] },
+      previous: null,
+      filters: parseFilters(
+        { period: "custom", from: "2026-12-31", to: "2027-01-06" },
+        "2027-01-20"
+      ),
+      scope: "overall",
+      today: "2027-01-20",
+      now: new Date("2027-01-20T09:00:00Z"),
+    });
+  const card = () =>
+    screen
+      .getByText("Libido Blueprint", { selector: ".font-serif" })
+      .closest("div.rounded-\\[16px\\]")!;
+
+  it("have a pill, a tab and a card of their own, in the CSV too", () => {
+    view.payload = page([
+      msg("libido_price_reminder", "2027-01-02"),
+      msg("72h_no_unlock", "2027-01-02"),
+    ]);
+    render(<ApEmails scope="overall" />);
+    expect(card().textContent).toMatch(/Live.*1 email from its survey.*Sent1/);
+    const name = "Libido Blueprint I4: The rest is still waiting";
+    fireEvent.click(screen.getByRole("button", { name: "Libido Blueprint" }));
+    expect(tableRows()).toHaveLength(1);
+    const row = within(screen.getByRole("table", { name: "Every email" }))
+      .getAllByRole("row")
+      .find((r) => r.textContent?.startsWith(name))!;
+    expect(within(row).getAllByRole("cell")[1]!.textContent).toBe("Libido BlueprintSystemic");
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    const [, tables] = vi.mocked(exportTables).mock.calls.at(-1)!;
+    const every = tables.find((x) => x.name === "Every email")!.table;
+    const col = every.columns.findIndex((c) => c.label === "Assessment") - 1;
+    expect(every.rows.find((r) => r.label === name)!.values[col]).toBe("Libido Blueprint");
+    expect(every.rows.find((r) => r.label.startsWith("Still locked"))!.values[col]).toBe(
+      "Assessment A"
+    );
+  });
+
+  it("say so where none has gone out yet", () => {
+    view.payload = page([]);
+    render(<ApEmails scope="overall" />);
+    expect(card().textContent).toMatch(/Soon.*show here once it launches/);
+    fireEvent.click(screen.getByRole("button", { name: "Libido Blueprint" }));
+    expect(screen.getByRole("table", { name: "Every email" }).textContent).toContain(
+      "No Libido Blueprint email is in this table yet. Each email shows here once it is sent."
+    );
+  });
+});
+
 describe("what the page says about today's emails", () => {
   it("names the pre-unlock page, and pay to start's tabs only as retired, in a range they reach", () => {
     view.payload = payload("assessment");
@@ -666,10 +721,17 @@ describe("what the page says about today's emails", () => {
 describe("the sidebar", () => {
   it("lists Emails under Reports and under Assessment A, and Promotional emails as soon", () => {
     const reports = NAV.find((g) => g.title === "Reports")!.items;
-    expect(reports.map((x) => x.key)).toEqual(["focus", "emails", "optins", "meetbot", "promo"]);
+    expect(reports.map((x) => x.key)).toEqual([
+      "focus",
+      "emails",
+      "optins",
+      "meetbot",
+      "libido",
+      "promo",
+    ]);
     expect(reports[1]).toMatchObject({ label: "Emails", href: "/admin/ap/emails", level: 1 });
     expect(reports[3]).toMatchObject({ label: "Meet bot", href: "/admin/ap/meet-bot" });
-    expect(reports[4]).toMatchObject({ label: "Promotional emails", href: "", badge: "soon" });
+    expect(reports[5]).toMatchObject({ label: "Promotional emails", href: "", badge: "soon" });
     const items = NAV.flatMap((g) => g.items);
     const i = items.findIndex((x) => x.key === "a-unlock");
     expect(items[i + 1]).toMatchObject({

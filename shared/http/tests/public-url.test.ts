@@ -20,6 +20,11 @@ describe("publicUrl", () => {
     expect(
       publicUrl(at("https://0.0.0.0:3000/api/mira/auth/google?adult=1", "staging.loveiq.org")).href
     ).toBe("https://staging.loveiq.org/api/mira/auth/google?adult=1");
+    // The Libido Blueprint is served on the company's site: Stripe must bring its reader back there.
+    expect(
+      publicUrl(at("https://0.0.0.0:3000/libido-blueprint/checkout", "appliedpsychometrics.org"))
+        .href
+    ).toBe("https://appliedpsychometrics.org/libido-blueprint/checkout");
   });
 
   it("behind AWS without a site's host (a cron call over the bridge), uses the site's address", () => {
@@ -32,7 +37,12 @@ describe("publicUrl", () => {
 
   it("never takes a host that isn't ours: a forged Host gets the site's address", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://www.loveiq.org");
-    for (const host of ["evil.example", "loveiq.org.evil.example", "www.loveiq.org:8443"]) {
+    for (const host of [
+      "evil.example",
+      "loveiq.org.evil.example",
+      "www.loveiq.org:8443",
+      "evil.appliedpsychometrics.org",
+    ]) {
       expect(publicUrl(at("https://0.0.0.0:3000/api/mira/auth/google", host)).origin).toBe(
         "https://www.loveiq.org"
       );

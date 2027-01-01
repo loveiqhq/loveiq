@@ -99,6 +99,11 @@ describe("the page an AI robot fetched, as counted", () => {
     expect(aiRobotPath("/survey/continue")).toBe("/survey/*");
     expect(aiRobotPath("/checkout/return")).toBe("/checkout/*");
     expect(aiRobotPath("/login")).toBe("/login");
+    // The Libido Blueprint's reports have their own address, and its start page keeps its name.
+    expect(aiRobotPath("/libido-blueprint/report/Qm9k-3_fA7bC2dE5gH8jK1lM4nP6rS0t")).toBe(
+      "/libido-blueprint/*"
+    );
+    expect(aiRobotPath("/libido-blueprint")).toBe("/libido-blueprint");
   });
 
   it("puts an odd or overlong path under (other)", () => {

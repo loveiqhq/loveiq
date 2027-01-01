@@ -46,7 +46,8 @@ export const sesKeysSet = (): boolean =>
 
 /**
  * Every email's sender: RESEND_FROM (the name is from Resend's time; both stages set it), else
- * LoveIQ <hello@loveiq.org>. Amazon SES sends only from @loveiq.org addresses.
+ * LoveIQ <hello@loveiq.org>. Amazon SES sends only from @loveiq.org addresses and, for the Libido
+ * Blueprint, from hello@appliedpsychometrics.org.
  */
 export const fromAddress = (): string => process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>";
 

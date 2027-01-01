@@ -26,8 +26,17 @@ const TABS = new Set(["books", "listen", "watch", "people", "research"]);
 const SHARES = new Set(["whatsapp", "email", "copy", "sheet"]);
 /** The paywall's notices (features/guide-purchase/ui/unlockContent.ts), or "none". */
 const UNLOCK_VIEWS = new Set(["none", "cancelled", "refunded", "unpaid", "invalid", "error"]);
-/** The buy buttons: the landing page's offer card and its links, the paywall's card and bar. */
-const BUY_PLACES = new Set(["landing-card", "landing-link", "unlock-card", "unlock-sticky"]);
+/**
+ * The buy buttons: the landing page's offer card and its links, the paywall's card and bar, and the
+ * card in the Libido Blueprint's report.
+ */
+const BUY_PLACES = new Set([
+  "landing-card",
+  "landing-link",
+  "unlock-card",
+  "unlock-sticky",
+  "libido-report",
+]);
 /** Why a checkout didn't open (features/guide-purchase/ui/useGuideCheckout.ts). */
 const CHECKOUT_FAILURES = new Set([
   "unavailable",

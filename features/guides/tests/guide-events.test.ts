@@ -81,6 +81,7 @@ describe("guideEventProps", () => {
     expect(guideEventProps("unlock_view", "cancelled")).toEqual({ notice: "cancelled" });
     expect(guideEventProps("buy_click", "landing-link")).toEqual({ place: "landing-link" });
     expect(guideEventProps("buy_click", "unlock-sticky")).toEqual({ place: "unlock-sticky" });
+    expect(guideEventProps("buy_click", "libido-report")).toEqual({ place: "libido-report" });
     expect(guideEventProps("checkout_failed", "timeout")).toEqual({ reason: "timeout" });
     expect(guideEventProps("checkout_status", "paid")).toEqual({ state: "paid" });
   });

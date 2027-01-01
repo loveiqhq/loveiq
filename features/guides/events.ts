@@ -39,8 +39,8 @@ export const GUIDE_EVENTS = [
   "match_submit",
   // The way in and the way to paying (11 Dec 2026). The landing page shown, and the paywall
   // ("none" or its notice: "cancelled", "refunded", "unpaid", "invalid", "error"); a buy button
-  // pressed ("landing-card", "landing-link", "unlock-card", "unlock-sticky"); a checkout that
-  // couldn't open, and why; how Stripe's checkout came back; and the guide itself opened.
+  // pressed ("landing-card", "landing-link", "unlock-card", "unlock-sticky", "libido-report"); a
+  // checkout that couldn't open, and why; how Stripe's checkout came back; and the guide itself opened.
   "landing_view",
   "unlock_view",
   "buy_click",

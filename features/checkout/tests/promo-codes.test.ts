@@ -5,9 +5,16 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
   fetchWithTimeout: (...args: unknown[]) => mockFetchWithTimeout(...args),
 }));
 
+const create = vi.hoisted(() => vi.fn());
+vi.mock("@features/checkout/server/stripeCheckout", () => ({
+  getStripeServerClient: () => ({ promotionCodes: { create } }),
+}));
+
 import {
   NURTURE_PROMO_CODE_REGEX,
   getCouponIdForStage,
+  mintStateOfDesireCode,
+  mintUserPromoCode,
   resolveNurturePromo,
 } from "@features/checkout/server/promoCodes";
 
@@ -49,6 +56,53 @@ describe("getCouponIdForStage", () => {
     expect(getCouponIdForStage("54h_no_unlock")).toBeNull();
     expect(getCouponIdForStage("78h_no_unlock")).toBeNull();
     expect(getCouponIdForStage("bogus")).toBeNull();
+  });
+});
+
+describe("a code of one person's own", () => {
+  beforeEach(() => {
+    create.mockReset();
+    create.mockImplementation(async ({ code }) => ({ id: "promo_1", code }));
+    process.env.STRIPE_COUPON_STATE_OF_DESIRE = "sod_5";
+  });
+
+  it("is a partner's, for the whole price", async () => {
+    const minted = await mintUserPromoCode({ percentOff: 100, couponId: "c100", expiresAtSec: 5 });
+    expect(minted).toEqual({
+      code: expect.stringMatching(NURTURE_PROMO_CODE_REGEX),
+      stripePromotionCodeId: "promo_1",
+      percentOff: 100,
+      expiresAt: "1970-01-01T00:00:05.000Z",
+    });
+  });
+
+  it("is a reader's, for the State of Desire report: once, and easy to type", async () => {
+    const code = await mintStateOfDesireCode(1_800_000_000);
+    expect(create.mock.calls).toEqual([
+      [
+        {
+          promotion: { type: "coupon", coupon: "sod_5" },
+          code,
+          max_redemptions: 1,
+          expires_at: 1_800_000_000,
+        },
+      ],
+    ]);
+    // No 0, O, 1 or I: people read it off one screen and type it in another.
+    for (let i = 0; i < 50; i += 1)
+      expect(await mintStateOfDesireCode(5)).toMatch(/^SOD5-[2-9A-HJ-NP-Z]{6}$/);
+  });
+
+  it("is drawn again when Stripe has that one already, and is none when Stripe can't", async () => {
+    create.mockRejectedValueOnce(new Error("A promotion code already exists"));
+    expect(await mintStateOfDesireCode(5)).toMatch(/^SOD5-/);
+    expect(create).toHaveBeenCalledTimes(2);
+    create.mockRejectedValue(new Error("Stripe is down"));
+    expect(await mintStateOfDesireCode(5)).toBeNull();
+    delete process.env.STRIPE_COUPON_STATE_OF_DESIRE;
+    create.mockClear();
+    expect(await mintStateOfDesireCode(5)).toBeNull();
+    expect(create).not.toHaveBeenCalled();
   });
 });
 

@@ -12,6 +12,8 @@ interface IntroCardNavOptions {
   backEvent: string | null;
   onContinue: () => void;
   onBack: () => void;
+  /** Where its events go: the main survey's funnel unless another survey sends its own. */
+  ping?: (event: string) => void;
 }
 
 /**
@@ -25,6 +27,7 @@ export function useIntroCardNav({
   backEvent,
   onContinue,
   onBack,
+  ping = pingFunnelEvent,
 }: IntroCardNavOptions) {
   const [isLeaving, setIsLeaving] = useState(false);
   const [isLeavingForward, setIsLeavingForward] = useState(false);
@@ -54,13 +57,13 @@ export function useIntroCardNav({
   const handlePrev = useCallback(() => {
     if (isLeaving) return;
     // The Back button, the left arrow or a swipe. The first card has none (only the browser's).
-    if (backEvent) pingFunnelEvent(backEvent);
+    if (backEvent) ping(backEvent);
     setIsLeaving(true);
     pending.current = setTimeout(() => {
       setIsLeaving(false);
       onBack();
     }, 200);
-  }, [onBack, isLeaving, backEvent]);
+  }, [onBack, isLeaving, backEvent, ping]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -82,7 +85,9 @@ export function useIntroCardNav({
 
   // The card's reach signal. Fires once per (visitor, day, card).
   useEffect(() => {
-    pingFunnelEvent(viewEvent);
+    ping(viewEvent);
+    // The event once a card; a new `ping` is no new card.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewEvent]);
 
   // Swipe gesture support for mobile

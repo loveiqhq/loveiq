@@ -58,9 +58,11 @@ describe("production analytics gate", () => {
    * preconnect block) still satisfied it. A guard around a paid-media tag that passes
    * while the tag is ungated is worse than no guard, so it does the real work now.
    */
-  function gatedRanges(source: string): Array<[number, number]> {
+  function gatedRanges(
+    source: string,
+    needle = "{productionAnalyticsEnabled &&"
+  ): Array<[number, number]> {
     const ranges: Array<[number, number]> = [];
-    const needle = "{productionAnalyticsEnabled &&";
     for (let from = 0; ;) {
       const open = source.indexOf(needle, from);
       if (open === -1) break;
@@ -100,6 +102,22 @@ describe("production analytics gate", () => {
         expect(inside, `${fingerprint} at offset ${at} is not inside a gate`).toBe(true);
       }
     });
+  });
+
+  it("leaves every one of them out on the company's site, which asks first", () => {
+    // appliedpsychometrics.org (shared/env/company-site.ts) promises that nothing loads before the
+    // visitor's yes: its trackers start in instrumentation-client.ts, after the answer.
+    for (const [open, close] of GATED_RANGES)
+      expect(layout.slice(open, close)).toMatch(
+        /^\{productionAnalyticsEnabled && !companySite && /
+      );
+    expect(layout).toContain('const companySite = onCompanySite(headersList.get("host"));');
+    // Nor does the page name another company's servers for the browser to look up.
+    const spared = [...GATED_RANGES, ...gatedRanges(layout, "{!companySite &&")];
+    const hints = [...layout.matchAll(/<link rel="(?:preconnect|dns-prefetch)"/g)];
+    expect(hints.length).toBeGreaterThan(0);
+    for (const { index } of hints)
+      expect(spared.some(([open, close]) => index > open && index < close)).toBe(true);
   });
 
   it("keeps the cookie banner and PostHog on every environment", () => {

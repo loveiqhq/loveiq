@@ -30,7 +30,7 @@ export const GA4_PARAMS_FROM = "2026-08-27";
  * is written as the route it is.
  */
 export function safePath(path: string): string {
-  return path.replace(/^\/report\/[^/?#]+/, "/report/[token]");
+  return path.replace(/^((?:\/libido-blueprint)?\/report\/)[^/?#]+/, "$1[token]");
 }
 
 interface LiveTable {

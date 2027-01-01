@@ -68,6 +68,20 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["email_nl_4", false, "newsletter email 4"],
   ["email_nl_5", true, "newsletter email 5"],
   ["email_nl_6", false, "newsletter email 6"],
+  // The Libido Blueprint's follow-ups (features/libido-blueprint/logic/journey.ts), built 29 Dec 2026.
+  ["email_libido_i2", false, "Libido Blueprint email I2"],
+  ["email_libido_i3", false, "Libido Blueprint email I3"],
+  ["email_libido_i4", false, "Libido Blueprint email I4"],
+  ["email_libido_u2", false, "Libido Blueprint email U2"],
+  ["email_libido_u3", false, "Libido Blueprint email U3"],
+  ["email_libido_u4", false, "Libido Blueprint email U4"],
+  ["email_libido_u5", false, "Libido Blueprint email U5"],
+  ["email_libido_u6", false, "Libido Blueprint email U6"],
+  ["email_libido_c2", false, "Libido Blueprint email C2"],
+  ["email_libido_c3", false, "Libido Blueprint email C3"],
+  ["email_libido_c4", false, "Libido Blueprint email C4"],
+  ["email_libido_c5", false, "Libido Blueprint email C5"],
+  ["email_libido_sd", false, "the State of Desire code by email"],
 ];
 
 export interface RegistryRow {

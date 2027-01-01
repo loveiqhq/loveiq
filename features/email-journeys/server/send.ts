@@ -32,6 +32,8 @@ export interface SendSpec {
   tags?: Array<{ name: string; value: string }>;
   /** A person's name before the address ("Marcus at LoveIQ"), in place of RESEND_FROM's. */
   fromName?: string;
+  /** Another sender altogether, name and address (the Libido Blueprint's). */
+  from?: string;
   /** A list identity of its own (the newsletter's), with no auto-replies, as `nurture` has. */
   listId?: string;
 }
@@ -45,6 +47,9 @@ export function fromAs(name: string): string {
 /** `retry`: Resend asked to slow down (429) and sent nothing: the claim is freed for the next run. */
 export type SendResult =
   { sent: true; resendId: string | null } | { sent: false; retry: boolean; reason: string };
+
+/** Why a send failed, for the log: Amazon's words can name the address, which never goes there. */
+const reasonFor = (words: string) => words.replace(/\S+@\S+/g, "<address>").slice(0, 200);
 
 /**
  * One Resend call. A 429 (too many requests) sent nothing and is worth another try. Any other
@@ -61,7 +66,7 @@ export async function sendKitEmail(resend: Mailer, spec: SendSpec): Promise<Send
   try {
     const { data, error } = await Promise.race([
       resend.emails.send({
-        from: spec.fromName ? fromAs(spec.fromName) : fromAddress(),
+        from: spec.from ?? (spec.fromName ? fromAs(spec.fromName) : fromAddress()),
         to: spec.to,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: spec.email.subject,
@@ -95,13 +100,13 @@ export async function sendKitEmail(resend: Mailer, spec: SendSpec): Promise<Send
     return {
       sent: false,
       retry: status === 429,
-      reason: `${error.name}: ${error.message}`.slice(0, 200),
+      reason: reasonFor(`${error.name}: ${error.message}`),
     };
   } catch (err) {
     return {
       sent: false,
       retry: false,
-      reason: (err instanceof Error ? err.message : String(err)).slice(0, 200),
+      reason: reasonFor(err instanceof Error ? err.message : String(err)),
     };
   } finally {
     clearTimeout(timer);

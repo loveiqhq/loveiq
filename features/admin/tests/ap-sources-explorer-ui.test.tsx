@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildCatalog, schemaOf, type CatalogPayload } from "@features/admin/server/ap/catalog";
@@ -50,6 +50,13 @@ const CATALOG: CatalogPayload = {
       },
       admin_audit_log: {
         properties: { id: col("bigint", "<pk/>"), created_at: col("timestamp with time zone") },
+      },
+      libido_blueprint_response: {
+        properties: {
+          id: col("uuid", "<pk/>"),
+          created_at: col("timestamp with time zone"),
+          answers: col("jsonb"),
+        },
       },
       admin_submission_facts: {
         properties: {
@@ -107,7 +114,11 @@ vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
       url === "/api/admin/ap/catalog"
         ? CATALOG
         : url === "/api/admin/ap/explorer"
-          ? state.result
+          ? // The server's answer names the table it read.
+            state.result && {
+              table: `${params?.source}.${params?.table}`,
+              ...(state.result as object),
+            }
           : url === "/api/admin/ap/saved-filters"
             ? SAVED
             : ROWS;
@@ -121,7 +132,7 @@ vi.mock("@features/admin/ui/ap/status", () => ({
     isAdmin: state.role === "admin",
   }),
 }));
-const SAVED = { saved: [] };
+const SAVED = { saved: [] as unknown[] };
 const ROWS = { rows: 3, newest: null };
 const STATUS = {
   email: "mb@loveiq.org",
@@ -161,6 +172,7 @@ beforeEach(() => {
   state.role = "admin";
   state.result = result();
   state.explorerParams = [];
+  SAVED.saved = [];
   router.push.mockReset();
   router.replace.mockReset();
 });
@@ -204,6 +216,151 @@ describe("the raw data explorer as drawn", () => {
     for (const h of heads) expect(h).not.toHaveClass("whitespace-nowrap");
     // More columns still scroll sideways.
     expect(screen.getByRole("table").parentElement).toHaveClass("overflow-x-auto");
+  });
+
+  it("unfolds a cell too long to show, a JSON value one line per key", () => {
+    const answers = {
+      "AI.1":
+        "Work got busier, my mother moved in with us, and since then we go to bed at different times",
+      C6: ["medication", "sleep"],
+      DS1: 3,
+    };
+    state.search = "table=libido_blueprint_response";
+    state.result = result({
+      columns: ["id", "answers"],
+      rows: [
+        { id: "r1", answers },
+        { id: "r2", answers: { DS1: 0 } },
+      ],
+      total: 2,
+    });
+    const { rerender } = render(<ApExplorer />);
+    const cell = screen.getByText(/^\{"AI\.1":"Work got busier.*…$/);
+    expect(cell.tagName).toBe("SUMMARY");
+    // Folded, the page holds only the short text, as before: 1,000 rows of the rest would weigh
+    // it down, and end up in the recordings.
+    expect(cell.parentElement!.textContent).toBe(cell.textContent);
+    const unfold = () => {
+      cell.parentElement!.setAttribute("open", "");
+      fireEvent(cell.parentElement!, new Event("toggle"));
+    };
+    unfold();
+    const lines = cell.parentElement!.textContent!.slice(cell.textContent!.length).split("\n");
+    expect(lines.map((l) => l.trim())).toEqual([
+      "{",
+      '"AI.1": "Work got busier, my mother moved in with us, and since then we go to bed at different times",',
+      '"C6": [',
+      '"medication",',
+      '"sleep"',
+      "],",
+      '"DS1": 3',
+      "}",
+    ]);
+    // What fits stays as it was.
+    expect(screen.getByText('{"DS1":0}').tagName).toBe("TD");
+
+    // The next page's rows start folded: someone else's answer never stands open unasked. Its
+    // query can read the same (PostHog's pages do).
+    const other = { ...answers, "AI.1": `${answers["AI.1"]} and wake up at different times` };
+    state.result = { ...(state.result as ExplorerResult), rows: [{ id: "r3", answers: other }] };
+    rerender(<ApExplorer />);
+    expect(screen.getByText("r3")).toBeInTheDocument();
+    expect(screen.getByText(/^\{"AI\.1"/).closest("details")).not.toHaveAttribute("open");
+  });
+
+  // The privacy policy (7.4): recordings show no typed word and no name of the Libido Blueprint's,
+  // and Clarity none of its answers. Both tools run on the admin too.
+  it("keeps the Libido Blueprint's rows, filters and query out of screen recordings, and only those", () => {
+    const shown = (table: string, columns: string[]) => {
+      state.search = new URLSearchParams({ table, filters: '[["id","eq","r1"]]' }).toString();
+      state.result = result({ columns, rows: [{ id: "r1" }], sql: "WHERE id = 'r1'" });
+      render(<ApExplorer />);
+      return [screen.getByRole("table"), screen.getByText("id = r1"), screen.getByText(/^WHERE/)];
+    };
+    for (const part of shown("survey_submission", ["id"]))
+      expect(part.closest(".ph-no-capture, [data-clarity-mask]")).toBeNull();
+    cleanup();
+    for (const part of shown("libido_blueprint_response", ["id"])) {
+      expect(part.closest(".ph-no-capture")).not.toBeNull();
+      expect(part.closest('[data-clarity-mask="true"]')).not.toBeNull();
+    }
+    cleanup();
+    // Another table picked while these rows are up: they and their query leave the page at once,
+    // before it stops being one the recordings leave out.
+    state.search = "table=survey_submission";
+    state.result = {
+      ...result({ columns: ["id"], rows: [{ id: "r1" }], sql: "WHERE id = 'r1'" }),
+      table: "production.libido_blueprint_response",
+    };
+    render(<ApExplorer />);
+    expect(screen.queryByText("r1")).toBeNull();
+    expect(screen.queryByText(/^WHERE/)).toBeNull();
+  });
+
+  it("reads a table without a date range when that is picked", () => {
+    render(<ApExplorer />);
+    fireEvent.change(screen.getByLabelText("Date field"), { target: { value: "" } });
+    const next = new URLSearchParams(router.replace.mock.lastCall![0].split("?")[1]);
+    expect(next.get("date")).toBe("");
+  });
+
+  // PostHog, Clarity and Google read the page's address.
+  it("never puts a filter on a personal field in the address: it ends with the unlock it needs", async () => {
+    vi.useFakeTimers();
+    const until = new Date(Date.now() + 900_000).toISOString();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ token: "t", until })))
+    );
+    const asked = () => JSON.parse(state.explorerParams.at(-1)!.filters ?? "[]") as string[][];
+    const add = (field: string, value: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "+ Add filter" }));
+      fireEvent.change(screen.getByLabelText("Filter field"), { target: { value: field } });
+      fireEvent.change(screen.getByLabelText("Filter value"), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    };
+    render(<ApExplorer />);
+    fireEvent.click(screen.getByRole("button", { name: /^Unlock personal fields/ }));
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "They asked what we hold" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Unlock and log" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    add("email", "anna@example.com");
+    expect(asked()).toEqual([["email", "eq", "anna@example.com"]]);
+    add("country", "DE");
+    expect(new URLSearchParams(router.replace.mock.lastCall![0].split("?")[1]).get("filters")).toBe(
+      '[["country","eq","DE"]]'
+    );
+    expect(router.replace.mock.calls.flat().join(" ")).not.toContain("anna");
+
+    // A view can't keep it: the server gets the filter, so it can refuse the view.
+    fireEvent.click(screen.getByRole("button", { name: "Save view" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(vi.mocked(fetch).mock.lastCall![1]!.body).toContain("anna@example.com");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Remove filter email/ }));
+    expect(asked()).toEqual([]);
+    // It goes with every other filter when the table changes or a saved view opens.
+    SAVED.saved = [
+      { id: 1, name: "Germany", filters: { filters: '[["country","eq","DE"]]' }, mine: true },
+    ];
+    for (const leave of [
+      () => fireEvent.change(screen.getByLabelText("Table"), { target: { value: "funnel_event" } }),
+      () => fireEvent.change(screen.getByLabelText("Source"), { target: { value: "ads" } }),
+      () => fireEvent.click(screen.getByRole("button", { name: /^Germany/ })),
+    ]) {
+      add("email", "anna@example.com");
+      expect(asked()).toHaveLength(1);
+      leave();
+      expect(asked()).toEqual([]);
+    }
+    add("email", "anna@example.com");
+    expect(asked()).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(900_000));
+    expect(asked()).toEqual([]);
+    vi.useRealTimers();
   });
 
   it("ends the quick ranges yesterday, This month too; on the 1st, this month is today", () => {
@@ -347,10 +504,11 @@ describe("the data sources page as drawn", () => {
   it("names the tables it leaves out, Mira's among them", () => {
     state.path = "/admin/ap/sources";
     render(<ApSources />);
-    // The team copy's exclusions (isExported): the brain, Mira, the plumbing, the deletion log.
+    // What isListed leaves out: the brain, Mira, the plumbing, the deletion log, and the licensed
+    // questionnaire wording.
     // Every Mira table, not only her chats and labels; the switches named.
     expect(screen.getByText(/Not listed:/).textContent).toContain(
-      "Not listed: the company brain’s own index, Mira’s tables (her numbers are on the Mira pages), the switches (system_flags), job plumbing (cron runs, rate limits, Slack) and the log of deletion requests."
+      "Not listed: the company brain’s own index, Mira’s tables (her numbers are on the Mira pages), the switches (system_flags), job plumbing (cron runs, rate limits, Slack), the log of deletion requests and the Libido Blueprint’s licensed questionnaire wording."
     );
   });
 
@@ -363,6 +521,7 @@ describe("the data sources page as drawn", () => {
     expect(tables).toEqual([
       "survey_submission",
       "funnel_event",
+      "libido_blueprint_response",
       "admin_audit_log",
       "admin_submission_facts",
     ]);

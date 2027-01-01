@@ -1,5 +1,17 @@
 import posthog from "posthog-js";
 import { config as zodConfig } from "zod";
+import {
+  CONSENT_CHANGE_EVENT,
+  analyticsAllowed,
+  clearDeclinedCookies,
+  followOtherTabs,
+  recordingAllowed,
+  reportReader,
+  startCompanyTrackers,
+  storedConsent,
+  whenAnalyticsAllowed,
+} from "@shared/consent/browser";
+import { onCompanySite } from "@shared/env/company-site";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import { POSTHOG_PROXY_PATH, POSTHOG_UI_HOST } from "@shared/analytics/posthog-proxy";
 import { scrollState } from "@shared/ui/body-scroll-lock";
@@ -61,7 +73,23 @@ if (!projectToken || !host) {
   // One of our own probes (scripts/probes/staging-cookie.mjs), not a visitor: it stays out
   // of every PostHog count and replay. track() still runs, and posthog.capture is a no-op.
 } else {
-  posthog.init(projectToken, {
+  whenAnalyticsAllowed(() => startPostHog(projectToken), recordingAllowed);
+}
+
+followOtherTabs();
+
+// On the company's site Google Analytics and Clarity wait for the visitor's yes to cookies. On
+// loveiq.org app/layout.tsx loads them with the page.
+if (onCompanySite(location.hostname) && isProductionSite())
+  whenAnalyticsAllowed(startCompanyTrackers);
+
+function startPostHog(token: string): void {
+  // Recorded without a yes to cookies (recordingAllowed), PostHog keeps nothing on the device.
+  const keep = analyticsAllowed();
+  const reader = keep ? undefined : reportReader();
+  // An entry whose yes has run out would make its visitor and this report's reader one person.
+  if (!keep) clearDeclinedCookies(storedConsent().categories);
+  posthog.init(token, {
     /**
      * Our own origin, not PostHog's. `next.config.js` rewrites it straight through.
      *
@@ -95,6 +123,33 @@ if (!projectToken || !host) {
      * Safe to flip back by deleting this line if PostHog Surveys is ever adopted.
      */
     disable_surveys: true,
+    // PostHog's own defaults. Here, they win over the project's settings, because the privacy policy
+    // says that typed words stay out of the Libido Blueprint's recordings (§7.4): neither a field nor
+    // a request to our own server shows them.
+    session_recording: {
+      maskAllInputs: true,
+      recordBody: false,
+      // Nor what the admin's explorer looks up: its requests carry the filters (a reader's email, say)
+      // and the unlock token in their address. The rest of the address stays (DPIA §8.9).
+      maskCapturedNetworkRequestFn: (request) => ({
+        ...request,
+        name: request.name?.replace(/\/api\/admin\/.*/, (address) =>
+          address.replace(/([?&](?:filters|unlock)=)[^&]*/g, "$1[masked]")
+        ),
+      }),
+    },
+    ...(onCompanySite(location.hostname) && {
+      // The company's own pages start PostHog themselves, in this project, with a cookie for their one
+      // address (analytics.js in its repo). The same here, so a visitor keeps one id from page to test.
+      cross_subdomain_cookie: false,
+      // We use none, and before_send can't stop these requests once the yes is taken back: they'd go on
+      // every five minutes, with the visitor's id and email.
+      advanced_disable_feature_flags: true,
+      ...(!keep && {
+        disable_persistence: true,
+        bootstrap: { distinctID: reader, isIdentifiedID: true },
+      }),
+    }),
     /**
      * `deploy_env` as a super property, so it rides on every subsequent event.
      *
@@ -122,8 +177,12 @@ if (!projectToken || !host) {
      * A `$dead_swipe` says a swipe moved nothing, never why; `scrollState()` says
      * whether we had frozen the page, the reader was zoomed in, or at the end.
      * Wrapped so a failure to describe the page can never drop the event itself.
+     *
+     * And on the company's site nothing but the test's recording (recordTest) leaves without a yes to
+     * cookies, however late it is taken back and in whichever tab.
      */
     before_send: (event) => {
+      if (!recordingAllowed()) return null;
       if (event?.event === "$dead_swipe") {
         try {
           Object.assign(event.properties, scrollState());
@@ -134,4 +193,14 @@ if (!projectToken || !host) {
       return event;
     },
   });
+  if (onCompanySite(location.hostname))
+    window.addEventListener(CONSENT_CHANGE_EVENT, () =>
+      posthog.set_config({
+        // Without a yes nothing is stored. A report's `reader` never is: someone else may have opened
+        // the link.
+        disable_persistence: !analyticsAllowed() || Boolean(reader),
+        // Stopped, not only held back: the next recording has to begin with the whole page.
+        disable_session_recording: !recordingAllowed(),
+      })
+    );
 }

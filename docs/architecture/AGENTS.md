@@ -144,7 +144,7 @@ DATABASE MIGRATION RULES:
 
 ANALYTICS RULES:
 - New analytics helpers go in features/analytics/client.ts following existing patterns (track, trackStartSurvey, etc.).
-- Never send PII (email, name) to analytics — only event names and anonymous counts.
+- Never send PII (email, name) to analytics — only event names and anonymous counts. One exception, the owner's: PostHog knows a finished survey by its email (LoveIQ's and the Libido Blueprint's).
 
 CHECKLIST (every time):
 - [ ] CSRF verification present on all mutating methods

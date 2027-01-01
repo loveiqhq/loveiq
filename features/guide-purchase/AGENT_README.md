@@ -9,7 +9,8 @@ than a report: its own table, cookie, checkout, status page and email.
 ## The journey
 
 0. The landing page `/guides/body-confidence` (`features/guide-landing`) sells the guide: its
-   offer card's button is this checkout (`useGuideCheckout`, the same route and price check).
+   offer card's button is this checkout (`useGuideCheckout`, the same route and price check). So is
+   the Body Confidence card in the Libido Blueprint's report, its presses named `libido-report`.
 1. `/mira/guide` (`app/mira/guide/page.tsx`) asks `guideAccess()`
    (`features/guides/server/access.ts`): "locked" redirects to the landing page (step 0), "full"
    draws the whole guide. Under both offers, "Already bought it? Use the link in your
@@ -23,14 +24,17 @@ than a report: its own table, cookie, checkout, status page and email.
    bearer token (`gde_` + 32) in an httpOnly cookie (`__Host-liq_gd`, 365 days; `__liq_gd` on
    `http://localhost`), then sends the browser to Stripe Checkout (`server/checkout.ts`), which
    closes an unpaid session after an hour. The session's metadata names the row (`purchaseId`)
-   and `journey: guide`, never the token. A second click, or a second tab, reuses the open session.
+   and `journey: guide`, never the token. A second click, or a second tab, reuses the open session,
+   unless its price or the buyer's cookie answer changed since: then it is closed and replaced.
 4. The payment is confirmed exactly once (`server/confirm.ts`), by whichever comes first: the
    webhook (`features/checkout/server/fulfillment.ts` routes on `metadata.journey`) or the page
    Stripe returns to (`/mira/guide/checkout`, `ui/GuideCheckoutStatus.tsx`, which polls
    `GET /api/stripe/guide/status`). The first confirmation sends our email with the private link
    (`server/emails/confirmation.ts`, `/mira/guide/open?t=`), the #payments line, and the purchase
-   to GA4 and PostHog (`journey: guide`). If the same address paid for the guide in the 48 hours
-   before, #ops hears of it (`guide_double_payment`), as pay to start's double payments do.
+   to GA4 and PostHog (`journey: guide`), except a sale begun on the company's site (the Libido
+   Blueprint's report) without a yes to analytics (`metadata.measured` = `0`). If the same address
+   paid for the guide in the 48 hours before, #ops hears of it (`guide_double_payment`), as pay to
+   start's double payments do.
 5. `/mira/guide/open?t=` (`app/mira/guide/open/route.ts`) sets the cookie for a paid row and opens
    the guide; anything else goes to the paywall with `?open=invalid|refunded|unpaid|error`, which
    the paywall explains.

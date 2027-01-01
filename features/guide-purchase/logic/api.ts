@@ -3,7 +3,10 @@
  * Pure: safe for the browser.
  */
 
-/** POST: start (or resume) this browser's checkout (app/api/stripe/guide/route.ts). */
+/**
+ * POST: start (or resume) this browser's checkout; GET: from the company's site to a guide bought
+ * there (app/api/stripe/guide/route.ts).
+ */
 export const GUIDE_CHECKOUT_API = "/api/stripe/guide";
 /** GET ?session_id=: has this session paid? (app/api/stripe/guide/status/route.ts) */
 export const GUIDE_STATUS_API = "/api/stripe/guide/status";
@@ -31,6 +34,7 @@ export type GuideStatusState =
   "paid" | "processing" | "open" | "expired" | "failed" | "refunded" | "unknown";
 
 export type GuideStatusResponse =
-  | { state: "paid"; purchase: GuidePurchaseSummary }
+  /** `measured: false`: bought on the company's site without a yes to analytics, so no tool hears of it. */
+  | { state: "paid"; purchase: GuidePurchaseSummary; measured?: false }
   | { state: Exclude<GuideStatusState, "paid"> }
   | { state: "unavailable"; message: string };

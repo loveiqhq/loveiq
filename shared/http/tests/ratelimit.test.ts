@@ -148,3 +148,14 @@ describe("getClientIp with TRUSTED_CLIENT_IP_HEADER", () => {
     expect(getClientIp(makeRequest({ "x-forwarded-for": "2.2.2.2" }))).toBe("unknown");
   });
 });
+
+describe("the clean-up timer", () => {
+  it("doesn't keep a script running that only loads the limiter", async () => {
+    const timers = vi.spyOn(globalThis, "setInterval");
+    vi.resetModules();
+    await import("@shared/http/ratelimit");
+    expect(timers).toHaveBeenCalledOnce();
+    expect((timers.mock.results[0]!.value as NodeJS.Timeout).hasRef()).toBe(false);
+    timers.mockRestore();
+  });
+});

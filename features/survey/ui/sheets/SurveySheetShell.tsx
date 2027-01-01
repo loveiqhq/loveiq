@@ -134,7 +134,7 @@ const SCREEN_PANEL =
 /** The brand gradient border on a white sheet, and room for a phone's home bar. */
 const SHEET_STYLE: CSSProperties = {
   background:
-    "linear-gradient(#ffffff, #ffffff) padding-box, linear-gradient(135deg, #fe6839 0%, #bf66d9 50%, #958ef6 100%) border-box",
+    "linear-gradient(#ffffff, #ffffff) padding-box, linear-gradient(135deg, #fe6839 0%, #bf66d9 var(--sheet-mid, 50%), #958ef6 100%) border-box",
   paddingBottom: "max(28px, calc(env(safe-area-inset-bottom, 0px) + 12px))",
 };
 
@@ -307,9 +307,14 @@ const SurveySheetShell: FC<SurveySheetShellProps> = ({
   }, [open, suspended, closeWith]);
 
   // A swipe down closes it, as the grabber promises. Never one that starts on a control: the
-  // control moves with the finger, so lifting it there would press it.
+  // control moves with the finger, so lifting it there would press it. Nor one on words that
+  // scroll (SheetBody): there the finger moves the words.
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (noSwipe || closing.current || (e.target as Element).closest("button, a, label, input"))
+    if (
+      noSwipe ||
+      closing.current ||
+      (e.target as Element).closest("button, a, label, input, [data-sheet-body=scrolls]")
+    )
       return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     drag.current = { id: e.pointerId, y: e.clientY, t: Date.now(), dy: 0 };
@@ -393,6 +398,39 @@ const SurveySheetShell: FC<SurveySheetShellProps> = ({
 };
 
 export default SurveySheetShell;
+
+/**
+ * A sheet's words, between its grabber and its button. When they don't fit (a phone on its side,
+ * large text, the cookie banner still up) they scroll, so the button stays in reach; while they
+ * fit, a swipe down on them closes the sheet. The panel's own max-height sets the room.
+ */
+export const SheetBody: FC<{ className: string; children: ReactNode }> = ({
+  className,
+  children,
+}) => {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const box = boxRef.current;
+    const words = box?.firstElementChild;
+    if (!box || !words || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() =>
+      setScrolls(words.clientHeight > box.clientHeight + 1)
+    );
+    observer.observe(box);
+    observer.observe(words);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div
+      ref={boxRef}
+      data-sheet-body={scrolls ? "scrolls" : "fits"}
+      className={`-mx-5 min-h-0 px-5 ${scrolls ? "overflow-y-auto [touch-action:pan-y]" : ""}`}
+    >
+      <div className={`flex flex-col ${className}`}>{children}</div>
+    </div>
+  );
+};
 
 /** The grabber on a bottom sheet's top edge. */
 export const SheetGrabber: FC = () => (

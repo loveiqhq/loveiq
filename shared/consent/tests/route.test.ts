@@ -99,6 +99,68 @@ describe("POST /api/consent", () => {
     expect(insertedRow().site).toBe("novutalent.com");
   });
 
+  it("names the company's site when its banner was answered there", async () => {
+    const request = makeRequest(
+      { ...ANSWER, path: "/libido-blueprint" },
+      { host: "appliedpsychometrics.org", origin: "https://appliedpsychometrics.org" }
+    );
+    expect((await POST(request)).status).toBe(204);
+    expect(insertedRow()).toMatchObject({
+      site: "appliedpsychometrics.org",
+      path: "/libido-blueprint",
+    });
+    // Without the site's own Origin, the CSRF check holds as on any page of ours.
+    vi.mocked(csrf.verifyCsrfHeaderOrBody).mockResolvedValue(false);
+    expect((await POST(makeRequest(ANSWER, { host: "appliedpsychometrics.org" }))).status).toBe(
+      403
+    );
+  });
+
+  it("takes an answer from the company's static pages, which hold no CSRF cookie, by their own Origin", async () => {
+    vi.mocked(csrf.verifyCsrfHeaderOrBody).mockResolvedValue(false);
+    const from = (host: string, origin: string) =>
+      POST(makeRequest({ ...ANSWER, path: "/libido-test" }, { host, origin }));
+    for (const host of ["appliedpsychometrics.org", "staging.appliedpsychometrics.org"]) {
+      mockSupabaseFetch.mockClear();
+      expect((await from(host, `https://${host}`)).status, host).toBe(204);
+      expect(insertedRow()).toMatchObject({
+        site: "appliedpsychometrics.org",
+        path: "/libido-test",
+      });
+    }
+    mockSupabaseFetch.mockClear();
+    for (const [host, origin] of [
+      ["appliedpsychometrics.org", "https://evil.example"],
+      ["appliedpsychometrics.org", "http://appliedpsychometrics.org"],
+      ["appliedpsychometrics.org", "https://staging.appliedpsychometrics.org"],
+      // The rule is the company's alone: loveiq.org's own pages hold the cookie.
+      ["www.loveiq.org", "https://www.loveiq.org"],
+      ["www.loveiq.org", "https://appliedpsychometrics.org"],
+    ] as const)
+      expect((await from(host, origin)).status, `${origin} to ${host}`).toBe(403);
+    expect(mockSupabaseFetch).not.toHaveBeenCalled();
+  });
+
+  it("on the company's site Accept all is a yes to analytics alone: its banner asks nothing else", async () => {
+    const yes = { ...ANSWER, choice: "accept_all" };
+    const there = { host: "appliedpsychometrics.org" };
+    expect((await POST(makeRequest(yes, there))).status).toBe(204);
+    expect(insertedRow()).toMatchObject({
+      choice: "accept_all",
+      functional: false,
+      analytics: true,
+      advertisement: false,
+    });
+    for (const wrong of [
+      { ...yes, analytics: false },
+      { ...yes, advertisement: true },
+      { ...yes, choice: "reject_all", analytics: false, advertisement: true },
+    ])
+      expect((await POST(makeRequest(wrong, there))).status).toBe(400);
+    // Everywhere else it covers every switch.
+    expect((await POST(makeRequest(yes))).status).toBe(400);
+  });
+
   it("gives any other Origin the CSRF check", async () => {
     vi.mocked(csrf.verifyCsrfHeaderOrBody).mockResolvedValue(false);
     const res = await POST(makeRequest(ANSWER, { origin: "https://evil.example" }));

@@ -2,7 +2,7 @@
  * The data catalog of AP-Analytics (Marcus's "Data sources" artboard): every source the pages
  * read, its tables and what each field holds. Production's tables and fields come from the live
  * schema (PostgREST's description of itself, the read the team export makes), limited to the
- * tables that export copies. A field's description is the team's note when there is one
+ * tables isListed names. A field's description is the team's note when there is one
  * (admin_field_note, edited in place), else a draft (field-drafts.ts), else the database's own
  * comment. Privacy is the team export's masking rule, so the catalog and the raw data explorer
  * say the same thing about a field.
@@ -140,10 +140,19 @@ type OpenApiDefinitions = Record<
   }
 >;
 
-/** The exported tables of the schema, read from PostgREST's description of itself. */
+const LIBIDO_LISTED = /^libido_blueprint_(response|contact|request|step)$/;
+
+/**
+ * What the catalog and the explorer list: the tables the team's copy holds, and the Libido
+ * Blueprint's answers, details, requests and steps, masked like LoveIQ's (Eman, as data protection
+ * officer, 27 Dec 2026). The licence allows no copy of its questionnaire wording: never listed.
+ */
+export const isListed = (table: string): boolean => isExported(table) || LIBIDO_LISTED.test(table);
+
+/** The listed tables of the schema, read from PostgREST's description of itself. */
 export function schemaOf(definitions: OpenApiDefinitions): SchemaTable[] {
   return Object.entries(definitions)
-    .filter(([name]) => isExported(name))
+    .filter(([name]) => isListed(name))
     .map(([name, def]) => ({
       name,
       comment: cleanComment(def.description),
@@ -195,6 +204,7 @@ const GROUPS: Array<[RegExp, string]> = [
   ],
   [/^(survey|survey_.*|answer_option|scoring_result)$/, "Survey"],
   [/^(report|report_.*|personal_report.*|reader_return)$/, "Report"],
+  [/^libido_blueprint_/, "Libido Blueprint"],
   [
     /^(funnel_event|analytics_event|user_interactions|ai_robot_fetch|cookie_consent_log|short_link|short_link_click)$/,
     "Traffic",
@@ -224,7 +234,16 @@ const MAIN_TABLES = [
   "report_price_quote",
   "report_section_feedback",
 ];
-const GROUP_ORDER = ["Survey", "Report", "Revenue", "People & email", "Traffic", "Spend", ADMIN];
+const GROUP_ORDER = [
+  "Survey",
+  "Report",
+  "Libido Blueprint",
+  "Revenue",
+  "People & email",
+  "Traffic",
+  "Spend",
+  ADMIN,
+];
 const placeOf = (t: { name: string; group: string }) =>
   MAIN_TABLES.includes(t.name)
     ? MAIN_TABLES.indexOf(t.name)
@@ -322,7 +341,7 @@ const FEEDS: Record<string, string> = {
 };
 
 /** Free text kept as typed that can hold a name: Partly PII in the catalog (table.field). */
-const FREE_TEXT = new Set(["report_section_feedback.comment"]);
+const FREE_TEXT = new Set(["report_section_feedback.comment", "libido_blueprint_response.answers"]);
 
 /**
  * The tables a table joins, both ways: those its own fields point to (in field order), then

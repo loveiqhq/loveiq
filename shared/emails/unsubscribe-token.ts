@@ -177,6 +177,22 @@ export const CAMPAIGN_LABELS: Record<string, string> = {
   [UNSUBSCRIBE_CAMPAIGNS.restOfYourReport]: "U2 · The rest of your report",
   [UNSUBSCRIBE_CAMPAIGNS.chapterTeaser]: "U3 · A chapter from your full report",
   [UNSUBSCRIBE_CAMPAIGNS.creditReminder]: "U5 · Your EUR 10 credit",
+  // The Libido Blueprint's emails, by their names (features/libido-blueprint/logic/journey.ts).
+  libido_report_ready: "Libido Blueprint I1 · Report ready",
+  libido_report_paid: "Libido Blueprint C1 · Receipt",
+  libido_full_report: "Libido Blueprint I2 · What the full report opens",
+  libido_choose_price: "Libido Blueprint I3 · You choose the price",
+  libido_price_reminder: "Libido Blueprint I4 · The rest is still waiting",
+  libido_rest_of_report: "Libido Blueprint U2 · The rest of your report",
+  libido_chapter_teaser: "Libido Blueprint U3 · A chapter from a sample report",
+  libido_founder_call: "Libido Blueprint U4 · A call with Mark and Marcus",
+  libido_still_yours: "Libido Blueprint U5 · Still your price",
+  libido_what_held_you_back: "Libido Blueprint U6 · What held you back?",
+  libido_back_into_report: "Libido Blueprint C2 · Back into your report",
+  libido_invite_friend: "Libido Blueprint C3 · Could this help a friend?",
+  libido_invite_again: "Libido Blueprint C4 · Why keep this to yourself?",
+  libido_trustpilot_review: "Libido Blueprint C5 · Write a review",
+  libido_state_of_desire: "Libido Blueprint SD · State of Desire code",
   // Nurture-sequence stages
   "6h_no_view": "Nurture 6h (report ready)",
   "6h_no_unlock": "Nurture 6h (unlock nudge)",
@@ -248,12 +264,13 @@ export function buildUnsubscribeUrl(
   email: string,
   siteUrl: string,
   secret: string,
-  campaign?: string
+  campaign?: string,
+  path = "/api/unsubscribe"
 ): string {
   // Campaign is baked into the signed token (robust attribution) AND kept as a
   // readable `&src=` fallback for in-flight 3-part tokens / analytics.
   const token = generateUnsubscribeToken(email, secret, campaign);
-  let url = `${siteUrl}/api/unsubscribe?token=${encodeURIComponent(token)}`;
+  let url = `${siteUrl}${path}?token=${encodeURIComponent(token)}`;
   const src = sanitizeCampaign(campaign);
   if (src) url += `&src=${encodeURIComponent(src)}`;
   return url;

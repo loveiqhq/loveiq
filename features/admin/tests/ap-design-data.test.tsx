@@ -175,7 +175,7 @@ vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
       url === "/api/admin/ap/catalog"
         ? CATALOG
         : url === "/api/admin/ap/explorer"
-          ? state.result
+          ? { ...state.result, table: "production.admin_submission_facts" }
           : url === "/api/admin/ap/saved-filters"
             ? { saved: [] }
             : state.rows,

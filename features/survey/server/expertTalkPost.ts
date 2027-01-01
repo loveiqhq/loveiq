@@ -19,6 +19,9 @@
  *
  * What decides a post is the answers, not the `survey_2` switch: only Survey 2.0 asks 17004,
  * and a 2.0 draft finished after the switch goes off must still reach the team.
+ *
+ * The Libido Blueprint's therapist requests go to the same people the same way (Mark, 23 Dec 2026):
+ * `postToExpertTalks`, from features/libido-blueprint/server/therapistRequest.ts.
  */
 
 import {
@@ -88,7 +91,7 @@ export function expertTalksChannel(): string | null {
  * A reader's text as one bounded line: no new line, cut by characters (never half an emoji)
  * with "…" where it was cut. It goes into a verbatim block, so it can't mention or link.
  */
-function shown(value: string | null, max: number): string {
+export function shown(value: string | null, max: number): string {
   const chars = Array.from((value ?? "").replace(/\s+/g, " ").trim());
   const line = chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : chars.join("");
   return line ? escapeSlack(line) : "—";
@@ -174,26 +177,37 @@ export function buildExpertTalkMessage(request: ExpertTalkRequest): {
 /** Post one request into #expert-talks. True once Slack has it; never throws. */
 export async function postExpertTalkRequest(request: ExpertTalkRequest): Promise<boolean> {
   const { submissionId } = request;
-  // The id goes in the message itself: #prod-alerts shows the message, not the log's fields.
-  const what = `Expert talk request from survey submission #${submissionId} not posted`;
+  return postToExpertTalks(
+    // The id goes in the message itself: #prod-alerts shows the message, not the log's fields.
+    `Expert talk request from survey submission #${submissionId} not posted`,
+    { submissionId },
+    async () => buildExpertTalkMessage(request)
+  );
+}
+
+/**
+ * Any request a person has to answer by hand, into #expert-talks: the talks above and the Libido
+ * Blueprint's therapist requests. True once Slack has it; never throws. `what` is the alert when it
+ * doesn't, so it names the survey, never the person.
+ */
+export async function postToExpertTalks(
+  what: string,
+  fields: Record<string, unknown>,
+  build: () => Promise<{ text: string; blocks: SlackBlock[] }>
+): Promise<boolean> {
   const channel = expertTalksChannel();
   if (!channel) {
     // On production a missing setting drops every request, so it must reach #prod-alerts
     // (errors do, warnings don't); elsewhere the channel is unset on purpose.
     const log = isNonProdDeploy() ? logger.warn : logger.error;
-    log.call(
-      logger,
-      { submissionId },
-      `${what}: SLACK_EXPERT_TALKS_CHANNEL_ID or the journey bot is unset`
-    );
+    log.call(logger, fields, `${what}: SLACK_EXPERT_TALKS_CHANNEL_ID or the journey bot is unset`);
     return false;
   }
   try {
-    const message = buildExpertTalkMessage(request);
-    if (await postJourneyMessage({ channel, ...message })) return true;
-    logger.error({ submissionId }, `${what}: Slack refused it`);
+    if (await postJourneyMessage({ channel, ...(await build()) })) return true;
+    logger.error(fields, `${what}: Slack refused it`);
   } catch (err) {
-    logger.error({ submissionId, reason: err instanceof Error ? err.message : String(err) }, what);
+    logger.error({ ...fields, reason: err instanceof Error ? err.message : String(err) }, what);
   }
   return false;
 }

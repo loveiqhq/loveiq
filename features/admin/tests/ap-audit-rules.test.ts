@@ -109,6 +109,9 @@ describe("Google's live tables", () => {
 
   it("never shows a report link's token, and adds up the rows it collapses", async () => {
     expect(safePath("/report/rpt_a9LY0Obbla1FVsclJ1nM")).toBe("/report/[token]");
+    expect(safePath("/libido-blueprint/report/Qm9k-3_fA7bC2dE5gH8jK1lM4nP6rS0t")).toBe(
+      "/libido-blueprint/report/[token]"
+    );
     expect(safePath("/report")).toBe("/report");
     expect(safePath("/survey")).toBe("/survey");
     runGa4Report.mockResolvedValue([

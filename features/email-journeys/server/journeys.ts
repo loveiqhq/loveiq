@@ -80,7 +80,7 @@ import { isHeldOut } from "../logic/holdout";
 import logger from "@shared/observability/logger";
 import { claimAndSend, recordHoldout, wasSent, type ClaimAndSendOutcome } from "./send";
 
-const HOUR = 3_600_000;
+export const HOUR = 3_600_000;
 const CANDIDATE_LIMIT = 100;
 
 export interface StageCounts {
@@ -107,9 +107,9 @@ export interface JourneyContext {
   outOfTime: () => boolean;
 }
 
-const iso = (ms: number) => encodeURIComponent(new Date(ms).toISOString());
+export const iso = (ms: number) => encodeURIComponent(new Date(ms).toISOString());
 
-async function getJson<T>(path: string): Promise<T> {
+export async function getJson<T>(path: string): Promise<T> {
   const r = await supabaseFetch(path);
   if (!r.ok) throw new Error(`journeys_query_failed:${r.status}:${path.split("?")[0]}`);
   return (await r.json()) as T;
@@ -135,7 +135,7 @@ function unsubscribe(email: string, campaign: string): string | undefined {
 }
 
 /** Only an address the suppression list clears (an unreadable list is no answer: skip). */
-async function mayEmail(email: string): Promise<boolean> {
+export async function mayEmail(email: string): Promise<boolean> {
   return (await suppressionState(email)) === "clear";
 }
 
@@ -144,7 +144,7 @@ async function mayEmail(email: string): Promise<boolean> {
  * and logged, and the run goes on to the next (a claim taken before the throw stays taken, so
  * that reader is never emailed twice). The budget is checked before each one.
  */
-async function eachCandidate<T>(
+export async function eachCandidate<T>(
   ctx: JourneyContext,
   counts: StageCounts,
   rows: T[],
@@ -161,11 +161,11 @@ async function eachCandidate<T>(
   }
 }
 
-function emptyCounts(): StageCounts {
+export function emptyCounts(): StageCounts {
   return { candidates: 0, sent: 0, held: 0, skipped: 0, failed: 0 };
 }
 
-function tally(counts: StageCounts, outcome: ClaimAndSendOutcome): void {
+export function tally(counts: StageCounts, outcome: ClaimAndSendOutcome): void {
   if (outcome === "sent") counts.sent++;
   else if (outcome === "already") counts.skipped++;
   else counts.failed++;
@@ -215,7 +215,7 @@ async function boughtBefore(userId: number | null | undefined): Promise<boolean>
 }
 
 /** An address whose person froze their data (GDPR Art. 18): no email that sells or reminds. */
-async function isRestricted(email: string): Promise<boolean> {
+export async function isRestricted(email: string): Promise<boolean> {
   const rows = await getJson<unknown[]>(
     `/rest/v1/app_user?email=eq.${encodeURIComponent(email)}&processing_restricted_at=not.is.null&select=id&limit=1`
   );
@@ -945,15 +945,28 @@ const STAGES: Array<{
   { name: "pts_survey_reminders", flag: "ptsReminders", run: runPaidSurveyReminders },
 ];
 
+export const runJourneys = (ctx: JourneyContext): Promise<JourneyRun> =>
+  runStages(
+    ctx,
+    STAGES.map((stage) => ({ ...stage, isOn: () => isEmailSwitchOn(stage.flag) }))
+  );
+
 /** Every email whose switch is on, in turn, until the budget runs out. */
-export async function runJourneys(ctx: JourneyContext): Promise<JourneyRun> {
+export async function runStages(
+  ctx: JourneyContext,
+  stages: Array<{
+    name: string;
+    isOn: () => Promise<boolean>;
+    run: (ctx: JourneyContext) => Promise<StageCounts>;
+  }>
+): Promise<JourneyRun> {
   const run: JourneyRun = { stages: {}, sent: 0, failed: 0, stoppedEarly: false };
-  for (const stage of STAGES) {
+  for (const stage of stages) {
     if (ctx.outOfTime()) {
       run.stoppedEarly = true;
       break;
     }
-    if (!(await isEmailSwitchOn(stage.flag))) {
+    if (!(await stage.isOn())) {
       run.stages[stage.name] = "off";
       continue;
     }
@@ -968,4 +981,12 @@ export async function runJourneys(ctx: JourneyContext): Promise<JourneyRun> {
   }
   if (ctx.outOfTime()) run.stoppedEarly = true;
   return run;
+}
+
+/** What a run did, for cron_run: "sent 3, failed 0 · what_199_opens:3/7 gift_unopened:off". */
+export function describeRun(run: JourneyRun): string {
+  const stages = Object.entries(run.stages)
+    .map(([name, c]) => (c === "off" ? `${name}:off` : `${name}:${c.sent}/${c.candidates}`))
+    .join(" ");
+  return `sent ${run.sent}, failed ${run.failed}${run.stoppedEarly ? ", stopped at the budget" : ""} · ${stages}`;
 }

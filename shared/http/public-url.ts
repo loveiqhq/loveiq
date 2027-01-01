@@ -1,3 +1,5 @@
+import { COMPANY_HOSTS } from "@shared/env/company-site";
+
 /**
  * The address a visitor used, for redirects and absolute links: Stripe's return pages, email
  * links, sign-in hand-overs, passkey origins.
@@ -11,7 +13,7 @@
  * site's own address.
  */
 const LISTEN_HOSTS = new Set(["0.0.0.0", "[::]"]);
-const OUR_HOSTS = new Set(["www.loveiq.org", "loveiq.org", "staging.loveiq.org"]);
+const OUR_HOSTS = new Set(["www.loveiq.org", "loveiq.org", "staging.loveiq.org", ...COMPANY_HOSTS]);
 
 export function publicUrl(request: Pick<Request, "url" | "headers">): URL {
   const url = new URL(request.url);

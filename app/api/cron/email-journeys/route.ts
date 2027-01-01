@@ -11,7 +11,7 @@
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
 import { getResend } from "@features/email-journeys/server/send";
-import { runJourneys } from "@features/email-journeys/server/journeys";
+import { describeRun, runJourneys } from "@features/email-journeys/server/journeys";
 import { isProdCronHost } from "@shared/http/is-prod-cron-host";
 import logger from "@shared/observability/logger";
 import { recordCronRun, startCronTimer } from "@shared/observability/slack-alert-dedup";
@@ -54,10 +54,7 @@ export async function GET(request: Request) {
       // The walk budget, 40 s under the 60 s ceiling (features/cron/tests/cron-budgets.test.ts).
       outOfTime: () => Date.now() - startedAtMs > 20_000,
     });
-    const stages = Object.entries(run.stages)
-      .map(([name, c]) => (c === "off" ? `${name}:off` : `${name}:${c.sent}/${c.candidates}`))
-      .join(" ");
-    message = `sent ${run.sent}, failed ${run.failed}${run.stoppedEarly ? ", stopped at the budget" : ""} · ${stages}`;
+    message = describeRun(run);
     // A run that only failed did not do its job: an error, with what failed (cron_run and ops).
     if (run.failed > 0 && run.sent === 0) {
       status = "error";

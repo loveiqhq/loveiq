@@ -35,6 +35,8 @@ import {
   FUNNEL_LAST_DAY,
   FUNNEL_NAMES,
   goalsByStage,
+  LIBIDO_HELD_OUT,
+  LIBIDO_STAGES,
   NO_READER,
   parseEmails,
   parseNewsletter,
@@ -47,10 +49,12 @@ import {
   type NewsletterData,
   type TemplateGroup,
 } from "@features/admin/server/ap/emails";
+import { EMAIL_NAMES } from "@features/attribution/server/slack-journey";
 import { EMAIL_STAGES } from "@features/email-journeys/logic/catalog";
 import { HELD_OUT_EMAILS } from "@features/email-journeys/logic/holdout";
 import { fields, HOLDOUT_STAGES } from "@features/admin/ui/ap/fields/emails";
 import { parseFilters } from "@features/admin/server/ap/filters";
+import { FOLLOW_UPS, rule, type FollowUp } from "@features/libido-blueprint/logic/journey";
 import { NEWSLETTERS, SERIES } from "@features/newsletter/logic/catalog";
 
 const TODAY = "2026-11-20";
@@ -137,6 +141,45 @@ describe("the email registry", () => {
     // On since 14 Dec 2026 but email 4, sent once, and email 6, built and switched off.
     expect(issues.filter((d) => d.switchedOff).map((d) => d.key)).toEqual(["nl_loveiq_6"]);
     expect(issues.find((d) => d.key === "nl_loveiq_4")!.ended).toBe("sent once, 14 to 16 Dec 2026");
+  });
+
+  it("lists every Libido Blueprint email under its own assessment, by the name Slack gives it", () => {
+    const libido = EMAILS.filter((d) => d.assessment === "libido");
+    expect(libido.map((d) => d.key).sort()).toEqual(
+      [
+        ...Object.keys(FOLLOW_UPS),
+        "libido_report_paid",
+        "libido_report_ready",
+        "libido_retake_reminder",
+        "libido_state_of_desire",
+      ].sort()
+    );
+    expect(LIBIDO_STAGES).toEqual(libido.map((d) => d.key));
+    for (const d of libido) {
+      expect(d, d.key).toMatchObject({
+        name: EMAIL_NAMES.get(d.key),
+        kind: "systemic",
+        stages: [d.key],
+        readerFrom: "2026-12-29",
+        funnel: null,
+        live: false,
+        // The reader asked for the reminder: it carries no unsubscribe link.
+        unsub: d.key === "libido_retake_reminder" ? [] : [d.key],
+      });
+      // A goal is read, or the row says why it can't be.
+      expect(Boolean(d.goalKind), d.key).toBe(!d.goalNote);
+    }
+    const selling = libido.filter((d) => d.goalKind === "buy_full").map((d) => d.key);
+    expect(selling).toEqual([
+      "libido_full_report",
+      "libido_choose_price",
+      "libido_price_reminder",
+      "libido_rest_of_report",
+      "libido_chapter_teaser",
+      "libido_still_yours",
+    ]);
+    // Only an email that sells something can be read against the readers it is kept back from.
+    expect(LIBIDO_HELD_OUT).toEqual(selling.filter((k) => !rule(k as FollowUp).everyone));
   });
 
   it("types every other email as systemic, and names each newsletter issue's newsletter", () => {
@@ -651,6 +694,54 @@ describe("the page", () => {
     expect(assessment.byAssessment).toEqual([]);
   });
 
+  it("gives the Libido Blueprint a card and rows of its own from its first email, and no share of LoveIQ's surveys", () => {
+    const page = (msgs: Msg[], scope: "overall" | "assessment" = "overall") =>
+      buildEmailsPage({
+        data: {
+          ...empty(),
+          msgs,
+          finished: [{ day: "2027-01-02", src: "google", med: "cpc", n: 40 }],
+        },
+        previous: null,
+        filters: parseFilters(
+          { period: "custom", from: "2026-12-31", to: "2027-01-06" },
+          "2027-01-20"
+        ),
+        scope,
+        today: "2027-01-20",
+        now: new Date("2027-01-20T09:00:00Z"),
+      });
+    const card = (p: EmailsPayload) => p.byAssessment.find((a) => a.name === "Libido Blueprint");
+    const libidoRows = (p: EmailsPayload) => p.rows.filter((r) => r.assessment === "libido");
+    // LoveIQ's own on the same day: neither card holds the other's.
+    const before = page([msg("report_ready", at("2027-01-02"))]);
+    expect(card(before)).toEqual({
+      name: "Libido Blueprint",
+      status: "soon",
+      stat: null,
+      emails: 0,
+    });
+    expect(libidoRows(before)).toEqual([]);
+
+    const sent = [
+      msg("report_ready", at("2027-01-02")),
+      msg("libido_price_reminder", at("2027-01-02"), { goalAt: at("2027-01-04") }),
+      msg("libido_price_reminder", at("2027-01-03")),
+      msg("libido_report_ready", at("2027-01-03")),
+    ];
+    const after = page(sent);
+    expect(card(after)).toMatchObject({ status: "live", emails: 2, stat: { sent: 3 } });
+    expect(after.byAssessment.find((a) => a.name === "Assessment A")!.stat!.sent).toBe(1);
+    expect(after.byAssessment.find((a) => a.name === "Not tied to an assessment")!.stat).toBeNull();
+    const reminder = libidoRows(after).find((r) => r.key === "libido_price_reminder")!;
+    expect(reminder).toMatchObject({ funnel: null, finished: 0, stat: { sent: 2, conv: 1 } });
+    expect(libidoRows(after).find((r) => r.key === "libido_report_ready")).toMatchObject({
+      stat: { sent: 1, conv: null },
+      goalNote: expect.stringMatching(/click/),
+    });
+    expect(libidoRows(page(sent, "assessment"))).toEqual([]);
+  });
+
   it("splits a test's versions under its email, and marks the best of them", () => {
     const page = buildEmailsPage({
       data: data(),
@@ -1124,8 +1215,9 @@ describe("By newsletter", () => {
   });
 });
 
-describe("survey paused's sends (fetchNoReader)", () => {
+describe("the sends read from our own log (fetchNoReader)", () => {
   afterEach(() => mockFetchAllRows.mockReset());
+  const KEYS = [...NO_READER, ...LIBIDO_STAGES].join(",");
 
   it("reads each send of R1 and R2 in the Berlin days from its log, with its first events by its id", async () => {
     mockFetchAllRows.mockImplementation(async (path: string) =>
@@ -1156,11 +1248,13 @@ describe("survey paused's sends (fetchNoReader)", () => {
     const [sends, events] = mockFetchAllRows.mock.calls.map((c) => c[0] as string);
     // Berlin days: 12 Nov 00:00 Berlin is 11 Nov 23:00 UTC; the events from a day earlier.
     expect(sends).toBe(
-      "/rest/v1/email_journey_send?email_key=in.(survey_paused,survey_paused_2)&status=eq.sent&sent_at=gte.2026-11-11T23:00:00.000Z&sent_at=lt.2026-12-11T23:00:00.000Z&select=email_key,sent_at,resend_id&order=id.asc"
+      `/rest/v1/email_journey_send?email_key=in.(${KEYS})&status=eq.sent&sent_at=gte.2026-11-11T23:00:00.000Z&sent_at=lt.2026-12-11T23:00:00.000Z&select=email_key,target,sent_at,resend_id&order=id.asc`
     );
     expect(events).toBe(
-      "/rest/v1/resend_webhook_event?template=in.(survey_paused,survey_paused_2)&received_at=gte.2026-11-10T23:00:00.000Z&select=message_id,event_type,received_at&order=id.asc"
+      `/rest/v1/resend_webhook_event?template=in.(${KEYS})&received_at=gte.2026-11-10T23:00:00.000Z&select=message_id,event_type,received_at&order=id.asc`
     );
+    // The Libido Blueprint's tables come with its launch: none is asked for while none of its emails went.
+    expect(mockFetchAllRows).toHaveBeenCalledTimes(2);
     expect(msgs.map((m) => [m.stage, m.kept, m.deliveredAt, m.openedAt, m.clickedAt])).toEqual([
       ["survey_paused", false, null, null, null],
       ["survey_paused", true, "2026-12-09T02:08:03Z", "2026-12-09T08:00:00Z", null],
@@ -1172,6 +1266,93 @@ describe("survey paused's sends (fetchNoReader)", () => {
   it("stops the page when either read fails, never reading it as none sent", async () => {
     mockFetchAllRows.mockResolvedValueOnce(null).mockResolvedValueOnce([]);
     await expect(fetchNoReader("2026-11-12", "2026-12-11")).rejects.toThrow(/unreadable/);
+  });
+
+  const report = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
+  const SENT = "2026-12-30T10:29:00Z";
+  const days = (n: number, ms = 0) =>
+    new Date(Date.parse(SENT) + n * 86_400_000 + ms).toISOString();
+  const libidoSend = (email_key: string, n: number, copy = "") => ({
+    email_key,
+    target: `libido:${report(n)}${copy}`,
+    sent_at: SENT,
+    resend_id: null,
+  });
+  const paid = (at: string, over: object = {}) => ({
+    is_test: false,
+    status: "paid",
+    amount_paid_cents: 699,
+    paid_at: at,
+    ...over,
+  });
+  /** One report as PostgREST embeds it: its details' address and its payments. */
+  const reportRow = (n: number, payments: object[] = [], email: string | null = "a@b.example") => ({
+    id: report(n),
+    libido_blueprint_contact: email ? { email } : null,
+    libido_blueprint_payment: payments,
+  });
+  const libidoReads = (sends: object[], reports: object[] | null) =>
+    mockFetchAllRows.mockImplementation(async (path: string) => {
+      if (path.startsWith("/rest/v1/email_journey_send")) return sends;
+      if (!path.startsWith("/rest/v1/libido_blueprint_response")) return [];
+      return reports?.filter((r) => path.includes((r as { id: string }).id)) ?? null;
+    });
+
+  it("reads who bought the report within 7 days of a Libido Blueprint email, the team left out", async () => {
+    libidoReads(
+      [
+        libidoSend("libido_price_reminder", 1),
+        libidoSend("libido_price_reminder", 2),
+        libidoSend("libido_rest_of_report", 3),
+        libidoSend("libido_still_yours", 4),
+        libidoSend("libido_full_report", 5),
+        libidoSend("libido_report_paid", 1, "-payer"),
+        libidoSend("libido_choose_price", 6),
+        libidoSend("libido_chapter_teaser", 7),
+      ],
+      [
+        // Bought twice since, and once before the email.
+        reportRow(1, [paid(days(5)), paid(days(3)), paid(days(-1))]),
+        reportRow(2, [paid(days(7))]),
+        // A free code, a refund and a checkout nobody finished: no purchase.
+        reportRow(3, [
+          paid(days(1), { amount_paid_cents: 0 }),
+          paid(days(1), { status: "refunded" }),
+          paid(days(1), { status: "pending", paid_at: null }),
+        ]),
+        reportRow(4, [paid(days(1))], "ec@loveiq.org"),
+        reportRow(5, [paid(days(1), { is_test: true })]),
+        reportRow(7, [paid(days(7, -1))], null),
+      ]
+    );
+    const msgs = await fetchNoReader("2026-12-30", "2026-12-30");
+    expect(msgs.map((m) => [m.stage, m.goalAt])).toEqual([
+      ["libido_price_reminder", days(3)],
+      ["libido_price_reminder", null],
+      ["libido_rest_of_report", null],
+      // The payer's copy of the receipt: it sells nothing, so it has no goal to reach.
+      ["libido_report_paid", null],
+      ["libido_chapter_teaser", days(7, -1)],
+    ]);
+    const asked = mockFetchAllRows.mock.calls.map((c) => c[0] as string).slice(2);
+    expect(asked).toEqual([
+      `/rest/v1/libido_blueprint_response?id=in.(${[1, 2, 3, 4, 5, 6, 7].map(report).join(",")})` +
+        "&select=id,libido_blueprint_contact(email),libido_blueprint_payment(is_test,status,amount_paid_cents,paid_at)&order=id.asc",
+    ]);
+  });
+
+  it("asks for many Libido Blueprint readers 100 at a time, and stops the page when they can't be read", async () => {
+    const all = Array.from({ length: 250 }, (_, i) => i + 1);
+    libidoReads(
+      all.map((n) => libidoSend("libido_still_yours", n)),
+      all.map((n) => reportRow(n, n === 201 ? [paid(days(1))] : []))
+    );
+    const msgs = await fetchNoReader("2026-12-30", "2026-12-30");
+    expect(msgs).toHaveLength(250);
+    expect(msgs.flatMap((m, i) => (m.goalAt ? [i + 1] : []))).toEqual([201]);
+    expect(mockFetchAllRows).toHaveBeenCalledTimes(2 + 3);
+    libidoReads([libidoSend("libido_still_yours", 1)], null);
+    await expect(fetchNoReader("2026-12-30", "2026-12-30")).rejects.toThrow(/Libido Blueprint/);
   });
 });
 
@@ -1191,11 +1372,27 @@ describe("the info cards", () => {
   it("compare every email with a holdout against its readers kept back, on one clock", () => {
     const sql = fields["emails.holdout"]!.query!.text;
     expect([...HOLDOUT_STAGES]).toEqual([...HELD_OUT_EMAILS]);
-    for (const stage of HELD_OUT_EMAILS) expect(sql).toContain(`'${stage}'`);
+    for (const stage of [...HELD_OUT_EMAILS, ...LIBIDO_HELD_OUT]) {
+      expect(sql).toContain(`'${stage}'`);
+    }
     expect(sql).toMatch(/g\.status in \('sent', 'held'\)/);
     expect(sql).toMatch(/>= r\.claimed_at/);
     expect(sql).toMatch(/pm\.amount > 0/);
+    expect(sql).toMatch(/p\.paid_at >= g\.claimed_at/);
+    expect(sql).toMatch(/p\.amount_paid_cents > 0/);
     expect(sql).not.toMatch(/sent_at/);
+  });
+
+  it("read the Libido Blueprint's emails from the same log, a sale by its report, the team left out", () => {
+    const sql = fields["emails.conversions"]!.query!.text;
+    for (const stage of LIBIDO_STAGES) expect(sql).toContain(`'${stage}'`);
+    expect(sql).toContain("('libido_price_reminder', date '2026-12-29', 'buy_full')");
+    expect(sql).toMatch(/p\.paid_at >= g\.sent_at/);
+    expect(sql).toContain("n.goal, n.goal_at, n.kept");
+    for (const k of ["emails.sent", "emails.holdout"]) {
+      expect(fields[k]!.query!.text, k).toMatch(/from libido_blueprint_contact where email ~\*/);
+      expect(fields[k]!.query!.text, k).toMatch(/not exists \(select 1 from team t where/);
+    }
   });
 
   it("explain the by-template table, and name no retired email as current", () => {
@@ -1326,16 +1523,23 @@ describe("GET /api/admin/ap/emails", () => {
     expect(await res.json()).toEqual({ error: "Unable to load the emails page." });
   });
 
-  it("compares each Choose to Pay email's readers with those kept back, on both pages", async () => {
-    for (const page of [url, url.replace("scope=assessment", "scope=overall")]) {
+  it("compares each email's readers with those kept back: Assessment A's on both pages, the Libido Blueprint's overall", async () => {
+    const ours = [
+      "Price reminder",
+      "The rest of your report",
+      "A chapter from your full report",
+      "Your €10 credit",
+    ];
+    for (const [page, rows] of [
+      [url, ours],
+      [
+        url.replace("scope=assessment", "scope=overall"),
+        [...ours, ...LIBIDO_HELD_OUT.map((k) => def(k).name)],
+      ],
+    ] as const) {
       mockFetchAllRows.mockClear();
       const { holdout } = (await (await GET(new Request(page))).json()) as EmailsPayload;
-      expect(holdout!.rows.map((r) => r.label)).toEqual([
-        "Price reminder",
-        "The rest of your report",
-        "A chapter from your full report",
-        "Your €10 credit",
-      ]);
+      expect(holdout!.rows.map((r) => r.label)).toEqual(rows);
       // The page's range, in Berlin days: not the clicks line's 30.
       const logs = mockFetchAllRows.mock.calls
         .map((c) => c[0] as string)
@@ -1349,7 +1553,7 @@ describe("GET /api/admin/ap/emails", () => {
 
   it("shows the page when the readers kept back can't be read, that part unavailable", async () => {
     mockFetchAllRows.mockImplementation(async (path: string) =>
-      path.includes("price_reminder") ? null : []
+      path.includes("email_key=in.(price_reminder") ? null : []
     );
     const res = await GET(new Request(url));
     expect(res.status).toBe(200);

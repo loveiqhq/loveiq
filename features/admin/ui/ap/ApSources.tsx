@@ -697,7 +697,8 @@ export default function ApSources() {
                   in the team&rsquo;s copy of the data; free text keeps its words, so a name someone
                   typed can remain. Not listed: the company brain&rsquo;s own index, Mira&rsquo;s
                   tables (her numbers are on the Mira pages), the switches (system_flags), job
-                  plumbing (cron runs, rate limits, Slack) and the log of deletion requests.
+                  plumbing (cron runs, rate limits, Slack), the log of deletion requests and the
+                  Libido Blueprint&rsquo;s licensed questionnaire wording.
                 </p>
               </section>
             )}

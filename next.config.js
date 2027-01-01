@@ -113,6 +113,14 @@ const nextConfig = {
         destination: "/admin/ap",
         permanent: false,
       },
+      // The Libido Blueprint lives on the company's site, which this app also serves
+      // (shared/env/company-site.ts). Not permanent, so no browser stops asking us.
+      {
+        source: "/libido-blueprint/:path*",
+        has: [{ type: "host", value: "www.loveiq.org" }],
+        destination: "https://appliedpsychometrics.org/libido-blueprint/:path*",
+        permanent: false,
+      },
       // Merged duplicate glossary terms → the kept term (features/glossary/glossary-redirects.constants.js).
       ...require("./features/glossary/glossary-redirects.constants.js").glossaryRedirects(),
     ];

@@ -24,6 +24,7 @@ autocapture
 backout
 Barcalow
 base64url
+BDSG
 behaviour
 behaviours
 Benjamini
@@ -49,6 +50,7 @@ dmarc
 Dockerfiles
 domainkey
 DPIA
+EDPB
 drilldowns
 drillthrough
 DSAR

@@ -2244,6 +2244,14 @@ describe("maskContacts: a reader's words as the feedback log shows them", () => 
     expect(maskContacts("my report www.loveiq.org/report/rpt_ABCDEFGHIJKLMNOPQRST is broken")).toBe(
       "my report www.loveiq.org/report/[report link] is broken"
     );
+    // The Libido Blueprint's link has no prefix: its path tells it.
+    expect(
+      maskContacts("my /libido-blueprint/report/Qm9k-3_fA7bC2dE5gH8jK1lM4nP6rS0t is broken")
+    ).toBe("my /libido-blueprint/report/[report link] is broken");
+    // The same link inside another address, with its slashes encoded.
+    expect(
+      maskContacts("?to=%2Flibido-blueprint%2Freport%2FQm9k-3_fA7bC2dE5gH8jK1lM4nP6rS0t&x=1")
+    ).toBe("?to=%2Flibido-blueprint%2Freport%2F[report link]&x=1");
     expect(maskContacts("see /report?token=rpts_ABCDEFGHIJKLMNOPQRST")).toBe(
       "see /report?token=[report link]"
     );

@@ -6,8 +6,11 @@
  *
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org,mo@loveiq.org             # dry run
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org --only i2,c1 --send      # sends
+ *   … --as-sent: without the notice on top, to compare with the board. Only the subject says "Trial".
+ *   npx tsx scripts/email-trials.ts --to ec@loveiq.org --libido --send           # the Libido Blueprint's
  *
- * Needs SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY in the environment (`set -a; . ./.env.local; set +a`). Refuses any
+ * Needs SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY in the environment (`set -a; . ./.env.local; set +a`). Staging's
+ * keys also need SES_CONFIGURATION_SET=loveiq-staging, the only set they may send with. Refuses any
  * address outside @loveiq.org. Links are sample links: they show the real shape and open no
  * real report. Tagged `stage=trial` with no submission, so no metric counts them.
  *
@@ -15,6 +18,8 @@
  * email 4 until the guide goes live) needs EMAIL_IMAGE_BASE_URL set to a public copy of /public
  * for its trial, such as the staging commit on raw.githubusercontent.com.
  */
+
+import { readFileSync } from "node:fs";
 
 import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { CARD_TOP, type KitEmail } from "@features/email-journeys/emails/kit";
@@ -51,10 +56,22 @@ import {
 } from "@features/email-journeys/emails/core-archetype";
 import { getOfferDefinition } from "@features/pay-to-start/logic/offer";
 import { GUIDE_LANDING_PATH } from "@features/guide-purchase/logic/journey";
+import {
+  FOLLOW_UP_EMAILS,
+  reportPaidEmail,
+  reportReadyEmail as libidoReadyEmail,
+  retakeReminderEmail,
+} from "@features/libido-blueprint/emails/journey";
+import { stateOfDesireEmail } from "@features/libido-blueprint/emails/state-of-desire";
+import { FOLLOW_UPS, rule, type FollowUp } from "@features/libido-blueprint/logic/journey";
+import { FROM as COMPANY_SENDER, FROM_FOUNDERS } from "@features/libido-blueprint/server/emails";
+import { reportTextsFromRows } from "@features/libido-blueprint/server/store";
 import { bodyConfidenceEmail } from "@features/newsletter/emails/series";
 import { SENDER_NAME, SERIES } from "@features/newsletter/logic/catalog";
 import { MAIN_LINK, newsletterLink } from "@features/newsletter/logic/links";
 import { EMAIL_LINKS, tagEmailLink } from "@shared/emails/email-link";
+import { campaignLabel } from "@shared/emails/unsubscribe-token";
+import { COMPANY_SITE } from "@shared/env/company-site";
 import { escapeHtml } from "@shared/format/html-escape";
 
 const SITE = "https://www.loveiq.org";
@@ -77,6 +94,8 @@ interface Trial {
   build: () => KitEmail;
   /** The sender's name readers see, when it isn't LoveIQ's (the newsletter's "Marcus at LoveIQ"). */
   fromName?: string;
+  /** The whole sender, for an email that isn't LoveIQ's. */
+  from?: string;
   /** The notice's last line, when the sample links line doesn't fit. */
   note?: string;
 }
@@ -427,8 +446,84 @@ export const TRIALS: Trial[] = [
   },
 ];
 
+const libidoReader = {
+  name: "Alex",
+  reportUrl: `${COMPANY_SITE}/libido-blueprint/report/trial-sample-trial-sample`,
+  unsubscribeUrl: `${COMPANY_SITE}/api/libido-blueprint/unsubscribe?trial=1`,
+};
+/** The private rows U3's sample is written from: LIBIDO_TEXTS names their file. */
+const libidoTexts = () =>
+  process.env.LIBIDO_TEXTS
+    ? reportTextsFromRows(JSON.parse(readFileSync(process.env.LIBIDO_TEXTS, "utf8")))
+    : undefined;
+/** By its label, "Libido Blueprint I2 · What the full report opens". */
+const libido = (
+  label: string,
+  when: string,
+  build: () => KitEmail,
+  from = COMPANY_SENDER
+): Trial => {
+  const [code = "", name = ""] = label.replace("Libido Blueprint ", "").split(" · ");
+  return {
+    key: code.toLowerCase(),
+    code: `Libido ${code}`,
+    name,
+    when,
+    build,
+    from,
+  };
+};
+const libidoFollowUps = (after: "survey" | "payment") =>
+  (Object.keys(FOLLOW_UPS) as FollowUp[])
+    .filter((email) => rule(email).after === after)
+    .map((email) => {
+      const { hours } = rule(email);
+      const days = hours / 24;
+      const time = days < 1 ? `${hours} hours` : `${days} day${days > 1 ? "s" : ""}`;
+      return libido(
+        campaignLabel(email),
+        `${time} after the ${after}${after === "survey" ? ", while the report is locked" : ""}.`,
+        () =>
+          FOLLOW_UP_EMAILS[email]({
+            ...libidoReader,
+            yesterday: true,
+            minutes: 12,
+            texts: libidoTexts(),
+            bookingUrl: `${SITE}/`,
+          }),
+        email === "libido_founder_call" ? FROM_FOUNDERS : undefined
+      );
+    });
+
+/** The Libido Blueprint's (features/libido-blueprint/emails), in the order of Mark's board: --libido. */
+export const LIBIDO_TRIALS: Trial[] = [
+  libido(campaignLabel("libido_report_ready"), "At once, when the survey is in.", () =>
+    libidoReadyEmail(libidoReader)
+  ),
+  ...libidoFollowUps("survey"),
+  libido(campaignLabel("libido_report_paid"), "At once, when the full report is paid.", () =>
+    reportPaidEmail({ ...libidoReader, amountText: "€6.99" })
+  ),
+  ...libidoFollowUps("payment"),
+  libido(
+    campaignLabel("libido_state_of_desire"),
+    "10 to 70 minutes after the survey, to a reader who ticked for the code.",
+    () =>
+      stateOfDesireEmail({
+        ...libidoReader,
+        code: "SOD5-SAMPLE",
+        validUntil: new Date(Date.now() + 14 * 24 * 3_600_000),
+        shopUrl: `${SITE}/`,
+      })
+  ),
+  libido("RT · Retake reminder", "On the day the reader asked to be reminded.", () =>
+    retakeReminderEmail(libidoReader)
+  ),
+];
+
 /** Who a trial comes from: its own sender's name, as the newsletter's fromAs writes it, else LoveIQ. */
 export function trialFrom(trial: Trial): string {
+  if (trial.from) return trial.from;
   if (!trial.fromName) return fromAddress();
   const address = /<([^>]+)>/.exec(fromAddress())?.[1] ?? fromAddress();
   return `${trial.fromName.replace(/[^\p{L}\p{N} .'-]/gu, "")} <${address}>`;
@@ -469,19 +564,23 @@ async function main(): Promise<void> {
     .split(",")
     .map((k) => k.trim())
     .filter(Boolean);
-  const unknown = only.filter((k) => !TRIALS.some((t) => t.key === k));
+  const trials = process.argv.includes("--libido") ? LIBIDO_TRIALS : TRIALS;
+  const unknown = only.filter((k) => !trials.some((t) => t.key === k));
   if (unknown.length)
     throw new Error(
-      `unknown email: ${unknown.join(", ")} (keys: ${TRIALS.map((t) => t.key).join(", ")})`
+      `unknown email: ${unknown.join(", ")} (keys: ${trials.map((t) => t.key).join(", ")})`
     );
-  const picked = only.length ? TRIALS.filter((t) => only.includes(t.key)) : TRIALS;
+  const picked = only.length ? trials.filter((t) => only.includes(t.key)) : trials;
   const send = process.argv.includes("--send");
+  const asSent = process.argv.includes("--as-sent");
   const resend = send ? getMailer() : null;
   if (send && !sesKeysSet())
     throw new Error("SES_ACCESS_KEY_ID or SES_SECRET_ACCESS_KEY is not set");
 
   for (const [i, trial] of picked.entries()) {
-    const email = withTrialNotice(trial, trial.build(), i + 1, picked.length);
+    const built = trial.build();
+    const noticed = withTrialNotice(trial, built, i + 1, picked.length);
+    const email = asSent ? { ...built, subject: noticed.subject } : noticed;
     for (const address of to) {
       if (!resend) {
         console.log(`dry run · ${address} · ${email.subject} · ${Buffer.byteLength(email.html)} B`);

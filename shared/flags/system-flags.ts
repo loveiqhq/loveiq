@@ -23,6 +23,8 @@
  *                              the gate's non-payers (20261020090000; read default OFF)
  *   email_*                    — the email journeys' switches, one per new or redesigned email
  *                              (20261108230000; read default OFF: features/email-journeys)
+ *   email_libido_*             — the Libido Blueprint's follow-ups, one per email (20261229230000,
+ *                              seeded off; read default OFF: features/libido-blueprint/logic/journey.ts)
  *   survey_sheet_*             — the sheets between survey questions, one per sheet (read
  *                              default OFF, no row needed: features/survey/server/sheetSwitches.ts;
  *                              survey_sheet_upsell's row is seeded off, 20261213010000, for the
@@ -129,6 +131,21 @@ export type SystemFlagKey =
   | "email_nl_5"
   | "email_nl_6"
   | "newsletter_backlog"
+  // The Libido Blueprint's follow-ups (Mark, 29 Dec 2026): one switch per email, all off. They also
+  // need LIBIDO_BLUEPRINT_EMAILS.
+  | "email_libido_i2"
+  | "email_libido_i3"
+  | "email_libido_i4"
+  | "email_libido_u2"
+  | "email_libido_u3"
+  | "email_libido_u4"
+  | "email_libido_u5"
+  | "email_libido_u6"
+  | "email_libido_c2"
+  | "email_libido_c3"
+  | "email_libido_c4"
+  | "email_libido_c5"
+  | "email_libido_sd"
   | "crons_on_aws";
 
 const CACHE_TTL_MS = 30_000;

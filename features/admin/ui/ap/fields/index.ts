@@ -7,6 +7,7 @@ import { fields as data } from "./data";
 import { fields as emails } from "./emails";
 import { fields as focus } from "./focus";
 import { fields as landing } from "./landing";
+import { fields as libidoBlueprint } from "./libido-blueprint";
 import { fields as optIns } from "./opt-ins";
 import { fields as payment } from "./payment";
 import { fields as payToStart } from "./pay-to-start";
@@ -27,6 +28,7 @@ export const FIELDS: FieldRegistry = {
   ...payToStart,
   ...emails,
   ...optIns,
+  ...libidoBlueprint,
   ...unlockFeedback,
   ...data,
 };

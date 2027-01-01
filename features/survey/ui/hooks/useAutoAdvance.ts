@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 
 const STORAGE_KEY = "loveiq-survey-autoadvance";
 
@@ -14,17 +14,15 @@ export function useAutoAdvance() {
     }
   });
 
-  useEffect(() => {
+  // Stored only when the reader uses the switch: before that there is no choice to keep.
+  const toggle = useCallback(() => {
+    setEnabled(!enabled);
     try {
-      localStorage.setItem(STORAGE_KEY, String(enabled));
+      localStorage.setItem(STORAGE_KEY, String(!enabled));
     } catch {
       // Storage full or blocked
     }
   }, [enabled]);
-
-  const toggle = useCallback(() => {
-    setEnabled((prev) => !prev);
-  }, []);
 
   return { autoAdvance: enabled, toggleAutoAdvance: toggle } as const;
 }

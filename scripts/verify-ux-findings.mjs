@@ -1147,6 +1147,7 @@ const OWN_EVENT_FINDINGS = await posthog(`
   FROM events
   WHERE event = 'dead_click'
     AND timestamp > now() - INTERVAL ${LOOKBACK_HOURS} HOUR
+    AND properties.$host = 'www.loveiq.org' -- not the Libido Blueprint's visits: the probe opens loveiq.org
     AND $session_id IS NOT NULL
     AND (
       startsWith(toString(properties.target_selector), 'button')
@@ -1317,6 +1318,7 @@ const EXCEPTION_FINDINGS = await posthog(`
   FROM events
   WHERE event = '$exception'
     AND timestamp > now() - INTERVAL ${LOOKBACK_HOURS} HOUR
+    AND properties.$host = 'www.loveiq.org' -- not the Libido Blueprint's visits: the probe opens loveiq.org
     AND $session_id IS NOT NULL
     AND toString(properties.$exception_handled) = 'false'
     AND toString(properties.$exception_values) NOT LIKE '%Script error.%'

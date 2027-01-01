@@ -1,4 +1,5 @@
 import { NextResponse, after } from "next/server";
+import { onCompanySite } from "@shared/env/company-site";
 import { publicUrl } from "@shared/http/public-url";
 import type { NextRequest } from "next/server";
 import { createSupabaseMiddleware } from "@shared/auth/supabase-middleware";
@@ -13,7 +14,7 @@ import {
 import { hostOfReferrer, sanitizeUtmSource } from "@shared/url/utm";
 import { safeAdminNext } from "@shared/url/admin-next";
 import { reportingDay } from "@shared/time/reporting-day";
-import { CONSENT_COOKIE, readConsent } from "@shared/consent/consent";
+import { CONSENT_COOKIE, readCompanyConsent, readConsent } from "@shared/consent/consent";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import { isTeamBrowser } from "@shared/http/team-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
@@ -34,7 +35,9 @@ import {
 } from "@features/pay-to-start/logic/offer";
 import { shortCodeOf, shortLinkTarget } from "@features/short-links/logic/shortLink";
 import { followShortLink } from "@features/short-links/server/shortLinks";
+import { HELD_BACK_COOKIE, isHeldBackPath } from "@features/libido-blueprint/logic/heldBack";
 import { LINK_COOKIE, LINK_COOKIE_MAX_AGE, LINK_PAGES } from "@features/mira/email-link";
+import { isUnlockReason } from "@features/unlock-feedback/logic/reasons";
 
 // Google Ads remarketing/audience pixels (`/ads/ga-audiences` and
 // `/pagead/1p-user-list/<id>`) are requested from the visitor's LOCAL Google
@@ -287,7 +290,7 @@ function refererHost(request: NextRequest): string {
  * True when this request is a real, countable page view for the daily
  * unique-visit metric: a browser's own load of a public page (13 Dec 2026: not a scanner's
  * fetch, a file's, or one from our redirect domains), not a bot, not
- * `/api|/admin|/jarvis|/login|/_next`. (Next's prefetches stop before this in the proxy,
+ * `/api|/admin|/jarvis|/libido-blueprint|/login|/_next`. (Next's prefetches stop before this in the proxy,
  * isNextPrefetch; `sec-purpose` is belt-and-suspenders.) Exported for unit testing.
  */
 export function shouldCountVisit(request: NextRequest): boolean {
@@ -298,6 +301,9 @@ export function shouldCountVisit(request: NextRequest): boolean {
     path.startsWith("/admin") ||
     // The team's Jarvis sign-in page, not a visitor.
     path.startsWith("/jarvis") ||
+    // The Libido Blueprint is on the company's site and counts its own visits and starts
+    // (libido_blueprint_step): not a LoveIQ visit, and no visit cookie there.
+    path.startsWith("/libido-blueprint") ||
     path.startsWith("/_next") ||
     path === "/login" ||
     // Pay to start's email link: a route that answers with a redirect and renders no page,
@@ -343,10 +349,11 @@ export function shouldCountVisit(request: NextRequest): boolean {
 // features/analytics/client.ts (shared/consent/consent.ts).
 const VISITOR_ID_COOKIE = isProduction ? "__Host-liq_vid" : "__liq_vid";
 const VISITOR_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// ONLY `analytics:yes` authorises a tracking cookie.
+// ONLY `analytics:yes` authorises a tracking cookie, and on the company's site only one of our banners'.
 function hasAnalyticsConsent(request: NextRequest): boolean {
-  const value = request.cookies.get(CONSENT_COOKIE)?.value;
-  return !!value && readConsent(`${CONSENT_COOKIE}=${value}`).categories.analytics;
+  const read = onCompanySite(request.headers.get("host")) ? readCompanyConsent : readConsent;
+  const value = request.cookies.get(CONSENT_COOKIE)?.value ?? "";
+  return read(`${CONSENT_COOKIE}=${value}`).categories.analytics;
 }
 
 function generateCsrfToken(): string {
@@ -467,27 +474,34 @@ async function answerShortLink(request: NextRequest, code: string): Promise<Next
 }
 
 /**
- * Mira's email links (features/mira/email-link.ts): the signed token in `?t=` moves into an
- * httpOnly cookie that only its own page receives, and the page opens again without it, before
- * the page or any analytics tag reads the address. Capped: a token is about 80 characters.
+ * What an email's link says about its reader moves into an httpOnly cookie that only its own page
+ * receives, and the page opens again without it, before the page or any analytics tag reads the
+ * address: the signed token in `?t=` of Mira's links (features/mira/email-link.ts), capped (a token
+ * is about 80 characters), and the answer in `?r=` of the Libido Blueprint's last email
+ * (features/libido-blueprint/logic/heldBack.ts), if it is one of ours.
  */
-function moveMiraLinkToken(request: NextRequest): NextResponse | null {
+function moveLinkSecret(request: NextRequest): NextResponse | null {
   const path = request.nextUrl.pathname;
-  const token = request.nextUrl.searchParams.get("t");
-  if (token === null || !LINK_PAGES.includes(path)) return null;
+  const answer = isHeldBackPath(path);
+  if (!answer && !LINK_PAGES.includes(path)) return null;
+  const param = answer ? "r" : "t";
+  const value = request.nextUrl.searchParams.get(param);
+  if (value === null) return null;
   const url = publicUrl(request);
-  url.searchParams.delete("t");
+  url.searchParams.delete(param);
   const response = NextResponse.redirect(url, {
     status: 307,
     headers: { "Cache-Control": "private, no-store" },
   });
-  response.cookies.set(LINK_COOKIE, token.slice(0, 200), {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: "lax",
-    path,
-    maxAge: LINK_COOKIE_MAX_AGE,
-  });
+  if (!answer || isUnlockReason(value)) {
+    response.cookies.set(answer ? HELD_BACK_COOKIE : LINK_COOKIE, value.slice(0, 200), {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: "lax",
+      path,
+      maxAge: LINK_COOKIE_MAX_AGE,
+    });
+  }
   return response;
 }
 
@@ -638,8 +652,8 @@ export async function proxy(request: NextRequest) {
     if (shortLink) return shortLink;
   }
 
-  const miraLink = moveMiraLinkToken(request);
-  if (miraLink) return miraLink;
+  const cleanLink = moveLinkSecret(request);
+  if (cleanLink) return cleanLink;
   // A retired pay-to-start page (PAY_TO_START_OFFER_PAGES), answered before the visit is counted
   // too: the survey it sends to is the visit, with the ad's tags it came with. Temporary and never
   // stored, because the switch can come back.
@@ -1021,7 +1035,12 @@ export async function proxy(request: NextRequest) {
   // plaintext connections to the apex AND every subdomain on first visit.
   // Operator step: submit https://hstspreload.org/?domain=loveiq.org once
   // this header has been live in prod for a few days.
-  response.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+  // On the company's site only what its own pages ask for: the rest would bind every address under
+  // appliedpsychometrics.org.
+  response.headers.set(
+    "Strict-Transport-Security",
+    `max-age=63072000${onCompanySite(request.headers.get("host")) ? "" : "; includeSubDomains; preload"}`
+  );
   // Cross-Origin-Opener-Policy for origin isolation
   response.headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   // T-16: Cross-Origin-Resource-Policy. `same-origin` stops external sites
@@ -1048,9 +1067,15 @@ export async function proxy(request: NextRequest) {
       : "same-origin"
   );
 
+  // The company's static pages send their cookie answers here, and that site's privacy policy promises
+  // that they store the answer alone. The Libido Blueprint's own pages there get both cookies below
+  // with the page.
+  const keepsNothing =
+    request.nextUrl.pathname === "/api/consent" && onCompanySite(request.headers.get("host"));
+
   // Set CSRF cookie if not present
   const existingCsrf = request.cookies.get(CSRF_COOKIE_NAME);
-  if (!existingCsrf) {
+  if (!existingCsrf && !keepsNothing) {
     const csrfToken = generateCsrfToken();
     response.cookies.set(CSRF_COOKIE_NAME, csrfToken, {
       httpOnly: false, // Must be readable by JavaScript
@@ -1073,7 +1098,7 @@ export async function proxy(request: NextRequest) {
   // the banner removes Google Analytics' cookies client-side (shared/consent/browser.ts).
   const existingVid = request.cookies.get(VISITOR_ID_COOKIE)?.value;
   const hasValidVid = existingVid && VISITOR_ID_REGEX.test(existingVid);
-  if (!hasValidVid && hasAnalyticsConsent(request)) {
+  if (!hasValidVid && !keepsNothing && hasAnalyticsConsent(request)) {
     response.cookies.set(VISITOR_ID_COOKIE, crypto.randomUUID(), {
       httpOnly: false,
       secure: isProduction,
