@@ -254,7 +254,8 @@ never opened. It asks only about a recording that has been over for an hour
 (`recordingSettled`), because PostHog watches the moment it is asked and keeps that one
 look: 9 of 567 earlier asks started before the visit had ended. And every finisher is
 owed the survey scanner (`asFinisher`): a reader who resumes in a new visit finishes in
-one whose `survey_started` fired elsewhere, so the trigger never matches it.
+one whose `survey_started` fired elsewhere, so the trigger never matches it, and that visit
+need not have fired any other trigger either.
 PostHog dropped its sampling modes on 2026-11-18, and this job then owed nobody a look for
 six weeks while it stayed green. `watchesEverything` now stops it (exit 2) when a scanner
 comes back without the setting.

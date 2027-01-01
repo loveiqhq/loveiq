@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -179,5 +181,67 @@ describe("a finished reader who started the survey in an earlier visit", () => {
     expect(script).toContain(
       "owedScanners(asFinisher(counts, TRIGGERS), TRIGGERS, byTrigger, seenBy)"
     );
+  });
+});
+
+/**
+ * The job itself, with PostHog and the database answered from here. The rules above are
+ * tested as functions, and both times the job went quiet the hole was in the script: it read
+ * a setting PostHog had dropped, and it skipped a finisher whose last visit fired no trigger
+ * event (submission 2705, November 2026: the digest's audit was red for 13 days).
+ */
+describe("the hourly job", () => {
+  const FINISHER = "00000000-0000-4000-8000-000000000001";
+  const LEAVER = "00000000-0000-4000-8000-000000000002";
+  const run = (setting: { sampling_rate?: number }) => {
+    const scanner = {
+      id: "00000000-0000-4000-8000-000000000003",
+      name: "LoveIQ survey UX",
+      query: { events: [{ id: "survey_started" }] },
+      ...setting,
+    };
+    const answers = `
+      const at = new Date(Date.now() - 2 * 86_400_000).toISOString();
+      globalThis.fetch = async (url, init) => {
+        const sql = init?.body ? JSON.parse(init.body).query.query : "";
+        if (url.includes("survey_submission"))
+          return Response.json([{ id: 1, posthog_session_id: "${FINISHER}", created_date_time: at }]);
+        if (url.endsWith("/vision/scanners/"))
+          return Response.json({ results: [${JSON.stringify(scanner)}] });
+        if (sql.startsWith("SELECT t.sid")) return Response.json({ results: [["${LEAVER}", at, at]] });
+        if (sql.startsWith("SELECT session_id, max("))
+          return Response.json({ results: [["${FINISHER}", at]] });
+        return Response.json({ results: [] });
+      };`;
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        `data:text/javascript,${encodeURIComponent(answers)}`,
+        "scripts/ux-review-coverage.mjs",
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          POSTHOG_API_KEY: "x",
+          SUPABASE_URL: "https://db.invalid",
+          SUPABASE_SERVICE_ROLE_KEY: "x",
+        },
+      }
+    );
+    return { status, out: stdout + stderr };
+  };
+
+  it("owes a look to a finisher whose last visit fired nothing, and to a reader who left", () => {
+    const { status, out } = run({ sampling_rate: 1 });
+    expect(out).toContain("1 finished reader(s) and 1 (session, scanner) pair(s)");
+    expect(status).toBe(1);
+  });
+
+  it("stops when PostHog no longer sends the setting", () => {
+    const { status, out } = run({});
+    expect(out).toContain("could not measure: PostHog sent no sampling_rate for LoveIQ survey UX");
+    expect(status).toBe(2);
   });
 });
