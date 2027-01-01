@@ -84,12 +84,8 @@ export async function postJourneyMessage(input: {
   text: string;
   blocks: SlackBlock[];
   /**
-   * Post as a reply under this message instead of into the channel.
-   *
-   * Used by the catch-up backfill: most of the past week's messages were posted
-   * by the incoming webhook — a DIFFERENT Slack app — so chat.update cannot edit
-   * them. Re-posting the week as thread replies gives one place to skim it
-   * without eighty new messages in the channel.
+   * Post as a reply under this message instead of into the channel: the "Came back" reply
+   * (return-ping.ts).
    */
   threadTs?: string;
   /**
