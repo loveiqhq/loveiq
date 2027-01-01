@@ -182,11 +182,11 @@ const Lines: FC<{ lines: readonly (readonly GuideRun[])[]; gap: number }> = ({ l
  * height free above the banner, 1px where it lacks 320px of it. Each size on the screen gives up
  * its share; lower than that the page scrolls. The full height is 660px, more where the text takes
  * extra lines: on the narrowest phones, and up to 979px on wider screens, where the heading does.
- * A browser without `dvh` (before Safari 15.4 and Chrome 108) keeps 0px: the sum, and with it every
- * size here, is invalid there.
+ * `--extra` is what a taller screen adds (the classic consent). A browser without `dvh` (before
+ * Safari 15.4 and Chrome 108) keeps 0px: the sum, and with it every size here, is invalid there.
  */
 export const FIT_SCREEN =
-  "mb-[calc(-1*var(--liq-consent-h,0px))] [--full:660px] [--tight:0px] supports-[height:100dvh]:[--tight:clamp(0px,calc((var(--full)-100dvh+var(--liq-consent-h,0px))/320),1px)] max-[359px]:[--full:780px] [@media(min-width:640px)_and_(max-width:979px)]:[--full:720px]";
+  "mb-[calc(-1*var(--liq-consent-h,0px))] [--full:660px] [--tight:0px] supports-[height:100dvh]:[--tight:clamp(0px,calc((var(--full)+var(--extra,0px)-100dvh+var(--liq-consent-h,0px))/320),1px)] max-[359px]:[--full:780px] [@media(min-width:640px)_and_(max-width:979px)]:[--full:720px]";
 
 /** A decoration that leaves its room to the text on the lowest phones, and on every phone while the
     cookie banner is up. No quotes in the selector: Tailwind would not find the class. */
