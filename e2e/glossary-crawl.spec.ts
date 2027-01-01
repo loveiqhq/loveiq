@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { getAllSlugs } from "@/data/glossary-data";
 import redirectsConfig from "@features/glossary/glossary-redirects.constants.js";
 
@@ -55,9 +55,7 @@ test.describe("Glossary — readable without JavaScript", () => {
 });
 
 test.describe("Glossary — search in the browser", () => {
-  test("filters as you type, without hydration warnings or re-rendering the page", async ({
-    page,
-  }) => {
+  const watch = (page: Page) => {
     const warnings: string[] = [];
     page.on("console", (msg) => {
       if (/hydrat/i.test(msg.text())) warnings.push(msg.text());
@@ -70,8 +68,15 @@ test.describe("Glossary — search in the browser", () => {
       const isRouterRequest = Boolean(req.headers()["rsc"]) || url.searchParams.has("_rsc");
       if (isRouterRequest && url.pathname.startsWith("/glossary")) glossaryRenders.push(req.url());
     });
+    return { warnings, glossaryRenders };
+  };
+
+  test("filters as you type, without hydration warnings or re-rendering the page", async ({
+    page,
+  }) => {
+    const { warnings, glossaryRenders } = watch(page);
     await page.goto("/glossary");
-    // Typed before React takes the page over, the text is lost and the list never filters.
+    // Typing before that is the next test's case.
     await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 
     const search = page.getByLabel("Search glossary terms").filter({ visible: true });
@@ -82,6 +87,40 @@ test.describe("Glossary — search in the browser", () => {
 
     expect(glossaryRenders).toEqual([]);
     expect(warnings).toEqual([]);
+  });
+
+  test("takes over what was typed before React started", async ({ page }) => {
+    const { warnings, glossaryRenders } = watch(page);
+    // The scripts arrive only once the word is in the box, as on a slow phone.
+    let sendScripts = () => {};
+    const typed = new Promise<void>((resolve) => (sendScripts = resolve));
+    await page.route(/\/_next\/static\/.+\.js/, async (route) => {
+      await typed;
+      await route.continue();
+    });
+    await page.goto("/glossary", { waitUntil: "commit" });
+    const search = page.getByLabel("Search glossary terms").filter({ visible: true });
+    await expect(search).toHaveCount(1); // until the stylesheet arrives, both layouts' boxes show
+    await search.fill("aftercare");
+    await expect(page.locator("html[data-hydrated]")).toHaveCount(0);
+    sendScripts();
+
+    const otherTerm = page.locator('a[href="/glossary/abandonment-insecurity"]');
+    await expect(otherTerm).toHaveCount(0);
+    await expect(search).toHaveValue("aftercare");
+    await expect(page).toHaveURL(/[?&]q=aftercare/);
+    expect(glossaryRenders).toEqual([]);
+    expect(warnings).toEqual([]);
+
+    // The router knows the new address, so Back from a term brings the search back.
+    await page.locator('a[href="/glossary/aftercare"]').click();
+    await expect(page).toHaveURL(/\/glossary\/aftercare$/);
+    await page.goBack();
+    await expect(search).toHaveValue("aftercare");
+    await expect(otherTerm).toHaveCount(0);
+
+    await search.fill("");
+    await expect(otherTerm).toBeVisible();
   });
 });
 

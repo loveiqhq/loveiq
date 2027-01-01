@@ -1,7 +1,7 @@
 "use client";
 
 import type { FC } from "react";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
@@ -37,6 +37,7 @@ const GlossaryPage: FC<GlossaryPageProps> = ({ entries, initialQuery }) => {
   const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [activeFilter, setActiveFilter] = useState("all");
   const [activeLetter, setActiveLetter] = useState("A");
+  const searchBoxes = useRef<HTMLDivElement>(null);
 
   const handleSearchChange = (value: string) => {
     setSearchQuery(value);
@@ -52,6 +53,22 @@ const GlossaryPage: FC<GlossaryPageProps> = ({ entries, initialQuery }) => {
         : window.location.pathname
     );
   };
+
+  // Text typed, or put back by the browser, before React took the page over stays in its box
+  // but fires no change event, so the list would wait for the next key press. Without any, the
+  // list follows the address: Back from a term brings the page as it first loaded, and its ?q=
+  // may be newer. One tick later: the router hooks history.replaceState in an effect that runs
+  // after this one, and an address written before that breaks Back.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const boxes =
+        searchBoxes.current?.querySelectorAll<HTMLInputElement>("textarea, input") ?? [];
+      const typed = [...boxes].find((box) => box.value !== box.defaultValue);
+      if (typed) handleSearchChange(typed.value.replace(/\n/g, ""));
+      else setSearchQuery(new URLSearchParams(window.location.search).get("q") ?? "");
+    });
+    return () => clearTimeout(timer);
+  }, []);
 
   // Reveal the remaining fade-in blocks (search, filters, A–Z bar, CTA) as they scroll in.
   // The term list itself is not one of them: it must be readable without JavaScript.
@@ -136,7 +153,7 @@ const GlossaryPage: FC<GlossaryPageProps> = ({ entries, initialQuery }) => {
         <div className="content-shell">
           <div className="mx-auto max-w-[768px]">
             {/* Search Input */}
-            <div className="reveal-on-scroll stagger-2 relative">
+            <div ref={searchBoxes} className="reveal-on-scroll stagger-2 relative">
               {/* Icon — top-aligned on mobile (first text line), centered on desktop */}
               <div className="absolute left-5 top-[25px] sm:top-1/2 sm:-translate-y-1/2">
                 <svg
