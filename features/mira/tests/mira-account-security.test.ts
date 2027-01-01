@@ -217,6 +217,18 @@ describe("DELETE /api/mira/security", () => {
     expect(db.tables.mira_whatsapp).toEqual([]);
   });
 
+  it("disconnects a WhatsApp that a device connected while it was being signed out", async () => {
+    vi.mocked(supabaseFetch).mockImplementation(async (p, i) => {
+      const res = await db.handle(p, i);
+      if (p.startsWith("/rest/v1/mira_session") && i?.method === "DELETE") {
+        db.tables.mira_whatsapp = [{ user_id: LEA, pending_wa_user: "DE.2" }];
+      }
+      return res;
+    });
+    await DELETE(at(undefined, "?device=all", "DELETE"));
+    expect(db.tables.mira_whatsapp).toEqual([]);
+  });
+
   it("signs nobody out when WhatsApp can't be disconnected, so it can be tried again", async () => {
     const before = db.tables.mira_session!.length;
     const answer = (status: number) =>
