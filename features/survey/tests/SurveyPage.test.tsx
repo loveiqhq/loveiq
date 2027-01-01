@@ -16,6 +16,7 @@ import {
 } from "@features/survey/ui/hooks/surveyStorage";
 import { COMPLETED_REPORT_KEY } from "@features/survey/ui/hooks/surveySession";
 import { __resetFunnelPingsForTests } from "@features/analytics/client";
+import { SKIPPED_WAY_BACK } from "@shared/experiments/landingVariant";
 
 vi.mock("next/image", () => ({
   default: ({
@@ -451,7 +452,12 @@ describe("SurveyPage", () => {
   // argument. Being truthy, it wiped the saved answers and sent the user to
   // the token-less /report ("Can't find your report") instead of the site
   // root. The prop was typed `() => void`, which hid it from the compiler.
-  it("returns to the site root from consent without wiping answers", async () => {
+  it.each([
+    ["the site root", null, "/"],
+    // proxy.ts would send a reload of "/" back here (Firefox), or the browser's Back to it (Safari).
+    ["the page it skipped, for that half", "lp_skipped", SKIPPED_WAY_BACK],
+  ])("returns to %s from consent without wiping answers", async (_, half, home) => {
+    if (half) document.cookie = `__liq_lv=${half}; path=/`;
     sessionStorage.setItem(SURVEY_STEP_KEY, "5");
     localStorage.setItem(ANSWERS_STORAGE_KEY, JSON.stringify({ answers: { q1: "yes" } }));
 
@@ -473,10 +479,11 @@ describe("SurveyPage", () => {
       render(<SurveyPage />);
       await userEvent.click(await screen.findByRole("button", { name: /return to site/i }));
 
-      expect(navigated).toEqual(["/"]);
+      expect(navigated).toEqual([home]);
       expect(localStorage.getItem(ANSWERS_STORAGE_KEY)).not.toBeNull();
     } finally {
       if (original) Object.defineProperty(window, "location", original);
+      document.cookie = "__liq_lv=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
     }
   });
 

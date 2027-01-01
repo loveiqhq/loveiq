@@ -2,6 +2,7 @@
 
 import { Fragment, type FC, type ReactNode } from "react";
 import Link from "next/link";
+import { SKIPPED_WAY_BACK } from "@shared/experiments/landingVariant";
 import { LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
 import { useIntroCardNav } from "../hooks/useIntroCardNav";
 import { GRADIENT_TEXT } from "../sheets/parts";
@@ -262,7 +263,7 @@ export const GuideScreen: FC<{
           <div className={showLogo ? "flex flex-col items-end" : "contents"}>
             {showLogo && (
               <Link
-                href="/"
+                href={SKIPPED_WAY_BACK}
                 prefetch={false}
                 className="-mt-1.5 rounded-sm pt-1.5 focus-visible-ring"
               >

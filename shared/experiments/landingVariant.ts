@@ -223,6 +223,12 @@ export const LANDING_VARIANT_ARMS = [
   "lp_skipped",
 ] as const satisfies readonly LandingVariant[];
 
+/**
+ * The skipped half's way back to the page: our logo on the survey, and its "Return to site".
+ * `lp=skipped` tells proxy.ts that the page was asked for, however a browser loads it again.
+ */
+export const SKIPPED_WAY_BACK = "/?lp=skipped";
+
 /** Whether a stored value is a half of the running test: a cookie holding any other is dealt again. */
 export function isLiveLandingArm(
   value: string | null | undefined

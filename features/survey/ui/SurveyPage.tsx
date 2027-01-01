@@ -38,7 +38,7 @@ import type { MicroRewardsVisit } from "@shared/experiments/microRewardsArm";
 import { pingFunnelEvent, setLandingVariant } from "@features/analytics/client";
 import type { SurveyJourney } from "@features/pay-to-start/logic/journey";
 import type { SurveySheetId } from "@features/survey/surveySheets";
-import { LANDING_VARIANT_COOKIE } from "@shared/experiments/landingVariant";
+import { LANDING_VARIANT_COOKIE, SKIPPED_WAY_BACK } from "@shared/experiments/landingVariant";
 import { freshQuestionOrderArm, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 import { readCookie } from "@shared/observability/cookie";
 
@@ -1577,7 +1577,10 @@ const SurveyPage: FC<SurveyPageProps> = ({
     // for a pay-to-start buyer too: their offer pages send visitors to /survey since pay to
     // start was retired (27 Nov 2026), where their cookie reopened this survey.
     if (clearAnswers) window.location.replace(reportUrlAfterSurvey(reportToken));
-    else window.location.href = "/";
+    else {
+      const skipped = readCookie(LANDING_VARIANT_COOKIE) === "lp_skipped";
+      window.location.href = skipped ? SKIPPED_WAY_BACK : "/";
+    }
   }, []);
 
   /**
