@@ -150,9 +150,9 @@ page `1604:2374`, its sticky bar `1650:2667`; Notion "RFD > Pre-Unlock"). Runboo
   it, and a gated owner can't mint share links (403 `initial_unlock_required`).
 - **The cohort.** `personal_report.initial_gate_cohort_at`, stamped when the survey is submitted
   while `report_initial_unlock_gate` is on (a pay-to-start reader only after their claim, and
-  never one who paid or whose claim failed); `initial_gate_seen_at` is the gate's first view
-  (its "paywall reached", and E07's clock). Read only through `server/initialGateState.ts`,
-  which fails soft; never in the report lookup's select. A gate view is not a report open: no
+  never one who paid or whose claim failed); `initial_gate_seen_at` is the gate's first view,
+  never a crawler's (its "paywall reached", and E07's clock). Read only through
+  `server/initialGateState.ts`, which fails soft; never in the report lookup's select. A gate view is not a report open: no
   `report_session` row and no Slack journey step until the gate lets the reader through.
 - **Who else reads it.** While the gate is on, the 72h 50% email (which stops its run if the
   cohort can't be read) and the unlock-feedback email skip the cohort; an unreadable switch

@@ -224,11 +224,11 @@ function trafficLine(journey: SubmissionJourney): string {
  * "Report unlocked" asks for more than the open: the reader passed the tour too, finished or
  * skipped (Mark, same thread, 28 Dec 2026). Asked for to the letter, it would turn real readers
  * red. Of the 225 who opened their report from 30 Oct 2026 to 1 Jan 2027:
- *  - 12 were never shown a tour (the emails' €0 link opens without one, and a reader who scrolls
+ *  - 12 have no tour on record (the emails' €0 link opens without one, and a reader who scrolls
  *    first gets none): nothing to pass, so the open is enough.
  *  - 3 left the tour and read on: a minute of reading counts as well.
- *  - 6 have no event of the wizard, which Mark named too. They came in by the report email's link,
- *    and nothing records the wizard's opening, so it is not asked for.
+ *  - 6 have no event of the wizard, which Mark named too: at least 5 came in by the report email's
+ *    link. Nothing records the wizard's opening, so it is not asked for.
  */
 /**
  * The stored states, in the order readers meet them. Exported so the milestone that a caller
