@@ -22,7 +22,7 @@ export const SERIF = "Lora, Georgia, 'Times New Roman', serif";
  * figures), so Times New Roman comes first, as on Mark's boards, and lining figures are asked
  * for where Georgia draws it anyway.
  */
-const SERIF_FIGURES = "Lora, 'Times New Roman', Georgia, serif";
+export const SERIF_FIGURES = "Lora, 'Times New Roman', Georgia, serif";
 export const SANS =
   "Manrope, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 

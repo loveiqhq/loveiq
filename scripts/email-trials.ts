@@ -6,6 +6,7 @@
  *
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org,mo@loveiq.org             # dry run
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org --only i2,c1 --send      # sends
+ *   … --as-sent: without the notice on top, to compare with the board. Only the subject says "Trial".
  *
  * Needs SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY in the environment (`set -a; . ./.env.local; set +a`). Refuses any
  * address outside @loveiq.org. Links are sample links: they show the real shape and open no
@@ -475,12 +476,15 @@ async function main(): Promise<void> {
     );
   const picked = only.length ? TRIALS.filter((t) => only.includes(t.key)) : TRIALS;
   const send = process.argv.includes("--send");
+  const asSent = process.argv.includes("--as-sent");
   const resend = send ? getMailer() : null;
   if (send && !sesKeysSet())
     throw new Error("SES_ACCESS_KEY_ID or SES_SECRET_ACCESS_KEY is not set");
 
   for (const [i, trial] of picked.entries()) {
-    const email = withTrialNotice(trial, trial.build(), i + 1, picked.length);
+    const built = trial.build();
+    const noticed = withTrialNotice(trial, built, i + 1, picked.length);
+    const email = asSent ? { ...built, subject: noticed.subject } : noticed;
     for (const address of to) {
       if (!resend) {
         console.log(`dry run · ${address} · ${email.subject} · ${Buffer.byteLength(email.html)} B`);
