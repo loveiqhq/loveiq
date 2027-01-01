@@ -36,6 +36,19 @@ export function scannersByTrigger(scannerList) {
 }
 
 /**
+ * Whether a scanner is meant to watch every session its trigger matches.
+ *
+ * PostHog dropped `sampling_mode` on 2026-11-18. We read the missing field as "samples on
+ * purpose", so the hourly re-queue owed nobody a look and stayed green for six weeks. A
+ * missing `sampling_rate` therefore throws: could not measure, exit 2.
+ */
+export function watchesEverything(sc) {
+  if (typeof sc.sampling_rate !== "number")
+    throw new Error(`PostHog sent no sampling_rate for ${sc.name}`);
+  return sc.sampling_rate >= 1;
+}
+
+/**
  * The scanners that still owe this reader a look.
  *
  * A reader used to count as covered the moment ANY scanner opened them. The
@@ -46,9 +59,9 @@ export function scannersByTrigger(scannerList) {
  * Marcus that unwatched readers "are not lost". The digest had already been
  * narrowed to the survey scanner on 2026-09-23; this was the other half.
  *
- * A comprehensive scanner is meant to see every session its trigger matches,
- * so any one it skipped is owed. A focused scanner skips by design, which is a
- * spend decision, so it is owed only a reader nothing else opened, as before.
+ * A scanner that watches everything is owed any session it skipped. One that
+ * samples skips by design, which is a spend decision, so it is owed only a
+ * reader nothing else opened, as before.
  *
  * @param {number[]} counts  trigger counts, in the order of `triggers`
  * @param {string[]} triggers
@@ -62,7 +75,7 @@ export function owedScanners(counts, triggers, byTrigger, seenBy) {
     if ((counts[i] ?? 0) === 0) return;
     for (const sc of byTrigger.get(t) ?? []) {
       if (seenBy.has(sc.id)) continue;
-      if (sc.sampling_mode === "comprehensive" || seenBy.size === 0) owed.set(sc.id, sc);
+      if (watchesEverything(sc) || seenBy.size === 0) owed.set(sc.id, sc);
     }
   });
   return [...owed.values()];

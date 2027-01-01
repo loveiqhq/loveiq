@@ -5,10 +5,9 @@
  * part that makes it actionable — whether they could have been.
  *
  * A submission is only a miss if the scanners could have seen it: it needs a
- * recording, and it needs to have fired a trigger event one of them queries on
- * (`survey_started`, `report_viewed`, `dead_click`, `rage_click`). A reader who
- * declined recording is not a miss; a reader with a recording, a trigger and 31
- * dead clicks that nobody opened is.
+ * recording. A reader who declined recording is not a miss; a reader with a
+ * recording and 31 dead clicks that nobody opened is. So is one whose last visit
+ * fired no trigger event: they started the survey in an earlier one (asFinisher).
  *
  * Measured 2026-09-18, over the four days since the scanners went live:
  * 54 submissions, 52 with a recording, 43 observed — and 9 misses, of which
@@ -50,6 +49,7 @@ import {
   recordingSettled,
   requeueAction,
   scannersByTrigger,
+  watchesEverything,
 } from "./lib/scanners-by-trigger.mjs";
 
 const PROJECT = "244778";
@@ -111,8 +111,7 @@ const DAYS = Number(process.env.DAYS ?? 14);
  */
 const MAX_ENQUEUE = Number(process.env.MAX_ENQUEUE ?? 30);
 
-/** Trigger events the four scanners query on. A session with none of these
- *  matches no scanner, so it is out of scope rather than missed. */
+/** Trigger events the scanners query on. */
 const TRIGGERS = ["survey_started", "report_viewed", "dead_click", "rage_click"];
 
 function need(name) {
@@ -212,7 +211,6 @@ const triggers = new Map(triggerRows.map((r) => [String(r[0]), r.slice(1).map(Nu
 
 const misses = [];
 let noRecording = 0;
-let noTrigger = 0;
 let recent = 0;
 // Counted over `subs`, not `observedBy.size`. The observed set covers every
 // session a scanner opened, including visitors who never finished a survey, so
@@ -225,10 +223,6 @@ for (const s of subs) {
   const counts = triggers.get(sid) ?? [];
   if (seenBy.size === 0 && !recorded.has(sid)) {
     noRecording += 1;
-    continue;
-  }
-  if (seenBy.size === 0 && counts.every((n) => n === 0)) {
-    noTrigger += 1;
     continue;
   }
   // Opened by SOME scanner is not opened by the right one: see owedScanners().
@@ -248,7 +242,6 @@ for (const s of subs) {
 console.log(`submissions in the last ${DAYS} days    : ${subs.length}`);
 console.log(`  opened by every scanner that owed it : ${seen}`);
 console.log(`  no recording (not a miss)            : ${noRecording}`);
-console.log(`  recording but no trigger event       : ${noTrigger}`);
 console.log(`  recording not over for an hour yet   : ${recent}`);
 console.log(`  MISSED by a scanner that owed a look : ${misses.length}\n`);
 
@@ -264,12 +257,12 @@ for (const m of misses) {
  * only ever sees people who FINISHED. Measured 2026-09-25 over 7 days: PostHog's
  * "comprehensive" sweep never even tried 48 of 253 watchable survey sessions and
  * 13 of 111 report sessions, mostly people who left partway: the ones the
- * scanners exist for, and nothing sent them back. For each comprehensive
- * scanner, a session that fired its trigger, has 10s of activity (PostHog's
+ * scanners exist for, and nothing sent them back. For each scanner
+ * that watches everything, a session that fired its trigger, has 10s of activity (PostHog's
  * own minimum; MIN_WATCHABLE_ACTIVE_MS in review.ts, held equal by a test),
  * fired six hours ago, whose recording has been over for an hour
  * (recordingSettled) and was never opened by it is owed a look, exactly as a
- * finisher is. Focused scanners skip by design.
+ * finisher is. A scanner that samples skips by design.
  */
 const STARTER_DAYS = Number(process.env.STARTER_DAYS ?? 7);
 const finisherSids = new Set(subs.map((s) => s.posthog_session_id));
@@ -277,7 +270,7 @@ const starters = [];
 for (const [trigger, scanners] of byTrigger) {
   if (!/^[$a-z_]+$/.test(trigger)) continue; // interpolated into HogQL below
   for (const sc of scanners) {
-    if (sc.sampling_mode !== "comprehensive" || !SAFE_ID.test(String(sc.id))) continue;
+    if (!watchesEverything(sc) || !SAFE_ID.test(String(sc.id))) continue;
     const rows = await hog(`SELECT t.sid, t.at, r.last FROM (
         SELECT toString($session_id) AS sid, min(timestamp) AS at FROM events
         WHERE event = '${trigger}' AND timestamp > now() - INTERVAL ${STARTER_DAYS} DAY
@@ -318,7 +311,7 @@ console.log(
 if (misses.length > 0 || starters.length > 0) {
   console.log(
     `\n${misses.length} finished reader(s) and ${starters.length} (session, scanner) pair(s) ` +
-      `for readers who left had a recording, a trigger and a scanner that never opened them.`
+      `for readers who left had a recording and a scanner that never opened them.`
   );
 
   if (!process.argv.includes("--enqueue")) {

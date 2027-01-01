@@ -207,9 +207,11 @@ async function countOf(env: Env, path: string): Promise<number> {
 /**
  * Written here, not borrowed from the verifier: this is the other side of the
  * check. `submission:<id>` is how the restart lane names a reader PostHog
- * never recorded.
+ * never recorded. An entry that came after the verdict does not count: reader
+ * 4307 finished six minutes after theirs (2026-12-28), and the audit called a
+ * true "no survey entry" false.
  */
-async function threadExists(env: Env, sessionId: string): Promise<boolean> {
+export async function threadExists(env: Env, sessionId: string): Promise<boolean> {
   const direct = /^submission:(\d+)$/.exec(sessionId);
   let id: number | null = direct ? Number(direct[1]) : null;
   if (id === null) {
@@ -221,11 +223,16 @@ async function threadExists(env: Env, sessionId: string): Promise<boolean> {
     id = subs[0]?.id ?? null;
   }
   if (id === null) return false;
-  const msgs = await rest<unknown[]>(
+  const [entry] = await rest<Array<{ created_at: string }>>(
     env,
-    `slack_journey_message?select=message_ts&limit=1` + `&survey_submission_id=eq.${id}`
+    `slack_journey_message?select=created_at` + `&limit=1&survey_submission_id=eq.${id}`
   );
-  return msgs.length > 0;
+  const [verdict] = await rest<Array<{ created_at: string }>>(
+    env,
+    `ux_finding?select=created_at&session_id=eq.${encodeURIComponent(sessionId)}` +
+      `&delivered=eq.false&order=created_at.desc&limit=1`
+  );
+  return !!entry && (!verdict || Date.parse(entry.created_at) < Date.parse(verdict.created_at));
 }
 
 async function prState(url: string): Promise<PrState> {
