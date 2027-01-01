@@ -16,8 +16,8 @@ describe("arm labels", () => {
     // Marketing's own convention (2026-08-27), so "V2" in a meeting and
     // "Landing Page V2" in Slack are unambiguously the same arm, and the
     // parenthetical says which is which without the reader knowing dates.
-    // "Skip the landing page": the half that sees it (V4 C) against the half that goes straight
-    // to the survey, under the name Mark's card gives it.
+    // "Skip the landing page": the version that sees it (V4 C), the one that goes straight to the
+    // survey, under the name Mark's card gives it, and the one that skips the wizard too.
     expect(armLabel("landing", "lp_shown").short).toBe("LP shown (V4 C)");
     expect(armLabel("landing", "lp_shown").long).toBe(
       "Landing page shown: V4 C, the pain-point page"
@@ -25,6 +25,10 @@ describe("arm labels", () => {
     expect(armLabel("landing", "lp_skipped").short).toBe("LP skipped");
     expect(armLabel("landing", "lp_skipped").long).toBe(
       "Landing page skipped: straight to the survey"
+    );
+    expect(armLabel("landing", "lp_wizard_skipped").short).toBe("LP and wizard skipped");
+    expect(armLabel("landing", "lp_wizard_skipped").long).toBe(
+      "Landing page and wizard skipped: straight to the first question"
     );
     // Round 4: V3 itself (video) against V4, Marcus's new pain-point page.
     expect(armLabel("landing", "video").long).toBe("Landing Page V3: video in the hero");
@@ -63,6 +67,7 @@ describe("arm labels", () => {
     for (const arm of [
       "lp_shown",
       "lp_skipped",
+      "lp_wizard_skipped",
       "video",
       "pain_point",
       "pain_point_c",
@@ -116,6 +121,7 @@ describe("arm labels", () => {
         "pain_point_c",
         "lp_shown",
         "lp_skipped",
+        "lp_wizard_skipped",
         "control",
         "dark",
         "A",
@@ -155,8 +161,8 @@ describe("arm labels", () => {
   });
 
   it("excludes retired arms from the active set used for charts", () => {
-    // "Skip the landing page", in reading order: the control, then the half that skips it, and
-    // the same two the proxy deals. Round 4's arms ended with it on 21 Dec 2026, B (pain_point)
+    // "Skip the landing page", in reading order: the control, then the versions that skip it, and
+    // the same three the proxy deals. Round 4's arms ended with it on 21 Dec 2026, B (pain_point)
     // before them, round 3's on 11 Nov, V1 on 2026-09-19, and `white` (V2 before round 3) is no
     // one's.
     expect(activeArms("landing")).toEqual([...LANDING_VARIANT_ARMS]);
@@ -278,9 +284,10 @@ describe("arm colours", () => {
     expect(activeArms("landing")).not.toContain("pain_point");
   });
 
-  it("draws the shown half in its page's emerald and the skipped half in the pair's blue", () => {
+  it("draws the shown page in its emerald, LP skipped in blue and the wizard skipped in orange", () => {
     expect(armColor("landing", "lp_shown")).toBe(armColor("landing", "pain_point_c"));
     expect(armColor("landing", "lp_skipped")).toBe("#2563eb");
+    expect(armColor("landing", "lp_wizard_skipped")).toBe("#e0552f");
   });
 
   it("names every landing arm differently, so no two pool under one name", () => {
@@ -288,6 +295,7 @@ describe("arm colours", () => {
     const names = [
       "lp_shown",
       "lp_skipped",
+      "lp_wizard_skipped",
       "video",
       "pain_point",
       "pain_point_c",

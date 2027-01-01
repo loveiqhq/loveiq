@@ -143,8 +143,8 @@ describe("the micro-rewards switch", () => {
 });
 
 /**
- * Mark's card "Skip the Landing Page": half of the people who arrive go straight to the survey, so
- * the switch starts and stops the test with no deploy. The admin only turns a switch that has a
+ * Mark's card "Skip the Landing Page": two thirds of the people who arrive go straight to the
+ * survey, so the switch starts and stops the test with no deploy. The admin only turns a switch that has a
  * row, so the migration that seeds it (off) is part of the switch.
  */
 describe("the skip-the-landing-page switch", () => {
@@ -159,5 +159,7 @@ describe("the skip-the-landing-page switch", () => {
   it("is seeded off, under the name the code reads", () => {
     const sql = readFileSync("supabase/migrations/20261230120000_landing_skip_test.sql", "utf8");
     expect(sql).toMatch(/\('landing_skip_test', false,/);
+    // The description is what the admin's list of switches says it does: three versions.
+    expect(sql).toMatch(/'Skip the landing page: [^']*a third [^']*first question[^']*'\)/);
   });
 });

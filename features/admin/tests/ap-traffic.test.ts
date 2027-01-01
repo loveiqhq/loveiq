@@ -404,14 +404,17 @@ describe("Traffic page builder", () => {
           { day: "2027-01-05", arm: "lp_skipped", src: null, n: 50 },
           { day: "2027-01-06", arm: "lp_shown", src: null, n: 100 },
           { day: "2027-01-06", arm: "lp_skipped", src: null, n: 100 },
+          { day: "2027-01-06", arm: "lp_wizard_skipped", src: null, n: 100 },
         ],
         starts: [
           start({ day: "2027-01-06", arm: "lp_shown", n: 22 }),
           start({ day: "2027-01-06", arm: "lp_skipped", n: 60 }),
+          start({ day: "2027-01-06", arm: "lp_wizard_skipped", n: 70 }),
         ],
         subs: [
           ...Array.from({ length: 20 }, (_, i) => finisher(i + 1, "lp_shown")),
           ...Array.from({ length: 10 }, (_, i) => finisher(i + 21, "lp_skipped")),
+          ...Array.from({ length: 30 }, (_, i) => finisher(i + 31, "lp_wizard_skipped")),
         ],
       }),
       today: "2027-01-08",
@@ -429,11 +432,15 @@ describe("Traffic page builder", () => {
     ).toEqual([
       ["LP skipped vs. pain-point page C", "Pain-point page C (V4 C)", true, 100, note, false],
       ["LP skipped vs. pain-point page C", "LP skipped", false, 100, note, false],
+      ["LP skipped vs. pain-point page C", "LP and wizard skipped", false, 100, note, false],
     ]);
-    const skipped = p.experiments.arms[1]!;
-    expect(skipped.metric).toBe("Finished surveys per visit (10 of 100)");
+    const [, skipped, wizardSkipped] = p.experiments.arms;
+    expect(skipped!.metric).toBe("Finished surveys per visit (10 of 100)");
     // Skipping the page opens far more surveys and finishes half as many: the finishers decide.
-    expect(skipped.lift).toBeCloseTo(-0.5);
+    expect(skipped!.lift).toBeCloseTo(-0.5);
+    // The third version is read against the control too, never against LP skipped: 30% to 20%.
+    expect(wizardSkipped!.metric).toBe("Finished surveys per visit (30 of 100)");
+    expect(wizardSkipped!.lift).toBeCloseTo(0.5);
   });
 
   it("still decides #6 by survey starts per visit, its own metric", () => {
@@ -513,8 +520,10 @@ describe("Traffic page builder", () => {
     expect(flat("traffic.lift")).toContain(`CASE WHEN test IN (${landing}) THEN visitors`);
     // And each test's rows name its own versions: C's variant is pain_point_c, not B's value.
     expect(flat("traffic.lift")).toContain(
-      `('LP skipped vs. pain-point page C', 'lp_shown', true, DATE '${LANDING_TEST_START_DAY}', NULL::date), ('LP skipped vs. pain-point page C', 'lp_skipped', false, DATE '${LANDING_TEST_START_DAY}', NULL)`
+      `('LP skipped vs. pain-point page C', 'lp_shown', true, DATE '${LANDING_TEST_START_DAY}', NULL::date), ('LP skipped vs. pain-point page C', 'lp_skipped', false, DATE '${LANDING_TEST_START_DAY}', NULL), ('LP skipped vs. pain-point page C', 'lp_wizard_skipped', false, DATE '${LANDING_TEST_START_DAY}', NULL)`
     );
+    // With two variants in a test, its name alone no longer says which row is whose.
+    expect(flat("traffic.lift")).toContain("SELECT test, arm, ka, na, kb, nb");
     expect(flat("traffic.lift")).toContain(
       `('Pain-point page C vs. video page', 'video', true, DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'), ('Pain-point page C vs. video page', 'pain_point_c', false,`
     );

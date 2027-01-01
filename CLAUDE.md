@@ -656,11 +656,12 @@ see `shared/experiments/landingVariant.ts`. Open another with `/?variant=video`,
 `/?variant=pain_point` (B) or `/?variant=white_card` (round 3's question-card page), kept
 for a rollback.
 
-While "Skip the landing page" runs (50/50, switch `landing_skip_test`, off by default), half of
-the people who arrive at `/` go straight to `/survey` (`lp_skipped`, a 307 from `proxy.ts`) and
-the other half get this same page as `lp_shown`. Crawlers, our own checks and clicks from inside
-the site always get the page. Open a half with `/?variant=lp_shown` or `/?variant=lp_skipped`;
-see `features/landing/AGENT_README.md`.
+While "Skip the landing page" runs (a third each, switch `landing_skip_test`, off by default), of
+the people who arrive at `/` a third get this same page as `lp_shown`, a third go straight to
+`/survey` (`lp_skipped`, a 307 from `proxy.ts`) and a third go the same way to its first question,
+with no wizard (`lp_wizard_skipped`). Crawlers, our own checks and clicks from inside the site
+always get the page. Open a version with `/?variant=lp_shown`, `/?variant=lp_skipped` or
+`/?variant=lp_wizard_skipped`; see `features/landing/AGENT_README.md`.
 
 A section for the video page goes into `white/`, one for the new page into
 `painpoint/` (a `P*.tsx`, its copy in `painPointContent.ts`, its sizes from the final

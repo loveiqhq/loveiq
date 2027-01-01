@@ -537,16 +537,16 @@ interface DigestInput {
    */
   liveAxesOverride?: ExperimentAxis[];
   /**
-   * The landing pair the per-arm blocks compare, in reading order, and the day that
-   * comparison starts. Production omits both and gets the running test's arms (the half
-   * that sees the landing page, then the half that skips it) from LANDING_TEST_START_DAY.
+   * The landing versions the per-arm blocks compare, in reading order, and the day that
+   * comparison starts. Production omits both and gets the running test's arms (the version
+   * that sees the landing page, then the two that skip it) from LANDING_TEST_START_DAY.
    * A read of round 2 passes ["white_prev", "white"] and 2026-08-21.
    *
    * The day matters even with new arm values: the per-arm series take their x-axis
    * from every day the RPC returns, so without the cut the first week after launch
    * would show one- to six-day windows labelled as 7-day trailing rates.
    */
-  landingArms?: readonly [string, string];
+  landingArms?: readonly string[];
   landingFrom?: string;
   /**
    * Per-axis floors for the trend charts, replacing AXIS_VALID_FROM for this read.
@@ -632,7 +632,9 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
   const emailExperiments = input.emailExperiments;
   const axisRows = input.axisRows ?? [];
   const verdictAxes = input.liveAxesOverride ?? VERDICT_AXES;
-  const landingArms: readonly [string, string] = input.landingArms ?? LANDING_VARIANT_ARMS;
+  const landingArms: readonly string[] = input.landingArms ?? LANDING_VARIANT_ARMS;
+  // The per-arm pictures draw two lines, so a test of three versions gets its counts and no chart.
+  const twoVersions = landingArms.length === 2;
   const landingFrom = input.landingFrom ?? LANDING_TEST_START_DAY;
   // An overridden axis is being declared live, so its arms are live too.
   const includeRetired = input.liveAxesOverride !== undefined;
@@ -768,6 +770,21 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
     );
   }
 
+  /**
+   * While "Skip the landing page" runs, a third of arrivals open straight on question 1, and both
+   * site-wide counts of starts count exactly that (`survey_engine_mount`). Said beside each, or
+   * the test reads as more people choosing to start. Read off the visits, so it comes with the
+   * first of them and leaves the window with the last. Dated by this test's own first day, which
+   * a read of an earlier round (`landingFrom`) doesn't move.
+   */
+  const startsByArriving =
+    startFunnel &&
+    landingStartSince(startFunnel, LANDING_TEST_START_DAY).totals.some(
+      (t) => t.arm === "lp_wizard_skipped" && t.visits > 0
+    )
+      ? `_Since ${shortDay(LANDING_TEST_START_DAY)} a third of arrivals open straight on question 1 (the Skip the landing page test), which already counts as started._`
+      : null;
+
   // ---- The funnel ----
   let steps: FunnelStep[] = [];
   if (funnel) {
@@ -861,6 +878,7 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
       `*${funnelTitle}*`,
       ...(headline ? [headline] : []),
       ...(paywallNote ? [paywallNote] : []),
+      ...(startsByArriving && steps.some((s) => s.key === "started") ? [startsByArriving] : []),
     ];
     if (chartUrl) {
       blocks.push(section(caption.join("\n")));
@@ -994,7 +1012,9 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
          * over seven days of visits, which is not an average of seven daily rates.
          */
         blocks.push(
-          section(`*Visits that reach the survey*  ·  ${latest}% over the last 7 days${direction}.`)
+          section(
+            `*Visits that reach the survey*  ·  ${latest}% over the last 7 days${direction}.${startsByArriving ? ` ${startsByArriving}` : ""}`
+          )
         );
         blocks.push({
           type: "image",
@@ -1011,8 +1031,8 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
    * A landing page's job is to get someone into the survey, which the
    * finished→paid axes cannot measure — so this is the picture the section
    * leads with. It is a TREND, not a verdict, and the caption says so in one
-   * line, because the two arms do not sit at the same funnel step: one opens on the
-   * survey, the other on the landing page. Two further biases, in writing so nobody has to
+   * line, because the arms do not sit at the same funnel step: one opens on the landing
+   * page, the others on the survey. Two further biases, in writing so nobody has to
    * rediscover them: the denominator counts every public page, so a buyer
    * re-reading their report adds visit-days to the arm that sold it and can
    * never add a start — which pushes the OPPOSITE way to the first bias, so the
@@ -1097,8 +1117,9 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
           : "";
       midwayBlocks.push(section(`*Midway progress, by landing page*\n${line}${unattributed}`));
 
-      const series = buildMidwaySeries(byPage, [landingArms[0], landingArms[1]]);
-      const hasReal = series.first.some((v) => v != null) || series.last.some((v) => v != null);
+      const series = buildMidwaySeries(byPage, [landingArms[0]!, landingArms[1]!]);
+      const hasReal =
+        twoVersions && (series.first.some((v) => v != null) || series.last.some((v) => v != null));
       if (hasReal && series.labels.length > 1) {
         const url = await signedChartUrl({
           windowLabel,
@@ -1130,7 +1151,7 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
       // Says WHY it is empty and WHEN it starts, so nobody reads the absence as
       // "no one gets halfway". Only when drafts began carrying an arm within this
       // round: since round 3 they have carried one from before a round began, so the
-      // empty state is simply that neither version has a draft yet, and the date would
+      // empty state is simply that no version has a draft yet, and the date would
       // be false.
       midwayBlocks.push(
         context(
@@ -1152,8 +1173,10 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
      * no second arm left to sort against, and the survivor took the first slot's
      * colour. Colour is now bound to the arm itself (`armColor`), so ORDER HERE IS
      * ONLY READING ORDER and changing it cannot repaint anything.
+     *
+     * These two are the picture's lines; the counts below go over every version.
      */
-    const liveArms: [string, string] = [landingArms[0], landingArms[1]];
+    const liveArms: [string, string] = [landingArms[0]!, landingArms[1]!];
     // `landingIsLive` gates this comparison (see the midway block above). The
     // site-wide "Visits that reach the survey" chart is unaffected — it never
     // split by arm. The series starts at the comparison's own first day.
@@ -1168,13 +1191,19 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
       return `• *${label}* — ${row.visits} visits → ${row.starts} started the survey`;
     };
     /**
-     * Why this gap decides nothing: one half opens on the survey, so it starts more
-     * surveys whatever they are worth, and a start (`survey_engine_mount`) needs analytics
-     * consent while a visit doesn't.
+     * Why this gap decides nothing: the versions that skip the page open on the survey, so they
+     * start more surveys whatever those are worth. With the wizard skipped too a visit lands on
+     * question 1, so its starts (`survey_engine_mount`) are its arrivals, not a choice. An
+     * earlier round's read keeps its own second reason: until 15 Oct 2026 a start needed
+     * analytics consent, and a visit didn't.
      */
-    const caveat =
-      "Not a like-for-like comparison: skipping the page opens more surveys by itself, and starts here only count visitors who accepted cookies. The test is decided on finished surveys per visit, below.";
-    const hasAny = series.first.some((v) => v != null) || series.last.some((v) => v != null);
+    const caveat = `Not a like-for-like comparison: skipping the page opens more surveys by itself, and ${
+      landingArms.includes("lp_wizard_skipped")
+        ? "with the wizard skipped too, arriving already counts as started"
+        : "starts here only count visitors who accepted cookies"
+    }. The test is decided on finished surveys per visit, below.`;
+    const hasAny =
+      twoVersions && (series.first.some((v) => v != null) || series.last.some((v) => v != null));
 
     if (landingIsLive && hasAny && series.labels.length > 1) {
       const url = await signedChartUrl({
@@ -1241,30 +1270,36 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
     } else if (dayKey < landingFrom) {
       // The day this digest reports is before the comparison starts, so its per-arm
       // counts are empty by design. Say so: "no visits" under a funnel full of them reads
-      // as a broken test. The two pages are named, so the line needs no edit next round.
+      // as a broken test. The versions are named, so the line needs no edit next round.
       const label = (day: string) => {
         const at = new Date(`${day}T00:00:00Z`);
         return `${at.getUTCDate()} ${at.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}`;
       };
       const firstDigest = new Date(`${landingFrom}T00:00:00Z`);
       firstDigest.setUTCDate(firstDigest.getUTCDate() + 1);
+      const variants = landingArms
+        .slice(1)
+        .map((arm) => `against ${armLabel("landing", arm).short}`)
+        .join(" and ");
       landingStartBlocks.push(
         section(
-          `*Landing page → survey* — the landing test starts on ${label(landingFrom)}, ${armLabel("landing", liveArms[0]).short} against ${armLabel("landing", liveArms[1]).short}; its first numbers arrive in the ${label(firstDigest.toISOString().slice(0, 10))} digest.`
+          `*Landing page → survey* — the landing test starts on ${label(landingFrom)}, ${armLabel("landing", landingArms[0]).short} ${variants}; its first numbers arrive in the ${label(firstDigest.toISOString().slice(0, 10))} digest.`
         )
       );
-    } else if (!hasVisits(liveArms[0]) && !hasVisits(liveArms[1])) {
+    } else if (!landingArms.some(hasVisits)) {
       /**
-       * Nothing for EITHER live arm. ONE line — four lines of "no visits recorded
+       * Nothing for ANY live arm. ONE line — four lines of "no visits recorded
        * yet" is the daily filler that teaches people to skim the whole message.
        *
-       * Gated on visits, not on label count. `liveArms` is hardcoded, so a window
+       * Gated on visits, not on label count. `landingArms` is hardcoded, so a window
        * whose rows are all `unknown`/`control` — an arm rename, say — has plenty
        * of labels and no arm data, and the count branch below would then report
        * "10 days of per-arm data" above two empty bullets.
        */
       landingStartBlocks.push(
-        section("*Landing page → survey* — no visits recorded for either version yet.")
+        section(
+          `*Landing page → survey* — no visits recorded for ${twoVersions ? "either" : "any"} version yet.`
+        )
       );
     } else {
       /**
@@ -1295,14 +1330,14 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
       readyOn.setUTCDate(readyOn.getUTCDate() + (7 - days) + 1);
       const readyLabel = `${readyOn.getUTCDate()} ${readyOn.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}`;
       // And no promise at all once the window is full but the line still cannot
-      // be drawn — that is not a waiting game, it is a different problem.
-      const readyClause = days < 7 ? ` · chart from ${readyLabel}` : "";
+      // be drawn — that is not a waiting game, it is a different problem. Nor for
+      // three versions, which the picture can't draw.
+      const readyClause = twoVersions && days < 7 ? ` · chart from ${readyLabel}` : "";
       landingStartBlocks.push(
         section(
           [
             `*Landing page → survey* — ${days === 1 ? "one day" : `${days} days`} of data for each version${readyClause}`,
-            armLine(liveArms[0]),
-            armLine(liveArms[1]),
+            ...landingArms.map(armLine),
             `• ${caveat}`,
           ].join("\n")
         )
@@ -1343,7 +1378,7 @@ export async function buildConversionDigest(input: DigestInput): Promise<BuiltDi
       );
     } else if (landingIsLive && input.startsPastFirst) {
       const pastFirst = midwaySince(input.startsPastFirst, landingFrom);
-      const perArm = liveArms.map((arm) => {
+      const perArm = landingArms.map((arm) => {
         // An arm with no survey past question one has no row, so zero is the true count.
         const row = pastFirst.totals.find((t) => t.arm === arm);
         const reached = row?.reached ?? 0;

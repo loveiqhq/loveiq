@@ -228,10 +228,10 @@ function buildReadout(
       // Both groups are big enough; it is the PURCHASES that are too few for the
       // comparison to mean anything. Naming the group sizes here would be
       // actively misleading — they are not what is short.
-      const purchases = leader.purchases + runnerUp.purchases;
+      const purchases = contenders.reduce((n, a) => n + a.purchases, 0);
       verdict = `Not enough purchases yet to compare — ${purchases} ${
         purchases === 1 ? "person has" : "people have"
-      } bought across both groups. Each side needs at least ${MIN_CELL_COUNT}.`;
+      } bought across ${contenders.length > 2 ? "all" : "both"} groups. Each side needs at least ${MIN_CELL_COUNT}.`;
     } else if (signal.significance === "inconclusive") {
       verdict = `No clear winner yet. ${leader.label} is ahead (${leader.rate}% vs ${runnerUp.rate}%) but the gap could still be chance.`;
     } else {
@@ -513,7 +513,7 @@ export function armReader(
  * the EUR 1.99 gate went on (2026-10-27 14:38 UTC): every free survey finished since joins
  * the gate's cohort, quoted on A3, so the split draws no new readers (registry #5,
  * completed; docs/runbooks/PRE_UNLOCK.md step 3). `armReader` still reads its arms for
- * /admin. The landing test is "Skip the landing page" (50/50 by cookie): its arms are new
+ * /admin. The landing test is "Skip the landing page" (a third each, by cookie): its arms are new
  * values, so `tallyAxis` compares only them (every earlier stamp, and the page people get
  * outside the test, reads as not attributable), cut at its start (`liveArmReader`). Take it out
  * when the test ends, as after round 4 (LANDING_PAIN_POINT_C_LAST_DAY, registry #12). Round 2

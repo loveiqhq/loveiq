@@ -389,6 +389,7 @@ const WEEK = "date_trunc(:grain, DAY)::date";
 const EXP = `tests (test, arm, control, first_day, last_day) AS (VALUES
   ('LP skipped vs. pain-point page C', 'lp_shown', true, DATE '${LANDING_TEST_START_DAY}', NULL::date),
   ('LP skipped vs. pain-point page C', 'lp_skipped', false, DATE '${LANDING_TEST_START_DAY}', NULL),
+  ('LP skipped vs. pain-point page C', 'lp_wizard_skipped', false, DATE '${LANDING_TEST_START_DAY}', NULL),
   ('Pain-point page C vs. video page', 'video', true, DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'),
   ('Pain-point page C vs. video page', 'pain_point_c', false, DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'),
   ('Pain-point page vs. video page', 'video', true, DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}'),
@@ -473,11 +474,11 @@ const EXP_TABLE = sql(
        submissions, payers, round(payers::numeric / nullif(submissions, 0), 4) AS payment_cvr,
        round(revenue / nullif(submissions, 0), 2) AS revenue_per_submission,
        round(revenue / nullif(visitors, 0), 4) AS revenue_per_visitor, reached_email, finished_after_email
-  FROM arms ORDER BY test, NOT control`
+  FROM arms ORDER BY test, NOT control, arm`
 );
 
 /**
- * Each test's variant against its control on the test's primary metric: finished surveys per
+ * Each test's variants against its control on the test's primary metric: finished surveys per
  * visit (the landing tests from #10 on, as the 19 Nov 2026 sync set), start CVR (#6), finishing
  * after the email question (#7). Pooled two-proportion z; the normal curve by Abramowitz and
  * Stegun's formula, as the page works it out. Pricing 3.0 (#5) has no lift.
@@ -487,7 +488,7 @@ const EXP_STATS = sql(
   `, rates AS (
   -- Pricing 3.0 (#5) has none: it ended without a winner, too few sales to call its money per
   -- finished survey.
-  SELECT test, control,
+  SELECT test, arm, control,
          CASE WHEN test IN ('LP skipped vs. pain-point page C', 'Pain-point page C vs. video page',
                             'Pain-point page vs. video page') THEN submissions
               WHEN test = 'Video page vs. question card' THEN starts
@@ -498,7 +499,7 @@ const EXP_STATS = sql(
     FROM arms
    WHERE test <> 'Pricing 3.0'
 ), ab AS (
-  SELECT a.test, a.k AS ka, a.n AS na, b.k AS kb, b.n AS nb,
+  SELECT a.test, b.arm, a.k AS ka, a.n AS na, b.k AS kb, b.n AS nb,
          (b.k::numeric / nullif(b.n, 0)) / nullif(a.k::numeric / nullif(a.n, 0), 0) - 1 AS lift,
          (b.k::numeric / nullif(b.n, 0) - a.k::numeric / nullif(a.n, 0))
            / nullif(sqrt(((a.k + b.k)::numeric / nullif(a.n + b.n, 0))
@@ -510,12 +511,12 @@ const EXP_STATS = sql(
   SELECT *, 1 / (1 + 0.3275911 * abs(z) / sqrt(2)) AS t FROM ab
 )
 -- Blank ("Too few to call") under 50 people in both arms, or under 5 in any arm's yes or no.
-SELECT test, ka, na, kb, nb, round(lift, 4) AS lift, round(z, 4) AS z,
+SELECT test, arm, ka, na, kb, nb, round(lift, 4) AS lift, round(z, 4) AS z,
        CASE WHEN na + nb < 50 OR least(ka, na - ka, kb, nb - kb) < 5 THEN NULL ELSE
        round((0.5 * (1 + sign(z) * (1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-z * z / 2))))::numeric, 3) END AS chance_to_beat,
        CASE WHEN na + nb < 50 OR least(ka, na - ka, kb, nb - kb) < 5 THEN NULL ELSE
        round((1 - 2 * (1 - 0.5 * (1 + (1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-z * z / 2)))))::numeric, 3) END AS confidence
-  FROM phi ORDER BY test`
+  FROM phi ORDER BY test, arm`
 );
 
 const COHORT = `firsts AS (
@@ -1900,7 +1901,7 @@ SELECT count(*) AS people_91_days_on,
       num: "The normal curve at z = (arm's rate − control's) ÷ the pooled standard error",
     },
     caveat:
-      'A two-proportion test on the counts so far. Blank ("too few to call") while the two arms have fewer than 50 people together, or a cell has under 5 successes or failures.',
+      'A two-proportion test on the counts so far. Blank ("too few to call") while the arm and its control have fewer than 50 people together, or a cell has under 5 successes or failures.',
     tables: [T.starts(), T.subs(), T.visits()],
     query: EXP_STATS,
     related: ["traffic.lift", "traffic.confidence"],
@@ -1913,7 +1914,7 @@ SELECT count(*) AS people_91_days_on,
     per: "per arm",
     formula: { num: "1 − the two-sided p-value of the pooled two-proportion test" },
     caveat:
-      'Low until the arms have many people: read the lift as a hint, not a result, below 95%. Blank ("too few to call") while the two arms have fewer than 50 people together, or a cell has under 5 successes or failures.',
+      'Low until the arms have many people: read the lift as a hint, not a result, below 95%. Blank ("too few to call") while the arm and its control have fewer than 50 people together, or a cell has under 5 successes or failures.',
     tables: [T.starts(), T.subs(), T.visits()],
     query: EXP_STATS,
     related: ["traffic.lift", "traffic.chance"],

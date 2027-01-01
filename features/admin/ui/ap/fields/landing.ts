@@ -198,12 +198,13 @@ SELECT r.eur AS revenue, f.n AS finished_surveys,
        (SELECT count(*) AS n FROM finished WHERE day BETWEEN :from AND :to) f;`;
 
 const Q_ARMS = `-- Each version of each landing test run, over the run's days inside the range (one table
--- row each). In #${LANDING_TEST_ID}, the control is the pain-point page (lp_shown) and the variant no
--- landing page, straight to the survey (lp_skipped), each visit counted before the visitor is
--- sent on; in #12, the control is the video page (video) and the variant the pain-point
--- page's version C (pain_point_c); in #10, the control the video page and the variant the
--- pain-point page (pain_point), until B was paused; in #6, the control the question card
--- (white_card) and the variant the presenter video (white_video).
+-- row each). In #${LANDING_TEST_ID}, the control is the pain-point page (lp_shown) and the variants no
+-- landing page, straight to the survey (lp_skipped) or to its first question, past the wizard
+-- (lp_wizard_skipped), each visit counted before the visitor is sent on; in #12, the control is
+-- the video page (video) and the variant the pain-point page's version C (pain_point_c); in #10,
+-- the control the video page and the variant the pain-point page (pain_point), until B was
+-- paused; in #6, the control the question card (white_card) and the variant the presenter video
+-- (white_video).
 WITH ${STAFF},
 ${TEAM_NETWORKS},
 ${STARTS},
@@ -213,6 +214,7 @@ test_runs AS (             -- each run's versions and days inside the range; the
   SELECT run, version, greatest(r_from, :from) AS r_from, least(r_to, :to) AS r_to
     FROM (VALUES ('#${LANDING_TEST_ID}', 'lp_shown', DATE '${LANDING_TEST_START_DAY}', (now() AT TIME ZONE 'Europe/Berlin')::date),
                  ('#${LANDING_TEST_ID}', 'lp_skipped', DATE '${LANDING_TEST_START_DAY}', (now() AT TIME ZONE 'Europe/Berlin')::date),
+                 ('#${LANDING_TEST_ID}', 'lp_wizard_skipped', DATE '${LANDING_TEST_START_DAY}', (now() AT TIME ZONE 'Europe/Berlin')::date),
                  ('#12', 'video', DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'),
                  ('#12', 'pain_point_c', DATE '${LANDING_PAIN_POINT_C_START_DAY}', DATE '${LANDING_PAIN_POINT_C_LAST_DAY}'),
                  ('#10', 'video', DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}'),
@@ -337,8 +339,9 @@ const PH_RANGE = `properties.$host = 'www.loveiq.org'
  * A PostHog row's version: each landing test run's own, by the day it happened (none between
  * #6's last day and #10's first, nor on 26 Nov 2026, the day C took B's half: #10 stops on B's
  * last whole day and #12 starts the day after, nor between #12's last day and the running test's
- * first), and only for that run's own versions. The running test's other half (lp_skipped) opens
- * the page only on its way back from the survey, so it has no row here, as on the page.
+ * first), and only for that run's own versions. The running test's other versions (lp_skipped and
+ * lp_wizard_skipped) open the page only on the way back from the survey, so they have no row here,
+ * as on the page.
  */
 const PH_RUN = (
   at: string

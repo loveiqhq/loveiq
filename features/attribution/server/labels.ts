@@ -90,9 +90,11 @@ const UNKNOWN: ArmLabel = {
 const LABELS: Record<ExperimentAxis, Record<string, ArmLabel>> = {
   landing: {
     // The running test, "Skip the landing page" (LANDING_VARIANT_ARMS), first so charts read it
-    // in the test's order: the half that sees the landing page, then the half that goes straight
-    // to the survey, under the name Mark's card gives it. The colour follows the page, so the
-    // shown half has V4 C's emerald; the skipped half takes blue, its validated pair (below).
+    // in the test's order: the version that sees the landing page, the one that goes straight to
+    // the survey, under the name Mark's card gives it, and the one that skips the survey's wizard
+    // too. The colour follows the page, so the shown page has V4 C's emerald; LP skipped takes
+    // blue, its validated pair (below), and the third orange. Checked 1 Jan 2027 with the same
+    // validator: the three pass it together (CVD 10.0 protan at worst, normal vision 27.2).
     lp_shown: {
       short: "LP shown (V4 C)",
       long: "Landing page shown: V4 C, the pain-point page",
@@ -102,6 +104,11 @@ const LABELS: Record<ExperimentAxis, Record<string, ArmLabel>> = {
       short: "LP skipped",
       long: "Landing page skipped: straight to the survey",
       color: SERIES.BLUE,
+    },
+    lp_wizard_skipped: {
+      short: "LP and wizard skipped",
+      long: "Landing page and wizard skipped: straight to the first question",
+      color: SERIES.ORANGE,
     },
     // Round 4's two arms (LANDING_PAIN_POINT_C_START_DAY to LANDING_PAIN_POINT_C_LAST_DAY).
     // `video` is V3 exactly as round 3 kept it, so it takes V3's name and blue. `pain_point_c` is

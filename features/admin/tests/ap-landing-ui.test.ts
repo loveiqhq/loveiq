@@ -90,7 +90,7 @@ describe("landing page tests table", () => {
     expect(screen.queryByText("PostHog saw too few visits")).toBeNull();
   });
 
-  it("says why the half that skips the page has no engagement: it hasn't seen it, not too few visits", () => {
+  it("says why the versions that skip the page have no engagement: it isn't too few visits", () => {
     const arm = {
       arm: "lp_shown",
       sessions: 90,
@@ -122,14 +122,14 @@ describe("landing page tests table", () => {
         armEngagement: { skip: { ok: true, value: [shown] } },
         engagement: null,
       });
-    const why = "LP skipped has no figures: that half goes straight to the survey.";
+    const why = "The versions that skip the page have no figures: they go straight to the survey.";
     const tooFew = "A version shows no figures where PostHog saw too few of its visits (under 30).";
     screenData.payload = read(arm);
     render(createElement(ApLanding));
     expect(screen.getByText(why)).toBeInTheDocument();
     expect(screen.queryByText(tooFew)).toBeNull();
     cleanup();
-    // The half shown the page can still have too few.
+    // The version shown the page can still have too few.
     screenData.payload = read({ ...arm, sessions: 12 });
     render(createElement(ApLanding));
     expect(screen.getByText(tooFew)).toBeInTheDocument();

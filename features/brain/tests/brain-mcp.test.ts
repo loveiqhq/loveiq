@@ -9631,23 +9631,33 @@ describe("query_product_analytics — counting what visitors did, from PostHog",
     expect(desc("query_product_analytics")).toContain("properties.$host = 'www.loveiq.org'");
   });
 
-  it("reads the running landing test by its halves, never by who was shown the landing page", () => {
-    // Half the people never open the landing page, so experiment_exposure, which only that page
-    // sends, has the other half and the few who came back from the survey.
+  it("reads the running landing test by its versions, never by who was shown the landing page", () => {
+    // Two thirds of the people never open the landing page, so experiment_exposure, which only
+    // that page sends, has the other third and the few who came back from the survey.
     const tool = TOOLS.find((t) => t.name === "query_product_analytics")!;
     const guide = tool.description;
     expect(guide).toContain("THE RUNNING LANDING TEST");
-    for (const half of LANDING_VARIANT_ARMS) expect(guide).toContain(`'${half}'`);
+    for (const version of LANDING_VARIANT_ARMS) expect(guide).toContain(`'${version}'`);
     expect(guide).toContain(`from toDateTime('${LANDING_TEST_START_DAY} 00:00:00')`);
     expect(guide).toMatch(/split by properties\.landing_variant, never by experiment_exposure/);
     expect(guide).toContain("finished surveys per visit");
-    // Both halves' page is version C, so its card asks them version C's question.
-    expect(guide).toContain("'10003' on 'pain_point_c', 'lp_shown' and 'lp_skipped'");
+    // With no wizard everyone who arrives has started, and is asked for consent after the name.
+    expect(guide).toContain("In 'lp_wizard_skipped' survey_started is everyone who arrived");
+    expect(guide).toContain("survey_late_consent_shown");
+    // Every version's page is version C, so its card asks them version C's question.
+    expect(guide).toContain(
+      "'10003' on 'pain_point_c', 'lp_shown', 'lp_skipped' and 'lp_wizard_skipped'"
+    );
     // The last test's event stops with this one's release: nothing of it is still sent.
     expect(guide).not.toContain("still sent");
     // The query it offers to copy does the same.
     const example = JSON.stringify(tool.inputSchema);
-    expect(example).toContain("properties.landing_variant IN ('lp_shown', 'lp_skipped')");
+    expect(example).toContain(
+      "properties.landing_variant IN ('lp_shown', 'lp_skipped', 'lp_wizard_skipped')"
+    );
+    // So it counts who answered: that means the same in all three.
+    expect(example).toContain("event = 'survey_answer'");
+    expect(example).not.toContain("survey_started");
     expect(example).toContain(LANDING_TEST_START_DAY);
     expect(example).not.toContain("experiment_exposure");
   });

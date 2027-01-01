@@ -37,9 +37,10 @@
  *   survey_2_micro_rewards     — the six micro-rewards in Survey 2.0, half of new runs
  *                              (20261219120000, seeded off; read default OFF:
  *                              features/survey/server/survey2Switch.ts)
- *   landing_skip_test          — the "Skip the landing page" test: half of the people who arrive
- *                              at / go straight to the survey (20261230120000, seeded off; read
- *                              default OFF: proxy.ts)
+ *   landing_skip_test          — the "Skip the landing page" test: of the people who arrive at /, a
+ *                              third see the page, a third go straight to the survey and a third
+ *                              to its first question (20261230120000, seeded off; read default
+ *                              OFF: proxy.ts)
  *   survey_guide_all           — the short guide for every run, each keeping its own consent and
  *                              questions (20261208150000, seeded off; read default OFF:
  *                              features/survey/server/guideSwitch.ts)
@@ -119,7 +120,7 @@ export type SystemFlagKey =
   | "survey_2_details"
   // Mark's six micro-rewards in Survey 2.0 (17 Dec 2026): half of new runs see them. Off.
   | "survey_2_micro_rewards"
-  // "Skip the landing page" (Mark's card, 18 Dec 2026): half of the arrivals go straight to the survey. Off.
+  // "Skip the landing page" (Mark's card, 18 Dec 2026): two thirds of arrivals go straight to the survey. Off.
   | "landing_skip_test"
   // The guides (2 Dec 2026): their paywall, off until the checkout is built, and
   // its specialist lead form in production, off until leads are cleared.

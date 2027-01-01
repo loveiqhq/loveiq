@@ -104,7 +104,7 @@ import {
 } from "@features/admin/server/conversion-digest";
 import type { SlackBlock } from "@shared/observability/slack";
 import { PRICE_TEST_START_DAY } from "@features/checkout/server/reportPurchase";
-import { LANDING_TEST_START_DAY } from "@shared/experiments/landingVariant";
+import { LANDING_TEST_START_DAY, LANDING_VARIANT_ARMS } from "@shared/experiments/landingVariant";
 
 /** Two arms, 30 days, shaped like the real RPC response. */
 function makeFunnel(overrides: Partial<{ visitorArms: Record<string, number> }> = {}) {
@@ -1050,6 +1050,37 @@ describe("conversion-digest handler", () => {
     expect(midwayChart!.colorLast).toBe(armColor("landing", "white"));
   });
 
+  it("gives each of three versions its midway line, and draws no chart that leaves one out", async () => {
+    // "Skip the landing page" has three since 30 Dec 2026, and the picture draws two lines.
+    const days = Array.from({ length: 14 }, (_, i) =>
+      new Date(Date.UTC(2026, 8, 19) + i * 86_400_000).toISOString().slice(0, 10)
+    );
+    mockFetchMidwayProgress.mockResolvedValue({
+      overall: { sessions: 900, reached: 620 },
+      daily: days.flatMap((day) =>
+        LANDING_VARIANT_ARMS.map((arm, i) => ({ day, arm, sessions: 20 + i, reached: 10 + i }))
+      ),
+      totals: LANDING_VARIANT_ARMS.map((arm, i) => ({
+        arm,
+        sessions: 280 + 14 * i,
+        reached: 140 + 14 * i,
+      })),
+      midwayIndex: 30,
+      firstArmDay: "2026-09-19",
+    });
+    const blocks = await landingLiveBlocks({
+      landingArms: LANDING_VARIANT_ARMS,
+      landingFrom: days[0],
+    });
+    const flat = blockText(blocks);
+    expect(flat).toContain("*LP shown (V4 C)* — 140 of 280 surveys reached question 30 (50%)");
+    expect(flat).toContain("*LP skipped* — 154 of 294 surveys reached question 30 (52.4%)");
+    expect(flat).toContain(
+      "*LP and wizard skipped* — 168 of 308 surveys reached question 30 (54.5%)"
+    );
+    expect(trendImages(blocks)).toHaveLength(0);
+  });
+
   it("prints the per-arm line but no chart until a trend exists", async () => {
     /**
      * The state on day two: the arms have drafts, so the counts are real and worth
@@ -1837,14 +1868,14 @@ describe("conversion-digest handler", () => {
     expect(arg.text).not.toContain("ever paid");
   });
 
-  it("compares the running test's two halves in the message it really sends, and no earlier page", async () => {
+  it("compares the running test's three versions in the message it really sends, and no earlier page", async () => {
     /**
      * THE TEST THE OTHER LANDING TESTS CANNOT BE.
      *
      * Every one of them goes through `landingLiveBlocks()`, which reads ROUND 2 so
      * the block-building code stays covered. That leaves nobody asserting what the
-     * handler really sends: since "Skip the landing page" began, the half that sees the
-     * landing page against the half that goes straight to the survey.
+     * handler really sends: since "Skip the landing page" began, the version that sees the
+     * landing page against the two that go straight to the survey.
      *
      * Asserted on the real path, with rows it must leave out: the page outside the test
      * (robots, the switch off) and round 4's video page.
@@ -1855,12 +1886,14 @@ describe("conversion-digest handler", () => {
       daily: days.flatMap((day) => [
         { day, arm: "lp_shown", visits: 60, starts: 8 },
         { day, arm: "lp_skipped", visits: 64, starts: 19 },
+        { day, arm: "lp_wizard_skipped", visits: 62, starts: 60 },
         { day, arm: "pain_point_c", visits: 30, starts: 2 },
         { day, arm: "video", visits: 5, starts: 1 },
       ]),
       totals: [
         { arm: "lp_shown", visits: 180, starts: 24 },
         { arm: "lp_skipped", visits: 192, starts: 57 },
+        { arm: "lp_wizard_skipped", visits: 186, starts: 180 },
         { arm: "pain_point_c", visits: 90, starts: 6 },
         { arm: "video", visits: 15, starts: 3 },
       ],
@@ -1868,10 +1901,11 @@ describe("conversion-digest handler", () => {
     const drafts = [
       { day: "2027-01-06", arm: "lp_shown", sessions: 40, reached: 39, finished: 16 },
       { day: "2027-01-06", arm: "lp_skipped", sessions: 80, reached: 74, finished: 15 },
+      { day: "2027-01-06", arm: "lp_wizard_skipped", sessions: 150, reached: 90, finished: 21 },
       { day: "2027-01-06", arm: "pain_point_c", sessions: 900, reached: 800, finished: 600 },
     ];
     mockFetchMidwayProgress.mockResolvedValue({
-      overall: { sessions: 1020, reached: 913, finished: 631 },
+      overall: { sessions: 1170, reached: 1003, finished: 652 },
       daily: drafts,
       totals: drafts.map(({ day: _day, ...t }) => t),
       midwayIndex: 30,
@@ -1883,9 +1917,11 @@ describe("conversion-digest handler", () => {
 
     const shown = armLabel("landing", "lp_shown").short;
     const skipped = armLabel("landing", "lp_skipped").short;
+    const wizardSkipped = armLabel("landing", "lp_wizard_skipped").short;
     expect(text).toContain("*Finished surveys per visit* — what this test is decided on");
     expect(text).toContain(`${shown} 16 of 180 visits (8.9%), 39 started`);
     expect(text).toContain(`${skipped} 15 of 192 visits (7.8%), 74 started`);
+    expect(text).toContain(`${wizardSkipped} 21 of 186 visits (11.3%), 90 started`);
     // The numbers' lines are held to plain words too: elsewhere the test hasn't begun.
     for (const jargon of ["visitor-days", "visit-days", "trailing", "per-arm"])
       expect(text, jargon).not.toContain(jargon);
@@ -1898,7 +1934,7 @@ describe("conversion-digest handler", () => {
   /**
    * The line the landing test is decided on (finished surveys per visit, the 19 Nov 2026 sync).
    * Round 3's rows (its arm B) are still in every source, so a regression that read the wrong
-   * arms, or dropped a half of the count, shows up as a wrong number.
+   * arms, or dropped a version's count, shows up as a wrong number.
    */
   describe("finished surveys per visit, the landing test's deciding number", () => {
     // From the round's first day: the per-arm counts start there.
@@ -1914,21 +1950,24 @@ describe("conversion-digest handler", () => {
       daily: days.flatMap((day) => [
         { day, arm: "lp_shown", visits: 20, starts: 2 },
         ...(bVisitsPerDay ? [{ day, arm: "lp_skipped", visits: bVisitsPerDay, starts: 2 }] : []),
+        { day, arm: "lp_wizard_skipped", visits: 21, starts: 20 },
         { day, arm: "white_video", visits: 99, starts: 9 },
       ]),
       totals: [
         { arm: "lp_shown", visits: 280, starts: 28 },
         ...(bVisitsPerDay ? [{ arm: "lp_skipped", visits: bVisitsPerDay * 14, starts: 28 }] : []),
+        { arm: "lp_wizard_skipped", visits: 294, starts: 280 },
         { arm: "white_video", visits: 1386, starts: 126 },
       ],
     });
     const pastFirstTotals = [
       { arm: "lp_shown", sessions: 60, reached: 20 },
       { arm: "lp_skipped", sessions: 70, reached: 25 },
+      { arm: "lp_wizard_skipped", sessions: 90, reached: 40 },
       { arm: "white_video", sessions: 170, reached: 75 },
     ];
     const startsPastFirst = {
-      overall: { sessions: 300, reached: 120 },
+      overall: { sessions: 390, reached: 160 },
       daily: onFirstDay(pastFirstTotals),
       totals: pastFirstTotals,
       midwayIndex: 1,
@@ -1937,47 +1976,100 @@ describe("conversion-digest handler", () => {
     const cohorts = [
       { axis: "landing" as const, arm: "lp_shown", n: 4, conversions: 0 },
       { axis: "landing" as const, arm: "lp_skipped", n: 6, conversions: 1 },
+      { axis: "landing" as const, arm: "lp_wizard_skipped", n: 5, conversions: 0 },
       { axis: "landing" as const, arm: "white_video", n: 50, conversions: 3 },
     ];
-    const build = async (over: Record<string, unknown> = {}) => {
+    const buildBlocks = async (over: Record<string, unknown> = {}) => {
       vi.setSystemTime(new Date("2027-01-09T09:05:00.000Z"));
       const now = new Date();
       const dayKey = reportingDay(new Date(reportingDayStart(reportingDay(now)).getTime() - 1));
-      return blockText(
-        (
-          await buildConversionDigest({
-            dayKey,
-            liveAxesOverride: ["landing"],
-            funnel: null,
-            cohorts,
-            startFunnel: startFunnel(),
-            startsPastFirst,
-            axisRows: [],
-            cvrDays: null,
-            midway: null,
-            paywall: null,
-            emailExperiments: null,
-            unitEconomics: null,
-            adSpend: null,
-            friction: null,
-            now,
-            ...over,
-          } as Parameters<typeof buildConversionDigest>[0])
-        ).blocks
-      );
+      return (
+        await buildConversionDigest({
+          dayKey,
+          liveAxesOverride: ["landing"],
+          funnel: null,
+          cohorts,
+          startFunnel: startFunnel(),
+          startsPastFirst,
+          axisRows: [],
+          cvrDays: null,
+          midway: null,
+          paywall: null,
+          emailExperiments: null,
+          unitEconomics: null,
+          adSpend: null,
+          friction: null,
+          now,
+          ...over,
+        } as Parameters<typeof buildConversionDigest>[0])
+      ).blocks;
     };
+    const build = async (over: Record<string, unknown> = {}) => blockText(await buildBlocks(over));
     const shown = armLabel("landing", "lp_shown").short;
     const skipped = armLabel("landing", "lp_skipped").short;
+    const wizardSkipped = armLabel("landing", "lp_wizard_skipped").short;
 
     it("counts finished surveys over visits, with the starts beside them, per live arm", async () => {
       const text = await build();
       expect(text).toContain("*Finished surveys per visit* — what this test is decided on");
       expect(text).not.toContain("Survey starts per visit");
-      // LP shown: 4 finished of 280 visits, with 20 drafts past question one; LP skipped: 6, 25.
+      // LP shown: 4 finished of 280 visits, with 20 drafts past question one; LP skipped: 6, 25;
+      // the wizard skipped too: 5, 40.
       expect(text).toContain(`${shown} 4 of 280 visits (1.4%), 24 started`);
       expect(text).toContain(`${skipped} 6 of 308 visits (1.9%), 31 started`);
+      expect(text).toContain(`${wizardSkipped} 5 of 294 visits (1.7%), 45 started`);
       // Round 3's arm B is in every source and in none of the counts.
       expect(text).not.toContain(armLabel("landing", "white_video").short);
+    });
+
+    it("gives all three versions their counts, and never a chart that leaves one out", async () => {
+      // Two weeks of days: a test of two versions draws its trend here.
+      const blocks = await buildBlocks();
+      const text = blockText(blocks);
+      expect(trendImages(blocks)).toHaveLength(0);
+      expect(text).not.toContain("chart from");
+      expect(text).toContain(`• *${shown}* — 280 visits → 28 started the survey`);
+      expect(text).toContain(`• *${skipped}* — 308 visits → 28 started the survey`);
+      expect(text).toContain(`• *${wizardSkipped}* — 294 visits → 280 started the survey`);
+      // Those starts can't be read against each other: there, everyone who arrives has started.
+      expect(text).toContain(
+        "Not a like-for-like comparison: skipping the page opens more surveys by itself, and with the wizard skipped too, arriving already counts as started. The test is decided on finished surveys per visit, below."
+      );
+    });
+
+    it("says that a third of arrivals start by arriving, beside each site-wide count of starts", async () => {
+      // Unsaid, "Survey started" and "Visits that reach the survey" read as more people choosing to.
+      const note =
+        "_Since 6 Jan a third of arrivals open straight on question 1 (the Skip the landing page test), which already counts as started._";
+      const cvrDays = days.map((day) => ({ day, visitors: 200, starts: 60 }));
+      const funnel = makeFunnel({ visitorArms: { white: 3000 } });
+      const captions = (blocks: SlackBlock[]) =>
+        blocks
+          .map((b) => (b as { text?: { text?: string } }).text?.text ?? "")
+          .filter((t) => /^\*(The funnel, last|Visits that reach the survey)/.test(t));
+      const during = captions(await buildBlocks({ cvrDays, funnel }));
+      expect(during).toHaveLength(2);
+      for (const caption of during) expect(caption).toContain(note);
+      // A reread of an earlier round still dates it by this test's first day.
+      const round2 = { landingArms: ["white_prev", "white"], landingFrom: "2026-08-21" };
+      const reread = captions(await buildBlocks({ cvrDays, funnel, ...round2 }));
+      expect(reread).toHaveLength(2);
+      for (const caption of reread) expect(caption).toContain(note);
+
+      // Nobody was dealt that version: nothing to say.
+      const { daily, totals } = startFunnel();
+      const before = captions(
+        await buildBlocks({
+          cvrDays,
+          funnel,
+          startFunnel: {
+            daily: daily.filter((r) => r.arm !== "lp_wizard_skipped"),
+            totals: totals.filter((r) => r.arm !== "lp_wizard_skipped"),
+          },
+        })
+      );
+      expect(before).toHaveLength(2);
+      for (const caption of before) expect(caption).not.toContain("question 1");
     });
 
     it("says the number is unavailable when a read fails, instead of leaving it out", async () => {
@@ -1997,11 +2089,12 @@ describe("conversion-digest handler", () => {
     const withFinishedTotals = [
       { arm: "lp_shown", sessions: 64, reached: 24, finished: 4 },
       { arm: "lp_skipped", sessions: 76, reached: 31, finished: 6 },
+      { arm: "lp_wizard_skipped", sessions: 95, reached: 45, finished: 5 },
       { arm: "white_video", sessions: 170, reached: 75, finished: 0 },
     ];
     const withFinished = {
       ...startsPastFirst,
-      overall: { sessions: 310, reached: 130, finished: 10 },
+      overall: { sessions: 405, reached: 175, finished: 15 },
       daily: onFirstDay(withFinishedTotals),
       totals: withFinishedTotals,
     };
@@ -2010,6 +2103,7 @@ describe("conversion-digest handler", () => {
       const text = await build({ startsPastFirst: withFinished });
       expect(text).toContain(`${shown} 4 of 280 visits (1.4%), 24 started`);
       expect(text).toContain(`${skipped} 6 of 308 visits (1.9%), 31 started`);
+      expect(text).toContain(`${wizardSkipped} 5 of 294 visits (1.7%), 45 started`);
     });
 
     it("takes the finishers from the function, so it needs no cohort and ignores a different one", async () => {
@@ -2149,7 +2243,9 @@ describe("conversion-digest handler", () => {
         ).blocks
       );
       // The test's first whole day, LANDING_TEST_START_DAY.
-      expect(text).toContain(`the landing test starts on 6 Jan, ${shown} against ${skipped}`);
+      expect(text).toContain(
+        `the landing test starts on 6 Jan, ${shown} against ${skipped} and against ${wizardSkipped}; its`
+      );
       expect(text).toContain("its first numbers arrive in the 7 Jan digest");
       expect(text).not.toContain("no visits recorded");
     });
@@ -2190,6 +2286,13 @@ describe("conversion-digest handler", () => {
       expect(text).not.toContain("starts on");
       expect(text).toContain("one day of data for each version");
       expect(text).toContain(`${shown}* — 200 visits → 14 started the survey`);
+      expect(text).toContain(`${wizardSkipped}* — no visits recorded yet`);
+    });
+
+    it("says nobody came to any of the three in one line", async () => {
+      const text = await build({ startFunnel: { daily: [], totals: [] } });
+      expect(text).toContain("no visits recorded for any version yet");
+      expect(text).not.toContain("either version");
     });
 
     it("says an arm has no visits rather than printing 0% beside it", async () => {
@@ -2849,7 +2952,7 @@ describe("conversion-digest verdicts", () => {
     // 60/500 vs 20/500 — a wide, unambiguous gap. On the LANDING axis: the survey
     // axis used to host this fixture, and its `dark` arm is retired now, so
     // buildArmVerdict correctly filters it and the pair collapses to one arm.
-    // The running test's two halves, so no includeRetired is needed.
+    // Two of the running test's versions, so no includeRetired is needed.
     const verdict = buildArmVerdict("landing", [
       { arm: "lp_shown", n: 500, conversions: 60 },
       { arm: "lp_skipped", n: 500, conversions: 20 },
@@ -2858,7 +2961,7 @@ describe("conversion-digest verdicts", () => {
     expect(verdict.sentence).toContain("genuinely ahead");
     expect(verdict.sentence).toContain("95% CI");
     // Plain-English arm names only — never a raw stored value.
-    // The sentence names the leading arm, the shown half here.
+    // The sentence names the leading arm, the shown page here.
     expect(verdict.sentence).toContain("LP shown (V4 C)");
     expect(verdict.sentence).not.toMatch(/lp_|pain_point|white_card|white_video/);
   });
@@ -2938,6 +3041,42 @@ describe("conversion-digest verdicts", () => {
     );
     expect(verdict.state).toBe("no-winner");
     expect(verdict.sentence).toContain("no clear winner");
+  });
+
+  describe("a test of three versions", () => {
+    const three = (...arms: Array<[n: number, conversions: number]>) =>
+      buildArmVerdict(
+        "landing",
+        arms.map(([n, conversions], i) => ({ arm: LANDING_VARIANT_ARMS[i]!, n, conversions }))
+      );
+
+    it("calls a winner only over the next best version, not over the worst", () => {
+      // 60 and 58 of 500 both beat 20 of 500, and neither beats the other.
+      expect(three([500, 20], [500, 58], [500, 60])).toMatchObject({
+        state: "no-winner",
+        sentence:
+          "Landing page design: no clear winner yet — LP and wizard skipped is ahead (12% vs 11.6%) but the gap could still be chance.",
+      });
+      const won = three([500, 20], [500, 25], [500, 60]);
+      expect(won.state).toBe("winner");
+      expect(won.sentence).toContain("LP and wizard skipped is genuinely ahead — 12% vs 5%");
+    });
+
+    it("counts all three in what it has, and in what it still needs", () => {
+      // 25 finished surveys a version, as 50 is for two.
+      expect(three([14, 0], [13, 0], [12, 1]).sentence).toBe(
+        "Landing page design: not enough data yet — 39 finished surveys so far, about 36 more needed."
+      );
+      expect(three([100, 1], [110, 2], [120, 4]).sentence).toContain(
+        "not enough purchases yet to compare — only 7 across 330 finished surveys"
+      );
+    });
+
+    it("waits for the smallest of the three, whichever two lead", () => {
+      const verdict = three([12, 0], [300, 20], [300, 40]);
+      expect(verdict.state).toBe("too-early");
+      expect(verdict.sentence).toContain("LP shown (V4 C) has only 12 finished surveys");
+    });
   });
 
   it("drops a retired arm instead of comparing a live design against a dead one", () => {

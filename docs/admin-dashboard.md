@@ -121,13 +121,16 @@ versions' pills keep the runs without them. Time, went back and skipped stay poo
 (`ap_survey_steps` has no half), and the funnels say so. The explanations' SQL draws the half with
 `micro_rewards_arm()` (`20261219120000`). The state check expects the switch off.
 
-"Skip the landing page" (half of the people who arrive go straight to the survey, switch
-`landing_skip_test`) is the first of Landing's tests and of Traffic's landing tests, from
-`LANDING_TEST_START_DAY` ([`landingVariant.ts`](../shared/experiments/landingVariant.ts)). It is
-decided on finished surveys per visit. Both halves' visits are counted on `/`, before the skipped
-half is sent on; that half has no bounce, time, CTA clicks or scroll, because it hasn't seen the
-page. The state check expects its switch on, so AP shows an amber line from the deploy until the
-switch goes on.
+"Skip the landing page" (of the people who arrive, a third see the page, a third go straight to
+the survey and a third straight to its first question, switch `landing_skip_test`) is the first of
+Landing's tests and of Traffic's landing tests, from `LANDING_TEST_START_DAY`
+([`landingVariant.ts`](../shared/experiments/landingVariant.ts)). It is decided on finished surveys
+per visit, each version that skips the page against the one that shows it. Every version's visits
+are counted on `/`, before anyone is sent on; the two that skip the page have no bounce, time, CTA
+clicks or scroll, because they haven't seen it. In all three a start is a first question answered:
+in the third, everyone who arrives has opened the survey. That one asks for the consent after the
+name, so the Survey page's intro and consent cards leave it out. The state check expects its switch
+on, so AP shows an amber line from the deploy until the switch goes on.
 
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:

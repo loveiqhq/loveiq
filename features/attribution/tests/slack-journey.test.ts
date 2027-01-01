@@ -1789,15 +1789,16 @@ describe("the experiments a reader was in, on every post", () => {
     ).toContain("Landing page design: *Not recorded*");
   });
 
-  // Mark's card "Skip the Landing Page": a card says which half its reader came through.
+  // Mark's card "Skip the Landing Page": a card says which version its reader came through.
   it.each([
     ["lp_shown", "*LP shown* (V4 C)"],
     ["lp_skipped", "*LP skipped*"],
+    ["lp_wizard_skipped", "*LP and wizard skipped*"],
     // Outside the test (its switch off, or here before it began) people get this page, so it is
     // no retired arm.
     ["pain_point_c", "*Landing Page V4 C* (Pain Points, Turn-Ons Question)"],
     ["video", "*Landing Page V3* (Video in Hero) _(retired arm)_"],
-  ])("names the landing half %s", (arm, line) => {
+  ])("names the landing version %s", (arm, line) => {
     const lines = surveyLines({ arms: { ...straightToSurvey.arms!, landing: arm } });
     expect(lines).toContain(`Landing page design: ${line}`);
   });
