@@ -157,8 +157,6 @@ describe("journey rail — Marcus's six steps", () => {
 
   it.each([
     ["chosen", 0, "Paywall paid €0"],
-    ["gift", 0, "Paywall paid €0 (gift)"],
-    ["feedback", 0, "Paywall paid €0 (feedback)"],
     ["code", 0, "Paywall paid €0 (code)"],
     ["test", 1.99, "Paywall paid €1.99 (test)"],
   ] as const)("names a %s payment of %s as %s", (kind, amount, label) => {
@@ -212,22 +210,64 @@ describe("journey rail — Marcus's six steps", () => {
     expect(dots(message.blocks)[4]).toBe(`${NOT_REACHED} Paywall paid`);
   });
 
+  // An unlock we gave by email is our step, not the reader's (Mark, 23 Dec 2026).
+  it.each(["gift", "feedback"] as const)(
+    "a reader who opens what our %s unlocked: Report unlocked green, Paywall paid red",
+    (kind) => {
+      const message = survey(
+        journey({
+          gateCohort: true,
+          freeUnlocks: [kind],
+          milestones: milestones({ paywallInitiatedAt: AT, reportViewedAt: AT }),
+        })
+      );
+      expect(filledSteps(message.blocks)).toEqual([
+        "Survey done",
+        "Report Wizard",
+        "Report Tutorial",
+        "Paywall hit",
+        "Report unlocked",
+      ]);
+      expect(dots(message.blocks)[4]).toBe(`${NOT_REACHED} Paywall paid`);
+    }
+  );
+
   it("a gift proves no price page", () => {
-    // E07's gift arrives by email the next day, with no tutorial and no price page behind it.
+    // It arrives by email the next day, with no tutorial and no price page behind it.
     const message = survey(
       journey({
         gateCohort: true,
-        paywallPayment: { amount: 0, currency: "EUR", kind: "gift" },
-        paid: [],
+        freeUnlocks: ["gift"],
         milestones: milestones({ reportViewedAt: AT }),
       })
     );
     expect(filledSteps(message.blocks)).toEqual([
       "Survey done",
       "Report Wizard",
-      "Paywall paid €0 (gift)",
       "Report unlocked",
     ]);
+  });
+
+  // Mark, 28 Dec 2026: "Report unlocked" also asks that the reader passed the tour.
+  it.each([
+    ["passed the tour", { tutorialAt: AT, tourPassedAt: AT }, null, true],
+    ["left the tour midway", { tutorialAt: AT }, null, false],
+    ["left the tour, then read for a minute", { tutorialAt: AT }, 60_000, true],
+    ["left the tour, then read for less", { tutorialAt: AT }, 59_000, false],
+    ["was never shown the tour", {}, null, true],
+  ] as const)("a reader who opened the report and %s", (_label, tour, reportDwellMs, green) => {
+    const reader = journey({
+      gateCohort: true,
+      paywallPayment: { amount: 0, currency: "EUR", kind: "chosen" },
+      timings: { ...journey().timings, reportDwellMs },
+      milestones: milestones({ paywallInitiatedAt: AT, reportViewedAt: AT, ...tour }),
+    });
+    for (const floor of [undefined, "report_opened"] as const) {
+      const drawn = dots(survey(reader, floor).blocks);
+      expect(drawn[5]).toBe(`${green ? REACHED : NOT_REACHED} Report unlocked`);
+      // The open still proves the steps before it.
+      expect(drawn.slice(0, 5).every((dot) => dot.startsWith(REACHED))).toBe(true);
+    }
   });
 
   it("keeps a server-witnessed step green", () => {

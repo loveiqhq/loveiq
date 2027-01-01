@@ -135,7 +135,10 @@ describe("what a skip leaves behind", () => {
     vi.restoreAllMocks();
   });
 
-  it("a notice, a line in the step summary, and a row for each job that did not run", async () => {
+  it("a notice, a line in the step summary, and a row for each job that did not run", async ({
+    skip,
+  }) => {
+    skip(process.platform === "win32", "the stand-in for Claude is a shell script");
     claude(printed({ five_hour: { utilization: 0.97, resetsAt: NOW / 1000 } }));
     expect(await main("brain-mine")).toBe(3);
 
@@ -175,7 +178,11 @@ describe("the workflow around the check", () => {
       );
       const out = execFileSync(
         "bash",
-        ["-e", "-c", run.replaceAll("/tmp/brain-job.log", join(dir, "job.log"))],
+        [
+          "-e",
+          "-c",
+          run.replaceAll("/tmp/brain-job.log", join(dir, "job.log").replaceAll("\\", "/")),
+        ],
         {
           encoding: "utf8",
           env: {

@@ -22,6 +22,7 @@
 
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { isStaffEmail } from "@shared/env/staff-email";
+import { isCrawler } from "@shared/http/bot-user-agent";
 import logger from "@shared/observability/logger";
 import { classifyTraffic, readGateRevealStamp, readStampedArms, type TrafficInfo } from "./traffic";
 import type { GateArmStamp } from "@shared/experiments/gatePriceArm";
@@ -48,7 +49,10 @@ const UNLOCK_FEEDBACK_SOURCE = "unlock_feedback";
 /** A EUR 0 (or test) unlock: E07's gift, the feedback grant, a 100% code, or the team's own. */
 export type FreeUnlock = "gift" | "feedback" | "chosen" | "code" | "test";
 
-/** What the price page's payment was: money, or one of the unlocks that took none. */
+/**
+ * What the price page's payment was: money, or one of the unlocks that took none. Never "gift" or
+ * "feedback": those are ours to give, not the reader's to pay (`paywallPaymentOf`).
+ */
 export type PaywallPaymentKind = "money" | FreeUnlock;
 
 /**
@@ -63,6 +67,9 @@ export interface PaywallPayment {
 
 /** The tour's own events: any of them means the reader met the Report Tutorial. */
 const TUTORIAL_EVENTS = new Set(["tour_started", "tour_completed", "tour_skipped", "tour_left"]);
+
+/** The tour's ends that pass it. `tour_left` is a reader gone midway. */
+const TOUR_PASSED_EVENTS = new Set(["tour_completed", "tour_skipped"]);
 
 export interface JourneyArms {
   /** Raw stored values — "white" | "white_prev" | "control" | null etc. Label via labels.ts. */
@@ -152,6 +159,8 @@ export interface SubmissionJourney {
      * completed, skipped, left). Absent from journeys built before the rail had the step.
      */
     tutorialAt?: string | null;
+    /** When the reader finished or skipped the tour, which the rail's "Report unlocked" asks for. */
+    tourPassedAt?: string | null;
   };
   money: {
     plan: string | null;
@@ -208,7 +217,7 @@ export interface SubmissionJourney {
   freeUnlocks?: FreeUnlock[];
   /**
    * The price page's payment (`metadata.plan` "initial"), else the earliest succeeded payment,
-   * EUR 0 and tests included. Absent when nothing succeeded.
+   * EUR 0 and tests included, an unlock we gave left out. Absent when nothing else succeeded.
    */
   paywallPayment?: PaywallPayment;
   /**
@@ -338,6 +347,7 @@ interface PersonalReportRow {
 interface ReportSessionRow {
   started_at: string | null;
   ended_at: string | null;
+  user_agent?: string | null;
 }
 
 /** Local copy of the masking rule so the raw address is never returned to callers. */
@@ -622,13 +632,19 @@ function freeUnlockOf(p: PaymentRow): FreeUnlock {
   return "code";
 }
 
+/** An unlock we gave by email: E07's gift, or the full report for the feedback answer. */
+const givenByUs = (p: PaymentRow) =>
+  p.metadata?.gifted === INITIAL_UNLOCK_GIFT || p.metadata?.source === UNLOCK_FEEDBACK_SOURCE;
+
 /**
  * The price page's payment: the unlock it sells (`metadata.plan` "initial"), else the earliest
  * succeeded payment (`payments` come oldest first), which for a reader from before the price
- * page was the paywall they paid at. Undefined when nothing succeeded.
+ * page was the paywall they paid at. Never one we gave: the rail shows how far the reader got
+ * (Mark, #all-loveiq, 23 Dec 2026). Undefined when nothing else succeeded.
  */
 function paywallPaymentOf(payments: PaymentRow[]): PaywallPayment | undefined {
-  const p = payments.find((row) => row.metadata?.plan === "initial") ?? payments[0];
+  const own = payments.filter((row) => !givenByUs(row));
+  const p = own.find((row) => row.metadata?.plan === "initial") ?? own[0];
   if (!p) return undefined;
   return {
     amount: toNumber(p.amount) ?? 0,
@@ -665,21 +681,19 @@ function checkoutAmountOf(
     : undefined;
 }
 
-async function fetchJson<T>(path: string, what: string): Promise<T[]> {
+async function fetchJson<T>(path: string, what: string, strict = false): Promise<T[]> {
   try {
     const res = await supabaseFetch(path);
-    if (!res.ok) {
-      // Deliberately warn, not error: logger.error mirrors to the ops Slack
-      // channel in production, and a journey lookup failing is not an incident —
-      // the notification just carries less detail.
-      logger.warn({ status: res.status, what }, "journey: source fetch failed");
-      return [];
-    }
-    return (await res.json()) as T[];
+    if (res.ok) return (await res.json()) as T[];
+    // Deliberately warn, not error: logger.error mirrors to the ops Slack
+    // channel in production, and a journey lookup failing is not an incident —
+    // the notification just carries less detail.
+    logger.warn({ status: res.status, what }, "journey: source fetch failed");
   } catch (err) {
     logger.warn({ err, what }, "journey: source fetch threw");
-    return [];
   }
+  if (strict) throw new Error(`journey: ${what} could not be read`);
+  return [];
 }
 
 /**
@@ -688,23 +702,26 @@ async function fetchJson<T>(path: string, what: string): Promise<T[]> {
  *
  * `dwellSince`: also measure the time in the report from that moment on, into
  * `timings.dwellSinceMs` (a reactivation's "Report time spent"), off the same rows.
+ *
+ * `strict`: throw when a source fails, for a card that may be drawn further back than it was.
  */
 export async function buildSubmissionJourney(
   submissionId: number,
-  options: { dwellSince?: string | null } = {}
+  options: { dwellSince?: string | null; strict?: boolean } = {}
 ): Promise<SubmissionJourney | null> {
+  const read = <T>(path: string, what: string) => fetchJson<T>(path, what, options.strict);
   // Wave 1: everything keyed directly off the submission id, concurrently. The
   // existing admin timeline route does 13 of these sequentially; don't copy that.
-  const [subs, quotes, eventsDesc, reportSessions, payments, reports, returns, gateClicks] =
+  const [subs, quotes, eventsDesc, sessions, payments, reports, returns, gateClicks] =
     await Promise.all([
-      fetchJson<SubmissionRow>(
+      read<SubmissionRow>(
         `/rest/v1/survey_submission?id=eq.${submissionId}` +
           `&select=id,session_id,start_date_time,created_date_time,status,duration_ms,utm_tracker,` +
           `posthog_session_id,state_of_desire_opt_in_at,terms_version,details_arm,` +
           `app_user!fk_survey_submission_user(email,first_name,user_profile(location_primary))`,
         "survey_submission"
       ),
-      fetchJson<QuoteRow>(
+      read<QuoteRow>(
         `/rest/v1/report_price_quote?survey_submission_id=eq.${submissionId}` +
           `&select=plan,experiment_group,base_price_bucket,forced_paywall_arm,device_type,country_tier,` +
           `current_price,currency,purchased_at,checkout_started_at,paywall_reached_at` +
@@ -728,7 +745,7 @@ export async function buildSubmissionJourney(
        * dwell we already document as a lower bound. 500 is ~44x the average
        * submission (11.4 non-survey rows) and well inside the cap.
        */
-      fetchJson<AnalyticsRow>(
+      read<AnalyticsRow>(
         `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
           `&entity_type=neq.survey` +
           `&select=event_type,event_time&order=event_time.desc&limit=500`,
@@ -757,8 +774,8 @@ export async function buildSubmissionJourney(
        * all five are QA reload storms (the worst carries 2,356 sessions), where
        * understating a dwell costs nothing.
        */
-      fetchJson<ReportSessionRow>(
-        `/rest/v1/report_session?select=started_at,ended_at,personal_report!inner(survey_submission_id)` +
+      read<ReportSessionRow>(
+        `/rest/v1/report_session?select=started_at,ended_at,user_agent,personal_report!inner(survey_submission_id)` +
           `&personal_report.survey_submission_id=eq.${submissionId}` +
           `&order=started_at.asc&limit=500`,
         "report_session"
@@ -769,7 +786,7 @@ export async function buildSubmissionJourney(
        * submission id; the hint because `personal_report.payment_id` makes the
        * embed ambiguous.
        */
-      fetchJson<PaymentRow>(
+      read<PaymentRow>(
         `/rest/v1/payment?select=amount,is_test,payment_date_time,currency,metadata,` +
           `personal_report!fk_payment_personal_report!inner(survey_submission_id)` +
           `&personal_report.survey_submission_id=eq.${submissionId}&status=eq.succeeded` +
@@ -779,20 +796,20 @@ export async function buildSubmissionJourney(
       // The EUR 1.99 gate's cohort stamp, its own query as initialGateState.ts reads it.
       // The E07 gift email's arm rides along: drawn on the same row, a day later. So does the
       // stamp of the price page's first view (/api/report), the rail's server-side "Paywall hit".
-      fetchJson<PersonalReportRow>(
+      read<PersonalReportRow>(
         `/rest/v1/personal_report?survey_submission_id=eq.${submissionId}` +
           `&select=initial_gate_cohort_at,initial_gift_arm,initial_gate_seen_at&limit=1`,
         "personal_report"
       ),
       // Its own query, for the metadata the events query above leaves out of its 500 rows.
-      fetchJson<EmailReturnRow>(
+      read<EmailReturnRow>(
         `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
           `&event_type=eq.email_return&select=event_time,metadata&order=event_time.asc&limit=50`,
         "email_return"
       ),
       // The price page's pay clicks, newest first, for what a checkout left unpaid was opened
       // at: the amount the reader chose is on the click alone until Stripe expires the session.
-      fetchJson<GateClickRow>(
+      read<GateClickRow>(
         `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
           `&event_type=eq.initial_gate_cta_click&select=metadata&order=event_time.desc&limit=20`,
         "gate_click"
@@ -807,6 +824,8 @@ export async function buildSubmissionJourney(
   // rather than reversed, so `firstOf` cannot be silently re-pointed at the last
   // row by a change to the query's `order`.
   const events = [...eventsDesc].sort((a, b) => a.event_time.localeCompare(b.event_time));
+  // Google's ad bot opens report links days after the survey: not the reader's open or reading.
+  const reportSessions = sessions.filter((s) => !isCrawler(s.user_agent));
 
   const stamped = readStampedArms(sub.utm_tracker);
   const gateRevealArm = readGateRevealStamp(sub.utm_tracker);
@@ -843,6 +862,7 @@ export async function buildSubmissionJourney(
       .filter((v): v is string => Boolean(v))
       .sort()[0] ?? null;
   const tutorialAt = events.find((e) => TUTORIAL_EVENTS.has(e.event_type))?.event_time ?? null;
+  const tourPassedAt = events.find((e) => TOUR_PASSED_EVENTS.has(e.event_type))?.event_time ?? null;
   const checkoutStartedAt =
     purchased?.checkout_started_at ??
     quotes.find((q) => q.checkout_started_at)?.checkout_started_at ??
@@ -944,6 +964,7 @@ export async function buildSubmissionJourney(
       checkoutStartedAt,
       purchasedAt,
       tutorialAt,
+      tourPassedAt,
     },
     money: purchased
       ? {
