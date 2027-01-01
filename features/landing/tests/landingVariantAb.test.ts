@@ -11,9 +11,9 @@ import {
   LANDING_TEST_START_DAY,
   LANDING_VARIANT_ARMS,
   LANDING_VARIANT_COOKIE,
-  LANDING_VARIANT_EXPERIMENT,
   isLandingVariant,
   isLiveLandingArm,
+  landingExperimentOf,
   normalizeLandingVariant,
 } from "@shared/experiments/landingVariant";
 
@@ -66,8 +66,11 @@ describe("landing A/B — the two arms", () => {
     expect(normalizeLandingVariant("white_prev")).toBe("white_prev");
   });
 
-  it("uses a fresh experiment id so the rounds stay apart in GA4 and PostHog", () => {
-    expect(LANDING_VARIANT_EXPERIMENT).toBe("landing-skip-ab");
+  it("names the running test for its own halves only, so the rounds stay apart in GA4 and PostHog", () => {
+    for (const half of LANDING_VARIANT_ARMS)
+      expect(landingExperimentOf(half)).toBe("landing-skip-ab");
+    // The page everyone gets while the switch is off keeps the name it had before the test.
+    expect(landingExperimentOf("pain_point_c")).toBe("landing-pain-point-ab");
   });
 
   it("reads A against B over B's own days, and A against C from C's first whole day", () => {

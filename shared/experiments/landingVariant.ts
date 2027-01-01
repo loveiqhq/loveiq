@@ -76,7 +76,7 @@
  *
  * The variant flows through the funnel for attribution:
  *   - `LandingPageTracker` sets it as a GA4 user property and PostHog
- *     super-property, and fires `experiment_exposure` for LANDING_VARIANT_EXPERIMENT.
+ *     super-property, and fires `experiment_exposure` for landingExperimentOf's test.
  *   - `persistAnalyticsEvent` (features/analytics/client.ts) auto-stamps
  *     `landing_variant` (read from this cookie) onto every durable event.
  *   - `/api/survey` and `/api/survey-partial` read the cookie server-side and pack
@@ -100,14 +100,18 @@ export type LandingVariant =
   | "lp_skipped";
 
 /**
- * Bumped every round so GA4 and PostHog keep the tests apart: `landing-white-ab` is
- * round 1 (dark vs white), `landing-white-rebuild-ab` round 2 (V2 vs V1),
- * `landing-hero-video-ab` round 3 (question card vs video), `landing-pain-point-ab`
- * round 4 (video page vs the new pain-point page), `landing-skip-ab` round 5 (the landing page
- * vs straight to the survey). Round 5's skipped half never loads the landing page, so it sends
- * no `experiment_exposure`: split it by `landing_variant` instead.
+ * The test a landing page's `experiment_exposure` names. A new name every round, so GA4 and PostHog
+ * keep the tests apart: `landing-white-ab` is round 1 (dark vs white), `landing-white-rebuild-ab`
+ * round 2 (V2 vs V1), `landing-hero-video-ab` round 3 (question card vs video),
+ * `landing-pain-point-ab` round 4 (video page vs the new pain-point page), `landing-skip-ab`
+ * round 5 (the landing page vs straight to the survey). Only round 5's own halves name it: the page
+ * everyone gets outside it keeps round 4's name, so with the switch off no event changes. Its
+ * skipped half never loads the landing page, so it sends no `experiment_exposure`: split it by
+ * `landing_variant`.
  */
-export const LANDING_VARIANT_EXPERIMENT = "landing-skip-ab";
+export function landingExperimentOf(variant: LandingVariant): string {
+  return isLiveLandingArm(variant) ? "landing-skip-ab" : "landing-pain-point-ab";
+}
 
 /**
  * The day round 3 started assigning arms on production (Berlin day). Its readouts

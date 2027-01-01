@@ -7,10 +7,7 @@ import {
   trackExperimentExposure,
   trackLandingPageView,
 } from "@features/analytics/client";
-import {
-  LANDING_VARIANT_EXPERIMENT,
-  type LandingVariant,
-} from "@shared/experiments/landingVariant";
+import { landingExperimentOf, type LandingVariant } from "@shared/experiments/landingVariant";
 
 /**
  * Fires `landing_page_view` once per page load (top-of-funnel signal for the
@@ -18,7 +15,7 @@ import {
  *   - `setLandingVariant` → PostHog super-property and GA4 user property, so every
  *     later event (the hero video's included) is split by arm without saying so.
  *   - `trackExperimentExposure` → canonical `experiment_exposure` event for
- *     LANDING_VARIANT_EXPERIMENT (no submission exists yet at landing time).
+ *     landingExperimentOf's test (no submission exists yet at landing time).
  *
  * Every landing renders this with the variant it was served: `pain_point_c` for every visitor
  * and crawler outside a test, a half of "Skip the landing page" (`lp_shown`, or `lp_skipped`
@@ -41,7 +38,7 @@ const LandingPageTracker = ({ variant }: { variant: LandingVariant }) => {
     trackLandingPageView();
     setLandingVariant(variant);
     trackExperimentExposure({
-      experiment: LANDING_VARIANT_EXPERIMENT,
+      experiment: landingExperimentOf(variant),
       variant,
       surface: "landing",
     });
