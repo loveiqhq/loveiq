@@ -991,7 +991,7 @@ const ConsentScreen: FC<{
 
   return (
     <main
-      className={`relative flex min-h-dvh items-center justify-center overflow-hidden px-4 pb-[var(--liq-consent-h,0px)] ${FIT_SCREEN}`}
+      className={`relative flex min-h-dvh items-center justify-center overflow-hidden px-4 pb-[var(--liq-consent-h,0px)] ${FIT_SCREEN} ${survey2 ? "" : "[--extra:65px]"}`}
       style={{
         background:
           "linear-gradient(145deg, #d4a88a 0%, #c89888 25%, #b8909a 45%, #a890b0 65%, #9a8cb8 85%, #9088b0 100%)",
