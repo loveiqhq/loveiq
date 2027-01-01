@@ -2,6 +2,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 
+import {
+  forgetCompletedReport,
+  rememberCompletedReport,
+} from "@features/survey/ui/hooks/surveySession";
+import { clearPersistedSurveyState } from "@features/survey/ui/hooks/surveyStorage";
 import { previewReplacesRun, useSurveyState } from "@features/survey/ui/hooks/useSurveyState";
 import { QUESTION_ORDER_TEST_END, questionOrderArmAt } from "@shared/experiments/questionOrderArm";
 import {
@@ -121,6 +126,22 @@ describe("useSurveyState", () => {
       STORAGE_KEY,
       expect.stringContaining('"currentIndex":5')
     );
+  });
+
+  it("never brings back a finished run's draft, and saves the next run's", () => {
+    // The last save and the answer to the submission race: answered first, it clears the draft and
+    // the save put it back, so a reload opened the run again instead of "already finished".
+    const { result } = renderHook(() => useSurveyState());
+    act(() => result.current.setAnswer("00001", "Ada"));
+    rememberCompletedReport("rpt_1");
+    clearPersistedSurveyState({ clearPendingCompletion: true, clearSurveySession: false });
+    act(() => result.current.setCurrentIndex(63));
+    expect(ls.getItem(STORAGE_KEY)).toBeNull();
+
+    forgetCompletedReport();
+    const next = renderHook(() => useSurveyState());
+    act(() => next.result.current.setAnswer("00001", "Grace"));
+    expect(JSON.parse(ls.getItem(STORAGE_KEY)!).answers).toEqual({ "00001": "Grace" });
   });
 
   it("loads persisted answers and index from localStorage on init", () => {
