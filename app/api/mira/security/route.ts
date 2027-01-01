@@ -33,6 +33,8 @@ import {
 } from "@features/mira/server/passkeys";
 import { createMiraSupabase, getMiraAccount } from "@features/mira/server/session";
 import { logMiraEvent, sharesLogin } from "@features/mira/server/store";
+import { disconnect } from "@features/mira/server/whatsapp";
+import { whatsappConfig } from "@features/mira/server/whatsapp-api";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -114,6 +116,8 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
     if (keys) await removePasskeys(account.id);
+    // WhatsApp is a way in too, one that no sign-out would end.
+    if (all && whatsappConfig()) await disconnect(account.id, "everywhere");
     // The other devices' logins end at Supabase now, not at their next call to Mira: this one's
     // ends below, by its own sign-out (round-2 SEC-L1 / COR-9).
     await endAuthSessions(

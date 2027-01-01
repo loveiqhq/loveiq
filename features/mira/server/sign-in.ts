@@ -131,6 +131,25 @@ export function passkeyAddedNotice(label: string, city: string | null = null) {
   return { subject, text, html };
 }
 
+/** The same note when a WhatsApp is connected to the account (security review, 1 Jan 2027). */
+export function whatsappConnectedNotice() {
+  const subject = "WhatsApp was connected to your account";
+  const link = `${getEmailSiteUrl()}/mira/settings#whatsapp`;
+  const act =
+    "choose “Disconnect WhatsApp”. Then choose “Sign out everywhere” under Sign-in & security.";
+  const text =
+    `A WhatsApp was just connected to your account.\n\nIf you did this, there is nothing more to do.\n\n` +
+    `If you didn't, open WhatsApp in Settings (${link}) and ${act} Write to hello@loveiq.org if you need help.\n\n${FOOTER}`;
+  const html = `
+  <div style="font-family: Arial, Helvetica, sans-serif; color:#161021; line-height:1.5;">
+    <p style="margin:0 0 16px 0;">A WhatsApp was just connected to your account.</p>
+    <p style="margin:0 0 16px 0;">If you did this, there is nothing more to do.</p>
+    <p style="margin:0 0 16px 0;">If you didn't, open <a href="${escapeHtml(link)}" style="color:#161021;">WhatsApp in Settings</a> and ${escapeHtml(act)} Write to <a href="mailto:hello@loveiq.org" style="color:#161021;">hello@loveiq.org</a> if you need help.</p>
+    <p style="margin:0; font-size:12px; color:#6b6678;">${FOOTER}</p>
+  </div>`;
+  return { subject, text, html };
+}
+
 /**
  * Marks the logins Mira's sign-in creates (app_metadata, which only the service role can
  * write), so the daily cleanup in app/api/cron/mira-memory removes only those whose sign-up

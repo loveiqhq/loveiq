@@ -5,7 +5,8 @@
  *             the link that opens Mira's chat there
  *   POST    { consentVersion } → the yes to that wording of the tick: { url, expiresAt }, a link
  *             that opens WhatsApp with a one-time code typed. Needs "Remember our conversations";
- *             409 without it, or for a page still showing an older wording
+ *             409 without it, or for a page still showing an older wording; 403 `reauth: true`
+ *             without a sign-in in the last 15 minutes
  *   DELETE  → disconnects it; the chat stays
  *
  * 404 while WhatsApp isn't set up. Never for an account stopped as under 18 (403 `minor: true`),
@@ -14,6 +15,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { WHATSAPP_CONSENT_VERSION } from "@features/mira/server/config";
+import { isRecentSignIn } from "@features/mira/server/devices";
 import { isMinor } from "@features/mira/server/minor";
 import { getMiraAccount } from "@features/mira/server/session";
 import { getProfile, logMiraEvent } from "@features/mira/server/store";
@@ -65,6 +67,13 @@ export async function POST(request: Request) {
   if (!parsed.success) return refuse("Invalid input", 400);
   if (parsed.data.consentVersion !== WHATSAPP_CONSENT_VERSION) {
     return refuse("This page is out of date. Please reload it and try again.", 409);
+  }
+  // A device left signed in can't add its own way in, as for a passkey.
+  const session = g.account.session;
+  if (!session || !isRecentSignIn(session.signedInAt)) {
+    return refuse("For your security, please sign in again to connect WhatsApp.", 403, {
+      reauth: true,
+    });
   }
   try {
     if (await isMinor(g.account.id))

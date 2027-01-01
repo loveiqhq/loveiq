@@ -209,6 +209,19 @@ describe("DELETE /api/mira/security", () => {
     );
   });
 
+  it("disconnects WhatsApp with every device, and keeps it when only one is signed out", async () => {
+    for (const name of ["NUMBER", "PHONE_NUMBER_ID", "ACCESS_TOKEN", "VERIFY_TOKEN"]) {
+      vi.stubEnv(`WHATSAPP_${name}`, "1");
+    }
+    vi.stubEnv("META_APP_SECRET", "1");
+    db.tables.mira_whatsapp = [{ user_id: LEA, wa_user: "DE.1" }];
+    await DELETE(at(undefined, `?device=${PHONE}`, "DELETE"));
+    expect(db.tables.mira_whatsapp).toHaveLength(1);
+    await DELETE(at(undefined, "?device=all", "DELETE"));
+    expect(db.tables.mira_whatsapp).toEqual([]);
+    vi.unstubAllEnvs();
+  });
+
   it("keeps a shared staff or Jarvis login's own sessions, but ends every one Mira made", async () => {
     vi.mocked(memberByEmail).mockResolvedValueOnce({ email: "lea@example.com" } as never);
     await DELETE(at(undefined, "?device=all", "DELETE"));

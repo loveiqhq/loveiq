@@ -1028,7 +1028,8 @@ function Devices({
   );
 }
 
-function Reauth({
+/** "Sign in again" before anything that adds a way in (WhatsAppSettings.tsx uses it too). */
+export function Reauth({
   what,
   onReauth,
   onCancel,
