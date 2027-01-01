@@ -51,7 +51,7 @@ Never `TRUNCATE auth.users … CASCADE`: `mira_user.id` references it, so the ca
 
 ## PostHog's data warehouse (prod)
 
-PostHog Cloud (EU) syncs prod's tables as `posthog_readonly` (read-only, its own password in Parameter Store `/loveiq/prod/db/posthog-warehouse`) through `posthog-relay` on the app host: port 5433 of the host's public address, open only to PostHog's three EU egress addresses (security group and the relay's own check, `POSTHOG_EU_EGRESS` in `infra/lib/host-stack.ts`). The relay passes the Postgres connection through untouched, so TLS runs from PostHog to RDS (`rds.force_ssl = 1`). It runs where the app secret has `HOST_POSTHOG_RELAY_DB_HOST` (the RDS endpoint). If PostHog's documented addresses change, change both places and PostHog's source settings.
+PostHog Cloud (EU) syncs prod's tables as `posthog_readonly` (read-only, its own password in Parameter Store `/loveiq/prod/db/posthog-warehouse`) through `posthog-relay` on the app host: port 5433 of the host's public address, open only to PostHog's EU egress addresses (security group and the relay's own check, `POSTHOG_EU_EGRESS` in `infra/lib/host-stack.ts`). The relay passes the Postgres connection through untouched, so TLS runs from PostHog to RDS (`rds.force_ssl = 1`). It runs where the app secret has `HOST_POSTHOG_RELAY_DB_HOST` (the RDS endpoint). If PostHog's documented addresses change, change both places and PostHog's source settings.
 
 ## Backups
 

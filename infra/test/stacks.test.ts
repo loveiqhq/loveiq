@@ -149,7 +149,7 @@ describe("host", () => {
           IpProtocol: "tcp",
           FromPort: 5433,
           ToPort: 5433,
-          CidrIp: `${ip}/32`,
+          CidrIp: ip,
         })
       )
     );
