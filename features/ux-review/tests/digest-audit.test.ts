@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   checkDigest,
@@ -6,6 +6,7 @@ import {
   digestAuditMessage,
   LABEL_GRACE_MS,
   type PrState,
+  threadExists,
 } from "@features/ux-review/server/digest-audit";
 import { buildDigestMessage } from "@features/ux-review/server/review";
 
@@ -228,6 +229,26 @@ describe("the digest audit", () => {
       "every unwatched finisher was sent; PostHog could not watch " +
         "2428 (rasterization_failed), 2481 (pii_detected)"
     );
+  });
+});
+
+describe("whether a reader had a survey entry for their verdict", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Submission 4307's verdict, 2026-12-28. Their entry came six minutes later.
+  it.each([
+    { entry: "2026-12-28T02:30:00+00:00", had: true },
+    { entry: "2026-12-28T02:48:18+00:00", had: false },
+    { entry: null, had: false },
+  ])("is $had for an entry from $entry", async ({ entry, had }) => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.includes("/survey_submission?")) return Response.json([{ id: 4307 }]);
+      if (url.includes("/slack_journey_message?"))
+        return Response.json(entry ? [{ created_at: entry }] : []);
+      return Response.json([{ created_at: "2026-12-28T02:42:39+00:00" }]);
+    });
+    const reader = "01a2ba68-7e44-77a3-98ba-922f867f7767";
+    expect(await threadExists({ url: "https://db.invalid", key: "x" }, reader)).toBe(had);
   });
 });
 
