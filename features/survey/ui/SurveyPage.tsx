@@ -1076,7 +1076,7 @@ const ConsentScreen: FC<{
           className={
             survey2
               ? "mt-[calc(18px-10*var(--tight))] space-y-[calc(12px-6*var(--tight))] sm:mt-[calc(1.5rem-14*var(--tight))]"
-              : "mt-6 sm:mt-8 space-y-4"
+              : "mt-[calc(1.5rem-16*var(--tight))] space-y-[calc(1rem-10*var(--tight))] sm:mt-[calc(2rem-22*var(--tight))]"
           }
         >
           {/* One line is 34px high on the tightest screen: its `before:` keeps 44px to tap. */}
