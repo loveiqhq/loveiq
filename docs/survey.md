@@ -50,10 +50,14 @@ a run begun in another version, so a tester always meets the consent page.
   again, every check included. Question 1 takes the entry the visit arrived on, so Back from it
   leaves the site.
 - **Before the reader agrees, no answer leaves the browser.** `/api/survey-partial` gets the
-  position with empty `answers` (so there is no reminder email to send), and the questions carry
-  `ph-no-capture` and `data-clarity-mask`, which keep them out of recordings and tapped-text
-  capture. `/api/survey-tracking` and the sheets' events are as in every version: which question,
-  how long, whether it was answered, and the taps on a sheet (the newsletter sheet's Yes included).
+  position with empty `answers`, so there is no reminder email to send. No recorder runs, because
+  where a tap lands says which option it was: PostHog's replays, heatmaps, autocapture and dead
+  clicks start again once they agree (or leave), Clarity with the next page load. `ph-no-capture`
+  and `data-clarity-mask` cover the questions in the moment before those stop. The sheets
+  that ask for something (the newsletter's, State of Desire, the upsell) send no event: what was
+  picked is an answer, and AP reads it as a share of everyone who saw the sheet.
+  `/api/survey-tracking` and the other sheets' events are as in every version: which question, how
+  long, whether it was answered.
 - **Events.** `survey_late_consent_shown` and `survey_late_consent_agreed` (PostHog and GA4), not
   `consent_view`, which is AP's page between the wizard and the questions.
 - **Logo.** Question 1 has ours, linked to `/`: these readers met neither the page nor the wizard.

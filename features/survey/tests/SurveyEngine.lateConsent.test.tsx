@@ -47,7 +47,15 @@ vi.mock("@features/survey/ui/hooks/useUtmCapture", () => ({
   useUtmCapture: () => null,
 }));
 
+import posthog from "posthog-js";
 import { surveyQuestions } from "@/data/survey-data";
+import {
+  trackOptInSheetClosed,
+  trackOptInSheetShown,
+  trackSurveySheetClosed,
+  trackSurveySheetShown,
+} from "@features/analytics/client";
+import type { SurveySheetId } from "@features/survey/surveySheets";
 import SurveyEngine from "@features/survey/ui/SurveyEngine";
 import { askedScreens } from "@features/survey/ui/questionOrder";
 import { SURVEY_SESSION_KEY } from "@features/survey/ui/hooks/surveySession";
@@ -58,7 +66,8 @@ import {
 } from "@features/survey/ui/hooks/surveyStorage";
 import { optInLabels } from "@features/survey/survey2/details";
 
-const { yes: YES } = optInLabels(surveyQuestions.find((q) => q.qId === "16015")!.options);
+const optionsOf = (qId: string) => surveyQuestions.find((q) => q.qId === qId)!.options;
+const { yes: YES, no: NO } = optInLabels(optionsOf("16015"));
 const EMAIL = "sam.private@example.com";
 const NAMED = { "00001": "Sam", "00000": EMAIL, "16015": YES };
 
@@ -91,12 +100,13 @@ function resumeAt(list: List, index: number, answers: Record<string, unknown>) {
 const at = (list: List, qId: string) => LISTS[list].findIndex((q) => q.qId === qId);
 
 /** The version under test: SurveyPage hands the questions its consent page. */
-const engine = () =>
+const engine = (sheets?: readonly SurveySheetId[]) =>
   render(
     <SurveyEngine
       onExit={() => {}}
       onComplete={() => {}}
       survey2
+      sheets={sheets}
       lateConsent={(onAgree) => <button onClick={onAgree}>I agree</button>}
     />
   );
@@ -104,6 +114,15 @@ const consentPage = () => screen.queryByRole("button", { name: "I agree" });
 const questions = () => document.getElementById("main-content")!;
 const next = () => fireEvent.click(screen.getByRole("button", { name: /^next/i }));
 const agree = () => fireEvent.click(consentPage()!);
+/** A sheet takes no tap in its first moments (OPEN_GUARD_MS). */
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 500)));
+/** What PostHog notes by itself, read off the real library. */
+const recorders = () => {
+  const { autocapture, capture_heatmaps, capture_dead_clicks, disable_session_recording } =
+    posthog.config;
+  return [autocapture, capture_heatmaps, capture_dead_clicks, !disable_session_recording];
+};
+const clarity = () => (window as { clarity?: { q?: unknown[] } }).clarity?.q;
 /** The browser's own Back and Forward, and the page's answer to them. */
 const travel = (by: 1 | -1) =>
   act(async () => {
@@ -125,6 +144,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchSpy);
   fetchSpy.mockClear();
   run.submit.mockClear();
+  vi.mocked(trackOptInSheetShown).mockClear();
+  vi.mocked(trackOptInSheetClosed).mockClear();
+  vi.mocked(trackSurveySheetShown).mockClear();
+  vi.mocked(trackSurveySheetClosed).mockClear();
+  delete (window as { clarity?: unknown }).clarity;
   __resetSurveyConsentForTests();
   sessionStorage.setItem(SURVEY_SESSION_KEY, "00000000-0000-4000-8000-000000000001");
   // An entry of its own per test: jsdom keeps one history for the whole file.
@@ -305,6 +329,20 @@ describe("the consent page and the browser's Back", () => {
     expect(consentPage()).toBeNull();
   });
 
+  it("leaves nothing of itself to a new run begun on its entry: Back from question 2 stays", async () => {
+    window.history.replaceState(null, ""); // what is under it is not the survey's
+    window.history.pushState(
+      { surveyStep: 6, surveyQuestion: 61, surveyQuestionBase: 61, surveyConsent: true },
+      ""
+    );
+    resumeAt("a", 0, { [LISTS.a[0]!.qId]: 4 });
+    engine();
+    next();
+    expect(await screen.findByText(`2/${LISTS.a.length}`)).toBeInTheDocument();
+    await travel(-1);
+    expect(screen.getByText(`1/${LISTS.a.length}`)).toBeInTheDocument();
+  });
+
   it("keeps the keys and swipes from the question under it", async () => {
     resumeAt("a", at("a", "00001"), NAMED);
     engine();
@@ -349,11 +387,87 @@ describe("before the reader agrees", () => {
     expect(box).not.toHaveTextContent(EMAIL);
   });
 
-  it("keeps the questions out of session recordings and click tracking", async () => {
-    resumeAt("a", at("a", "10003"), {});
+  it("keeps the questions out of session recordings and click tracking, until they agree", async () => {
+    const details = at("b", "00011");
+    resumeAt("b", details, { "00001": "Sam", "00000": EMAIL });
     engine();
     expect(questions()).toHaveClass("ph-no-capture");
     expect(questions()).toHaveAttribute("data-clarity-mask", "true");
+
+    next();
+    agree();
+    await screen.findByText(`${details + 2}/${LISTS.b.length}`);
+    expect(questions()).not.toHaveClass("ph-no-capture");
+    expect(questions()).not.toHaveAttribute("data-clarity-mask");
+  });
+
+  // Hidden or not, where a tap landed says which option it was.
+  it("runs no recorder at all, and starts them again once they agree", async () => {
+    const details = at("b", "00011");
+    resumeAt("b", details, { "00001": "Sam", "00000": EMAIL });
+    engine();
+    expect(recorders()).toEqual([false, false, false, false]);
+    expect(clarity()).toEqual([["stop"]]);
+
+    next();
+    expect(recorders()).toEqual([false, false, false, false]);
+    agree();
+    await screen.findByText(`${details + 2}/${LISTS.b.length}`);
+    expect(recorders()).toEqual([true, true, true, true]);
+  });
+
+  it("starts them again for a reader who leaves for the landing page", () => {
+    resumeAt("a", 0, {});
+    engine().unmount();
+    expect(recorders()).toEqual([true, true, true, true]);
+  });
+
+  it("says nothing of the newsletter's sheet: it opens on a No, and its taps are the answer", async () => {
+    resumeAt("a", at("a", "16015"), { ...NAMED, "16015": NO });
+    engine();
+    next();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, I want to keep learning" }));
+    expect(await screen.findByText(`${LISTS.a.length}/${LISTS.a.length}`)).toBeInTheDocument();
+    expect(trackOptInSheetShown).not.toHaveBeenCalled();
+    expect(trackOptInSheetClosed).not.toHaveBeenCalled();
+  });
+
+  it("says it as every version does when they agreed before it", async () => {
+    const details = at("b", "00011");
+    resumeAt("b", details, { "00001": "Sam", "00000": EMAIL, "16015": NO });
+    engine();
+    next();
+    agree();
+    await screen.findByText(`${details + 2}/${LISTS.b.length}`);
+    next();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(trackOptInSheetShown).toHaveBeenCalledTimes(1);
+    expect(trackOptInSheetClosed).toHaveBeenCalledWith({ outcome: "not_now" });
+  });
+
+  // Told that it opened and not what was picked, AP's share of picks (of everyone who saw it) would fall.
+  it("says nothing of a sheet that asks for something", async () => {
+    resumeAt("a", at("a", "16005"), { "16005": optionsOf("16005")[0] });
+    engine(["desire"]);
+    next();
+    await settle();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /keep going/i }));
+    expect(await screen.findByText(`${at("a", "16005") + 2}/${LISTS.a.length}`)).toBeVisible();
+    expect(trackSurveySheetShown).not.toHaveBeenCalled();
+    expect(trackSurveySheetClosed).not.toHaveBeenCalled();
+  });
+
+  it("says that one which only tells something opened and closed", async () => {
+    resumeAt("a", at("a", "02004"), { "02004": optionsOf("02004")[0] });
+    engine(["science"]);
+    next();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /keep going/i }));
+    expect(trackSurveySheetShown).toHaveBeenCalledWith({ sheet: "science", question_id: "02004" });
+    expect(trackSurveySheetClosed).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -400,6 +514,8 @@ describe("every other version", () => {
     expect(document.querySelector("[data-survey-footer]")).not.toHaveClass("max-sm:bottom-0");
     expect(questions()).not.toHaveClass("ph-no-capture");
     expect(questions()).not.toHaveAttribute("data-clarity-mask");
+    expect(recorders()).not.toContain(false);
+    expect(clarity()).toBeUndefined();
 
     await userEvent.click(screen.getByRole("button", { name: "Pause" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(EMAIL);

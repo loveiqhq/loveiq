@@ -739,6 +739,20 @@ describe("SurveyPage", () => {
       expect(localStorage.getItem(SURVEY_CONSENT_KEY)).toBe("2026-12-01T09:00:00.000Z");
     });
 
+    it("keeps it for a run under way in another tab, when a tab that finished one is reloaded", async () => {
+      sessionStorage.setItem(COMPLETED_REPORT_KEY, "rpt_abc123");
+      sessionStorage.setItem(SURVEY_STEP_KEY, "0");
+      localStorage.setItem(SURVEY_CONSENT_KEY, "2026-12-01T09:00:00.000Z");
+      localStorage.setItem(
+        ANSWERS_STORAGE_KEY,
+        JSON.stringify({ answers: { "10003": 4 }, currentIndex: 1 })
+      );
+      render(<SurveyPage survey2 skipsWizard />);
+
+      await screen.findByRole("heading", { name: /already finished/i });
+      expect(localStorage.getItem(SURVEY_CONSENT_KEY)).toBe("2026-12-01T09:00:00.000Z");
+    });
+
     it("still says so when this tab just finished, and starts a new run on its questions", async () => {
       sessionStorage.setItem(COMPLETED_REPORT_KEY, "rpt_abc123");
       sessionStorage.setItem("loveiq-survey-session", "finished-run");

@@ -175,6 +175,13 @@ export const GATE_TEST_SHEETS: ReadonlySet<SurveySheetId> = new Set(["halfway"])
 export const CHOOSE_PRICE_SHEETS: ReadonlySet<SurveySheetId> = new Set(["reportMap"]);
 
 /**
+ * The sheets that ask for something: a code by email, the premium survey. What is picked on one is
+ * an answer, and AP reads it as a share of everyone the sheet opened for. So neither is sent before
+ * the reader has agreed (SurveyEngine's `lateConsent`), as with the newsletter's sheet.
+ */
+export const ASKING_SHEETS: ReadonlySet<SurveySheetId> = new Set(["desire", "upsell"]);
+
+/**
  * Sheets taken out of the survey: no reader meets one, whatever its switch says
  * (server/sheetSwitches.ts). A staging preview that names one (`?sheets=halfway`) still shows it,
  * so it can be redesigned; `?sheets=all` leaves it out, as production does.
