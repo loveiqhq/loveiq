@@ -41,6 +41,9 @@ for (const banner of ["answered", "up"] as const) {
         const over = await page.evaluate(async () => {
           await document.fonts.ready;
           await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          // Reduced motion shortens the entrances, not their delays.
+          const entrances = [...document.querySelectorAll(".survey-animate")];
+          await Promise.all(entrances.flatMap((el) => el.getAnimations()).map((a) => a.finished));
           const root = document.documentElement;
           const box = (el?: Element | null) => el?.getBoundingClientRect();
           const free = box(document.querySelector("[data-consent-banner]"))?.top ?? innerHeight;
@@ -49,10 +52,22 @@ for (const banner of ["answered", "up"] as const) {
             .map((el) => el.getBoundingClientRect())
             .find((r) => r.width > 0);
           const card = box(document.querySelector("main :is(h1, h2)")?.parentElement)!;
+          // How high each control takes a tap, its `::before` or `::after` included.
+          const taps = [...document.querySelectorAll("main :is(button, [role=checkbox])")]
+            .filter((el) => box(el)!.width > 0)
+            .map((el) => {
+              const r = box(el)!;
+              let high = 0;
+              for (let y = Math.max(0, r.top - 22); y < r.bottom + 22; y++) {
+                if (el.contains(document.elementFromPoint(r.left + r.width / 2, y))) high++;
+              }
+              return high;
+            });
           return {
             scrolls: root.scrollHeight - root.clientHeight,
             "text hidden": card.bottom - (next?.top ?? free),
             "Continue hidden": (next?.bottom ?? 0) - free,
+            "under 44px to tap": 43 - Math.min(...taps),
           };
         });
         for (const [what, px] of Object.entries(over)) {

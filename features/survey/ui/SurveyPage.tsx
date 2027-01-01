@@ -1059,13 +1059,14 @@ const ConsentScreen: FC<{
               : "mt-6 sm:mt-8 space-y-4"
           }
         >
+          {/* One line is 34px high on the tightest screen: its `before:` keeps 44px to tap. */}
           <div
             role="checkbox"
             aria-checked={ageConfirmed}
             tabIndex={0}
             onClick={() => setAgeConfirmed(!ageConfirmed)}
             onKeyDown={(e) => handleBoxKey(e, () => setAgeConfirmed(!ageConfirmed))}
-            className={`flex cursor-pointer items-start gap-[calc(1rem-6*var(--tight))] rounded-[16px] border bg-white/5 px-[calc(1rem-4*var(--tight))] py-[calc(1rem-9*var(--tight))] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/50 ${ageConfirmed ? "border-[rgba(254,104,57,0.3)]" : "border-white/10"}`}
+            className={`relative flex cursor-pointer items-start gap-[calc(1rem-6*var(--tight))] rounded-[16px] border bg-white/5 px-[calc(1rem-4*var(--tight))] py-[calc(1rem-9*var(--tight))] transition-colors duration-200 before:absolute before:inset-x-0 before:inset-y-[calc(-6*var(--tight))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/50 ${ageConfirmed ? "border-[rgba(254,104,57,0.3)]" : "border-white/10"}`}
           >
             <div
               className={`mt-[calc(2px-4*var(--tight))] flex h-[calc(24px-4*var(--tight))] w-[calc(24px-4*var(--tight))] shrink-0 items-center justify-center rounded-[8px] border transition-all duration-200 ease-out ${ageConfirmed ? "border-[#fe6839] bg-[#fe6839]" : "border-white/20 bg-[rgba(0,0,0,0.4)]"}`}
