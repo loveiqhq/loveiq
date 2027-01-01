@@ -71,6 +71,8 @@ test.describe("Glossary — search in the browser", () => {
       if (isRouterRequest && url.pathname.startsWith("/glossary")) glossaryRenders.push(req.url());
     });
     await page.goto("/glossary");
+    // Typed before React takes the page over, the text is lost and the list never filters.
+    await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 
     const search = page.getByLabel("Search glossary terms").filter({ visible: true });
     await search.fill("aftercare");
