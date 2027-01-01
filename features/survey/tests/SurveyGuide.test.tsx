@@ -629,6 +629,21 @@ describe("the short guide for someone who skipped the landing page", () => {
     expect(register).toHaveBeenCalledWith({ landing_variant: "lp_skipped" });
   });
 
+  it("names the version that skips the wizard too, whichever way it opens", async () => {
+    holds("lp_wizard_skipped");
+    const { unmount } = render(<SurveyPage survey2 skipsWizard />);
+    await waitFor(() =>
+      expect(register).toHaveBeenCalledWith({ landing_variant: "lp_wizard_skipped" })
+    );
+    unmount();
+
+    // The test switched off: the wizard is back, and still the first thing they see of us.
+    sessionStorage.clear();
+    render(<SurveyPage survey2 />);
+    await screen.findByRole("heading", { name: CARD_1 });
+    expect(screen.getByRole("link", { name: "LoveIQ" })).toHaveAttribute("href", "/");
+  });
+
   it.each([null, "lp_shown", "pain_point_c"])(
     "changes nothing for anyone else (cookie: %s)",
     async (half) => {

@@ -19,6 +19,7 @@ import {
   ANSWERS_STORAGE_KEY,
   SURVEY_STEP_KEY,
   clearPersistedSurveyState,
+  forgetSurveyConsent,
   hasSurveyConsent,
   loadPendingCompletion,
   recordSurveyConsent,
@@ -35,10 +36,10 @@ import { GUIDE_CARD_COUNT } from "./guide/guideContent";
 import { CLASSIC_SURVEY_MINUTES, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import type { DetailsQuestionsVisit } from "@shared/experiments/detailsQuestionsArm";
 import type { MicroRewardsVisit } from "@shared/experiments/microRewardsArm";
-import { pingFunnelEvent, setLandingVariant } from "@features/analytics/client";
+import { pingFunnelEvent, setLandingVariant, trackLateConsent } from "@features/analytics/client";
 import type { SurveyJourney } from "@features/pay-to-start/logic/journey";
 import type { SurveySheetId } from "@features/survey/surveySheets";
-import { LANDING_VARIANT_COOKIE } from "@shared/experiments/landingVariant";
+import { LANDING_VARIANT_COOKIE, skipsLandingPage } from "@shared/experiments/landingVariant";
 import { freshQuestionOrderArm, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 import { readCookie } from "@shared/observability/cookie";
 
@@ -959,20 +960,33 @@ const ConsentScreen: FC<{
    * under the buttons. Filed under CONSENT_TERMS_VERSION_SURVEY_2 (features/survey/server).
    */
   survey2?: boolean;
-}> = ({ onAgree, onReturn, survey2 = false }) => {
+  /**
+   * After the name instead of before question 1 (`skipsWizard`). Recorded under events of its own:
+   * consent_view is AP's card between the wizard and the questions.
+   */
+  late?: boolean;
+}> = ({ onAgree, onReturn, survey2 = false, late = false }) => {
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const canProceed = ageConfirmed && termsAccepted;
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    pingFunnelEvent("consent_view");
-  }, []);
+    if (late) trackLateConsent("shown");
+    else pingFunnelEvent("consent_view");
+  }, [late]);
+
+  // Back while the page fades out is not an agreement.
+  useEffect(() => () => clearTimeout(leaving.current), []);
 
   const handleAgreeClick = useCallback(() => {
     setIsLeaving(true);
-    setTimeout(() => onAgree(), 400);
-  }, [onAgree]);
+    leaving.current = setTimeout(() => {
+      if (late) trackLateConsent("agreed");
+      onAgree();
+    }, 400);
+  }, [onAgree, late]);
 
   /**
    * Space ticks or unticks a box, and so does Enter until both are ticked. Then Enter is
@@ -1040,7 +1054,7 @@ const ConsentScreen: FC<{
 
         {/* Heading */}
         <h2 className="text-center font-serif text-[length:calc(30px-8*var(--tight))] font-medium leading-[calc(40px-12*var(--tight))] text-white sm:text-[length:calc(36px-10*var(--tight))]">
-          Before we begin
+          {late ? "Before we continue" : "Before we begin"}
         </h2>
 
         {/* Subtext (Survey 2.0 has none: its ticks say what they are for) */}
@@ -1382,6 +1396,12 @@ interface SurveyPageProps {
   details?: DetailsQuestionsVisit;
   /** The micro-rewards test (app/survey/page.tsx): see SurveyEngine's `rewards`. None by default. */
   rewards?: MicroRewardsVisit;
+  /**
+   * The third version of "Skip the landing page" (app/survey/page.tsx): no wizard, the visit opens
+   * on the first question, and the consent page comes once the survey has asked the name. Off by
+   * default.
+   */
+  skipsWizard?: boolean;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -1394,6 +1414,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
   guideForAll = false,
   details = null,
   rewards = null,
+  skipsWizard = false,
 }) => {
   // 0 = intro, 1–4 = slides, 5 = consent, 6 = engine (the short guide: 0–2 its cards)
   const [step, setStep] = useState(0);
@@ -1407,7 +1428,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
   const [guide, setGuide] = useState(false);
   /** The same, for the popstate handler, which is bound once: which cards' steps it records. */
   const guideRef = useRef(false);
-  /** The half of "Skip the landing page" that came straight here (proxy.ts). */
+  /** A version of "Skip the landing page" that came straight here (proxy.ts). */
   const [skippedLanding, setSkippedLanding] = useState(false);
   const isPopStateNav = useRef(false);
   /** The step on screen, for the popstate handler, which is bound once. */
@@ -1427,11 +1448,16 @@ const SurveyPage: FC<SurveyPageProps> = ({
     // A preview link naming another version than the run in this tab begins a new run, as Start
     // over does: that run's screens would change under its saved position (previewReplacesRun).
     const visits = { detailsVisit: details, rewardsVisit: rewards };
-    if (previewReplacesRun(freshQuestionOrderArm(!journey && survey2), visits)) {
+    if (previewReplacesRun(freshQuestionOrderArm(!journey && survey2), visits, skipsWizard)) {
       clearPersistedSurveyState({ clearPendingCompletion: true });
       retireFinishedRun();
     }
-    const restored = loadInitialStep();
+    const saved = loadSavedStep();
+    // With no wizard the questions are the only step, except over a run this tab just finished.
+    // They ask a run not begun for its own consent, whatever an earlier one left.
+    if (skipsWizard && saved !== TOTAL_STEPS + 2) forgetSurveyConsent();
+    const restored =
+      skipsWizard && (saved !== 0 || !completedReportToken()) ? TOTAL_STEPS + 2 : loadInitialStep();
     // Straight into the survey from saved answers (the landing page's question saves one)
     // is a new run too. A pending completion carries its own session and is left alone.
     if (restored === TOTAL_STEPS + 2 && !loadPendingCompletion()) retireFinishedRun();
@@ -1443,15 +1469,16 @@ const SurveyPage: FC<SurveyPageProps> = ({
     guideRef.current = run2 || guideForAll;
     setSurvey2Run(run2);
     setGuide(guideRef.current);
-    // Everyone else's half reaches analytics from the landing page (LandingPageTracker), which
-    // this half never opened: unsaid, its events carry no half, or one from an earlier visit.
-    if (readCookie(LANDING_VARIANT_COOKIE) === "lp_skipped") {
+    // Everyone else's version reaches analytics from the landing page (LandingPageTracker), which
+    // these never opened: unsaid, their events carry no version, or one from an earlier visit.
+    const version = readCookie(LANDING_VARIANT_COOKIE);
+    if (skipsLandingPage(version)) {
       setSkippedLanding(true);
-      setLandingVariant("lp_skipped");
+      setLandingVariant(version);
     }
     setFinishedToken(completedReportToken());
     setHydrated(true);
-  }, [journey, survey2, guideForAll, details, rewards]);
+  }, [journey, survey2, guideForAll, details, rewards, skipsWizard]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Persist step to sessionStorage on every change
@@ -1475,12 +1502,20 @@ const SurveyPage: FC<SurveyPageProps> = ({
       // copy buried the questions' own entry (SurveyEngine), so the first Back after a
       // reload landed on the same question and did nothing.
       if (window.history.state?.surveyStep === step) return;
+      // With no wizard the questions are where the visit arrived: on an entry of their own, the
+      // first Back from question 1 would do nothing.
+      if (skipsWizard) {
+        window.history.replaceState({ ...window.history.state, surveyStep: step }, "");
+        return;
+      }
       window.history.pushState({ surveyStep: step }, "");
     }
-  }, [step]);
+  }, [step, skipsWizard]);
 
   // Handle browser back button
   useEffect(() => {
+    // With no wizard there is no step to go back to: the questions answer their own entries.
+    if (skipsWizard) return;
     const handlePopState = (e: PopStateEvent) => {
       isPopStateNav.current = true;
       const prevStep = e.state?.surveyStep;
@@ -1513,7 +1548,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  }, [skipsWizard]);
 
   const handleIntroContinue = useCallback(() => {
     setTransitioning(true);
@@ -1617,6 +1652,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
         onStartOver={() => {
           forgetCompletedReport();
           setFinishedToken(null);
+          if (skipsWizard) setStep(TOTAL_STEPS + 2);
         }}
       />
     );
@@ -1661,6 +1697,18 @@ const SurveyPage: FC<SurveyPageProps> = ({
         survey2={survey2Run}
         details={details}
         rewards={rewards}
+        lateConsent={
+          skipsWizard
+            ? (onAgree) => (
+                <ConsentScreen
+                  late
+                  onAgree={onAgree}
+                  onReturn={handleReturn}
+                  survey2={survey2Run}
+                />
+              )
+            : undefined
+        }
       />
     );
   }

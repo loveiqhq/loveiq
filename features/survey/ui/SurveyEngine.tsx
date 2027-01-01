@@ -1,6 +1,16 @@
 "use client";
 
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type FC } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  type FC,
+  type ReactNode,
+} from "react";
+import Link from "next/link";
 import { surveyQuestions } from "@/data/survey-data";
 import { useSurveyState, type AnswerValue } from "./hooks/useSurveyState";
 import SurveyControls from "./SurveyControls";
@@ -111,7 +121,13 @@ import { useSurveyTracking } from "./hooks/useSurveyTracking";
 import { useUtmCapture } from "./hooks/useUtmCapture";
 import { usePartialSave } from "./hooks/usePartialSave";
 import { useAutoAdvance } from "./hooks/useAutoAdvance";
-import { BASE_STATE_KEY, QUESTION_STATE_KEY } from "./hooks/surveyStorage";
+import {
+  BASE_STATE_KEY,
+  CONSENT_STATE_KEY,
+  QUESTION_STATE_KEY,
+  hasSurveyConsent,
+  recordSurveyConsent,
+} from "./hooks/surveyStorage";
 import {
   completedReportToken,
   gatePriceRemembered,
@@ -122,6 +138,7 @@ import {
 import { isValidSurveyEmail, tidySurveyEmail } from "@features/survey/email";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { isNonProdDeploy } from "@shared/env/is-non-prod-deploy";
+import { LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
 import { isLandingVariant, LANDING_VARIANT_COOKIE } from "@shared/experiments/landingVariant";
 import { getStoredUtm, sanitizeUtmSource } from "@shared/url/utm";
 import SurveyConfirmation from "./SurveyConfirmation";
@@ -174,6 +191,12 @@ interface SurveyEngineProps {
    * keeps the half it began with (useSurveyState).
    */
   rewards?: MicroRewardsVisit;
+  /**
+   * The consent page, given to the questions when no wizard came before them (SurveyPage's
+   * `skipsWizard`): they show it once they have asked the name, and nothing the reader answers
+   * leaves the browser until they agree on it. Without it the reader agreed before question 1.
+   */
+  lateConsent?: (onAgree: () => void) => ReactNode;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -200,16 +223,16 @@ function isChosenAnswer(control: Element, questionBody: HTMLElement | null): boo
 }
 
 /**
- * How many question entries this one sits above its base, or 0 when the entry on
- * screen is not the question shown (out of step, or not a question entry at all), so
- * that nothing ever pops or jumps history it did not stack.
+ * How many question entries this one sits above its base (the consent page's over a question
+ * is one more), or 0 when the entry on screen is not the question shown (out of step, or not a
+ * question entry at all), so that nothing ever pops or jumps history it did not stack.
  */
 function entriesAboveBase(currentIndex: number): number {
   const state = window.history.state as Record<string, unknown> | null;
   const q = state?.[QUESTION_STATE_KEY];
   const base = state?.[BASE_STATE_KEY];
   if (typeof q !== "number" || typeof base !== "number" || q !== currentIndex) return 0;
-  return Math.max(0, q - base);
+  return Math.max(0, q - base) + (state?.[CONSENT_STATE_KEY] ? 1 : 0);
 }
 
 /** The line that says what a blocked Next is missing; Next names it (aria-describedby). */
@@ -231,7 +254,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   survey2 = false,
   details = null,
   rewards = null,
+  lateConsent,
 }) => {
+  const asksConsent = !!lateConsent;
   // Mark's 50/50 (shared/experiments/gateRevealArm.ts, his write-up of 16 Nov): the halfway
   // sheet tells the EUR 1.99 offer in the words of the page that follows, the archetype free
   // before his new page and in the EUR 1.99 before today's. The arm comes from this run's session
@@ -364,6 +389,21 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const echoOpenedAt = useRef(0);
   const echoTimedOut = useRef(false);
   const echoesShown = useRef<{ run: string; shown: Set<string> } | null>(null);
+  /**
+   * The consent page (`lateConsent`) over the question that asked the name. It holds the move as a
+   * sheet does, on a history entry of its own: the phone's Back returns to the question, and a
+   * reload on that entry opens the page again. The state draws it; the ref answers at once.
+   */
+  const [consentOpen, setConsentOpen] = useState(() => {
+    if (!lateConsent || hasSurveyConsent() || Object.keys(answers).length === 0) return false;
+    const entry = window.history.state as Record<string, unknown> | null;
+    return entry?.[CONSENT_STATE_KEY] === true && entry[QUESTION_STATE_KEY] === currentIndex;
+  });
+  const consentOpenRef = useRef(consentOpen);
+  const closeConsent = useCallback(() => {
+    consentOpenRef.current = false;
+    setConsentOpen(false);
+  }, []);
   /**
    * The question the last move went to, set the moment it moves. Until React draws that move,
    * the screen's handlers are the last question's: a tap on Next as the statistics' seconds
@@ -875,7 +915,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     if (movingTo.current !== currentIndex) return;
     // A sheet between questions is open: it has the move (its Keep going carries on). A held
     // Enter, a pending Auto-advance or a second tap on Next must not move the survey under it.
-    if (openSheetRef.current) return;
+    // So is the consent page's "I agree".
+    if (openSheetRef.current || consentOpenRef.current) return;
     // A tap on the blocked Next lands here now (it used to be a disabled button), so an
     // unanswered required question must stop here too, not only at the keyboard's gate.
     const missingAnswer = !!question?.required && !hasAnswer;
@@ -955,6 +996,21 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     ) {
       return;
     }
+    // With no wizard before the questions, the consent page comes once they have asked the name
+    // (Mark, 30 Dec 2026), and never later than the last of them: nothing is sent without it.
+    // "I agree" is this Next again, every check above included.
+    const asksName = question?.qId === NAME_QID || question?.answerType === "details";
+    if (asksConsent && !hasSurveyConsent() && (asksName || currentIndex >= totalQuestions - 1)) {
+      cancelAutoAdvance();
+      markBase(currentIndex);
+      if (!window.history.state?.[CONSENT_STATE_KEY]) {
+        window.history.pushState({ ...window.history.state, [CONSENT_STATE_KEY]: true }, "");
+      }
+      consentOpenRef.current = true;
+      setConsentOpen(true);
+      window.scrollTo({ top: 0, behavior: "instant" });
+      return;
+    }
     if (currentIndex >= totalQuestions - 1) {
       if (hasCompleted.current) return;
       hasCompleted.current = true;
@@ -1012,9 +1068,11 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     // Its own history entry, so the phone's Back returns here. See the popstate effect.
     markBase(currentIndex);
     // Every entry carries its base, so the stack is readable after a remount (back to
-    // consent and forward again) when nothing in memory survived.
-    window.history.pushState(
-      { ...window.history.state, [QUESTION_STATE_KEY]: currentIndex + 1 },
+    // consent and forward again) when nothing in memory survived. The consent page's becomes the
+    // next question's: left under it, the next question's first Back would do nothing.
+    const { [CONSENT_STATE_KEY]: overConsent, ...entry } = window.history.state ?? {};
+    window.history[overConsent ? "replaceState" : "pushState"](
+      { ...entry, [QUESTION_STATE_KEY]: currentIndex + 1 },
       ""
     );
     goTo(currentIndex + 1);
@@ -1048,6 +1106,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     detailsArm,
     offerEcho,
     clearEcho,
+    asksConsent,
+    cancelAutoAdvance,
   ]);
 
   /**
@@ -1059,6 +1119,12 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   useEffect(() => {
     goNextRef.current = goNext;
   }, [goNext]);
+
+  const handleLateAgree = useCallback(() => {
+    recordSurveyConsent();
+    closeConsent();
+    goNextRef.current();
+  }, [closeConsent]);
 
   const goPrev = useCallback(() => {
     // Finished: the screens after submitting are not questions. ArrowLeft and a right swipe
@@ -1116,7 +1182,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
    * the question on screen whenever nothing sits above it. A pop past the base is
    * SurveyPage's, as before: Back from the first question still reaches consent.
    */
-  const navigateFromHistory = useRef<(index: number) => void>(() => {});
+  const navigateFromHistory = useRef<(index: number, onConsent: boolean) => void>(() => {});
   // What a Next press would accept here: the button's rule and goNext's own checks.
   const mayMoveOn =
     (hasAnswer || !question?.required) &&
@@ -1125,10 +1191,20 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     isExpertPhoneValid;
   const answerMissing = !!question?.required && !hasAnswer;
   useEffect(() => {
-    navigateFromHistory.current = (index: number) => {
+    navigateFromHistory.current = (index: number, onConsent: boolean) => {
       // Finished, including a run restored onto its completion screen (hasCompleted is
       // only set by submitting in this mount): the same guard as goPrev, see #393.
-      if (currentIndex >= totalQuestions || index === currentIndex) return;
+      if (currentIndex >= totalQuestions) return;
+      if (index === currentIndex) {
+        // Back from the consent page to its question, or Forward onto it again, which is a Next:
+        // refused, the history steps back as below.
+        if (!onConsent) closeConsent();
+        else if (asksConsent && !hasSurveyConsent()) {
+          goNextRef.current();
+          if (!consentOpenRef.current) window.history.back();
+        }
+        return;
+      }
       // Forward is a Next, so Next's checks apply, one question at a time. Without
       // them, Back to the email question, an edit and Forward submitted an address
       // nobody had confirmed; and a jump over several entries (the browser's history
@@ -1137,7 +1213,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       // skip question numbers once a run was re-based (another tab moved it on), so a
       // go() by the question gap could overshoot. A refused jump therefore ends one
       // question on, if this one passes, or back on this one.
-      if (index > currentIndex && (index > currentIndex + 1 || !mayMoveOn)) {
+      if (index > currentIndex && (index > currentIndex + 1 || onConsent || !mayMoveOn)) {
         setBlocked(answerMissing ? "missing" : "invalid");
         window.history.back();
         return;
@@ -1152,6 +1228,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       }
       // A sheet between questions goes with the question it was shown over.
       closeSheet("back");
+      closeConsent();
       // So do the statistics. A Forward can't meet them: it needs an entry this question pushed,
       // so it was left once, and its statistics with it.
       clearEcho("back");
@@ -1168,15 +1245,18 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     closeOptInSheet,
     closeSheet,
     clearEcho,
+    asksConsent,
+    closeConsent,
   ]);
 
   useEffect(() => {
     const handlePopState = (e: PopStateEvent) => {
       cancelBackFallback();
-      const index = (e.state as Record<string, unknown> | null)?.[QUESTION_STATE_KEY];
+      const entry = e.state as Record<string, unknown> | null;
+      const index = entry?.[QUESTION_STATE_KEY];
       if (typeof index !== "number") return; // consent or a slide: SurveyPage's
       if (hasCompleted.current) return; // after submitting these are not questions
-      navigateFromHistory.current(index);
+      navigateFromHistory.current(index, entry?.[CONSENT_STATE_KEY] === true);
     };
     window.addEventListener("popstate", handlePopState);
     return () => {
@@ -1361,7 +1441,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   useEffect(() => {
     if (surveyOver) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (showPauseModal || optInSheetOpen || openSheet) return; // the dialog has the keyboard
+      // The dialog, or the consent page, has the keyboard.
+      if (showPauseModal || optInSheetOpen || openSheet || consentOpen) return;
       // A key held down repeats, and past the micro-rewards' statistics it would skip them
       // unread. Before the focused-control check below: on a focused Next the browser makes each
       // repeat a press of its own, unless the repeat is cancelled.
@@ -1397,7 +1478,17 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [hasAnswer, question, goNext, goPrev, surveyOver, showPauseModal, optInSheetOpen, openSheet]);
+  }, [
+    hasAnswer,
+    question,
+    goNext,
+    goPrev,
+    surveyOver,
+    showPauseModal,
+    optInSheetOpen,
+    openSheet,
+    consentOpen,
+  ]);
 
   // Touch swipe — only trigger on primarily horizontal gestures
   useEffect(() => {
@@ -1430,7 +1521,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
         return;
       }
       if (touchStartX.current === null || touchStartY.current === null) return;
-      if (showPauseModal || optInSheetOpen || openSheet) {
+      if (showPauseModal || optInSheetOpen || openSheet || consentOpen) {
         // A swipe on the dialog is not a question move.
         clearSwipe();
         return;
@@ -1450,7 +1541,17 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       window.removeEventListener("touchstart", handleTouchStart);
       window.removeEventListener("touchend", handleTouchEnd);
     };
-  }, [hasAnswer, question, goNext, goPrev, surveyOver, showPauseModal, optInSheetOpen, openSheet]);
+  }, [
+    hasAnswer,
+    question,
+    goNext,
+    goPrev,
+    surveyOver,
+    showPauseModal,
+    optInSheetOpen,
+    openSheet,
+    consentOpen,
+  ]);
 
   // An answer's pending move goes with the screen.
   useEffect(() => cancelAutoAdvance, [cancelAutoAdvance]);
@@ -1508,7 +1609,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     place();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [currentIndex, totalQuestions, holdAtTop]);
+    // Under the consent page the question measures nothing, so it is placed again after it.
+  }, [currentIndex, totalQuestions, holdAtTop, consentOpen]);
 
   // Hairline over the sticky footer only while it floats over the card's content.
   useEffect(() => {
@@ -1599,6 +1701,12 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
         !question.required;
   // Only for an answer that is missing: a wrong one (an email, too many picks) is already
   // explained at the field.
+  /**
+   * Question 1 of the version with no wizard: the first thing of ours these readers see, with the
+   * cookie box still up. It has our logo, their way to the site, and on a phone Next waits under
+   * the box until it has something to do, where it would cover the answers (390x664).
+   */
+  const opensTheVisit = asksConsent && currentIndex === 0;
   const blockedHint =
     blocked === "missing" && !hasAnswer ? "Answer this question to continue." : null;
   // Mark's micro-rewards on this question: Echo A's sentence for the answer given, or Echo B's
@@ -1639,13 +1747,22 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
           per-user deletion). Documented in docs/compliance/DPIA.md §6.
 
           To restore the protection, put data-clarity-mask="true" back on the
-          <main> below — that single attribute is the whole control. */}
+          <main> below — that single attribute is the whole control. It is there, with PostHog's
+          ph-no-capture, in the version that asks for the consent after the name: those readers
+          have not agreed to anything yet. */}
+      {consentOpen ? lateConsent?.(handleLateAgree) : null}
       <main
         id="main-content"
-        className="relative flex min-h-dvh flex-col bg-white"
-        // pinch-zoom too: pan-y alone turned off zooming on the whole survey.
-        style={{ touchAction: "pan-y pinch-zoom" }}
+        className={`relative flex min-h-dvh flex-col bg-white ${asksConsent ? "ph-no-capture" : ""}`}
+        // pinch-zoom too: pan-y alone turned off zooming on the whole survey. Under the consent
+        // page the question is hidden rather than gone, so Back finds it as it was; inline, as
+        // `hidden` loses to `flex`.
+        style={{
+          touchAction: "pan-y pinch-zoom",
+          ...(consentOpen ? { display: "none" } : null),
+        }}
         data-survey-theme={surveyVariant}
+        data-clarity-mask={asksConsent || undefined}
       >
         {/* Background gradient blurs */}
         <div className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -1682,6 +1799,17 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                 onPause={handlePause}
                 autoAdvance={autoAdvance}
                 onToggleAutoAdvance={toggleAutoAdvance}
+                logo={
+                  opensTheVisit ? (
+                    <Link
+                      href="/"
+                      prefetch={false}
+                      className="mr-auto rounded-sm py-1.5 focus-visible-ring"
+                    >
+                      <LoveIQWordmark loveClassName="text-[#161021]" />
+                    </Link>
+                  ) : undefined
+                }
               />
             </div>
             {/* Staging, previews and dev only (Mark, 30.09): jump straight to any question.
@@ -1780,7 +1908,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
               data-survey-footer
               className={`sticky bottom-[var(--liq-consent-h,0px)] ${echo ? "z-40" : "z-20"} bg-white transition-shadow duration-200 sm:rounded-b-[21px] [@media(max-height:500px)]:static ${
                 footerFloating ? "shadow-[0_-12px_24px_-16px_rgba(22,16,33,0.2)]" : ""
-              }`}
+              } ${opensTheVisit && !hasAnswer && !blockedHint ? "max-sm:bottom-0" : ""}`}
             >
               {/* While a statistic shows, this footer rises over EchoSpotlight's grey and greys
                   itself in the same colour, under Next (z-[2] in SurveyNav): Next stays lit. */}
@@ -1836,7 +1964,12 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
 
         <SurveyPauseModal
           open={showPauseModal}
-          email={(answers[EMAIL_QID] as string | undefined) ?? ""}
+          // Until they agree the address is only in this browser, so no reminder can reach it.
+          email={
+            asksConsent && !hasSurveyConsent()
+              ? ""
+              : ((answers[EMAIL_QID] as string | undefined) ?? "")
+          }
           onResume={handleResumeFromPause}
           onExit={handleExitFromPause}
         />

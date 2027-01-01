@@ -12,6 +12,7 @@ import {
   survey2ForVisit,
 } from "@features/survey/server/survey2Switch";
 import { guideForAllVisit } from "@features/survey/server/guideSwitch";
+import { skipsWizardForVisit } from "@features/survey/server/wizardSkip";
 import { PRIVATE_PAGE_METADATA } from "@shared/seo/private-page";
 import { siteUrl } from "@shared/seo/site-url";
 
@@ -76,6 +77,7 @@ interface SurveyRouteProps {
     guide?: string | string[];
     details?: string | string[];
     rewards?: string | string[];
+    variant?: string | string[];
   }>;
 }
 
@@ -107,27 +109,32 @@ export default async function Page({ searchParams }: SurveyRouteProps = {}) {
       guide: undefined,
       details: undefined,
       rewards: undefined,
+      variant: undefined,
     });
-  const [journey, sheets, gatePrice, survey2, guideForAll, details, rewards] = await Promise.all([
-    payToStartJourney(headersList.get("cookie")),
-    // The sheets between questions: their switches, or a staging preview (?sheets=all).
-    params.then((p) => surveySheetsForVisit(p.sheets)),
-    // Choose your price, on either half of the picker test: its switch, or a staging preview
-    // (?price=1).
-    params.then((p) => gatePriceTestForVisit(p.price)),
-    // Survey 2.0: its switch, or a staging preview (?order=survey2). One answer for the consent and
-    // for the order a fresh run is asked, so the two never mix.
-    params.then((p) => survey2ForVisit(p.order)),
-    // The short guide for every run: its switch, or a staging preview (?guide=all). It changes only
-    // the cards before the consent; the consent and the questions follow `survey2`.
-    params.then((p) => guideForAllVisit(p.guide)),
-    // The test of Survey 2.0's last questions: "test" while its switch is on, or a staging
-    // preview's version (?details=a|b). A run keeps the version it began with (useSurveyState).
-    params.then((p) => detailsQuestionsForVisit(p.details)),
-    // The six micro-rewards: "test" while their switch is on, or a staging preview's half
-    // (?rewards=on|off). A run keeps the half it began with (useSurveyState).
-    params.then((p) => microRewardsForVisit(p.rewards)),
-  ]);
+  const [journey, sheets, gatePrice, survey2, guideForAll, details, rewards, skipsWizard] =
+    await Promise.all([
+      payToStartJourney(headersList.get("cookie")),
+      // The sheets between questions: their switches, or a staging preview (?sheets=all).
+      params.then((p) => surveySheetsForVisit(p.sheets)),
+      // Choose your price, on either half of the picker test: its switch, or a staging preview
+      // (?price=1).
+      params.then((p) => gatePriceTestForVisit(p.price)),
+      // Survey 2.0: its switch, or a staging preview (?order=survey2). One answer for the consent and
+      // for the order a fresh run is asked, so the two never mix.
+      params.then((p) => survey2ForVisit(p.order)),
+      // The short guide for every run: its switch, or a staging preview (?guide=all). It changes only
+      // the cards before the consent; the consent and the questions follow `survey2`.
+      params.then((p) => guideForAllVisit(p.guide)),
+      // The test of Survey 2.0's last questions: "test" while its switch is on, or a staging
+      // preview's version (?details=a|b). A run keeps the version it began with (useSurveyState).
+      params.then((p) => detailsQuestionsForVisit(p.details)),
+      // The six micro-rewards: "test" while their switch is on, or a staging preview's half
+      // (?rewards=on|off). A run keeps the half it began with (useSurveyState).
+      params.then((p) => microRewardsForVisit(p.rewards)),
+      // The version of "Skip the landing page" that skips the wizard too: the browser's landing
+      // cookie while the test runs, or a check of it (?variant=lp_wizard_skipped).
+      params.then((p) => skipsWizardForVisit(p.variant, headersList.get("cookie"))),
+    ]);
   return (
     <SurveyPage
       journey={journey}
@@ -137,6 +144,8 @@ export default async function Page({ searchParams }: SurveyRouteProps = {}) {
       guideForAll={guideForAll}
       details={details}
       rewards={rewards}
+      // Someone who paid before the survey came from their own offer: never part of this test.
+      skipsWizard={skipsWizard && !journey}
     />
   );
 }

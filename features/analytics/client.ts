@@ -1719,6 +1719,16 @@ const persistSurveySheetEvent = (row: {
 };
 
 /**
+ * The consent page of the version of "Skip the landing page" with no wizard (Mark, 30 Dec 2026),
+ * which comes once the survey has asked the name: shown, and agreed to. A reader shown it who
+ * doesn't agree left with every question answered. PostHog and GA4 only: AP's consent card
+ * (`consent_view`) is the page between the wizard and the questions.
+ */
+export const trackLateConsent = (step: "shown" | "agreed") => {
+  track(`survey_late_consent_${step}`);
+};
+
+/**
  * The marketing opt-in's "Sure you want to miss out?" sheet opened: the reader answered
  * No on the last question (16015) and moved on (features/survey/optInSheet.ts). Once per
  * run. PostHog and GA4, and our own survey_sheet_event as `missOut` (persistSurveySheetEvent).

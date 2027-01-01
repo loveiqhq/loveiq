@@ -21,6 +21,8 @@ export const SURVEY_CONSENT_KEY = "loveiq-survey-consent";
 export const QUESTION_STATE_KEY = "surveyQuestion";
 /** history.state key: the question index of the base those question entries stack on. */
 export const BASE_STATE_KEY = "surveyQuestionBase";
+/** history.state key on a question's second entry: the consent page shown over it. */
+export const CONSENT_STATE_KEY = "surveyConsent";
 export const ANSWERS_STORAGE_KEY = SURVEY_STATE_KEY;
 
 export interface PendingSurveyCompletion {

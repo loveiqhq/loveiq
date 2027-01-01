@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState, type ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -41,24 +42,33 @@ vi.mock("next/link", () => ({
 vi.mock("@features/survey/ui/SurveyEngine", () => ({
   // Wired straight to onClick on purpose, as real buttons are: React then passes the
   // click event as the first argument, which is exactly what broke Start Over.
-  default: ({
+  default: function EngineStub({
     onExit,
     onComplete,
     onStartOver,
+    lateConsent,
   }: {
     onExit: () => void;
     onComplete: () => void;
     onStartOver?: () => void;
-  }) => (
-    <div data-testid="survey-engine">
-      <button onClick={onExit}>Exit Survey</button>
-      <button onClick={onComplete}>Complete Survey</button>
-      <button onClick={() => (onComplete as (token: string) => void)("rpt_done0123456789abcd")}>
-        Complete With Its Report
-      </button>
-      {onStartOver && <button onClick={onStartOver}>Start Over</button>}
-    </div>
-  ),
+    lateConsent?: (onAgree: () => void) => ReactNode;
+  }) {
+    const [asking, setAsking] = useState(false);
+    const [agreed, setAgreed] = useState(false);
+    return (
+      <div data-testid="survey-engine">
+        <button onClick={onExit}>Exit Survey</button>
+        <button onClick={onComplete}>Complete Survey</button>
+        <button onClick={() => (onComplete as (token: string) => void)("rpt_done0123456789abcd")}>
+          Complete With Its Report
+        </button>
+        {onStartOver && <button onClick={onStartOver}>Start Over</button>}
+        {lateConsent && <button onClick={() => setAsking((a) => !a)}>Name Given</button>}
+        {asking && lateConsent?.(() => setAgreed(true))}
+        {agreed && <p>Agreed</p>}
+      </div>
+    );
+  },
 }));
 
 const pendingCompletion = {
@@ -661,6 +671,196 @@ describe("SurveyPage", () => {
       await waitFor(() => expect(localStorage.getItem(ANSWERS_STORAGE_KEY)).toBeNull());
       expect(screen.queryByRole("heading", { name: /already finished/i })).toBeNull();
       expect(sessionStorage.getItem(COMPLETED_REPORT_KEY)).toBeNull();
+    });
+  });
+
+  /**
+   * The third version of "Skip the landing page" (Mark, 30 Dec 2026: "skip the entire pre-survey
+   * wizard, dive into the first question and after asking the name, we show the consent page").
+   * The questions are its only step; they ask for the consent themselves (SurveyEngine).
+   */
+  describe("the version that skips the wizard", () => {
+    beforeEach(() => {
+      localStorage.removeItem(SURVEY_CONSENT_KEY);
+    });
+
+    it("opens on the questions, before any consent", async () => {
+      render(<SurveyPage survey2 skipsWizard />);
+
+      expect(await screen.findByTestId("survey-engine")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /i agree/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/skip intro/i)).not.toBeInTheDocument();
+      expect(localStorage.getItem(SURVEY_CONSENT_KEY)).toBeNull();
+    });
+
+    it("takes the arrival's own history entry, so Back from question 1 leaves the site", async () => {
+      window.history.replaceState({ __NA: true }, "", "/survey");
+      const push = vi.spyOn(window.history, "pushState");
+      try {
+        render(<SurveyPage survey2 skipsWizard />);
+        await screen.findByTestId("survey-engine");
+        expect(push).not.toHaveBeenCalled();
+        expect(window.history.state).toEqual({ __NA: true, surveyStep: 6 });
+      } finally {
+        push.mockRestore();
+      }
+    });
+
+    it("resumes a run where it was, with no consent page in front of it", async () => {
+      localStorage.setItem(
+        ANSWERS_STORAGE_KEY,
+        JSON.stringify({ answers: { "10003": 4 }, currentIndex: 1 })
+      );
+      render(<SurveyPage survey2 skipsWizard />);
+
+      expect(await screen.findByTestId("survey-engine")).toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem(ANSWERS_STORAGE_KEY)!).answers).toEqual({
+        "10003": 4,
+      });
+    });
+
+    it("asks a run not begun for its own consent, whatever an earlier one left", async () => {
+      localStorage.setItem(SURVEY_CONSENT_KEY, "2026-12-01T09:00:00.000Z");
+      render(<SurveyPage survey2 skipsWizard />);
+
+      await screen.findByTestId("survey-engine");
+      expect(localStorage.getItem(SURVEY_CONSENT_KEY)).toBeNull();
+    });
+
+    it("keeps the consent a run in progress already gave", async () => {
+      localStorage.setItem(SURVEY_CONSENT_KEY, "2026-12-01T09:00:00.000Z");
+      localStorage.setItem(
+        ANSWERS_STORAGE_KEY,
+        JSON.stringify({ answers: { "10003": 4 }, currentIndex: 1 })
+      );
+      render(<SurveyPage survey2 skipsWizard />);
+
+      await screen.findByTestId("survey-engine");
+      expect(localStorage.getItem(SURVEY_CONSENT_KEY)).toBe("2026-12-01T09:00:00.000Z");
+    });
+
+    it("still says so when this tab just finished, and starts a new run on its questions", async () => {
+      sessionStorage.setItem(COMPLETED_REPORT_KEY, "rpt_abc123");
+      sessionStorage.setItem("loveiq-survey-session", "finished-run");
+      render(<SurveyPage survey2 skipsWizard />);
+
+      expect(await screen.findByRole("heading", { name: /already finished/i })).toBeInTheDocument();
+      expect(screen.queryByTestId("survey-engine")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: /start a new one/i }));
+
+      expect(await screen.findByTestId("survey-engine")).toBeInTheDocument();
+      expect(sessionStorage.getItem(COMPLETED_REPORT_KEY)).toBeNull();
+      expect(sessionStorage.getItem("loveiq-survey-session")).not.toBe("finished-run");
+    });
+
+    it("never goes to the wizard on the phone's Back, nor off the finished screen", async () => {
+      const pop = (state: unknown) =>
+        act(() => {
+          window.dispatchEvent(new PopStateEvent("popstate", { state }));
+        });
+      const first = render(<SurveyPage survey2 skipsWizard />);
+      await screen.findByTestId("survey-engine");
+      for (const state of [null, { surveyStep: 2 }, { surveyStep: 5 }, { surveyStep: 6 }]) {
+        pop(state);
+        expect(screen.getByTestId("survey-engine")).toBeInTheDocument();
+      }
+      first.unmount();
+
+      sessionStorage.clear();
+      sessionStorage.setItem(COMPLETED_REPORT_KEY, "rpt_abc123");
+      render(<SurveyPage survey2 skipsWizard />);
+      await screen.findByRole("heading", { name: /already finished/i });
+      pop({ surveyStep: 6, surveyQuestion: 3 });
+      expect(screen.getByRole("heading", { name: /already finished/i })).toBeInTheDocument();
+      expect(sessionStorage.getItem(COMPLETED_REPORT_KEY)).toBe("rpt_abc123");
+    });
+
+    it("gives the questions the consent page to show after the name", async () => {
+      render(<SurveyPage survey2 skipsWizard />);
+      await screen.findByTestId("survey-engine");
+
+      await userEvent.click(screen.getByRole("button", { name: "Name Given" }));
+      expect(screen.getByText(/I agree that LoveIQ uses my answers/)).toBeInTheDocument();
+      await agree();
+
+      expect(await screen.findByText("Agreed")).toBeInTheDocument();
+    });
+
+    it("does not agree for a reader who went Back as the page was closing", async () => {
+      render(<SurveyPage survey2 skipsWizard />);
+      await screen.findByTestId("survey-engine");
+      await userEvent.click(screen.getByRole("button", { name: "Name Given" }));
+      await agree();
+      await userEvent.click(screen.getByRole("button", { name: "Name Given" }));
+
+      await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+      expect(screen.queryByText("Agreed")).not.toBeInTheDocument();
+    });
+
+    it("leads back to the site from that page, keeping the answers", async () => {
+      localStorage.setItem(
+        ANSWERS_STORAGE_KEY,
+        JSON.stringify({ answers: { "10003": 4 }, currentIndex: 1 })
+      );
+      const nav = captureNavigation();
+      try {
+        render(<SurveyPage survey2 skipsWizard />);
+        await screen.findByTestId("survey-engine");
+        await userEvent.click(screen.getByRole("button", { name: "Name Given" }));
+        await userEvent.click(screen.getByRole("button", { name: /return to site/i }));
+        expect(nav.navigated).toEqual(["/"]);
+        expect(localStorage.getItem(ANSWERS_STORAGE_KEY)).toContain("10003");
+      } finally {
+        nav.restore();
+      }
+    });
+
+    it("changes nothing for the other versions: their consent comes first", async () => {
+      localStorage.setItem(SURVEY_CONSENT_KEY, "2026-12-01T09:00:00.000Z");
+      localStorage.setItem(ANSWERS_STORAGE_KEY, JSON.stringify({ answers: { "10003": 4 } }));
+      render(<SurveyPage survey2 />);
+
+      await screen.findByTestId("survey-engine");
+      expect(screen.queryByRole("button", { name: "Name Given" })).not.toBeInTheDocument();
+    });
+
+    // Mark and Marcus open the versions one after the other in one browser: a run that agreed on
+    // the wizard's consent page would be resumed, and never asked again after the name.
+    describe("a check of it (?variant=) in a browser that began another version", () => {
+      const begun = (answers: Record<string, unknown>) => {
+        localStorage.setItem(SURVEY_CONSENT_KEY, "2027-01-01T09:00:00.000Z");
+        localStorage.setItem(ANSWERS_STORAGE_KEY, JSON.stringify({ answers, currentIndex: 1 }));
+        sessionStorage.setItem(SURVEY_STEP_KEY, "6");
+        window.history.replaceState(null, "", "/survey?variant=lp_wizard_skipped&lp=skipped");
+      };
+
+      it("begins a new run", async () => {
+        begun({ "10003": 4 });
+        render(<SurveyPage survey2 skipsWizard />);
+
+        await screen.findByTestId("survey-engine");
+        expect(localStorage.getItem(ANSWERS_STORAGE_KEY)).toBeNull();
+        expect(localStorage.getItem(SURVEY_CONSENT_KEY)).toBeNull();
+      });
+
+      it("resumes one that agreed after giving its name, as this version asks", async () => {
+        begun({ "10003": 4, "00001": "Sam" });
+        render(<SurveyPage survey2 skipsWizard />);
+
+        await screen.findByTestId("survey-engine");
+        expect(localStorage.getItem(ANSWERS_STORAGE_KEY)).toContain("Sam");
+        expect(localStorage.getItem(SURVEY_CONSENT_KEY)).toBeTruthy();
+      });
+
+      it("never replaces a reader's run: theirs has no such address", async () => {
+        begun({ "10003": 4 });
+        window.history.replaceState(null, "", "/survey");
+        render(<SurveyPage survey2 skipsWizard />);
+
+        await screen.findByTestId("survey-engine");
+        expect(localStorage.getItem(ANSWERS_STORAGE_KEY)).toContain("10003");
+      });
     });
   });
 });
