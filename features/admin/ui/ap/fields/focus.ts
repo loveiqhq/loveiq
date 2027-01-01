@@ -40,7 +40,7 @@ export const USERS: FieldTable = {
     "id (the team's own accounts: an @loveiq.org address, or one that used the team's test code)",
   filters: "None",
 };
-/** The body confidence guide's sales (from 11 Dec 2026): its own table, its buyers take no survey. */
+/** The guides' sales (from 11 Dec 2026): their own table, their buyers take no survey. */
 const GUIDE: FieldTable = {
   source: "production",
   table: "guide_purchase",
@@ -250,18 +250,18 @@ const WINDOW_CAVEAT =
 export const fields: FieldRegistry = {
   "focus.revenue": {
     label: "Revenue",
-    what: "The money taken in the range: the reports' sales and, from 11 Dec 2026, the body confidence guide's, each payment on the day it was made. It is what the ad spend has to earn back.",
+    what: "The money taken in the range: the reports' sales and, from 11 Dec 2026, the guides', each payment on the day it was made. It is what the ad spend has to earn back.",
     good: "up",
     stat: "Sum",
     per: "per payment, on the day it was paid",
     formula: { num: "Real payments in the range (euros)" },
     caveat:
-      "A payment counts on the day it was made, whoever's survey it unlocks: someone who finished in June and paid in October counts in October. Test payments, free (€0) unlocks and the team's own are left out. A sale refunded in full drops out; a partial refund still counts in full. Shown in whole euros. Under a source, device, tier or visitor filter, the payer's own survey decides. The guide's buyers take no survey, so Free survey and the source, device, tier and visitor filters leave its sales out, as on Payment.",
+      "A payment counts on the day it was made, whoever's survey it unlocks: someone who finished in June and paid in October counts in October. Test payments, free (€0) unlocks and the team's own are left out. A sale refunded in full drops out; a partial refund still counts in full. Shown in whole euros. Under a source, device, tier or visitor filter, the payer's own survey decides. The guides' buyers take no survey, so Free survey and the source, device, tier and visitor filters leave their sales out, as on Payment.",
     tables: [PAYMENTS, REPORTS, { ...SUBMISSIONS, columns: "id, user_id" }, USERS, GUIDE],
     query: {
       lang: "SQL",
       text: `-- Real payments in the range, by the Berlin day they were paid; the team's own left out. The
--- body confidence guide's sales count too (from 11 Dec 2026, its own table): All funnels only.
+-- guides' sales count too (from 11 Dec 2026, their own table): All funnels only.
 WITH sales AS (
   SELECT p.amount
   FROM payment p
@@ -591,7 +591,7 @@ FROM spend, subs;`,
     per: "per finished survey",
     formula: { num: "Revenue", den: "Survey submissions" },
     caveat:
-      "Revenue is the payments made in the period by anyone, not what that period's own finishers paid (Paid CVR follows the same people). Test payments and the team's own are left out. Report sales only: the body confidence guide's (from 11 Dec 2026) are in the Revenue tile but not here, as its buyers take no survey.",
+      "Revenue is the payments made in the period by anyone, not what that period's own finishers paid (Paid CVR follows the same people). Test payments and the team's own are left out. Report sales only: the guides' (from 11 Dec 2026) are in the Revenue tile but not here, as their buyers take no survey.",
     tables: [PAYMENTS, SUBMISSIONS, REPORTS, USERS],
     query: {
       lang: "SQL",

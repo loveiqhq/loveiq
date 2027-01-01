@@ -4,8 +4,13 @@ import { useState, type ReactNode } from "react";
 
 import { shortDate } from "@features/admin/server/ap/days";
 import { EMPTY, fmt } from "@features/admin/server/ap/format";
-import type { CohortRow, MiraPayload } from "@features/admin/server/ap/mira";
-import { GUIDE_PRICE_CENTS, guideEuros } from "@features/guide-purchase/logic/journey";
+import type { CohortRow, GuideFigures, MiraPayload } from "@features/admin/server/ap/mira";
+import {
+  BODY_CONFIDENCE_GUIDE,
+  GUIDE_PRICE_CENTS,
+  GUIDES,
+  guideEuros,
+} from "@features/guide-purchase/logic/journey";
 import { ANON_FREE_CHATS, MVP_ONLY, NAV_PLACES, type NavPlace } from "@features/mira/server/config";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
@@ -256,7 +261,7 @@ function Overview({ data }: { data: Data }) {
     <Board
       id="overview"
       title="Overview"
-      description="Conversations, the 10-conversation mark, sign-ups, the way from a first message to an account, and how the body confidence guide sells."
+      description="Conversations, the 10-conversation mark, sign-ups, the way from a first message to an account, and how the guides sell."
     >
       <Tiles data={data} keys={["conversations", "passTen", "signups", "signupRate", "nps"]} />
       <p className={NOTE}>
@@ -275,7 +280,9 @@ function Overview({ data }: { data: Data }) {
       <ToolsCard data={data} />
       <SignInCard data={data} />
       <Sources data={data} />
-      <GuideCard data={data} />
+      {(data.guides ?? [null]).map((g) => (
+        <GuideCard key={g?.id ?? "unread"} data={data} g={g} />
+      ))}
     </Board>
   );
 }
@@ -626,7 +633,7 @@ function Sources({ data }: { data: Data }) {
   );
 }
 
-/** The guide's buy buttons, paywall notices and checkout failures, as the card writes them. */
+/** A guide's buy buttons, paywall notices and checkout failures, as its card writes them. */
 const GUIDE_WORDS: Record<string, string> = {
   "landing-card": "landing page’s offer card",
   "landing-link": "landing page’s other buttons",
@@ -653,23 +660,23 @@ const tallyText = (t: Record<string, number>) =>
     .map(([k, n]) => `${GUIDE_WORDS[k] ?? k} ${count(n)}`)
     .join(" · ") || "none";
 
-/** The guide's launch check by the team (11 Dec 2026, 22:25 to 22:33 Berlin). */
+/** The first guide's launch check by the team (11 Dec 2026, 22:25 to 22:33 Berlin). */
 const LAUNCH_CHECK_DAY = "2026-12-11";
 
 /**
- * The body confidence guide (sold since 11 Dec 2026): its landing page, the buy buttons, the
- * checkouts and what became of them, the guide opened, and Mira inside it.
+ * One guide: its landing page, the buy buttons, the checkouts and what became of them, the guide
+ * opened and, in the body confidence guide (sold since 11 Dec 2026), Mira inside it.
  */
-function GuideCard({ data }: { data: Data }) {
-  const g = data.guide;
-  const title = "Body confidence guide";
-  const description = `Sold for ${guideEuros(GUIDE_PRICE_CENTS)} since 11 Dec 2026: how many people see its landing page, press Buy, pay and open the guide, and where a checkout goes wrong.`;
+function GuideCard({ data, g }: { data: Data; g: GuideFigures | null }) {
+  const first = !g || g.id === BODY_CONFIDENCE_GUIDE;
+  const title = GUIDES[g?.id ?? BODY_CONFIDENCE_GUIDE].name;
+  const description = `Sold for ${guideEuros(GUIDE_PRICE_CENTS)}${first ? " since 11 Dec 2026" : ""}: how many people see its landing page, press Buy, pay and open the guide, and where a checkout goes wrong.`;
   if (!g) {
     return (
       <Card id="guide" labelledBy="h-guide">
         <SectionHead id="h-guide" level={3} title={title} description={description} />
         <p role="alert" className="m-0 text-sm text-ap-bad-ink">
-          The guide&rsquo;s events could not be read just now. Reload the page to try again.
+          The guides&rsquo; events could not be read just now. Reload the page to try again.
         </p>
       </Card>
     );
@@ -678,9 +685,12 @@ function GuideCard({ data }: { data: Data }) {
   const paid: Array<[string, number, string]> = c
     ? [["Paid", c.paid, "Checkouts opened in the range and paid: purchases, not people"]]
     : [];
+  const mira: typeof paid = first
+    ? [["Wrote to Mira in the guide", g.wroteToMira, "With her card inside the guide"]]
+    : [];
   return (
     <FunnelCard
-      id="guide"
+      id={first ? "guide" : `guide-${g.id}`}
       title={title}
       description={description}
       base={g.landing}
@@ -689,7 +699,7 @@ function GuideCard({ data }: { data: Data }) {
         ["Pressed Buy", g.pressedBuy, `Times, by button: ${tallyText(g.clicks)}`],
         ...paid,
         ["Opened the guide", g.opened, "The guide itself, on any device"],
-        ["Wrote to Mira in the guide", g.wroteToMira, "With her card inside the guide"],
+        ...mira,
       ]}
       note={[
         "People: an account, or a browser before it signs in; the team is left out as everywhere on this page. Shares are of the people who saw the landing page, each row counted on its own.",
@@ -697,7 +707,7 @@ function GuideCard({ data }: { data: Data }) {
           ? `Checkouts opened in the range: ${count(c.opened)} (paid ${count(c.paid)}, paid €0 with a code ${count(c.free)}, refunded ${count(c.refunded)}, expired unpaid ${count(c.expired)}, still open ${count(c.open)}). One from a team address or marked as a test is left out, with the browser it was opened in; an unpaid one has no address, so a team test that expired counts.`
           : "The checkouts could not be read just now: the Paid row is missing, not zero.",
         // The launch check: its checkouts and page views were marked as the team's on 13 Dec 2026.
-        data.range.from <= LAUNCH_CHECK_DAY && data.range.to >= LAUNCH_CHECK_DAY
+        first && data.range.from <= LAUNCH_CHECK_DAY && data.range.to >= LAUNCH_CHECK_DAY
           ? "11 Dec 2026, 22:25 to 22:33 (Berlin) was the team's launch check: its checkouts and page views are marked as the team's and left out."
           : null,
         `Checkouts that didn’t open: ${tallyText(g.failures)}. Back on the paywall: ${tallyText(g.notices)}.`,

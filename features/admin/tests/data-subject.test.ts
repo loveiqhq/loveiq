@@ -292,6 +292,49 @@ describe("DSAR and pay-to-start entitlements (Art. 15 / Art. 17)", () => {
   });
 });
 
+describe("DSAR and guide purchases (Art. 15 / Art. 17)", () => {
+  const row = { id: 7, guide: "novelty_play", customer_email: "a@x.com", status: "paid" };
+  const calls = () =>
+    mockSupabaseFetch.mock.calls
+      .map(([p, init]) => ({
+        path: String(p),
+        ...(init as { method?: string; body?: string } | undefined),
+      }))
+      .filter((c) => c.path.startsWith("/rest/v1/guide_purchase?"));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.SUPABASE_URL = "https://test.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
+    // A guide's buyer took no survey: no app_user behind the address.
+    mockSupabaseFetch.mockImplementation((path: string) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-range": "*/1" }),
+      json: async () => (path.startsWith("/rest/v1/guide_purchase?") ? [row] : []),
+      text: async () => "",
+    }));
+  });
+
+  it("exports the guides an address bought, never the key that opens them", async () => {
+    const result = await exportDataSubject("a@x.com");
+    expect(result.exportData?.guide_purchase).toEqual([row]);
+    expect(result.rowsAffected.guide_purchase).toBe(1);
+    expect(calls()).toHaveLength(1);
+    expect(calls()[0]!.path).toContain("customer_email=eq.a%40x.com&");
+    expect(calls()[0]!.path).toContain("guide,");
+    expect(calls()[0]!.path).not.toContain("token");
+  });
+
+  it("erases the address and attribution but keeps the payment's record", async () => {
+    const result = await deleteDataSubject("a@x.com");
+    expect(calls().map((c) => c.method)).toEqual(["PATCH"]);
+    expect(calls()[0]!.path).toBe("/rest/v1/guide_purchase?customer_email=eq.a%40x.com");
+    expect(JSON.parse(calls()[0]!.body!)).toEqual({ customer_email: null, utm_tracker: null });
+    expect(result.rowsAffected.guide_purchase_pseudonymized).toBe(1);
+  });
+});
+
 describe("DSAR delete branches (F-01 / P-02)", () => {
   // Mirrors the routing mock above but lets each test decide whether the user
   // has payments — that flag selects the two distinct erasure branches.

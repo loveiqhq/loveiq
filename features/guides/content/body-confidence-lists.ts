@@ -6,6 +6,8 @@
  * __tests__/security/premium-content-bundle.test.ts), as production serves source maps.
  */
 
+import type { PracticeIconId } from "@features/guides/ui/practice-icons";
+
 export type TypicalRow = {
   title: string;
   sub: string;
@@ -15,8 +17,8 @@ export type TypicalRow = {
 };
 
 export type Practice = {
-  /** The board's id: the icon and the events use it. */
-  id: "notice" | "scan" | "func" | "kind" | "cond" | "touch" | "slow";
+  /** The board's id, which picks its icon. */
+  id: PracticeIconId;
   name: string;
   time: string;
   freq: string;
@@ -44,7 +46,14 @@ export type LibraryItem = {
   cover?: string;
 };
 
-export type Paper = { authors: string; journal: string; title: string; found: string };
+export type Paper = {
+  authors: string;
+  journal: string;
+  title: string;
+  found: string;
+  /** Its address at doi.org, where the guide links its papers. */
+  doi?: string;
+};
 
 export type Shift = { shadow: string; shift: string; text: string; src: string };
 

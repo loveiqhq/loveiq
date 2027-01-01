@@ -1,11 +1,5 @@
 import type Stripe from "stripe";
-import {
-  GUIDE_CHECKOUT_PATH,
-  GUIDE_JOURNEY,
-  GUIDE_PRODUCT_NAME,
-  GUIDE_UNLOCK_PATH,
-  type GuideId,
-} from "@features/guide-purchase/logic/journey";
+import { GUIDES, GUIDE_JOURNEY, type GuideId } from "@features/guide-purchase/logic/journey";
 import { toMetadataValue, utmForMetadata } from "@features/pay-to-start/server/checkout";
 
 /**
@@ -63,6 +57,7 @@ export function buildGuideSessionParams(
   input: GuideSessionInput
 ): Stripe.Checkout.SessionCreateParams {
   const { origin } = input;
+  const guide = GUIDES[input.guide];
   const { utmSource, utmCampaign } = utmForMetadata(input.utmTracker);
   // Cards and wallets only, when that configuration is set: pay to start's, made for a purchase
   // that opens straight away. Unset, the account's default configuration applies.
@@ -76,7 +71,7 @@ export function buildGuideSessionParams(
       {
         price_data: {
           currency: "eur",
-          product_data: { name: GUIDE_PRODUCT_NAME },
+          product_data: { name: guide.name },
           // The price includes the VAT, which the receipt lists.
           tax_behavior: "inclusive",
           unit_amount: input.priceCents,
@@ -119,7 +114,7 @@ export function buildGuideSessionParams(
       },
     },
     // Built from parts so {CHECKOUT_SESSION_ID} does not trip the no-secrets check.
-    success_url: `${origin}${GUIDE_CHECKOUT_PATH}?session_id=` + "{CHECKOUT_SESSION_ID}",
-    cancel_url: `${origin}${GUIDE_UNLOCK_PATH}?checkout=cancelled`,
+    success_url: `${origin}${guide.checkoutPath}?session_id=` + "{CHECKOUT_SESSION_ID}",
+    cancel_url: `${origin}${guide.unlockPath}?checkout=cancelled`,
   };
 }

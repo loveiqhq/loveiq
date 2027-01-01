@@ -120,33 +120,69 @@ test.describe("Mira's sign-in code screen on a 1024px screen", () => {
   });
 });
 
-test.describe("the body confidence guide on a small phone", () => {
-  // The guide itself (?preview=1 opens it outside production, sold or not): "Almost half" can't
-  // wrap, and at 44px its card was wider than the screen below 340px.
-  for (const width of [320, 340, 360]) {
-    test(`fits a ${width}px screen`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/mira/guide?preview=1");
-      await expect(page.getByText("Almost half").first()).toBeVisible();
-      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+/**
+ * Words too wide for where they stand: gradient words past their box (the box is their colour, so
+ * the rest isn't drawn), and list items whose words run past the edge of their card.
+ */
+const cutWords = (page: Page) =>
+  page.evaluate(() => {
+    const gradients = [...document.querySelectorAll(".bg-clip-text")].filter(
+      (el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth
+    );
+    const items = [...document.querySelectorAll("li")].filter((li) => {
+      const card = li.closest('[class*="rounded-["]');
+      const right = li.getBoundingClientRect().left + li.scrollWidth;
+      return li.scrollWidth > li.clientWidth && card && right > card.getBoundingClientRect().right;
     });
-  }
+    return [...gradients, ...items].map((el) => el.textContent);
+  });
 
-  // The page that sells it: its money-back line was 334px wide, past a 320px phone's column.
-  for (const width of [320, 340]) {
-    test(`its sales page's guarantee stays in its column at ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/guides/body-confidence");
-      const line = page.locator(".glp-hero__guarantee");
-      test.skip(!(await line.count()), "this server doesn't sell the guide, so it shows the guide");
-      const { right, column } = await line.evaluate((el) => ({
-        right: el.getBoundingClientRect().right,
-        column: el.parentElement!.getBoundingClientRect().right,
-      }));
-      expect(right, "the guarantee's right edge").toBeLessThanOrEqual(column + 0.5);
-    });
-  }
-});
+for (const { name, guide, landing, figure } of [
+  {
+    name: "the body confidence guide",
+    guide: "/mira/guide",
+    landing: "/guides/body-confidence",
+    figure: "Almost half",
+  },
+  {
+    name: "the Novelty and Play guide",
+    guide: "/guides/novelty-and-play/read",
+    landing: "/guides/novelty-and-play",
+    figure: "4 in 10",
+  },
+])
+  test.describe(`${name} on a small screen`, () => {
+    // The guide itself (?preview=1 opens it outside production, sold or not): "Almost half" can't
+    // wrap, and at 44px its card was wider than the screen below 340px. On a phone and on a tablet
+    // the Novelty and Play guide's "4 months" was wider than its third of the card.
+    for (const width of [320, 340, 360, 768]) {
+      test(`fits a ${width}px screen`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(`${guide}?preview=1`);
+        await expect(page.getByText(figure).first()).toBeVisible();
+        expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+        expect(await cutWords(page)).toEqual([]);
+      });
+    }
+
+    // The page that sells it: its money-back line was 334px wide, past a 320px phone's column.
+    for (const width of [320, 340]) {
+      test(`its sales page's guarantee stays in its column at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(landing);
+        const line = page.locator(".glp-hero__guarantee");
+        test.skip(
+          !(await line.count()),
+          "this server doesn't sell the guide, so it shows the guide"
+        );
+        const { right, column } = await line.evaluate((el) => ({
+          right: el.getBoundingClientRect().right,
+          column: el.parentElement!.getBoundingClientRect().right,
+        }));
+        expect(right, "the guarantee's right edge").toBeLessThanOrEqual(column + 0.5);
+      });
+    }
+  });
 
 /**
  * The top bar's wordmark, "Start test now" button and menu button, as drawn. A wordmark kept for

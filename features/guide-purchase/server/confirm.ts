@@ -7,8 +7,9 @@ import {
   getStripeCheckoutPromotionSummary,
 } from "@features/checkout/server/stripeCheckout";
 import {
+  GUIDES,
+  GUIDE_IDS,
   GUIDE_JOURNEY,
-  GUIDE_PRODUCT_NAME,
   guideEuros,
 } from "@features/guide-purchase/logic/journey";
 import { isStaffEmail } from "@shared/env/staff-email";
@@ -250,6 +251,7 @@ export async function runGuideFirstPaymentEffects({
   const promotion = getStripeCheckoutPromotionSummary(session);
   const internalTag = isTest ? ":test_tube: [internal] " : "";
   const metadata = session.metadata ?? {};
+  const { name } = GUIDES[purchase.guide];
 
   const step = async (name: string, fn: () => Promise<unknown>) => {
     try {
@@ -264,6 +266,7 @@ export async function runGuideFirstPaymentEffects({
       let sent = false;
       try {
         sent = await sendGuideConfirmationEmail({
+          guide: purchase.guide,
           amountText,
           email,
           origin: metadata.origin ?? null,
@@ -275,7 +278,7 @@ export async function runGuideFirstPaymentEffects({
           await notifySlack({
             channel: "ops",
             kind: "guide_confirmation_failed",
-            text: `${internalTag}:warning: Body confidence guide: the confirmation email for purchase #${purchase.id} (${escapeSlack(maskEmail(email))}) was not sent. It is their way to open the guide in another browser: send them the link by hand (docs/runbooks/GUIDE_PURCHASE.md).`,
+            text: `${internalTag}:warning: ${name}: the confirmation email for purchase #${purchase.id} (${escapeSlack(maskEmail(email))}) was not sent. It is their way to open the guide in another browser: send them the link by hand (docs/runbooks/GUIDE_PURCHASE.md).`,
             username: "ops_alerts",
             context: { purchaseId: purchase.id },
           });
@@ -316,7 +319,7 @@ export async function runGuideFirstPaymentEffects({
       transactionId: session.id,
       value: amountCents / 100,
       currency,
-      itemName: GUIDE_PRODUCT_NAME,
+      itemName: name,
       isTest,
       params,
     })
@@ -330,7 +333,7 @@ export async function runGuideFirstPaymentEffects({
       value: amountCents / 100,
       currency,
       plan: GUIDE_JOURNEY,
-      itemName: GUIDE_PRODUCT_NAME,
+      itemName: name,
       isTest,
       params: { ...params, purchase_id: purchase.id },
     })
@@ -343,7 +346,7 @@ export async function runGuideFirstPaymentEffects({
       notifySlack({
         channel: "ops",
         kind: `stripe_risk_${riskLevel}`,
-        text: `${internalTag}${icon} Stripe Radar *${riskLevel}* risk on body confidence guide purchase #${purchase.id} (score ${charge?.outcome?.risk_score ?? "?"}). Review for a proactive refund.`,
+        text: `${internalTag}${icon} Stripe Radar *${riskLevel}* risk on ${name} purchase #${purchase.id} (score ${charge?.outcome?.risk_score ?? "?"}). Review for a proactive refund.`,
         username: "ops_alerts",
       })
     );
@@ -354,7 +357,7 @@ export async function runGuideFirstPaymentEffects({
       notifySlack({
         channel: "ops",
         kind: "promo_redeemed",
-        text: `${internalTag}:tag: Promo *${escapeSlack(promotion.promotionCode ?? "")}* redeemed on the body confidence guide, purchase #${purchase.id}`,
+        text: `${internalTag}:tag: Promo *${escapeSlack(promotion.promotionCode ?? "")}* redeemed on ${name}, purchase #${purchase.id}`,
         username: "ops_alerts",
       })
     );
@@ -372,7 +375,7 @@ export async function runGuideFirstPaymentEffects({
       await notifySlack({
         channel: "ops",
         kind: "guide_double_payment",
-        text: `${internalTag}:warning: Body confidence guide: ${escapeSlack(maskEmail(email))} paid twice within 48 hours (purchases #${duplicate.id} and #${purchase.id}). Each opens the guide through its own link; refund one if they ask (docs/runbooks/GUIDE_PURCHASE.md).`,
+        text: `${internalTag}:warning: ${name}: ${escapeSlack(maskEmail(email))} paid twice within 48 hours (purchases #${duplicate.id} and #${purchase.id}). Each opens the guide through its own link; refund one if they ask (docs/runbooks/GUIDE_PURCHASE.md).`,
         username: "ops_alerts",
         context: { purchaseId: purchase.id },
       });
@@ -396,7 +399,7 @@ function paidLine({
   const traffic = classifyTraffic(purchase.utm_tracker);
   const via = [traffic.source, traffic.campaign].filter(Boolean).map((v) => escapeSlack(v ?? ""));
   const parts = [
-    `${internalTag}:moneybag: Body confidence guide: *${amountText}* paid`,
+    `${internalTag}:moneybag: ${GUIDES[purchase.guide].name}: *${amountText}* paid`,
     email ? escapeSlack(maskEmail(email)) : "no email",
     via.length > 0 ? `${traffic.bucket} (${via.join(" / ")})` : traffic.bucket,
   ];
@@ -416,10 +419,11 @@ async function alertPaidWithoutPurchase(
   source: GuideConfirmSource
 ): Promise<void> {
   logger.error({ sessionId: session.id, source }, "guide purchase: paid session has no purchase");
+  const sold = GUIDE_IDS.find((id) => id === session.metadata?.guide);
   await notifySlack({
     channel: "ops",
     kind: "guide_paid_without_purchase",
-    text: `:rotating_light: Body confidence guide: session \`${escapeSlack(session.id)}\` is paid (${escapeSlack(
+    text: `:rotating_light: ${sold ? GUIDES[sold].name : "Guide"}: session \`${escapeSlack(session.id)}\` is paid (${escapeSlack(
       String(session.amount_total ?? "?")
     )} cents) but no purchase row matches it (purchaseId \`${escapeSlack(
       String(session.metadata?.purchaseId ?? "none")
@@ -440,7 +444,7 @@ async function alertSecondPaidSession(
   await notifySlack({
     channel: "ops",
     kind: "guide_second_paid_session",
-    text: `:warning: Body confidence guide: purchase #${purchase.id} was already paid, and session \`${escapeSlack(
+    text: `:warning: ${GUIDES[purchase.guide].name}: purchase #${purchase.id} was already paid, and session \`${escapeSlack(
       session.id
     )}\` paid for it again (${escapeSlack(String(session.amount_total ?? "?"))} cents). Refund the second payment in Stripe.`,
     username: "ops_alerts",

@@ -1,35 +1,36 @@
-import { STAGE_CARDS } from "../content";
+import type { GuideId } from "@features/guide-purchase/logic/journey";
+import { LANDING } from "../content";
 import "./practice-stages.css";
 
 /** The practices' stage colours on the board: kicker, lock and timing. */
 const STAGE_INK = ["#c2410c", "#6b5b95", "#4d4fb3"] as const;
 
 /**
- * "Seven practices. Three stages. From 2 minutes a day." (#practices): the landing board's three
- * stage cards, and the line that leads to the offer (`#offer`, on both pages).
+ * A guide's practices ("Seven practices. Three stages. From 2 minutes a day.", #practices): the
+ * landing board's three stage cards, and the line that leads to the offer (`#offer`, on both pages).
  *
  * The landing page shows it at its own widths. The guide's paywall shows it too (Mark, 5 Dec
  * 2026: "Replace the Whats inside 7 practices with the … section that we have on the landing
  * page"): its column is a phone's at every width, so `column` keeps the phone version and leaves
  * the gutter and the spacing to the paywall. It holds none of the guide's paid words.
  */
-export function PracticeStages({ column = false }: { column?: boolean }) {
+export function PracticeStages({ guide, column = false }: { guide: GuideId; column?: boolean }) {
+  const { title, grad, cards, note } = LANDING[guide].stages;
   const body = (
     <>
       <div className="glp-practices__head">
         <h2 id="lp-practices" className="glp-practices__title">
-          Seven practices. Three stages.{" "}
-          <span className="glp-practices__grad">From 2 minutes a day.</span>
+          {title} <span className="glp-practices__grad">{grad}</span>
         </h2>
       </div>
       <div className="glp-practices__grid">
-        {STAGE_CARDS.map((stage, i) => (
+        {cards.map((stage, i) => (
           <div key={stage.kicker} className={`glp-pcard glp-pcard--${i + 1}`}>
             <div className="glp-pcard__kicker-row">
               <span className="glp-pcard__kicker">{stage.kicker}</span>
             </div>
             <p className="glp-pcard__name">{stage.title}</p>
-            <p className="glp-pcard__desc">{stage.body}</p>
+            {stage.body ? <p className="glp-pcard__desc">{stage.body}</p> : null}
             <div className="glp-pcard__foot">
               <svg
                 aria-hidden="true"
@@ -52,7 +53,7 @@ export function PracticeStages({ column = false }: { column?: boolean }) {
         ))}
       </div>
       <p className="glp-practices__note">
-        Every practice works on your own. Partner steps are always optional.{" "}
+        {note}{" "}
         <a href="#offer" className="glp-practices__link">
           See what’s in the guide
         </a>

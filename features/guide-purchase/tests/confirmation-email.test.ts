@@ -35,6 +35,7 @@ afterEach(() => {
 describe("guideConfirmationEmail", () => {
   it("says the guide is open, gives the private link and the 14-day promise", () => {
     const email = guideConfirmationEmail({
+      guide: "body_confidence",
       amountText: "€3.99",
       openUrl: OPEN,
       siteUrl: "https://www.loveiq.org",
@@ -50,8 +51,23 @@ describe("guideConfirmationEmail", () => {
     expect(email.text).toContain("€3.99");
   });
 
+  it("names the novelty and play guide to its buyer", () => {
+    const email = guideConfirmationEmail({
+      guide: "novelty_play",
+      amountText: "€3.99",
+      openUrl: OPEN,
+      siteUrl: "https://www.loveiq.org",
+    });
+    expect(email.subject).toBe("Your novelty and play guide is open");
+    for (const part of [email.html, email.text]) {
+      expect(part).toContain("Novelty and Play guide");
+      expect(part.toLowerCase()).not.toContain("body confidence");
+    }
+  });
+
   it("escapes what it prints", () => {
     const email = guideConfirmationEmail({
+      guide: "body_confidence",
       amountText: "<b>€3.99</b>",
       openUrl: OPEN,
       siteUrl: "https://www.loveiq.org",
@@ -62,15 +78,19 @@ describe("guideConfirmationEmail", () => {
 });
 
 describe("buildGuideOpenUrl", () => {
-  it("is the guide's open route with the token", () => {
-    expect(buildGuideOpenUrl("https://staging.loveiq.org", TOKEN)).toBe(
-      `https://staging.loveiq.org/mira/guide/open?t=${TOKEN}`
+  it("is the guides' open route with the token, and the guide a broken link falls back to", () => {
+    expect(buildGuideOpenUrl("https://staging.loveiq.org", "body_confidence", TOKEN)).toBe(
+      `https://staging.loveiq.org/mira/guide/open?g=body_confidence&t=${TOKEN}`
+    );
+    expect(buildGuideOpenUrl("https://staging.loveiq.org", "novelty_play", TOKEN)).toBe(
+      `https://staging.loveiq.org/mira/guide/open?g=novelty_play&t=${TOKEN}`
     );
   });
 });
 
 describe("sendGuideConfirmationEmail", () => {
   const input = {
+    guide: "novelty_play" as const,
     amountText: "€3.99",
     email: "buyer@example.com",
     origin: "https://staging.loveiq.org",
@@ -94,7 +114,9 @@ describe("sendGuideConfirmationEmail", () => {
       tags: Array<{ name: string; value: string }>;
     };
     expect(message.to).toBe("buyer@example.com");
-    expect(message.html).toContain(`https://staging.loveiq.org/mira/guide/open?t=${TOKEN}`);
+    expect(message.html).toContain(
+      `https://staging.loveiq.org/mira/guide/open?g=novelty_play&amp;t=${TOKEN}`
+    );
     expect(message.tags).toEqual(
       expect.arrayContaining([
         { name: "journey", value: "guide" },

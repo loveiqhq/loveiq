@@ -97,24 +97,31 @@ const LEGAL_LINKS: Array<[string, string]> = [
  * On every Mira page: the imprint must be one click away, and Google's sign-in review looks for
  * the privacy link on the app's home page. (The theme is chosen in Settings; System until then.)
  */
-export function LegalLinks({ className = "" }: { className?: string }) {
+export function LegalLinks({
+  className = "",
+  mira = true,
+}: {
+  className?: string;
+  /** Off on a page without her (the second guide): then her own privacy page isn't linked. */
+  mira?: boolean;
+}) {
   return (
     <div
       className={`flex flex-wrap items-center justify-between gap-x-4 border-t border-ap-line pt-3 ${className}`}
     >
-      <LegalNav />
+      <LegalNav mira={mira} />
     </div>
   );
 }
 
-function LegalNav() {
+function LegalNav({ mira }: { mira: boolean }) {
   return (
     <nav
       aria-label="Legal"
       className="flex flex-wrap items-center gap-x-4 text-[12px] text-ap-muted"
     >
       <span className="inline-flex min-h-[32px] items-center">Applied Psychometrics</span>
-      {LEGAL_LINKS.map(([href, label]) => (
+      {LEGAL_LINKS.slice(mira ? 0 : 1).map(([href, label]) => (
         // No prefetch: rarely followed, and Safari reports a cancelled prefetch as an error.
         <Link
           key={href}

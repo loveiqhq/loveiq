@@ -9,10 +9,11 @@ import {
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import logger from "@shared/observability/logger";
 import {
+  GUIDES,
   GUIDE_GUARANTEE_DAYS,
   GUIDE_JOURNEY,
   GUIDE_OPEN_PATH,
-  GUIDE_PRODUCT_NAME,
+  type GuideId,
 } from "@features/guide-purchase/logic/journey";
 import { resolveEmailOrigin } from "@features/pay-to-start/server/emails/confirmation";
 
@@ -22,26 +23,29 @@ import { resolveEmailOrigin } from "@features/pay-to-start/server/emails/confirm
  * the purchase cookie there). Copy is a proposal, Fatih's to change.
  */
 
-export function buildGuideOpenUrl(origin: string, token: string): string {
-  return `${origin}${GUIDE_OPEN_PATH}?t=${encodeURIComponent(token)}`;
+export function buildGuideOpenUrl(origin: string, guide: GuideId, token: string): string {
+  return `${origin}${GUIDE_OPEN_PATH}?g=${guide}&t=${encodeURIComponent(token)}`;
 }
 
 export function guideConfirmationEmail({
+  guide,
   amountText,
   openUrl,
   siteUrl,
 }: {
+  guide: GuideId;
   /** "€3.99": what was actually paid. */
   amountText: string;
   openUrl: string;
   siteUrl: string;
 }) {
-  const subject = "Your body confidence guide is open";
+  const { name } = GUIDES[guide];
+  const subject = `Your ${name.toLowerCase()} is open`;
   const previewText = "Keep this email: its button opens your guide on any device.";
   const days = GUIDE_GUARANTEE_DAYS;
   const paragraph = `margin:0 0 16px 0; font-family:${EMAIL_FONT}; font-size:17px; line-height:1.55; color:#000000;`;
   const safeAmount = escapeHtml(amountText);
-  const safeProduct = escapeHtml(GUIDE_PRODUCT_NAME);
+  const safeProduct = escapeHtml(name);
 
   const bodyHtml = `
   <tr>
@@ -89,7 +93,7 @@ export function guideConfirmationEmail({
     "",
     "Hi there,",
     "",
-    `Thank you for your purchase: ${amountText} for the ${GUIDE_PRODUCT_NAME}.`,
+    `Thank you for your purchase: ${amountText} for the ${name}.`,
     "",
     "Your guide is open in the browser you bought it in. Keep this email: its link opens your guide on any phone or computer, any time.",
     "",
@@ -119,12 +123,14 @@ function getResend(): Mailer | null {
  * tells #ops when it did not go, since it is the buyer's way back in from another browser.
  */
 export async function sendGuideConfirmationEmail({
+  guide,
   amountText,
   email,
   origin,
   purchaseId,
   token,
 }: {
+  guide: GuideId;
   amountText: string;
   email: string;
   /** The origin stamped on the Stripe session (see `resolveEmailOrigin`). */
@@ -138,8 +144,9 @@ export async function sendGuideConfirmationEmail({
     return false;
   }
   const tpl = guideConfirmationEmail({
+    guide,
     amountText,
-    openUrl: buildGuideOpenUrl(resolveEmailOrigin(origin), token),
+    openUrl: buildGuideOpenUrl(resolveEmailOrigin(origin), guide, token),
     siteUrl: getEmailSiteUrl(),
   });
   try {

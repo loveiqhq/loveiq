@@ -1,7 +1,9 @@
 # features/guide-landing
 
-The body confidence guide's landing page, `/guides/body-confidence` (`app/guides/body-confidence`).
-Mark's boards, 5 Dec 2026, on the "Body Confidence Guide" canvas: `PGF-Landing-v6x1-improved-statsD`
+The guides' landing pages, one page with each guide's words (`content/index.ts`): the Novelty and
+Play guide's, `/guides/novelty-and-play` (Mark's boards of 28 Dec 2026, `NP-Landing-desktop` and
+`NP-Landing-mobile` on canvas `AuaNp1fSEYvtZ1CfA54pVC`), and the body confidence guide's,
+`/guides/body-confidence` (`app/guides/body-confidence`), from Mark's boards, 5 Dec 2026, on the "Body Confidence Guide" canvas: `PGF-Landing-v6x1-improved-statsD`
 (1440 wide) and `PGF-Landing-mobile` (390). It sells the guide that `features/guide-purchase`
 locks: its four buy buttons (the top bar's, the hero's, the offer card's and the closing one)
 start that checkout, so the main one goes to the payment page, not down to the offer (Mark,
@@ -20,7 +22,9 @@ start that checkout, so the main one goes to the payment page, not down to the o
 - The footer is the landing pages' own, `WFooterSection` (Mark, 5 Dec 2026: "lets go with what we
   currently have on the landing pages"). The route renders it under the page, outside `.glp`,
   whose resets would change it.
-- `content.ts` holds the boards' words, character for character (’ “ ” – and no-break spaces as
+- `content/novelty-play.tsx` holds the second guide's words: the board's, without Mira, and softer
+  where a study says less than the board did. Its small labels are in sentence case.
+- `content/body-confidence.tsx` holds the boards' words, character for character (’ “ ” – and no-break spaces as
   drawn), except two that Mark's review changed (5 Dec 2026): the refund answer ("One reply to
   your confirmation email is all it takes.", our email, the one that asks for a reply) and
   Mira's line in the offer, worded as on the paywall.

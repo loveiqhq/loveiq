@@ -28,11 +28,10 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
     // user prefers reduced motion. We re-run the effect when the user
     // toggles the preference live so the disable is reactive.
     // Mira's pages too (21 Nov 2026): the chat scrolls inside its own box, and desktop Safari
-    // opened the guide's #practice-N links in the wrong place under Lenis.
+    // opened a guide's #practice-N links in the wrong place under Lenis.
     if (
       isTouchDevice() ||
-      pathname.startsWith("/admin") ||
-      pathname.startsWith("/mira") ||
+      /^\/(admin|mira|guides\/[^/]+\/read)/.test(pathname) ||
       prefersReducedMotion()
     )
       return;

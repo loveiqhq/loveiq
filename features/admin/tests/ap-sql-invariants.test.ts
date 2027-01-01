@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { stageConfig } from "@/infra/lib/config";
 import { REDIRECT_HOSTS } from "@features/admin/server/ap/referrers";
 import { FIELDS } from "@features/admin/ui/ap/fields";
+import { PER_READER } from "@features/admin/ui/ap/fields/emails";
+import { GUIDE_EMAILS } from "@features/newsletter/server/one-off";
 import { TOUR_STEP_IDS } from "@features/report/logic/guidedTour";
 
 // The AP readers' rules that only the SQL text holds: a test against a database would need
@@ -801,6 +803,32 @@ describe("the info cards read as the latest readers do", () => {
     }
     expect(FIELDS["survey.skipped"]!.query.text).toContain(
       "sk.version = f.version AND sk.q_id = f.q_id"
+    );
+  });
+});
+
+// 20261229210000 replaces ap_emails once more (29 Dec 2026): two guides are sold by email now.
+describe("a guide email's sales, as 20261229210000 counts them", () => {
+  const NAME = "20261229210000_ap_emails_own_guide";
+  const emails = (file: string) =>
+    statements(body(readFileSync(`supabase/${file}.sql`, "utf8"), "ap_emails"))
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+  const before = emails("migrations/20261214100000_ap_emails_guide_goal");
+  const OWN_GUIDE = GUIDE_EMAILS.map((e) => `WHEN '${e.def.stage}' THEN '${e.guide}'`).join(" ");
+
+  it("counts only the guide the email sells, changes nothing else, and rolls back", () => {
+    const after = emails(`migrations/${NAME}`);
+    const line = `AND gp.guide = CASE r.stage ${OWN_GUIDE} END`;
+    expect(after.filter((l) => l === line)).toHaveLength(1);
+    expect(after.filter((l) => l !== line)).toEqual(before);
+    expect(emails(`rollbacks/${NAME}_down`)).toEqual(before);
+  });
+
+  it("shows the same condition in the page's own query", () => {
+    expect(PER_READER.toLowerCase()).toContain(
+      `gp.guide = case p.stage ${OWN_GUIDE.toLowerCase()} end`
     );
   });
 });

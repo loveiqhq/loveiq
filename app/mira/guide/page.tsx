@@ -1,11 +1,17 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { GUIDE_LANDING_PATH, readGuideToken } from "@features/guide-purchase/logic/journey";
+import {
+  BODY_CONFIDENCE_GUIDE,
+  GUIDES,
+  readGuideToken,
+} from "@features/guide-purchase/logic/journey";
 import { GUIDE_META } from "@features/guides/content/body-confidence";
 import { guideAccess, showSpecialists } from "@features/guides/server/access";
 import { GUIDE_CONTENT } from "@features/guides/server/content";
 import { GuidePage } from "@features/guides/ui/GuidePage";
+import { MiraPreview } from "@features/guides/ui/MiraPreview";
+import { Theory } from "@features/guides/ui/Theory";
 import { miraLinkPreview } from "@features/mira/link-preview";
 import { headerCountry } from "@features/mira/server/crisis";
 import { isMinor } from "@features/mira/server/minor";
@@ -41,19 +47,31 @@ export default async function MiraGuidePage({
     showSpecialists(),
   ]);
   const access = await guideAccess({
-    token: readGuideToken(request.get("cookie")),
+    guide: BODY_CONFIDENCE_GUIDE,
+    token: readGuideToken(request.get("cookie"), BODY_CONFIDENCE_GUIDE),
     preview: query.preview === "1",
   });
-  if (access === "locked") redirect(GUIDE_LANDING_PATH);
+  if (access === "locked") redirect(GUIDES[BODY_CONFIDENCE_GUIDE].landingPath);
   const account = await getMiraAccount();
   const stopped = await isMinor(account?.id ?? null).catch(() => false);
+  const c = GUIDE_CONTENT;
   return (
     <GuidePage
-      content={GUIDE_CONTENT}
+      content={c}
       specialists={specialists}
-      country={headerCountry(request)}
-      signedIn={Boolean(account)}
-      stopped={stopped}
+      theory={
+        <Theory copy={c.theory} tabs={c.whyTabs} shifts={c.shifts} moreBeliefs={c.moreBeliefs}>
+          <MiraPreview
+            copy={c.mira}
+            start={c.chatStart}
+            startChips={c.chatStartChips}
+            crisis={{ ...c.crisis, country: headerCountry(request) }}
+            signedIn={Boolean(account)}
+            stopped={stopped}
+          />
+        </Theory>
+      }
+      mira
     />
   );
 }

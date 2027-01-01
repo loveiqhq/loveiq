@@ -631,9 +631,8 @@ function EveryEmail({ data }: { data: Data }) {
         {overall && (
           <>
             {" "}
-            The Body Confidence Guide’s buyer email (sold from 11 Dec 2026) and Mira’s nudge emails
-            carry no reader this table can follow: the guide’s is counted in All emails by template
-            below, Mira’s on{" "}
+            The guides’ buyer email (sold from 11 Dec 2026) and Mira’s nudge emails carry no reader
+            this table can follow: the guides’ is counted in All emails by template below, Mira’s on{" "}
             <a href="/admin/ap/mira#nudges" className="font-semibold text-ap-violet">
               Mira › Nudge emails
             </a>
@@ -825,7 +824,7 @@ function ByAssessment({ data }: { data: Data }) {
                 {a.status === "soon"
                   ? "Its emails show here once it launches."
                   : a.status === "none"
-                    ? "Emails that stand on their own: the newsletter’s issues show here from their first send. The Body Confidence Guide’s buyer email is counted in All emails by template."
+                    ? "Emails that stand on their own: the newsletter’s issues show here from their first send. The guides’ buyer email is counted in All emails by template."
                     : `${a.emails} ${a.emails === 1 ? "email" : "emails"} from its survey, report, payments and sharing.`}
               </p>
               <div className="grid grid-cols-3 gap-2">

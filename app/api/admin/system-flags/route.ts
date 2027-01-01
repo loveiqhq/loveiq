@@ -86,19 +86,21 @@ const ALLOWED_KEYS = new Set([
   "survey_2_details",
   // The six micro-rewards: change what half of every new survey taker sees, and when.
   "survey_2_micro_rewards",
-  // The body confidence guide's paywall: when on, the guide closes to readers who haven't bought it.
+  // The guides' paywall: when on, a guide closes to readers who haven't bought it.
   "guide_paywall",
   // The guide's specialist lead form in production: it asks readers for their email.
   "guide_specialists",
   // The short guide for every survey run: changes what every survey taker sees first.
   "survey_guide_all",
-  // The newsletter's six emails and the earlier opt-ins' batches: each sends email when on.
+  // The newsletter's six emails, the second guide's and the earlier opt-ins' batches: each sends
+  // email when on.
   "email_nl_1",
   "email_nl_2",
   "email_nl_3",
   "email_nl_4",
   "email_nl_5",
   "email_nl_6",
+  "email_nl_7",
   "newsletter_backlog",
 ]);
 

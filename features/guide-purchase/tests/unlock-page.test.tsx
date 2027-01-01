@@ -34,6 +34,10 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
+import NoveltyUnlockRoute, {
+  dynamic as noveltyDynamic,
+  metadata as noveltyMetadata,
+} from "@/app/guides/novelty-and-play/unlock/page";
 import GuideUnlockRoute, { dynamic, metadata } from "@/app/mira/guide/unlock/page";
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
 import { hasPaidGuide } from "@features/guide-purchase/server/purchase";
@@ -114,7 +118,7 @@ describe("the guide's paywall page", () => {
     req.cookie = `__liq_gd=${TOKEN}`;
     vi.mocked(hasPaidGuide).mockResolvedValue(true);
     await expect(view()).rejects.toThrow("NEXT_REDIRECT /mira/guide");
-    expect(hasPaidGuide).toHaveBeenCalledWith(TOKEN);
+    expect(hasPaidGuide).toHaveBeenCalledWith(TOKEN, "body_confidence");
   });
 
   // Mark, 8 Dec 2026: the guide opens only for buyers, so a buyer on another device, without
@@ -402,5 +406,106 @@ describe("the paywall's buttons", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the novelty and play guide's paywall", () => {
+  const noveltyView = async (searchParams: Record<string, string> = {}) =>
+    (await NoveltyUnlockRoute({ searchParams: Promise.resolve(searchParams) })) as ReactElement;
+
+  beforeEach(() => setLocation("https://www.loveiq.org/guides/novelty-and-play/unlock"));
+
+  it("sends a reader to its own guide while guides aren't sold", async () => {
+    vi.mocked(guidePaywallOn).mockResolvedValue(false);
+    await expect(noveltyView()).rejects.toThrow("NEXT_REDIRECT /guides/novelty-and-play/read");
+  });
+
+  it("sends its buyer straight to it, by its own cookie", async () => {
+    req.cookie = `__liq_gd_np=${TOKEN}`;
+    vi.mocked(hasPaidGuide).mockResolvedValue(true);
+    await expect(noveltyView()).rejects.toThrow("NEXT_REDIRECT /guides/novelty-and-play/read");
+    expect(hasPaidGuide).toHaveBeenCalledWith(TOKEN, "novelty_play");
+  });
+
+  it("still sells it to a reader who bought only the other guide", async () => {
+    req.cookie = `__liq_gd=${TOKEN}`;
+    vi.mocked(hasPaidGuide).mockResolvedValue(true);
+    render(await noveltyView());
+    expect(hasPaidGuide).not.toHaveBeenCalled();
+    expect(cardButton()).toBeTruthy();
+  });
+
+  it("is about this guide throughout, and promises no Mira", async () => {
+    render(await noveltyView());
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "Your guide to more novelty and play in sex"
+    );
+    expect(document.querySelector(".iug-badge")?.textContent).toBe("Novelty and Play guide");
+    const card = cardButton().closest("article")!;
+    expect(
+      within(card)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent)
+    ).toEqual([
+      "The science, in plain words",
+      "Six step-by-step practices",
+      "A four-week roadmap",
+      "Our top books and talks",
+      "A specialist finder",
+    ]);
+    expect(screen.getByRole("link", { name: /Back to the guide/ }).getAttribute("href")).toBe(
+      "/guides/novelty-and-play/read"
+    );
+    const section = screen
+      .getByRole("heading", {
+        level: 2,
+        name: "Six practices. Three\u00a0stages. From\u00a0just\u00a05\u00a0minutes per\u00a0exercise.",
+      })
+      .closest("section")!;
+    for (const words of [
+      "Stage 1 · weeks 1–2",
+      "Build the wanting",
+      "Stage 2 · weeks 2–3",
+      "Bring in something new",
+      "Stage 3 · weeks 3–4 and beyond",
+      "Take the pressure off",
+    ]) {
+      expect(within(section).getByText(words)).toBeTruthy();
+    }
+    expect(document.body.textContent).not.toMatch(/Mira|body|seven/i);
+  });
+
+  it("leaves the specialist finder off the list where the specialists don't show", async () => {
+    vi.mocked(showSpecialists).mockResolvedValue(false);
+    render(await noveltyView());
+    expect(screen.queryByText("A specialist finder")).toBeNull();
+    expect(screen.getByText("Our top books and talks")).toBeTruthy();
+  });
+
+  it("starts this guide's checkout, and opens this guide for a browser that bought it", async () => {
+    fetchMock.mockReturnValue(json({ state: "paid" }));
+    render(await noveltyView());
+    fireEvent.click(cardButton());
+    await flush();
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).guide).toBe("novelty_play");
+    expect(assign).toHaveBeenCalledWith("/guides/novelty-and-play/read");
+  });
+
+  it("opens this guide when it stopped selling", async () => {
+    fetchMock.mockReturnValue(json({ error: "Not available." }, 404));
+    render(await noveltyView());
+    fireEvent.click(stickyButton());
+    await flush();
+    expect(assign).toHaveBeenCalledWith("/guides/novelty-and-play/read");
+  });
+
+  it("is drawn per request, names itself and stays out of search", () => {
+    expect(noveltyDynamic).toBe("force-dynamic");
+    expect(noveltyMetadata.robots).toEqual({ index: false, follow: false });
+    expect(noveltyMetadata.title).toBe("Novelty and Play guide | LoveIQ");
+    expect(String(noveltyMetadata.alternates?.canonical)).toMatch(
+      /\/guides\/novelty-and-play\/unlock$/
+    );
   });
 });

@@ -1,7 +1,7 @@
 # features/newsletter/
 
 The LoveIQ newsletter's first six emails (Mark's "Newsletter Issues" page, ready for development on
-4 Dec 2026), the email preferences page behind their footer links, and the click counts
+4 Dec 2026), the Novelty and Play guide's email (28 Dec 2026), the email preferences page behind their footer links, and the click counts
 AP-Analytics reads. Every email has its own switch, on or off as `SWITCHES` in
 `features/admin/server/ap/state-check.ts` lists them: with every switch off, a run enrols nobody
 and sends nothing.
@@ -11,19 +11,20 @@ and sends nothing.
 | 1    | Welcome                     | `nl_loveiq_1` | `email_nl_1` | At once, within 3 days of enrolling          | none                |
 | 2    | What 2,000+ people told us  | `nl_loveiq_2` | `email_nl_2` | Tuesday, 10:00 or 20:00 in the reader's zone | open the report     |
 | 3    | Two pedals of desire        | `nl_loveiq_3` | `email_nl_3` | The Tuesday after                            | buy the full report |
-| 4    | Body Confidence Guide       | `nl_loveiq_4` | `email_nl_4` | Once, apart from the series (Mark, 8 Dec)    | none                |
+| 4    | Body Confidence Guide       | `nl_loveiq_4` | `email_nl_4` | Once, apart from the series (Mark, 8 Dec)    | buy a guide         |
 | 5    | Reading and listening picks | `nl_loveiq_5` | `email_nl_5` | The Tuesday after email 3                    | open the report     |
 | 6    | State of Desire             | `nl_loveiq_6` | `email_nl_6` | The Tuesday after                            | none                |
+| 7    | Novelty and Play guide      | `nl_loveiq_7` | `email_nl_7` | Once, apart from the series (Mark, 28 Dec)   | buy a guide         |
 
 The stage is the email's `stage` tag, its `email_journey_send` key, its links'
 `utm_campaign` and its unsubscribe campaign. The series goes 1, 2, 3, 5, 6 (`SERIES_ORDER`):
 email 4 is not one of its steps since Mark's answer of 8 Dec 2026, and a reader who got it in
-the series before goes on to email 5.
+the series before goes on to email 5. Step 7 never was one: it is the second guide's email 4.
 
 ## Pieces
 
-- `logic/catalog.ts`: the six emails (stage, switch, AP-Analytics name, goal, `oneOff` for
-  email 4), the series' order (`SERIES_ORDER`, `nextStep`, `waitingFor`), the sender ("Marcus"),
+- `logic/catalog.ts`: the emails (stage, switch, AP-Analytics name, goal, `oneOff` for the
+  guides'), the series' order (`SERIES_ORDER`, `nextStep`, `waitingFor`), the sender ("Marcus"),
   the backlog's batch sizes and `STATE_OF_DESIRE_URL`.
 - `logic/schedule.ts`: when an email is due (`nextSend`). The welcome at once; each later email on
   the first Tuesday at least two local days after the last, at the reader's hour.
@@ -33,10 +34,12 @@ the series before goes on to email 5.
 - `emails/kit.ts`: the blocks from Mark's component library, email-safe like the email journeys'.
   It also loads Lora and Manrope from `/fonts` where the inbox allows a web font (Apple Mail,
   Outlook for Mac, Samsung Mail); Gmail and Outlook on Windows show Georgia and Arial instead.
-- `emails/series.ts`: the six emails, one function each, returning `{ subject, html, text }`.
+- `emails/series.ts`: the emails, one function each, returning `{ subject, html, text }`; the
+  guides' two share a frame (`guideEmail`).
 - `server/run.ts`: the job behind `/api/cron/newsletter` (every 15 minutes): enrol, send the
-  series, then email 4's one-off send while its switch is on.
-- `server/one-off.ts`: email 4, sent once to the people it fits (below).
+  series, then each guide's one-off email while its switch is on.
+- `server/one-off.ts`: the guides' emails (`GUIDE_EMAILS`), each sent once to the people it fits
+  (below), at least a week apart to someone who picked both guides' changes.
 - `server/reader.ts`: what both senders share: reading rows, the suppression check, the reader's
   zone and the footer's signed links.
 - `server/preferences.ts`, `ui/EmailPreferences.tsx`: the `/email-preferences` page and
@@ -99,7 +102,7 @@ the series before goes on to email 5.
 | --------------------------- | ----------------------------------------------------------------- |
 | `email_nl_1`                | Enrolling new opt-ins, and the welcome                            |
 | `email_nl_2`, `3`, `5`, `6` | That one email                                                    |
-| `email_nl_4`                | Email 4's one-off send (`server/one-off.ts`)                      |
+| `email_nl_4`, `7`           | That guide's one-off email (`server/one-off.ts`)                  |
 | `newsletter_backlog`        | Enrolling the earlier opt-ins in batches (needs `email_nl_1` too) |
 
 ## The backlog
@@ -110,12 +113,13 @@ run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `B
 
 ## Before a switch goes on
 
-1. Mark approved that email's trial. Email 4's trial goes out with
-   `npx tsx scripts/email-trials.ts --to mo@loveiq.org --only nl4 --send` (team addresses only).
+1. Mark approved that email's trial. A guide's trial goes out with
+   `npx tsx scripts/email-trials.ts --to mo@loveiq.org --only nl4 --send` (`nl7` for the second
+   guide's; team addresses only).
    Until its images are on production, set `EMAIL_IMAGE_BASE_URL` to a public copy of `/public`
    (the staging commit on raw.githubusercontent.com). A trial sent through Gmail loses the
    email's phone layout.
-2. Email 4: the guide's landing page and paywall are live on production, with the
+2. A guide's email: that guide's landing page and paywall are live on production, with the
    `guide_purchase` table (without it, each run sends nothing, says "email 4 once: stopped by an
    error" and records the cron run as an error). Mark, 8 Dec 2026: it goes once (from Monday 14 December, Eman) to everyone who said in
    the test they want more body confidence (question 16001), as its board says, and never as a
@@ -128,7 +132,8 @@ run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `B
    counts as waiting (`server/one-off.ts` checks the hour before the suppression list). 14 Dec
    2026's send: 366 sent by 16 Dec, then 15 to 21 "waiting" until it was switched off on 17 Dec.
    An error says "stopped by an error" instead, and sends the mail service put off add ", N put
-   off to the next run".
+   off to the next run". `email_nl_7` works the same way for "More excitement, freshness, or
+   playfulness"; with both switches on, the run's counts are the two emails' together.
 3. Email 6: `STATE_OF_DESIRE_URL` in `logic/catalog.ts` names the report's page. Until then
    email 6 holds every reader at step 5, even with its switch on.
 4. The backlog: `email_nl_1` is on, and someone watches the first week's batches (sends, bounces,
@@ -139,12 +144,12 @@ run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `B
 `npx vitest run features/newsletter/tests`:
 
 - `links.test.ts`: the tags, and how a click is read back.
-- `emails.test.ts`: all six emails (subject, placeholders, greeting, archetype, footer, links, alt
+- `emails.test.ts`: all the emails (subject, placeholders, greeting, archetype, footer, links, alt
   text, size, escaping).
 - `schedule.test.ts`, `time-zone.test.ts`: when each email is due, and in which zone.
 - `run.test.ts`: the job against an in-memory database (switches, enrolling, the backlog's
-  quotas, sending, holding, email 4's one-off send).
-- `cron-route.test.ts`: what the cron run's record says about email 4's one-off send.
+  quotas, sending, holding, the guides' one-off sends).
+- `cron-route.test.ts`: what the cron run's record says about the guides' one-off sends.
 - `catalog.test.ts`: the series' order without email 4.
 - `preferences-route.test.ts`: `POST /api/email-preferences` and what the page shows.
 - `open-route.test.ts`: `GET /api/email-preferences/open`.

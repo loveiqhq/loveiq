@@ -785,6 +785,20 @@ export const SCREENS = [
     path: "/mira/guide/checkout",
     mode: "viewport",
   },
+  {
+    canvas: "guides",
+    group: "Novelty and Play guide",
+    id: "guide-novelty-landing",
+    title: "Guide · Novelty and Play (sales page)",
+    path: "/guides/novelty-and-play",
+  },
+  {
+    canvas: "guides",
+    group: "Novelty and Play guide",
+    id: "guide-novelty-unlock",
+    title: "Guide · Novelty and Play, unlock",
+    path: "/guides/novelty-and-play/unlock",
+  },
 
   /* ===== Mira (signed out; signed-in screens can't be opened on production without writing) ===== */
   { canvas: "mira", group: "Chat", id: "mira-welcome", title: "Mira · Welcome", path: "/mira" },

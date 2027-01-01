@@ -158,14 +158,26 @@ describe("the guide's page", () => {
     req.cookie = `theme=dark; __liq_gd=${TOKEN}`;
     try {
       await page({ preview: "1" });
-      expect(guideAccess).toHaveBeenLastCalledWith({ token: TOKEN, preview: true });
+      expect(guideAccess).toHaveBeenLastCalledWith({
+        guide: "body_confidence",
+        token: TOKEN,
+        preview: true,
+      });
       await page({ preview: "yes" });
-      expect(guideAccess).toHaveBeenLastCalledWith({ token: TOKEN, preview: false });
+      expect(guideAccess).toHaveBeenLastCalledWith({
+        guide: "body_confidence",
+        token: TOKEN,
+        preview: false,
+      });
     } finally {
       req.cookie = "";
     }
     await page();
-    expect(guideAccess).toHaveBeenLastCalledWith({ token: null, preview: false });
+    expect(guideAccess).toHaveBeenLastCalledWith({
+      guide: "body_confidence",
+      token: null,
+      preview: false,
+    });
   });
 
   it("is drawn per request, like Mira's other pages, so a switch applies without a deploy", () => {

@@ -152,6 +152,44 @@ describe("guideEventProps", () => {
   });
 });
 
+describe("the novelty and play guide's events", () => {
+  const props = (name: GuideEvent, detail?: string) =>
+    guideEventProps(name, detail, "novelty_play");
+
+  it("say which guide they're about, and are checked against its own lists", () => {
+    const g = { guide: "novelty_play" };
+    expect(props("opened")).toEqual(g);
+    expect(props("practice_opened", "6")).toEqual({ practice: 6, ...g });
+    expect(props("practice_step_ticked", "6-5")).toEqual({ practice: 6, step: 5, ...g });
+    expect(props("theory_part_opened", "5")).toEqual({ part: 5, ...g });
+    expect(props("resource_click", "books-9")).toEqual({ list: "books", item: 9, ...g });
+    expect(props("match_step", "help=routine")).toEqual({
+      question: "help",
+      value: "routine",
+      variant: "v2-lead",
+      ...g,
+    });
+    // Quick win 2: the part of the routine and the idea on show.
+    expect(props("quick_win", "4-2")).toEqual({ part: 4, idea: 2, ...g });
+  });
+
+  it("refuse what only the first guide has, and the first guide what only this one has", () => {
+    const refused: Array<[GuideEvent, string | undefined]> = [
+      ["practice_opened", "7"],
+      ["theory_part_opened", "6"],
+      ["resource_click", "books-10"],
+      ["match_step", "help=body"],
+      ["mira_chip", "1"],
+      ["mira_message", undefined],
+      ["quick_win", "6-1"],
+      ["quick_win", "1-4"],
+      ["quick_win", "When"],
+    ];
+    for (const [name, detail] of refused) expect(props(name, detail), `${name}`).toBeNull();
+    expect(guideEventProps("quick_win", "1-1")).toBeNull();
+  });
+});
+
 describe("POST /api/mira/event { type: 'guide' }", () => {
   it("logs the event as guide_<name> with its props, for the account or the browser", async () => {
     const res = await post({ type: "guide", name: "practice_step_ticked", detail: "2-3" });
@@ -187,6 +225,18 @@ describe("POST /api/mira/event { type: 'guide' }", () => {
       400
     );
     expect(logMiraEvent).not.toHaveBeenCalled();
+  });
+
+  it("stores the guide the page names, and refuses one we don't sell", async () => {
+    const event = { type: "guide", name: "practice_opened", detail: "2" };
+    expect((await post({ ...event, guide: "novelty_play" })).status).toBe(200);
+    expect(logMiraEvent).toHaveBeenLastCalledWith(
+      "guide_practice_opened",
+      { userId: LEA.id },
+      { practice: 2, guide: "novelty_play" }
+    );
+    expect((await post({ ...event, guide: "erotic_tennis" })).status).toBe(400);
+    expect(logMiraEvent).toHaveBeenCalledTimes(1);
   });
 
   it("logs nothing for someone Mira stopped as under 18", async () => {

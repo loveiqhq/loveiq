@@ -188,14 +188,28 @@ export function LibraryBrowse({
               {copy.research}
             </p>
             <div className="border border-ap-line rounded-[24px] overflow-hidden">
-              {papers.map((p) => (
+              {papers.map((p, k) => (
                 <div key={p.title} className="trow border-b border-ap-line">
                   <div className="py-[18px] px-[24px] bg-ap-ground flex flex-col gap-[4px]">
                     <div className="font-bold text-[15px] text-ap-ink">{p.authors}</div>
                     <div className="text-[13px] text-ap-muted">{p.journal}</div>
                   </div>
                   <div className="py-[18px] px-[24px] flex flex-col gap-[4px]">
-                    <div className="font-serif italic text-[16px] text-ap-ink">{p.title}</div>
+                    <div className="font-serif italic text-[16px] text-ap-ink">
+                      {p.doi ? (
+                        <a
+                          className={LINK}
+                          href={`https://doi.org/${p.doi}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => trackGuide("resource_click", `research-${k + 1}`)}
+                        >
+                          {p.title}
+                        </a>
+                      ) : (
+                        p.title
+                      )}
+                    </div>
                     <div className="text-[14px] leading-[1.6] text-ap-body">{p.found}</div>
                   </div>
                 </div>

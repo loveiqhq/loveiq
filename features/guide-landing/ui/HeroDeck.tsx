@@ -14,12 +14,17 @@ import {
 /** How often the deck turns by itself, as on Mark's board. */
 export const DECK_TURN_MS = 4500;
 
-const TABS = ["The theory", "Your roadmap", "Ask Mira"] as const;
-const KINDS = ["theory", "roadmap", "mira"] as const;
+/** A card's kind, for its colours, and the label of its tab. */
+const TABS = { theory: "The theory", roadmap: "Your roadmap", mira: "Ask Mira" } as const;
+
+export interface DeckCard {
+  kind: keyof typeof TABS;
+  card: ReactNode;
+}
 
 /**
  * Where each card sits, by its distance from the front: the board's fanned deck (front, behind to
- * the right, behind to the left).
+ * the right, behind to the left). A deck of two shows one card behind, on its own side.
  */
 const FAN = [
   { x: 0, y: 0, turn: 0, z: 3, opacity: 1 },
@@ -55,7 +60,7 @@ function prefersReducedMotion(): boolean {
  * The deck turns every 4.5 seconds until a reader picks a card, or never for a reader who asks for
  * less motion.
  */
-export function DeckProvider({ children }: { children: ReactNode }) {
+export function DeckProvider({ cards, children }: { cards: number; children: ReactNode }) {
   const [front, setFront] = useState(0);
   const timer = useRef<number | null>(null);
 
@@ -67,9 +72,9 @@ export function DeckProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (prefersReducedMotion()) return;
-    timer.current = window.setInterval(() => setFront((i) => (i + 1) % 3), DECK_TURN_MS);
+    timer.current = window.setInterval(() => setFront((i) => (i + 1) % cards), DECK_TURN_MS);
     return stop;
-  }, [stop]);
+  }, [cards, stop]);
 
   const go = useCallback(
     (k: number) => {
@@ -84,24 +89,24 @@ export function DeckProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * The three preview cards, fanned, and the tabs under them. The cards' words come from the server
+ * The preview cards, fanned, and the tabs under them. The cards' words come from the server
  * as `cards`. Only the front card reaches the keyboard and screen readers; focus in the deck or on
  * its tabs stops it turning, so neither a link nor a tab a reader is on changes under them.
  */
-export function Deck({ cards }: { cards: readonly [ReactNode, ReactNode, ReactNode] }) {
+export function Deck({ cards }: { cards: readonly DeckCard[] }) {
   const { front, go, stop } = useDeck();
   return (
     <>
       <div className="glp-deck" onFocusCapture={stop}>
-        {cards.map((card, k) => {
+        {cards.map(({ kind, card }, k) => {
           const away = (((k - front) % 3) + 3) % 3;
           const fan = FAN[away] ?? FAN[0];
           const behind = away !== 0;
           return (
             <div
-              key={KINDS[k]}
+              key={kind}
               data-deck-card=""
-              className={`glp-card glp-card--${KINDS[k]}`}
+              className={`glp-card glp-card--${kind}`}
               style={{
                 transform: `translate(${fan.x}px, ${fan.y}px) rotate(${fan.turn}deg)`,
                 zIndex: fan.z,
@@ -117,15 +122,15 @@ export function Deck({ cards }: { cards: readonly [ReactNode, ReactNode, ReactNo
         })}
       </div>
       <div role="group" aria-label="Preview the guide" className="glp-tabs" onFocusCapture={stop}>
-        {TABS.map((label, k) => (
+        {cards.map(({ kind }, k) => (
           <button
-            key={label}
+            key={kind}
             type="button"
-            className={`glp-tab glp-tab--${KINDS[k]}`}
+            className={`glp-tab glp-tab--${kind}`}
             aria-pressed={k === front}
             onClick={() => go(k)}
           >
-            {label}
+            {TABS[kind]}
           </button>
         ))}
       </div>

@@ -80,6 +80,18 @@ activity 7; basis (b) contract (LAWFUL_BASIS A7a). Retention: kept with the paym
 accounting; a DSAR export returns the rows (never the token), and erasure strips
 `customer_email` and `utm_tracker` while the payment record stays.
 
+### Activity 7, the paid guides (from 2026-12-11)
+
+A guide's buyer has no survey, report or account: a `guide_purchase` row holds which guide, an
+opaque bearer token (also in an httpOnly cookie for 365 days and in the emailed link), the price
+shown and paid, the Stripe session and payment intent, the email Stripe collected
+(`customer_email`) and the visit's attribution (`utm_tracker`). Our own email confirms the payment
+and carries the link to the guide (basis (b)). Same purpose, data subjects, recipients and
+transfers as activity 7; basis (b) contract (LAWFUL_BASIS A7a). Retention: kept with the payment
+for accounting; a DSAR export returns the rows (never the token), and erasure strips
+`customer_email` and `utm_tracker` while the payment record stays. The parts of a guide a reader
+uses are counted in Mira's log (activity 22): ids and numbers, never words.
+
 ### Activities 19 to 28: Mira, the AI coach (beta, from 2026-11-20)
 
 The DPIA's Mira section ([DPIA.md](DPIA.md) §7) has the full description, the recipients with their
@@ -409,6 +421,7 @@ Detailed implementation lives in `docs/runbooks/SECURITY.md` and the residual-ri
 
 ## 7. Change log
 
+- 2026-12-29: activity 7 describes the paid guides' purchases (`guide_purchase`), sold since 2026-12-11, with their DSAR export and erasure; a second guide, Novelty and Play, is sold the same way.
 - 2026-12-24: activity 31, Jarvis in team meetings, in use since December and missing here until now. From today a call with a guest keeps no words from the moment they came, and his answers to a guest come from a session that never gets a company record.
 - 2026-12-22: activity 30, novutalent.com's brief form, live since today. The brief reaches the team by email and our server keeps no copy; Claude reads uploaded job descriptions and writes the team notes on a brief; reCAPTCHA keeps spam out. The processors table gains Google reCAPTCHA, which also guards loveiq.org's contact form (Google acts as our processor for it since 2026-04-02). Activity 18 follows the site's moves: Google handles its mail since 2026-11-25, and AWS hosts it since 2026-12-06, without access logs. The processors table stood in §3 twice since 2026-10-15 and the copies had drifted; the one left has the edits of both.
 - 2026-12-20: activity 2. Since 19 Dec 2026 Survey 2.0's details page asks no country or postal code: the survey stores the country the request came from (CloudFront's country header, as a country name) as the country answer when the reader gave none, and the browser's time zone on the submission (`survey_submission.time_zone`). Slack shows that country as "Country (from network)" (processors table). The test of Survey 2.0's last questions (switch `survey_2_details`, off until it is switched on) also records the version a run was asked on the submission (`details_arm`, a or b), and its newsletter question has its own consent version, 2026-12-17 (LAWFUL_BASIS A2 and A6, DPIA R3.7, privacy policy §3.3 and §7.7).

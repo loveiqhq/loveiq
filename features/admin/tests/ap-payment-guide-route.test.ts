@@ -71,6 +71,7 @@ describe("GET /api/admin/ap/payment: the body confidence guide", () => {
         ? [
             // 23:00 Berlin on 11 Dec 2026.
             {
+              guide: "body_confidence",
               status: "paid",
               amount_cents: 399,
               paid_at: "2026-12-11T22:00:00Z",
@@ -100,15 +101,16 @@ describe("GET /api/admin/ap/payment: the body confidence guide", () => {
       line: "Its sales could not be read just now",
     });
     expect(failed.notes).toContain(
-      "The body confidence guide's sales could not be read just now: Revenue, Paid sales and Avg. order value leave them out."
+      "The guides' sales could not be read just now: Revenue, Paid sales and Avg. order value leave them out."
     );
   });
 });
 
 // DA6 (AP audit, 12 Dec 2026): the Dashboard's Revenue tile said "report sales" and left the guide
 // out. It counts the guide's sales as AP › Payment does: under All funnels with no narrowing filter.
-describe("GET /api/admin/ap/focus: the guide's sales in Revenue, as Payment counts them", () => {
-  const sale = (paidAt: string, cents = 399) => ({
+describe("GET /api/admin/ap/focus: the guides' sales in Revenue, as Payment counts them", () => {
+  const sale = (paidAt: string, cents = 399, guide = "body_confidence") => ({
+    guide,
     status: "paid",
     amount_cents: cents,
     paid_at: paidAt,
@@ -132,7 +134,7 @@ describe("GET /api/admin/ap/focus: the guide's sales in Revenue, as Payment coun
             sale("2026-12-12T09:00:00Z"),
             // 16 Dec and, at 00:30 Berlin, 21 Dec.
             sale("2026-12-16T09:00:00Z"),
-            sale("2026-12-20T23:30:00Z", 500),
+            sale("2026-12-20T23:30:00Z", 500, "novelty_play"),
           ]
         : []
     );
@@ -146,7 +148,7 @@ describe("GET /api/admin/ap/focus: the guide's sales in Revenue, as Payment coun
     expect(revenue.spark).toEqual([0, 3.99, 0, 0, 0, 0, 5]);
     expect(p.notes.join(" ")).not.toMatch(/guide/i);
     // Its card says so, and its query counts them.
-    expect(FIELDS["focus.revenue"]!.what).toContain("the body confidence guide's");
+    expect(FIELDS["focus.revenue"]!.what).toContain("the guides'");
     expect(FIELDS["focus.revenue"]!.query.text).toContain("FROM guide_purchase g");
     expect(FIELDS["focus.revenue"]!.tables.map((t) => t.table)).toContain("guide_purchase");
   });
@@ -164,7 +166,7 @@ describe("GET /api/admin/ap/focus: the guide's sales in Revenue, as Payment coun
     // Never a 0 for them: the report sales alone, and the page says the guide's are left out.
     expect(revenue.value).toBe(0);
     expect(p.notes).toContain(
-      "The body confidence guide's sales could not be read just now: Revenue leaves them out."
+      "The guides' sales could not be read just now: Revenue leaves them out."
     );
   });
 

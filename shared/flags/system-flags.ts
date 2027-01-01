@@ -40,10 +40,11 @@
  *                              features/survey/server/guideSwitch.ts)
  *   crons_on_aws               — pause switch for every scheduled cron (read default ON, no row
  *                              needed: shared/http/cron-platform.ts; crons_on_vercel retired 6 Dec 2026)
- *   guide_paywall              — when ON, production sells the body confidence guide
- *                              (/mira/guide, €3.99): only buyers read it, anyone else goes
- *                              to its landing page (20261210200000, seeded ON; read default OFF,
- *                              which makes it free; non-prod builds always sell it:
+ *   guide_paywall              — when ON, production sells the guides (/mira/guide and
+ *                              /guides/novelty-and-play/read, €3.99 each): only buyers read
+ *                              them, anyone else goes to the guide's landing page
+ *                              (20261210200000, seeded ON; read default OFF, which makes them
+ *                              free; non-prod builds always sell them:
  *                              features/guide-purchase/server/paywall.ts)
  *   meet_bot                   — the Meet bot (features/meet) joins the calls it is invited to;
  *                              OFF: it joins none and leaves the one it is in. Asked through the
@@ -114,7 +115,7 @@ export type SystemFlagKey =
   | "survey_2_details"
   // Mark's six micro-rewards in Survey 2.0 (17 Dec 2026): half of new runs see them. On since 25 Dec 2026.
   | "survey_2_micro_rewards"
-  // The body confidence guide (2 Dec 2026): its paywall, off until the checkout is built, and
+  // The guides (2 Dec 2026): their paywall, off until the checkout is built, and
   // its specialist lead form in production, off until leads are cleared.
   | "guide_paywall"
   | "guide_specialists"
@@ -128,6 +129,8 @@ export type SystemFlagKey =
   | "email_nl_4"
   | "email_nl_5"
   | "email_nl_6"
+  // The Novelty and Play guide's one-off email (Mark, 28 Dec 2026). Off until the guide is sold.
+  | "email_nl_7"
   | "newsletter_backlog"
   | "crons_on_aws";
 

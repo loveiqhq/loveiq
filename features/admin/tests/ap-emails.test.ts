@@ -109,7 +109,7 @@ describe("the email registry", () => {
     expect(def("invite").tally!.from).toBe(EMAIL_TAGS_FROM);
   });
 
-  it("lists the newsletter's six issues as its catalog names them, each with its goal, only email 6 switched off", () => {
+  it("lists the newsletter's issues as its catalog names them, each with its goal, the unsent two switched off", () => {
     const issues = EMAILS.filter((d) => d.kind === "newsletter");
     expect(issues.map((d) => d.stages)).toEqual(SERIES.map((s) => [s.stage]));
     for (const s of SERIES) {
@@ -134,8 +134,11 @@ describe("the email registry", () => {
       nl_loveiq_5: "open_report",
     });
     expect(goalsByStage().nl_loveiq_1).toBeUndefined();
-    // On since 14 Dec 2026 but email 4, sent once, and email 6, built and switched off.
-    expect(issues.filter((d) => d.switchedOff).map((d) => d.key)).toEqual(["nl_loveiq_6"]);
+    // On since 14 Dec 2026 but email 4, sent once; email 6 and the second guide's wait.
+    expect(issues.filter((d) => d.switchedOff).map((d) => d.key)).toEqual([
+      "nl_loveiq_6",
+      "nl_loveiq_7",
+    ]);
     expect(issues.find((d) => d.key === "nl_loveiq_4")!.ended).toBe("sent once, 14 to 16 Dec 2026");
   });
 
@@ -629,8 +632,8 @@ describe("the page", () => {
     expect(keys).not.toContain("pts_confirm");
     expect(keys).not.toContain("receipt_initial");
     expect(keys).toContain("stage:newsletter_dec");
-    // Only the newsletter's email 6 is switched off.
-    expect(overall.off).toBe(1);
+    // The newsletter's email 6 and the second guide's are switched off.
+    expect(overall.off).toBe(2);
     // A retired email that sent in the range: listed, saying since when it isn't sent.
     expect(overall.rows.find((r) => r.key === "h72")!.note).toMatch(/^last sent 30 Oct 2026/);
     // The tile counts the emails that went out, not every row.

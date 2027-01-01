@@ -32,7 +32,7 @@ import GuideLandingRoute, { dynamic, metadata } from "@/app/guides/body-confiden
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
 import { OPEN_SETTINGS_EVENT } from "@shared/ui/consent/ConsentBanner";
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
-import { UNLOCK_COPY } from "@features/guide-purchase/ui/unlockContent";
+import { UNLOCK_COPY, UNLOCK_GUIDE_COPY } from "@features/guide-purchase/ui/unlockContent";
 import { showSpecialists } from "@features/guides/server/access";
 
 /**
@@ -247,7 +247,7 @@ describe("what the landing page says", () => {
       "Mira, your body confidence trained AI companion",
     ]);
     // One list for both pages, so a change to one is a change to the other.
-    expect(included).toEqual(UNLOCK_COPY.card.features.map((item) => item.text));
+    expect(included).toEqual(UNLOCK_GUIDE_COPY.body_confidence.features.map((item) => item.text));
     expect(document.body.textContent).not.toMatch(/eight-week roadmap/i);
   });
 

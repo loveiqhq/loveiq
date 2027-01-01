@@ -23,7 +23,7 @@ import type { Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { claimAndSend } from "@features/email-journeys/server/send";
 import { stillYes } from "./consent";
-import { sendBodyConfidenceOnce } from "./one-off";
+import { GUIDE_EMAILS, sendGuideEmailOnce } from "./one-off";
 import { LIST_ID, getJson, mayEmail, readerLinks, zoneOf } from "./reader";
 import { CREDIT, GUARANTEE_DAYS } from "@features/email-journeys/emails/facts";
 import type { KitEmail } from "@features/email-journeys/emails/kit";
@@ -90,7 +90,7 @@ export interface NewsletterRun {
   /** Readers whose next email is due but held (its switch off, or no destination yet). */
   held: number;
   skipped: number;
-  /** Email 4, sent once apart from the series (one-off.ts); `error`: it stopped on one. */
+  /** The guides' emails, sent once apart from the series (one-off.ts); `error`: one stopped on it. */
   // `retried`: sends the mail service put off to the next run, there only when some were.
   oneOff: { sent: number; failed: number; error: boolean; retried?: number; waiting?: number };
   stoppedEarly: boolean;
@@ -315,6 +315,7 @@ async function buildFor(
       });
     }
     case 4:
+    case 7:
       // Never a step of the series: it goes once, apart (server/one-off.ts, Mark 8 Dec 2026).
       return null;
     case 5: {
@@ -446,26 +447,26 @@ export async function runNewsletter(ctx: NewsletterContext): Promise<NewsletterR
 
   await sendSeries(ctx, switches, run);
 
-  if (switches.get(seriesEmail(4)!.flag) && !run.stoppedEarly) {
+  for (const guideEmail of GUIDE_EMAILS) {
+    const { flag, stage } = guideEmail.def;
+    if (!switches.get(flag) || run.stoppedEarly) continue;
     // Its reads alone take a few seconds: none of them once the budget is spent.
     if (ctx.outOfTime()) {
       run.stoppedEarly = true;
       return run;
     }
     try {
-      const once = await sendBodyConfidenceOnce(ctx);
-      run.oneOff = {
-        sent: once.sent,
-        failed: once.failed,
-        error: false,
-        ...(once.retried ? { retried: once.retried } : {}),
-        ...(once.waiting ? { waiting: once.waiting } : {}),
-      };
+      const once = await sendGuideEmailOnce(ctx, guideEmail);
+      const { oneOff } = run;
+      oneOff.sent += once.sent;
+      oneOff.failed += once.failed;
+      if (once.retried) oneOff.retried = (oneOff.retried ?? 0) + once.retried;
+      if (once.waiting) oneOff.waiting = (oneOff.waiting ?? 0) + once.waiting;
       if (once.stoppedEarly) run.stoppedEarly = true;
     } catch (err) {
-      // Its reads failed (the guide's purchases among them): nothing went, and the run says so.
+      // Its reads failed (the guide's purchases among them): nothing of it went, and the run says so.
       run.oneOff.error = true;
-      logger.warn({ err }, "newsletter: email 4's one-off send stopped");
+      logger.warn({ err, stage }, "newsletter: a guide's one-off send stopped");
     }
   }
   return run;
