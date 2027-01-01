@@ -112,10 +112,13 @@ test.describe("Glossary — search in the browser", () => {
     expect(glossaryRenders).toEqual([]);
     expect(warnings).toEqual([]);
 
-    // The router knows the new address, so Back from a term opens the glossary again.
+    // The router knows the new address, so Back from a term brings the search back.
     await page.locator('a[href="/glossary/aftercare"]').click();
     await expect(page).toHaveURL(/\/glossary\/aftercare$/);
     await page.goBack();
+    await expect(search).toHaveValue("aftercare");
+    await expect(otherTerm).toHaveCount(0);
+
     await search.fill("");
     await expect(otherTerm).toBeVisible();
   });

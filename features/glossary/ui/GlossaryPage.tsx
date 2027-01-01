@@ -55,15 +55,17 @@ const GlossaryPage: FC<GlossaryPageProps> = ({ entries, initialQuery }) => {
   };
 
   // Text typed, or put back by the browser, before React took the page over stays in its box
-  // but fires no change event, so the list would wait for the next key press. One tick later:
-  // the router hooks history.replaceState in an effect that runs after this one, and an
-  // address written before that breaks Back.
+  // but fires no change event, so the list would wait for the next key press. Without any, the
+  // list follows the address: Back from a term brings the page as it first loaded, and its ?q=
+  // may be newer. One tick later: the router hooks history.replaceState in an effect that runs
+  // after this one, and an address written before that breaks Back.
   useEffect(() => {
     const timer = setTimeout(() => {
       const boxes =
         searchBoxes.current?.querySelectorAll<HTMLInputElement>("textarea, input") ?? [];
       const typed = [...boxes].find((box) => box.value !== box.defaultValue);
       if (typed) handleSearchChange(typed.value.replace(/\n/g, ""));
+      else setSearchQuery(new URLSearchParams(window.location.search).get("q") ?? "");
     });
     return () => clearTimeout(timer);
   }, []);
