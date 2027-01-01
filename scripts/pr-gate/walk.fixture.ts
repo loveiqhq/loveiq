@@ -2,8 +2,7 @@
  * PR gate, the walking lane: what each browser test passes on its way, beside what it checks itself.
  * walk.mjs makes the tests of the checkout take `test` from here instead of from Playwright.
  *
- * LOOK, in every mode: ten times a second the page is looked at, and what is wrong in two looks in a row is
- * noted. walk.mjs reports what was not there before the pull request.
+ * LOOK, in every mode: ten times a second the page is looked at, and what is wrong is noted once it stands still. walk.mjs reports what was not there before the pull request.
  * TWICE, in the mode of that name: a tap becomes a double tap whenever another control comes to lie under
  * the finger within 350 ms. Where a page guards against that, its test still passes.
  */
@@ -19,6 +18,8 @@ function look(phone: boolean) {
   const CONTROLS = "button, a[href], input, select, textarea, [role=button], [role=checkbox]";
   const TYPED =
     "input:not([type=checkbox], [type=radio], [type=range], [type=hidden]), select, textarea";
+  const SHEET = "[role=dialog], dialog[open]";
+  const BANNER = "[data-consent-banner]";
   let last = new Map<string, string>();
   let looks = 0;
   let wide: [number, number] = [0, 0];
@@ -27,7 +28,9 @@ function look(phone: boolean) {
     !el.closest("[inert], [aria-hidden=true]") &&
     el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const nameOf = (el: Element) => {
-    const said = el.getAttribute("aria-label") || (el as HTMLElement).innerText;
+    const label = document.getElementById(el.getAttribute("aria-labelledby") ?? "");
+    const heading = el.matches(SHEET) ? el.querySelector("h1, h2, h3") : null;
+    const said = el.ariaLabel || ((label ?? heading ?? el) as HTMLElement).innerText;
     return (said || el.getAttribute("placeholder") || el.getAttribute("name") || el.tagName)
       .replace(/\s+/g, " ")
       .trim()
@@ -49,6 +52,14 @@ function look(phone: boolean) {
     }
     return left + document.documentElement.scrollHeight - innerHeight - scrollY;
   };
+  /** Would a finger reach it if the banner were gone? Not when a menu or a sheet lies over it, too. */
+  const nextUnderBanner = (el: Element, box: DOMRect, edge: number) => {
+    const y = (Math.max(box.top, edge) + Math.min(box.bottom, innerHeight)) / 2;
+    const first = document
+      .elementsFromPoint(box.left + box.width / 2, y)
+      .find((hit) => !hit.closest(BANNER));
+    return !!first && el.contains(first);
+  };
   /** How far the page reaches past the screen, as e2e/fixtures/page-width.ts measures it. */
   const tooWide = () => {
     const both = [document.documentElement, document.body];
@@ -64,24 +75,34 @@ function look(phone: boolean) {
   const pen = document.createElement("canvas").getContext("2d");
 
   setInterval(() => {
-    if (!document.body) return;
+    if (document.readyState !== "complete") return;
     const now = new Map<string, string>();
     const at = location.pathname.replace(/^\/report\/[^/]+/, "/report/…");
-    const note = (kind: string, el: Element | null, text: string) =>
-      now.set([kind, at, el ? `${el.tagName} ${nameOf(el)}` : ""].join(" | "), `On ${at}, ${text}`);
+    /** What is wrong, and where it stood: noted once it stands still. Numbers count up, so none is in a key. */
+    const note = (kind: string, el: Element, text: string) => {
+      const { top, left, height } = el.getBoundingClientRect();
+      const key = [kind, at, `${el.tagName} ${nameOf(el)}`].join(" | ").replace(/\d+/g, "#");
+      const place = [top, left, height].map(Math.round).join();
+      if (last.get(key) === place) void (window as Page).__gateNote(key, `On ${at}, ${text}`);
+      now.set(key, place);
+    };
 
-    const banner = document.querySelector("[data-consent-banner]")?.getBoundingClientRect();
+    const banner = document.querySelector(BANNER)?.getBoundingClientRect();
     const edge = banner?.height ? banner.top : Infinity;
     for (const el of document.querySelectorAll(CONTROLS)) {
       const box = el.getBoundingClientRect();
       if (!box.width || !box.height || box.top >= innerHeight || box.bottom <= 0) continue;
-      if (el.closest("[data-consent-banner]") || !shows(el)) continue;
-      if (box.bottom > edge + 1 && room(el) < box.bottom - edge - 1)
+      if (el.closest(BANNER) || !shows(el)) continue;
+      const under = box.bottom - edge - 1;
+      if (under > 0 && room(el) < under && nextUnderBanner(el, box, edge)) {
+        const sheet = el.closest(SHEET);
+        const inside = sheet ? ` of "${nameOf(sheet)}"` : "";
         note(
           "covered",
-          el,
-          `the cookie banner covers "${nameOf(el)}" and no scrolling brings it out`
+          sheet ?? el,
+          `the cookie banner covers "${nameOf(el)}"${inside} and no scrolling brings it out`
         );
+      }
       const style = getComputedStyle(el);
       const filled =
         style.backgroundImage !== "none" || !/, 0\)$|transparent/.test(style.backgroundColor);
@@ -91,19 +112,16 @@ function look(phone: boolean) {
       if (phone && parseFloat(style.fontSize) < 16)
         note("zoom", el, `iPhones zoom in on the field "${nameOf(el)}": its text is under 16px`);
       const field = el as HTMLInputElement;
-      if (
-        !pen ||
-        !/decimal|numeric/.test(field.inputMode + (field.type === "number" ? "numeric" : ""))
-      )
-        continue;
+      if (!pen || !(field.type === "number" || /decimal|numeric/.test(field.inputMode))) continue;
       pen.font = style.font;
       const space = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       const shown = field.value || field.placeholder;
       if (pen.measureText(shown).width > space + 1)
         note("cut", el, `the field "${nameOf(el)}" is too narrow for "${shown}"`);
     }
+
     // A sheet an ordinary phone would show whole, opened so that not one of its buttons is in view.
-    for (const sheet of document.querySelectorAll("[role=dialog], dialog[open]")) {
+    for (const sheet of document.querySelectorAll(SHEET)) {
       const box = sheet.getBoundingClientRect();
       if (!shows(sheet) || !box.height || sheet.closest("[data-consent-dialog]")) continue;
       const floor = Math.min(box.bottom, edge, innerHeight) + 1;
@@ -113,11 +131,11 @@ function look(phone: boolean) {
       if (ends.length && Math.min(...ends) > floor && Math.min(...ends) - box.top < 640)
         note("hidden", sheet, `"${nameOf(sheet)}" opens with none of its buttons in view`);
     }
+
     // Twice a second, because it makes the browser lay out the page again.
     if (looks++ % 5 === 0) wide = [wide[1], tooWide()];
-    if (Math.min(...wide) > 1) note("wide", null, `the page is ${wide[1]}px wider than the screen`);
-
-    for (const [key, text] of now) if (last.has(key)) void (window as Page).__gateNote(key, text);
+    if (Math.min(...wide) > 1)
+      note("wide", document.documentElement, `the page is ${wide[1]}px wider than the screen`);
     last = now;
   }, 100);
 }

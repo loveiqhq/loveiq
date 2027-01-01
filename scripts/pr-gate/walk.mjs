@@ -51,27 +51,30 @@ export function results({ suites = [] }, above = []) {
   ]);
 }
 
+const passed = (test) => ["expected", "flaky"].includes(test?.status);
+const byKey = (list, { key }) => list.find((test) => test.key === key);
+
 /** The failures this pull request causes: fine before it, or new and fine on an ordinary screen. */
-export function caused(now, before, plain) {
-  const ended = (list, key) => list.find((test) => test.key === key)?.status;
-  return now.filter(({ key, status }) => {
-    if (status !== "unexpected") return false;
-    return (ended(before, key) ?? ended(plain, key)) === "expected";
-  });
-}
+export const caused = (now, before, plain) =>
+  now.filter(
+    (test) => test.status === "unexpected" && passed(byKey(before, test) ?? byKey(plain, test))
+  );
 
 /**
- * What was seen on the way, each once, unless the same test saw it before the pull request. By test, because
- * a new way into an old sheet can be what makes it a problem.
+ * What was seen on the way, each once, and not before the pull request. `before` is the old code with its own
+ * tests: what any of them saw is old. `same` is the old code with the new tests. A new test counts by itself,
+ * because a new way into an old sheet can be what makes it a problem.
  */
-export function noticed(now, before) {
-  const known = new Set(before.flatMap((test) => test.notes.map((note) => test.key + note.type)));
+export function noticed(now, before, same) {
+  const types = (test) => test?.notes.map((note) => note.type) ?? [];
+  const old = before.flatMap(types);
   const told = new Set();
-  return now.flatMap((test) =>
-    test.notes
-      .filter(({ type }) => !known.has(test.key + type) && !told.has(type) && told.add(type))
-      .map(({ description }) => ({ ...test, description }))
-  );
+  return now.flatMap((test) => {
+    const known = byKey(before, test) ? old : types(byKey(same, test));
+    return test.notes
+      .filter(({ type }) => !known.includes(type) && !told.has(type) && told.add(type))
+      .map((note) => ({ ...test, note }));
+  });
 }
 
 /** The line that says what was wrong, without Playwright's colours and call log around it. */
@@ -110,7 +113,9 @@ function listen(dir) {
 function walk(dir, mode, browser, part, tests) {
   const report = join(mkdtempSync(join(tmpdir(), "walk-")), "report.json");
   const on = browser === "webkit" ? "Mobile Safari" : "Desktop Chrome";
-  const env = { ...ENV, PR_GATE_MODE: mode, PR_GATE_ON: on, PLAYWRIGHT_JSON_OUTPUT_NAME: report };
+  // The first run asks once: what fails there is asked again anyway.
+  const gate = { PR_GATE_MODE: mode, PR_GATE_ON: on, PR_GATE_RETRIES: tests ? "1" : "0" };
+  const env = { ...ENV, ...gate, PLAYWRIGHT_JSON_OUTPUT_NAME: report };
   const args = [
     "playwright",
     "test",
@@ -134,37 +139,56 @@ function main() {
   const [pr, base] = [resolve(dirs.pr), resolve(dirs.base)];
   const browser = mode === "zoom" ? "chromium" : "webkit";
 
+  const again = (dir, tests, as = mode) =>
+    tests.length ? walk(dir, as, browser, part, tests) : [];
+
   prepare(pr, browser);
   const now = walk(pr, mode, browser, part);
   if (!now.length) throw new Error("no test ran");
-  const failed = now.filter((test) => test.status === "unexpected");
-  const noting = now.filter((test) => test.notes.length);
-  if (failed.length || noting.length) prepare(base, browser);
-  const before = failed.length ? walk(base, mode, browser, part, failed) : [];
-  const isNew = failed.filter((test) => !before.some((old) => old.key === test.key));
-  const plain = isNew.length ? walk(pr, "plain", browser, part, isNew) : [];
+  const odd = now.filter((test) => test.status === "unexpected" || test.notes.length);
+  if (odd.length) prepare(base, browser);
+  const before = again(base, odd);
+  const isNew = odd.filter((test) => !byKey(before, test));
+  const plain = again(
+    pr,
+    isNew.filter((test) => test.status === "unexpected"),
+    "plain"
+  );
+  // The pull request's own new steps, on the code before it: was this there already?
+  cpSync(join(pr, "e2e"), join(base, "e2e"), { recursive: true });
+  const same = again(
+    base,
+    isNew.filter((test) => test.notes.length)
+  );
 
-  let seen = noticed(now, before);
-  if (seen.length) {
-    // The pull request's own steps, on the code before it: was this there already?
-    cpSync(join(pr, "e2e"), join(base, "e2e"), { recursive: true });
-    seen = noticed(now, [...before, ...walk(base, mode, browser, part, noting)]);
-  }
-
-  const place = ({ file, line }) => ({ id: "WALK", file, line, severity: "bug" });
+  const broken = caused(now, before, plain);
+  const seen = noticed(now, before, same);
+  // A slow machine fails a test now and then, and a look can catch a page half way: both must happen again.
+  const sure = again(pr, [...broken, ...seen]);
   const findings = [
-    ...caused(now, before, plain).map((test) => ({
-      ...place(test),
-      claim: `This no longer works: ${test.title}`,
-      proof: reason(test.why),
-    })),
-    ...seen.map((test) => ({
-      ...place(test),
-      claim: test.description,
-      proof: `seen in: ${test.title}`,
-    })),
-  ];
-  const count = { ran: now.length, failed: failed.length, noting: noting.length };
+    ...broken
+      .filter((test) => byKey(sure, test)?.status === "unexpected")
+      .map((test) => ({
+        ...test,
+        claim: `${byKey(before, test) ? "No longer works here" : "Works, but not here"}: ${test.title}`,
+        proof: reason(test.why),
+      })),
+    ...seen
+      .filter((test) => byKey(sure, test)?.notes.some(({ type }) => type === test.note.type))
+      .map((test) => ({ ...test, claim: test.note.description, proof: `seen in: ${test.title}` })),
+  ].map(({ file, line, claim, proof }) => ({
+    id: "WALK",
+    file,
+    line,
+    severity: "bug",
+    claim,
+    proof,
+  }));
+  const count = {
+    ran: now.length,
+    odd: odd.length,
+    unsure: broken.length + seen.length - findings.length,
+  };
   writeFileSync(out, JSON.stringify({ status: "ok", findings, ...count }, null, 2));
   console.log(
     `${mode} ${part}: ${JSON.stringify(count)}, ${findings.length} caused by this pull request`

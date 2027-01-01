@@ -35,6 +35,6 @@ export default defineConfig({
     ?.filter((project) => project.name === process.env.PR_GATE_ON)
     .map((project) => ({ ...project, use: { ...project.use, ...mode } })) as never,
   reporter: "json",
-  retries: 1,
+  retries: Number(process.env.PR_GATE_RETRIES),
   workers: 2,
 });

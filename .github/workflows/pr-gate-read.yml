@@ -1,0 +1,73 @@
+# The reading half of the PR gate (pr-gate.yml says what the gate is). A file of its own, because it is the
+# only one that gets access to Claude: the Console trusts exactly this file, as it is on main. So a pull
+# request can't change what happens with that access. No key is stored: GitHub vouches for the job, the
+# "PR gate" workspace has its own monthly limit, and the pull request's code is read here but never run.
+name: PR gate read
+
+on:
+  workflow_call:
+    inputs:
+      base: { type: string, required: true }
+      head: { type: string, required: true }
+    outputs:
+      result:
+        value: ${{ jobs.read.outputs.result }}
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  BASE: ${{ inputs.base }}
+  HEAD: ${{ inputs.head }}
+
+jobs:
+  read:
+    name: Claude
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      result: ${{ steps.review.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: gate
+          sparse-checkout: scripts/pr-gate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      # This version is the one the gate was measured with. Measure again before taking another.
+      - run: timeout 120 npm install -g @anthropic-ai/claude-code@2.1.358 || true
+      # Handed on as the job's own output, not as a file: the walks run the pull request's code, which
+      # could upload a file of the same name.
+      - id: review
+        run: |
+          # GitHub's word is good for five minutes, so it is asked for again while the review runs.
+          vouch() {
+            curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" \
+              | jq -r .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.new"
+            mv "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
+          }
+          vouch
+          (for _ in {1..12}; do sleep 180; vouch; done) > /dev/null 2>&1 &
+          trap "kill $! || true" EXIT
+          node gate/scripts/pr-gate/review.mjs --repo pr --base "$BASE" --head "$HEAD" --out read.json
+          echo "result=$(jq -c . read.json)" >> "$GITHUB_OUTPUT"
+        env:
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.PR_GATE_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.PR_GATE_ORG_ID }}
+          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/vouched
+      # For a person who wants to know why a finding was dropped. The verdict doesn't read it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: read-${{ env.HEAD }}
+          path: read.json

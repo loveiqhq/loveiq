@@ -4,10 +4,8 @@
 # WHOSE: the GitHub logins in the repository variable PR_GATE_AUTHORS, a JSON list. Empty it to switch the
 # gate off.
 #
-# Never pull_request_target (see decision-guard.yml). No Claude key is stored: GitHub vouches for the reading
-# job, and the Console's "PR gate" workspace, which has its own monthly limit, trusts only this file. That job
-# never runs the pull request's code, and the jobs that run that code hold no secret. The gate's own files come from main, so a
-# pull request can't change how it is checked.
+# Never pull_request_target (see decision-guard.yml). The jobs here run the pull request's code, so they hold
+# no secret; pr-gate-read.yml, which reads it with Claude, never runs it. The gate's scripts come from main.
 name: PR gate
 
 on:
@@ -37,52 +35,13 @@ jobs:
     if: >-
       inputs.head != '' || (!github.event.pull_request.draft &&
       contains(fromJSON(vars.PR_GATE_AUTHORS || '[]'), github.event.pull_request.user.login))
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
     permissions:
       contents: read
       id-token: write
-    outputs:
-      result: ${{ steps.review.outputs.result }}
-    steps:
-      - &gate
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.head != '' && github.sha || github.event.pull_request.base.sha }}
-          path: gate
-          sparse-checkout: scripts/pr-gate
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.HEAD }}
-          path: pr
-          fetch-depth: 0
-          persist-credentials: false
-      - &node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-      - run: timeout 120 npm install -g @anthropic-ai/claude-code || true
-      # Handed on as the job's own output, not as a file: the walks run the pull request's code, which
-      # could upload a file of the same name.
-      - id: review
-        run: |
-          # GitHub's word is good for five minutes, so it is asked for again while the review runs.
-          vouch() {
-            curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" \
-              | jq -r .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.new"
-            mv "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
-          }
-          vouch
-          (for _ in {1..12}; do sleep 180; vouch; done) > /dev/null 2>&1 &
-          trap "kill $! || true" EXIT
-          node gate/scripts/pr-gate/review.mjs --repo pr --base "$BASE" --head "$HEAD" --out read.json
-          echo "result=$(jq -c . read.json)" >> "$GITHUB_OUTPUT"
-        env:
-          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.PR_GATE_RULE_ID }}
-          ANTHROPIC_ORGANIZATION_ID: ${{ vars.PR_GATE_ORG_ID }}
-          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/vouched
+    uses: loveiqhq/loveiq/.github/workflows/pr-gate-read.yml@main
+    with:
+      base: ${{ inputs.base || github.event.pull_request.base.sha }}
+      head: ${{ inputs.head || github.event.pull_request.head.sha }}
 
   walk:
     name: Walk (${{ matrix.mode }} ${{ matrix.part }})
@@ -97,7 +56,13 @@ jobs:
         mode: [banner, small, flat, zoom, twice]
         part: [1, 2, 3]
     steps:
-      - *gate
+      - &gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head != '' && github.sha || github.event.pull_request.base.sha }}
+          path: gate
+          sparse-checkout: scripts/pr-gate
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.HEAD }}
@@ -108,7 +73,10 @@ jobs:
           ref: ${{ env.BASE }}
           path: base
           persist-credentials: false
-      - *node
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
       # Failing to run is an answer too: the verdict says so when a lane left no file.
       - run: node gate/scripts/pr-gate/walk.mjs --mode "$MODE" --part "$PART/3" --pr pr --base base --out "$MODE-$PART.json"
         continue-on-error: true

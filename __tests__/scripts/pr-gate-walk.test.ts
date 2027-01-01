@@ -35,19 +35,27 @@ describe("pr-gate walk", () => {
     expect(caused(now, before, plain).map((t) => t.key)).toEqual(["broke", "new, covered here"]);
   });
 
+  it("counts a test that passed the second time as fine before", () => {
+    expect(caused([test("a", "unexpected")], [test("a", "flaky")], [])).toHaveLength(1);
+  });
+
   it("reports what was seen once, and not if it was there before", () => {
     const saw = (key: string, ...types: string[]) => ({
       key,
       notes: types.map((type) => ({ type, description: type })),
     });
     const now = [
-      saw("one", "gate old", "gate new"),
-      saw("two", "gate new"),
-      saw("new", "gate old"),
+      saw("a", "covered", "flat"),
+      saw("b", "flat"),
+      saw("new", "covered", "cut"),
+      saw("c", "zoom"),
     ];
-    expect(noticed(now, [saw("one", "gate old")])).toMatchObject([
-      { key: "one", description: "gate new" },
-      { key: "new", description: "gate old" },
+    const before = [saw("a"), saw("b", "covered"), saw("c", "zoom")];
+    const found = noticed(now, before, [saw("new", "cut")]);
+    // Covered is old, whichever of the old tests saw it, but not on the new test's way.
+    expect(found.map(({ key, note }) => [key, note.type])).toEqual([
+      ["a", "flat"],
+      ["new", "covered"],
     ]);
   });
 
