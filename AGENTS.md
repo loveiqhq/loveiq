@@ -43,3 +43,11 @@ Follow the "Working alongside other sessions" section of `CLAUDE.md` in full. In
   scripts only from a clean worktree of `origin/main`, after checking which database or service
   `.env.local` points them at.
 - Push your branch whenever you stop.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

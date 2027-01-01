@@ -124,6 +124,14 @@ const RECIPIENTS = [
     basis: "Your explicit consent",
     where: "USA. EU–US Data Privacy Framework and EU standard contractual clauses.",
   },
+  // Mira on WhatsApp (1 Jan 2027, server/whatsapp.ts). To be checked by the DPO before launch.
+  {
+    who: "WhatsApp (Meta Platforms Ireland Limited)",
+    role: "Processor for the messages it carries between you and Mira. For its own app, which you use under its terms, it decides itself. Only if you connect WhatsApp in Settings.",
+    gets: "What you and Mira write to each other there, and when. It keeps the messages it carries for us for at most 30 days. It already has your phone number; we don't get to keep it: we know you there only by an id WhatsApp makes for us.",
+    basis: "Your explicit consent, which you give with a tick before you connect",
+    where: "Ireland, and the USA under the EU–US Data Privacy Framework.",
+  },
   {
     who: "Hugging Face",
     role: "Hosts the files of the voice that runs on your device.",
@@ -163,6 +171,7 @@ const COLUMNS = [
  * deleted from its history once sent; the voice on the device downloads its files from Hugging Face.
  * 5 Dec 2026: Amazon SES sends every email, from Frankfurt (docs/compliance/ROPA.md, 2026-12-05).
  * 6 Dec 2026: the Resend account is closed (docs/compliance/ROPA.md, 2026-12-06).
+ * 1 Jan 2027: Mira on WhatsApp, only where it is set up (wording for the DPO to check before launch).
  * 6 Dec 2026: our Supabase and Vercel projects, Vercel's backups and the Upstash databases are
  * deleted; the counters against abuse run on AWS (docs/compliance/ROPA.md, 2026-12-06).
  */
@@ -229,6 +238,12 @@ export default function MiraPrivacyPage() {
             Without an account, your chat too: what you write and what Mira writes back, with this
             browser&apos;s random id and which wording of the tick you agreed to. The tick before
             your first message says so.
+          </li>
+          <li>
+            If you connect WhatsApp: what you and Mira write to each other there, kept as a chat in
+            your account like any other, the id WhatsApp makes for you and us (never your phone
+            number), since when it is connected, and when you agreed and to which wording. The id is
+            deleted as soon as you disconnect, in Settings or by writing STOP.
           </li>
           <li>
             Your LoveIQ Sexual Personality result, only if you tick &ldquo;Use my LoveIQ test result

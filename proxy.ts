@@ -582,6 +582,8 @@ export async function proxy(request: NextRequest) {
       path === "/api/stripe/webhook" ||
       // SNS posts Amazon SES's email events here, signed (shared/emails/sns.ts), never cookied.
       path === "/api/ses/webhook" ||
+      // Meta posts WhatsApp messages to Mira here, signed (features/mira/server/whatsapp-api.ts).
+      path === "/api/mira/whatsapp/webhook" ||
       // Slack posts events here signed, not cookied, so it can never satisfy the
       // staging gate — same reason the two webhooks above are exempt. Without
       // this the staging deployment answers Slack with a redirect to /login and

@@ -273,6 +273,11 @@ async function exportMira(emailNorm: string, result: DsrResult): Promise<void> {
       "mira_email_change",
       `/rest/v1/mira_email_change?user_id=${ids}&select=new_email,issued_at,attempts&order=user_id.asc`,
     ],
+    // WhatsApp (1 Jan 2027): the consent, the id WhatsApp gives them and since when; never the code.
+    [
+      "mira_whatsapp",
+      `/rest/v1/mira_whatsapp?user_id=${ids}&select=user_id,consent_at,consent_version,wa_user,linked_at,chat_id&order=user_id.asc`,
+    ],
     // The daily journal (erased with the account by its ON DELETE CASCADE).
     ["mira_journal_entry", `/rest/v1/mira_journal_entry?user_id=${ids}&select=*&order=id.asc`],
     // Weekly sessions: the slot by its account; its reminders carry no user_id, so through it.

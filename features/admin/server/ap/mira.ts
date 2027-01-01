@@ -188,6 +188,11 @@ const EVENT_NAMES = [
   "dictation_started",
   "followup_shown",
   "followup_used",
+  // Mira on WhatsApp (1 Jan 2027): a link asked for, connected, a message written, disconnected.
+  "whatsapp_connect_started",
+  "whatsapp_connected",
+  "whatsapp_message",
+  "whatsapp_disconnected",
 ];
 
 /** A self-check event's check, and whether it is the finish. */
@@ -587,6 +592,10 @@ interface Person {
   copied: number[];
   readAloud: number[];
   dictated: number[];
+  waAsked: number[];
+  waConnected: number[];
+  waWrote: number[];
+  waLeft: number[];
   followShown: number[];
   followUsed: number[];
 }
@@ -748,6 +757,10 @@ export function prepare(data: MiraData): Prepared {
         copied: [],
         readAloud: [],
         dictated: [],
+        waAsked: [],
+        waConnected: [],
+        waWrote: [],
+        waLeft: [],
         followShown: [],
         followUsed: [],
       };
@@ -790,6 +803,10 @@ export function prepare(data: MiraData): Prepared {
     else if (e.name === "reply_copied") p.copied.push(at);
     else if (e.name === "reply_read_aloud") p.readAloud.push(at);
     else if (e.name === "dictation_started") p.dictated.push(at);
+    else if (e.name === "whatsapp_connect_started") p.waAsked.push(at);
+    else if (e.name === "whatsapp_connected") p.waConnected.push(at);
+    else if (e.name === "whatsapp_message") p.waWrote.push(at);
+    else if (e.name === "whatsapp_disconnected") p.waLeft.push(at);
     else if (e.name === "followup_shown") p.followShown.push(at);
     else if (e.name === "followup_used") p.followUsed.push(at);
     else if (e.name.startsWith("session_") || e.name === "minor_stop") {
@@ -1444,6 +1461,26 @@ function menuFigures(prep: Prepared, w: Win): MenuFigures {
   return { ...out, places: Object.fromEntries(places) as Record<NavPlace, number> };
 }
 
+/** Accounts on WhatsApp in the range (1 Jan 2027), each once per row; `people` did any of it. */
+export type WhatsAppFigures = {
+  people: number;
+  asked: number;
+  connected: number;
+  wrote: number;
+  left: number;
+};
+function whatsappFigures(prep: Prepared, w: Win): WhatsAppFigures {
+  const people = [...prep.people.values()];
+  const did = (...rows: number[][]) => rows.some((times) => times.some((at) => within(at, w)));
+  return {
+    people: people.filter((p) => did(p.waAsked, p.waConnected, p.waWrote, p.waLeft)).length,
+    asked: people.filter((p) => did(p.waAsked)).length,
+    connected: people.filter((p) => did(p.waConnected)).length,
+    wrote: people.filter((p) => did(p.waWrote)).length,
+    left: people.filter((p) => did(p.waLeft)).length,
+  };
+}
+
 /** Mira's reply tools (29 Nov 2026): people who wrote to her in the range, and who used each. */
 export interface ToolFigures {
   people: number;
@@ -1974,6 +2011,8 @@ export interface MiraPayload extends PageHead {
   };
   /** The "Make Mira yours" tip in the range (styleTipFunnel). */
   styleTip: { shown: number; opened: number; saved: number };
+  /** Mira on WhatsApp in the range (whatsappFigures). */
+  whatsapp: WhatsAppFigures;
   /** The sidebar and the phone menu in the range (menuFigures). */
   menu: MenuFigures;
   /** Mira's reply tools in the range (toolFigures). */
@@ -2293,6 +2332,7 @@ export function buildMiraPage(input: {
     },
     styleTip: styleTipFunnel(prep, w),
     menu: menuFigures(prep, w),
+    whatsapp: whatsappFigures(prep, w),
     tools: toolFigures(prep, w),
     // Data from before passkeys (a fixture) has none; null is a failed read.
     signIn: signInFigures(

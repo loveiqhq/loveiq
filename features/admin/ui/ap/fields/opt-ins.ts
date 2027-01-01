@@ -138,7 +138,7 @@ select count(*) filter (where ${SAID_YES}) as said_yes,
   },
   "optins.whatsapp": {
     label: "WhatsApp",
-    what: "The share of finished surveys that agreed to WhatsApp messages. Nothing asks for it yet: no survey question, no sign-up tick and no table holds one, so there is nothing to count.",
+    what: "The share of finished surveys that agreed to WhatsApp messages. No survey or sign-up asks for it, so there is nothing to count here. Mira's Settings ask the people who want to talk to her on WhatsApp (built 1 Jan 2027, mira_whatsapp): that yes covers her chat only.",
     good: "up",
     stat: "Share",
     per: "per finished survey",
@@ -154,7 +154,8 @@ select count(*) filter (where ${SAID_YES}) as said_yes,
         source: "production",
         table: "information_schema.columns",
         columns: "table_name, column_name",
-        filters: "Every column of the public tables named like WhatsApp: none so far.",
+        filters:
+          "Every column of the public tables named like WhatsApp: none so far (Mira's own yes is mira_whatsapp.consent_at).",
       },
     ],
     query: {
