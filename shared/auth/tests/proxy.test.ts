@@ -1340,10 +1340,12 @@ describe("proxy: the skip-the-landing-page test", () => {
     // led to us, and Safari's Back (after another page) names none: each looks like an arrival.
     for (const site of ["cross-site", "none"]) {
       const how = { headers: { "sec-fetch-site": site } };
-      const back = await open(SKIPPED_WAY_BACK, { ...how, cookies: { __liq_lv: "lp_skipped" } });
-      expect(back.sentTo, site).toBeNull();
-      expect(back.page, site).toBe("lp_skipped");
-      expect(back.cookies["__liq_lv"], site).toBeUndefined();
+      for (const version of ["lp_skipped", "lp_wizard_skipped"]) {
+        const back = await open(SKIPPED_WAY_BACK, { ...how, cookies: { __liq_lv: version } });
+        expect(back.sentTo, site).toBeNull();
+        expect(back.page, site).toBe(version);
+        expect(back.cookies["__liq_lv"], site).toBeUndefined();
+      }
       // Someone they send that address to sees the page too, in neither half.
       const friend = await open(SKIPPED_WAY_BACK, how);
       expect(friend.sentTo, site).toBeNull();

@@ -10,7 +10,6 @@ import {
   type FC,
   type ReactNode,
 } from "react";
-import Link from "next/link";
 import posthog from "posthog-js";
 import { surveyQuestions } from "@/data/survey-data";
 import { useSurveyState, type AnswerValue } from "./hooks/useSurveyState";
@@ -142,7 +141,11 @@ import { isValidSurveyEmail, tidySurveyEmail } from "@features/survey/email";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { isNonProdDeploy } from "@shared/env/is-non-prod-deploy";
 import { LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
-import { isLandingVariant, LANDING_VARIANT_COOKIE } from "@shared/experiments/landingVariant";
+import {
+  isLandingVariant,
+  LANDING_VARIANT_COOKIE,
+  SKIPPED_WAY_BACK,
+} from "@shared/experiments/landingVariant";
 import { getStoredUtm, sanitizeUtmSource } from "@shared/url/utm";
 import SurveyConfirmation from "./SurveyConfirmation";
 import PreReportWizard from "./PreReportWizard";
@@ -1835,13 +1838,13 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                 onToggleAutoAdvance={toggleAutoAdvance}
                 logo={
                   opensTheVisit ? (
-                    <Link
-                      href="/"
-                      prefetch={false}
-                      className="mr-auto rounded-sm py-1.5 focus-visible-ring"
+                    // A full page load and 44px high to tap, as on the wizard's cards (SurveyGuide).
+                    <a
+                      href={SKIPPED_WAY_BACK}
+                      className="relative mr-auto rounded-sm py-1.5 after:absolute after:inset-x-0 after:-inset-y-1 focus-visible-ring"
                     >
                       <LoveIQWordmark loveClassName="text-[#161021]" />
-                    </Link>
+                    </a>
                   ) : undefined
                 }
               />

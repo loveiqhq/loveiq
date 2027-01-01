@@ -645,7 +645,7 @@ describe("the short guide for someone who skipped the landing page", () => {
     sessionStorage.clear();
     render(<SurveyPage survey2 />);
     await screen.findByRole("heading", { name: CARD_1 });
-    expect(screen.getByRole("link", { name: "LoveIQ" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "LoveIQ" })).toHaveAttribute("href", SKIPPED_WAY_BACK);
   });
 
   it.each([null, "lp_shown", "pain_point_c"])(

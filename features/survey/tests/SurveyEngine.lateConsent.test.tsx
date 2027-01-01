@@ -65,6 +65,7 @@ import {
   recordSurveyConsent,
 } from "@features/survey/ui/hooks/surveyStorage";
 import { optInLabels } from "@features/survey/survey2/details";
+import { SKIPPED_WAY_BACK } from "@shared/experiments/landingVariant";
 
 const optionsOf = (qId: string) => surveyQuestions.find((q) => q.qId === qId)!.options;
 const { yes: YES, no: NO } = optInLabels(optionsOf("16015"));
@@ -481,7 +482,7 @@ describe("question 1, the first thing these readers see", () => {
   it("has our logo in its top row, leading to the landing page, and no other question does", async () => {
     resumeAt("a", 0, { [first]: 4 });
     engine();
-    expect(logo()).toHaveAttribute("href", "/");
+    expect(logo()).toHaveAttribute("href", SKIPPED_WAY_BACK);
     expect(logo()!.closest("[data-survey-controls]")).not.toBeNull();
     next();
     await screen.findByText(`2/${LISTS.a.length}`);

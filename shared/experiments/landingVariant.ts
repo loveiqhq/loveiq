@@ -240,7 +240,7 @@ export function skipsLandingPage(
 }
 
 /**
- * The skipped half's way back to the page: our logo on the survey, and its "Return to site".
+ * The way back to the page for who skipped it: our logo on the survey, and its "Return to site".
  * `lp=skipped` tells proxy.ts that the page was asked for, however a browser loads it again.
  */
 export const SKIPPED_WAY_BACK = "/?lp=skipped";

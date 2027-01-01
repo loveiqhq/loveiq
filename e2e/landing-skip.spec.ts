@@ -92,7 +92,14 @@ test("the version that skips the wizard too opens on question 1 and asks for the
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
   expect(new URL(page.url()).pathname).toBe("/survey");
   await expect(question(0)).toBeVisible();
-  await expect(page.getByRole("link", { name: "LoveIQ" })).toBeVisible();
+
+  // Our logo leads to the page it skipped, with a full page load as on the wizard's cards.
+  const load = page.waitForRequest((request) => request.isNavigationRequest());
+  await page.getByRole("link", { name: "LoveIQ" }).click();
+  expect(new URL((await load).url()).pathname).toBe("/");
+  await expect(page.getByTestId("pp-hero")).toBeVisible({ timeout: 15_000 });
+  await page.goBack();
+  await expect(question(0)).toBeVisible();
 
   // A first visit has the cookie box up: on a phone the whole question stands above it, with
   // nothing over an answer, down to a 360x640 window.

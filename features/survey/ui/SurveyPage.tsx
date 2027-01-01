@@ -1616,7 +1616,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
     // start was retired (27 Nov 2026), where their cookie reopened this survey.
     if (clearAnswers) window.location.replace(reportUrlAfterSurvey(reportToken));
     else {
-      const skipped = readCookie(LANDING_VARIANT_COOKIE) === "lp_skipped";
+      const skipped = skipsLandingPage(readCookie(LANDING_VARIANT_COOKIE));
       window.location.href = skipped ? SKIPPED_WAY_BACK : "/";
     }
   }, []);

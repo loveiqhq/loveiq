@@ -466,6 +466,7 @@ describe("SurveyPage", () => {
     ["the site root", null, "/"],
     // proxy.ts would send a reload of "/" back here (Firefox), or the browser's Back to it (Safari).
     ["the page it skipped, for that half", "lp_skipped", SKIPPED_WAY_BACK],
+    ["it, for the version with no wizard either", "lp_wizard_skipped", SKIPPED_WAY_BACK],
   ])("returns to %s from consent without wiping answers", async (_, half, home) => {
     if (half) document.cookie = `__liq_lv=${half}; path=/`;
     sessionStorage.setItem(SURVEY_STEP_KEY, "5");
