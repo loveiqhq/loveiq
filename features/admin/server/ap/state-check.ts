@@ -8,7 +8,7 @@
  * branch; ap-tests-current.test.ts holds RUNNING_TESTS to the tests' dates in shared/experiments.
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
-import { LANDING_TEST_ID } from "@shared/experiments/landingVariant";
+import { LANDING_TEST_ID, LANDING_TEST_START_DAY } from "@shared/experiments/landingVariant";
 import logger from "@shared/observability/logger";
 import { reportingDateTime, reportingDay } from "@shared/time/reporting-day";
 
@@ -22,8 +22,13 @@ import { rangeLabel } from "./filters";
  */
 export const RUNNING_TESTS: readonly number[] = [1015, LANDING_TEST_ID];
 
-/** Each switch whose state AP's pages assume: its key, on or off, and its name for the team. */
-export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: string]> = [
+/**
+ * Each switch whose state AP's pages assume: its key, on or off, its name for the team, and, for a
+ * test that ships before it starts, the (Berlin) day from which they do.
+ */
+export const SWITCHES: ReadonlyArray<
+  readonly [key: string, on: boolean, name: string, from?: string]
+> = [
   ["pay_to_start_checkout", false, "pay to start"],
   ["unlock_feedback", false, "the “Why didn't you unlock?” email"],
   ["report_gate_archetype_reveal", false, "Mark's Core Archetype €1.99 page (#11)"],
@@ -35,7 +40,7 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   // Mark's six micro-rewards (card "Six micro-rewards in survey"), on since 25 Dec 2026.
   ["survey_2_micro_rewards", true, "the micro-rewards test"],
   ["survey_guide_all", true, "the short guide for every survey run"],
-  ["landing_skip_test", true, "the skip-the-landing-page test"],
+  ["landing_skip_test", true, "the skip-the-landing-page test", LANDING_TEST_START_DAY],
   ["guide_paywall", true, "the body confidence guide's sale"],
   ["initial_unlock_gift_email", true, "the gift email (E07)"],
   ["nurture_sequence", true, "the 72-hour email"],
@@ -98,8 +103,9 @@ const dayAt = (iso: string) => dayOf(reportingDay(new Date(iso)));
  * did: a test AP reads as running that the registry has ended or paused, or whose decision date
  * has passed (`today`, a Berlin day); a running test AP doesn't read; a switch in the other state.
  * A switch with no row, or a test AP reads that the registry lacks, says nothing: neither has a
- * date to give. A switch's date is its `updated_at`, which the admin's switch API stamps; a change
- * made by hand in SQL keeps the one before.
+ * date to give. Nor does a planned test, or its switch, before its first day: AP shows nothing of
+ * it yet. A switch's date is its `updated_at`, which the admin's switch API stamps; a change made
+ * by hand in SQL keeps the one before.
  */
 export function staleLine(
   tests: RegistryRow[],
@@ -110,6 +116,7 @@ export function staleLine(
   for (const t of tests) {
     const name = `#${t.id} “${t.name}”`;
     const read = RUNNING_TESTS.includes(t.id);
+    if (read && t.status === "draft" && t.start_date && t.start_date > today) continue;
     if (read && t.status !== "active") {
       said.push(`${name} is ${t.status} in the registry (changed ${dayAt(t.updated_at)})`);
     } else if (read && t.decision_date && t.decision_date < today) {
@@ -121,9 +128,9 @@ export function staleLine(
   }
   // Switches turned at the same moment are one change, named together.
   const turned = new Map<string, string[]>();
-  for (const [key, on, name] of SWITCHES) {
+  for (const [key, on, name, from] of SWITCHES) {
     const row = switches.find((s) => s.key === key);
-    if (!row || row.enabled === on) continue;
+    if (!row || row.enabled === on || (from && today < from)) continue;
     const at = new Date(row.updated_at);
     const when = `${row.enabled ? "on" : "off"} (${dayOf(reportingDay(at))}, ${reportingDateTime(at).split(" ")[1]})`;
     turned.set(when, [...(turned.get(when) ?? []), name]);

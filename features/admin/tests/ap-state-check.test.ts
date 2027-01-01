@@ -42,6 +42,7 @@ import { ApStatusProvider, StaleLine } from "@features/admin/ui/ap/status";
 import { GET as statusGet } from "@/app/api/admin/ap/status/route";
 import { EMAIL_SWITCHES } from "@features/email-journeys/logic/catalog";
 import { SERIES } from "@features/newsletter/logic/catalog";
+import { LANDING_TEST_ID, LANDING_TEST_START_DAY } from "@shared/experiments/landingVariant";
 
 const test = (
   id: number,
@@ -169,8 +170,22 @@ describe("staleLine", () => {
 
   it("reads the skip-the-landing-page test as on: switched off, the line says so", () => {
     const off = [{ key: "landing_skip_test", enabled: false, updated_at: "2027-01-20T09:00:00Z" }];
-    expect(staleLine(REGISTRY, off, "2026-12-12")).toBe(
+    expect(staleLine([], off, "2027-01-20")).toBe(
       "AP may be out of date: the skip-the-landing-page test was switched off (20 Jan 2027, 10:00)."
+    );
+  });
+
+  it("says nothing of a planned test before its first day, and everything from that day on", () => {
+    // Shipped off and still a draft in the registry: AP shows nothing of it yet, so nothing is out
+    // of date. On its first day, still a draft and still off, both are.
+    const name = "Skip the landing page";
+    const draft = [
+      test(LANDING_TEST_ID, name, "draft", "2027-01-06", "2027-02-03", "2026-12-29T21:29:36Z"),
+    ];
+    const off = [{ key: "landing_skip_test", enabled: false, updated_at: "2027-01-01T18:30:00Z" }];
+    expect(staleLine(draft, off, "2027-01-05")).toBeNull();
+    expect(staleLine(draft, off, LANDING_TEST_START_DAY)).toBe(
+      "AP may be out of date: #1016 “Skip the landing page” is draft in the registry (changed 29 Dec 2026); the skip-the-landing-page test was switched off (1 Jan 2027, 19:30)."
     );
   });
 
