@@ -1056,8 +1056,10 @@ const ConsentScreen: FC<{
           </div>
         </div>
 
-        {/* Heading */}
-        <h2 className="text-center font-serif text-[length:calc(30px-8*var(--tight))] font-medium leading-[calc(40px-12*var(--tight))] text-white sm:text-[length:calc(36px-10*var(--tight))]">
+        {/* Heading. The late one is longer: at 30px it took two lines on a 360px phone. */}
+        <h2
+          className={`text-center font-serif text-[length:calc(30px-8*var(--tight))] font-medium leading-[calc(40px-12*var(--tight))] text-white sm:text-[length:calc(36px-10*var(--tight))] ${late ? "max-[379px]:text-[length:calc(28px-6*var(--tight))]" : ""}`}
+        >
           {late ? "Before we continue" : "Before we begin"}
         </h2>
 

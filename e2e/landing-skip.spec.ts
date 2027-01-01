@@ -143,6 +143,23 @@ test("the version that skips the wizard too opens on question 1 and asks for the
   await expect(consent).toBeVisible();
   await expect(question(screens.length - 1)).toBeHidden();
 
+  // The cookie box answered, it fits the lowest screens, as the wizard's own consent page does.
+  await page.getByRole("button", { name: "Reject all" }).click();
+  for (const [width, height] of isMobile
+    ? [
+        [360, 660],
+        [360, 640],
+        [375, 548],
+      ]
+    : [[1280, 551]]) {
+    await page.setViewportSize({ width: width!, height: height! });
+    const scrolls = () =>
+      page.evaluate(
+        () => document.documentElement.scrollHeight - document.documentElement.clientHeight
+      );
+    await expect.poll(scrolls, `the consent page at ${width}x${height}`).toBe(0);
+  }
+
   // Back is the question it was asked over, as the reader left it.
   await page.goBack();
   await expect(consent).toBeHidden();
