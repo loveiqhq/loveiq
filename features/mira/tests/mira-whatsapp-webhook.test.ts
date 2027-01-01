@@ -72,7 +72,7 @@ const webhook = (messages: Row[], phoneNumberId = "111") => ({
           field: "messages",
           value: {
             messaging_product: "whatsapp",
-            metadata: { display_phone_number: "15556525004", phone_number_id: phoneNumberId },
+            metadata: { display_phone_number: "493023125004", phone_number_id: phoneNumberId },
             contacts: [{ profile: { name: "Lea Sommer" }, wa_id: PHONE, user_id: "DE.1" }],
             messages,
           },
@@ -136,7 +136,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   sent.length = 0;
   db = fakeDb({ mira_user: [person(LEA), person(NOA)] });
-  vi.stubEnv("WHATSAPP_NUMBER", "+1 555 652 5004");
+  vi.stubEnv("WHATSAPP_NUMBER", "+49 30 23125 004");
   vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "111");
   vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "token");
   vi.stubEnv("WHATSAPP_VERIFY_TOKEN", "verify-me");
@@ -188,7 +188,7 @@ describe("connecting an account", () => {
   it("names the account, and connects the WhatsApp only on YES, once", async () => {
     const wa = someone();
     const { url } = await startConnecting(whatsappConfig()!, LEA);
-    expect(url).toMatch(/^https:\/\/wa\.me\/15556525004\?text=/);
+    expect(url).toMatch(/^https:\/\/wa\.me\/493023125004\?text=/);
     await receive(message(wa, codeIn(url)));
     expect(texts(wa)).toHaveLength(1);
     expect(texts(wa)[0]).toContain("6f2c@example.com");
@@ -545,6 +545,23 @@ describe("safety", () => {
     await receive(message(wa, "hello?"));
     expect(texts(wa)).toEqual([miraConfig.minorMessage, miraConfig.minorMessage]);
     expect(askModel).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers WhatsApp's id for a person, and their phone number only on Meta's test number", async () => {
+    const [lea, noa] = [someone(), someone()];
+    await receive(message(lea, "hello"));
+    expect(sent).toMatchObject([{ recipient: lea }]);
+    expect(sent[0]).not.toHaveProperty("to");
+
+    vi.stubEnv("WHATSAPP_NUMBER", "+1 555 652 5004");
+    sent.length = 0;
+    await receive(message(lea, "hello"), message(noa, "hello", { from: "4915187654321" }));
+    expect(sent.map((c) => [c.to, c.recipient])).toEqual([
+      [PHONE, undefined],
+      ["4915187654321", undefined],
+    ]);
+    const logged = [log.info, log.warn, log.error].flatMap((l) => l.mock.calls);
+    expect(JSON.stringify([db.tables, logged])).not.toContain(PHONE);
   });
 
   it("never keeps or logs a phone number, nor logs anyone's words", async () => {

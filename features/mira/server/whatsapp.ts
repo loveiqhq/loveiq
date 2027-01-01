@@ -273,6 +273,8 @@ const inbound = z.object({
   id: z.string().min(1).max(300),
   type: z.string(),
   from_user_id: z.string().regex(WHATSAPP_USER).optional(),
+  /** Their phone number: for handleMessages' test number only. */
+  from: z.string().optional(),
   text: z.object({ body: z.string() }).optional(),
   system: z
     .object({
@@ -547,7 +549,11 @@ async function reply(config: WhatsAppConfig, t: Turn): Promise<void> {
 }
 
 /** Everything a webhook brought, after it was answered. One person's trouble never stops another's. */
-export async function handleMessages(config: WhatsAppConfig, messages: Inbound[]): Promise<void> {
+export async function handleMessages(ours: WhatsAppConfig, messages: Inbound[]): Promise<void> {
+  // Meta's free test number (+1 555, on staging) answers only phone numbers on its list and refuses
+  // an id (error 131030): there, and nowhere else, a reply goes to the number that just wrote.
+  const testPhones = new Map(messages.map((m) => [m.from_user_id ?? "", m.from ?? ""]));
+  const config = ours.number.startsWith("1555") ? { ...ours, testPhones } : ours;
   const trouble = async (err: unknown, from: string | undefined) => {
     logger.error({ err }, "mira: a WhatsApp message was not answered");
     if (from) await notice(config, from, "busy");
