@@ -19,7 +19,12 @@ import { findSession, isRecentSignIn } from "@features/mira/server/devices";
 import { isMinor } from "@features/mira/server/minor";
 import { getMiraAccount } from "@features/mira/server/session";
 import { getProfile, logMiraEvent } from "@features/mira/server/store";
-import { connectedSince, disconnect, startConnecting } from "@features/mira/server/whatsapp";
+import {
+  connectedSince,
+  disconnect,
+  startConnecting,
+  withdrawCode,
+} from "@features/mira/server/whatsapp";
 import { whatsappConfig } from "@features/mira/server/whatsapp-api";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
@@ -87,8 +92,14 @@ export async function POST(request: Request) {
       );
     }
     const link = await startConnecting(g.config, g.account.id);
-    // Signed out everywhere meanwhile? Its last look at WhatsApp may have come before this row.
-    if ((await findSession(session.id)) === "gone") {
+    // Signed out everywhere meanwhile? Its last look at WhatsApp may have come before this row. Only
+    // a sign-in that is surely still there gets the link.
+    const still = await findSession(session.id);
+    if (still === "error") {
+      await withdrawCode(g.account.id);
+      return refuse("That didn't work. Please try again.", 503);
+    }
+    if (still === "gone" || still.userId !== g.account.id) {
       await disconnect(g.account.id, "everywhere");
       return refuse("Please sign in again.", 401);
     }

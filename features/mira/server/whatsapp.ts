@@ -139,6 +139,16 @@ export async function startConnecting(
   return { url: `https://wa.me/${config.number}?text=${enc(text)}`, expiresAt };
 }
 
+/** Takes back a code just made; a WhatsApp that was already connected stays. */
+export async function withdrawCode(userId: string): Promise<void> {
+  const mine = `/rest/v1/mira_whatsapp?user_id=eq.${enc(userId)}`;
+  await db(`${mine}&wa_user=is.null&select=user_id`, { method: "DELETE" });
+  await db(`${mine}&select=user_id`, {
+    method: "PATCH",
+    body: JSON.stringify({ code_hash: null, ...NO_QUESTION }),
+  });
+}
+
 /** Disconnect, in Settings or by STOP. The chat stays, as any chat does. False when there was none. */
 export async function disconnect(
   userId: string,
@@ -250,6 +260,10 @@ export async function forgetUnanswered(): Promise<void> {
   await db(`/rest/v1/mira_whatsapp?code_expires_at=lt.${now}&select=user_id`, {
     method: "PATCH",
     body: JSON.stringify({ code_hash: null, ...NO_QUESTION }),
+  });
+  // A question that was dropped leaves nothing to answer and nobody connected.
+  await db("/rest/v1/mira_whatsapp?wa_user=is.null&code_expires_at=is.null&select=user_id", {
+    method: "DELETE",
   });
 }
 
