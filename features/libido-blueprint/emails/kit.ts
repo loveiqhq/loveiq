@@ -296,7 +296,7 @@ ${TABLE} ${LILAC_PANEL}>
     ${TABLE} bgcolor="${C.card}" style="background-color:${C.card}; border-radius:24px; box-shadow:0 20px 80px -24px rgba(255,106,61,0.28);">
       <tr><td class="panel-pad" align="center" style="padding:28px 24px 6px;">
         ${tight(`<span ${inGradient("brand", C.pink, `${INLINE} font-family:${SANS}; font-size:12px; line-height:16px; font-weight:800; ${caps(0.96)} `)}>Your top turn-on</span>`)}
-        <img src="${e(picture("turn-on-hidden.png"))}" width="320" alt="Your top turn-on, shown in your full report" style="display:block; border:0; width:100%; max-width:320px; height:auto; margin:0 auto;">
+        <img class="still" src="${e(picture("turn-on-hidden.png"))}" width="320" alt="Your top turn-on, shown in your full report" style="display:block; border:0; width:100%; max-width:320px; height:auto; margin:0 auto;">
       </td></tr>
     </table>
   </td></tr>
@@ -389,7 +389,7 @@ export function inside(): Block {
     (t) => `
 <td class="choice" width="131" valign="top" style="width:131px; padding:20px 16px; ${CARD}">
   <img src="${e(picture(t.icon))}" width="40" height="40" alt="" style="display:block; border:0; width:40px; height:40px;">
-  <div style="padding-top:12px; ${serif(17, 22, 500)}">${e(t.title)}</div>
+  <div class="snug" style="padding-top:12px; ${serif(17, 22, 500)}">${e(t.title)}</div>
   <div style="padding-top:12px; ${sans(13, 20, C.muted)}">${e(t.body)}</div>
 </td>`
   ).join(
@@ -860,8 +860,9 @@ const GRADIENTS = `<style>
 
 /**
  * Each rule for one mail app stands in a block of its own: an app that can't read it drops that block
- * only. The last one keeps an iPhone from turning dates and addresses into blue links, as `plain` keeps
- * Gmail from it.
+ * only. Gmail makes a map link of an address (`plain`), lays a Download button over a larger picture
+ * (`still`), and on a Mac its letters are wider than ours (`snug`, where a title would break). The last one
+ * keeps an iPhone from turning dates and addresses into blue links.
  */
 const STYLES = `<style>
   @media only screen and (max-width: 520px) {
@@ -888,6 +889,8 @@ const STYLES = `<style>
 ${GRADIENTS}
 <style>
   u + .body .plain a { color: inherit !important; text-decoration: none !important; }
+  u + .body .still + div { display: none !important; }
+  u + .body .snug { letter-spacing: -0.25px; }
 </style>
 <style>
   a[x-apple-data-detectors] { color: inherit !important; font: inherit !important; text-decoration: none !important; }

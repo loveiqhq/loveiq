@@ -220,6 +220,10 @@ describe("every Libido Blueprint email", () => {
       );
     }
     expect(html).toContain('<body class="body"');
+    // Its Download button over the blurred picture goes by the picture's class.
+    if (body.includes("turn-on-hidden.png"))
+      expect(body).toMatch(/<img class="still" src="[^"]*turn-on-hidden\.png"/);
+    expect(html).toContain("u + .body .still + div { display: none !important; }");
     // Without our fonts, in the ones that run like them, and never thinner than the boards.
     for (const [family] of html.matchAll(/font-family:Lora,[^;]*/g))
       expect(family).toMatch(/^font-family:Lora, (ui-serif, 'PT Serif'|'Times New Roman'), /);
