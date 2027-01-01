@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, type FC, type ReactNode } from "react";
-import Link from "next/link";
 import { SKIPPED_WAY_BACK } from "@shared/experiments/landingVariant";
 import { LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
 import { useIntroCardNav } from "../hooks/useIntroCardNav";
@@ -148,7 +147,7 @@ function Run({ run }: { run: GuideRun }): ReactNode {
       href={run.href}
       target="_blank"
       rel="noopener noreferrer"
-      className="font-semibold text-[#fe6839] underline decoration-[#fe6839] decoration-2 underline-offset-2 transition-all duration-300 hover:text-[#ff8a6a] hover:decoration-[#ff8a6a]"
+      className="font-semibold text-[#fe6839] underline decoration-[#fe6839] decoration-2 underline-offset-2 transition-colors duration-300 hover:text-[#ff8a6a] hover:decoration-[#ff8a6a]"
     >
       {run.link}
     </a>
@@ -182,9 +181,11 @@ const Lines: FC<{ lines: readonly (readonly GuideRun[])[]; gap: number }> = ({ l
  * height free above the banner, 1px where it lacks 320px of it. Each size on the screen gives up
  * its share; lower than that the page scrolls. The full height is 660px, more where the text takes
  * extra lines: on the narrowest phones, and up to 979px on wider screens, where the heading does.
+ * `--extra` is what a taller screen adds (the classic consent). A browser without `dvh` (before
+ * Safari 15.4 and Chrome 108) keeps 0px: the sum, and with it every size here, is invalid there.
  */
 export const FIT_SCREEN =
-  "mb-[calc(-1*var(--liq-consent-h,0px))] [--full:660px] [--tight:clamp(0px,calc((var(--full)-100dvh+var(--liq-consent-h,0px))/320),1px)] max-[359px]:[--full:780px] [@media(min-width:640px)_and_(max-width:979px)]:[--full:720px]";
+  "mb-[calc(-1*var(--liq-consent-h,0px))] [--full:660px] [--tight:0px] supports-[height:100dvh]:[--tight:clamp(0px,calc((var(--full)+var(--extra,0px)-100dvh+var(--liq-consent-h,0px))/320),1px)] max-[359px]:[--full:780px] [@media(min-width:640px)_and_(max-width:979px)]:[--full:720px]";
 
 /** A decoration that leaves its room to the text on the lowest phones, and on every phone while the
     cookie banner is up. No quotes in the selector: Tailwind would not find the class. */
@@ -247,7 +248,7 @@ export const GuideScreen: FC<{
       <div className="relative z-10 mx-auto flex w-full max-w-[1120px] flex-1 flex-col pb-[calc(6rem-40*var(--tight)+var(--liq-consent-h,0px))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[calc(1.5rem-12*var(--tight))] sm:pb-[calc(2.5rem-28*var(--tight)+var(--liq-consent-h,0px))] sm:pt-[calc(2.5rem-28*var(--tight))] sm:pl-[max(2.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(2.5rem,env(safe-area-inset-right,0px))]">
         {/* Header: "Short guide / before you start", Skip Intro */}
         <div
-          className="survey-animate flex items-center gap-4 px-[26px] text-[length:calc(18px-3*var(--tight))] leading-[calc(24px-6*var(--tight))] sm:px-0 sm:text-[length:calc(22px-5*var(--tight))] sm:leading-[calc(30px-10*var(--tight))]"
+          className="survey-animate relative z-10 flex items-center gap-4 px-[26px] text-[length:calc(18px-3*var(--tight))] leading-[calc(24px-6*var(--tight))] sm:px-0 sm:text-[length:calc(22px-5*var(--tight))] sm:leading-[calc(30px-10*var(--tight))]"
           style={{ animation: "survey-fade-in 600ms cubic-bezier(0.16,1,0.3,1) both" }}
         >
           <p className="flex-1 font-serif font-normal tracking-[-0.01em] text-white">
@@ -258,22 +259,24 @@ export const GuideScreen: FC<{
             <span>{GUIDE_HEADER.rest}</span>
           </p>
           {/* The logo and Skip Intro sit level with the title's two lines, so the card stays where it
-              is; without the logo this box isn't there. Their padding reaches past the lines, so on
-              the tightest screen each is still 24px high to tap. */}
+              is; without the logo this box isn't there. Each is 44px high to tap (its `after:`), the
+              logo upwards, to the screen's edge at most, and Skip Intro downwards, over the progress,
+              so neither takes the other's taps. */}
           <div className={showLogo ? "flex flex-col items-end" : "contents"}>
             {showLogo && (
-              <Link
+              // A full page load, as "Return to site" is: a reload of a page <Link> opened looks like
+              // a new arrival to proxy.ts.
+              <a
                 href={SKIPPED_WAY_BACK}
-                prefetch={false}
-                className="-mt-1.5 rounded-sm pt-1.5 focus-visible-ring"
+                className="relative rounded-sm after:absolute after:inset-x-0 after:bottom-0 after:h-11 focus-visible-ring"
               >
                 <LoveIQWordmark />
-              </Link>
+              </a>
             )}
             <button
               type="button"
               onClick={onSkip}
-              className="-mb-1.5 pb-1.5 text-[12px] font-bold uppercase tracking-[1.2px] text-white/50 transition hover:text-white/80 focus-visible-ring"
+              className={`relative text-[12px] font-bold uppercase tracking-[1.2px] text-white/50 transition after:absolute after:inset-x-0 after:h-11 hover:text-white/80 focus-visible-ring ${showLogo ? "after:top-0" : "after:-top-2.5"}`}
             >
               Skip Intro
             </button>

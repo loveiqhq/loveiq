@@ -29,7 +29,10 @@ test("the half that skips the landing page starts on the survey and can still re
   // Our logo, on this half's cards only. WebKit refuses a Secure cookie over http, so a
   // production build on localhost can't tell it which half it is.
   if (browserName !== "webkit") {
+    // A full page load, so that a reload there stays on the page (SurveyGuide.tsx).
+    const load = page.waitForRequest((request) => request.isNavigationRequest());
     await page.getByRole("link", { name: "LoveIQ" }).click();
+    expect(new URL((await load).url()).pathname).toBe("/");
     await expect(landingPage).toBeVisible({ timeout: 15_000 });
     await page.goBack();
   }

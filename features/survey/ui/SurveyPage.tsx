@@ -944,7 +944,7 @@ const ConsentLink: FC<{ href: string; children: ReactNode; nowrap?: boolean }> =
     href={href}
     target="_blank"
     rel="noopener noreferrer"
-    className={`text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-all duration-300 hover:text-white hover:underline ${nowrap ? "whitespace-nowrap" : ""}`}
+    className={`text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-colors duration-300 hover:text-white hover:underline ${nowrap ? "whitespace-nowrap" : ""}`}
   >
     {children}
   </Link>
@@ -991,7 +991,7 @@ const ConsentScreen: FC<{
 
   return (
     <main
-      className={`relative flex min-h-dvh items-center justify-center overflow-hidden px-4 pb-[var(--liq-consent-h,0px)] ${FIT_SCREEN}`}
+      className={`relative flex min-h-dvh items-center justify-center overflow-hidden px-4 pb-[var(--liq-consent-h,0px)] ${FIT_SCREEN} ${survey2 ? "" : "[--extra:65px]"}`}
       style={{
         background:
           "linear-gradient(145deg, #d4a88a 0%, #c89888 25%, #b8909a 45%, #a890b0 65%, #9a8cb8 85%, #9088b0 100%)",
@@ -1059,16 +1059,17 @@ const ConsentScreen: FC<{
               : "mt-6 sm:mt-8 space-y-4"
           }
         >
+          {/* One line is 34px high on the tightest screen: its `before:` keeps 44px to tap. */}
           <div
             role="checkbox"
             aria-checked={ageConfirmed}
             tabIndex={0}
             onClick={() => setAgeConfirmed(!ageConfirmed)}
             onKeyDown={(e) => handleBoxKey(e, () => setAgeConfirmed(!ageConfirmed))}
-            className={`flex cursor-pointer items-start gap-[calc(1rem-6*var(--tight))] rounded-[16px] border bg-white/5 px-[calc(1rem-4*var(--tight))] py-[calc(1rem-9*var(--tight))] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/50 ${ageConfirmed ? "border-[rgba(254,104,57,0.3)]" : "border-white/10"}`}
+            className={`relative flex cursor-pointer items-start gap-[calc(1rem-6*var(--tight))] rounded-[16px] border bg-white/5 px-[calc(1rem-4*var(--tight))] py-[calc(1rem-9*var(--tight))] transition-colors duration-200 before:absolute before:inset-x-0 before:inset-y-[calc(-6*var(--tight))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/50 ${ageConfirmed ? "border-[rgba(254,104,57,0.3)]" : "border-white/10"}`}
           >
             <div
-              className={`mt-[calc(2px-4*var(--tight))] flex h-[calc(24px-4*var(--tight))] w-[calc(24px-4*var(--tight))] shrink-0 items-center justify-center rounded-[8px] border transition-all duration-200 ease-out ${ageConfirmed ? "border-[#fe6839] bg-[#fe6839]" : "border-white/20 bg-[rgba(0,0,0,0.4)]"}`}
+              className={`mt-[calc(2px-4*var(--tight))] flex h-[calc(24px-4*var(--tight))] w-[calc(24px-4*var(--tight))] shrink-0 items-center justify-center rounded-[8px] border transition-colors duration-200 ease-out ${ageConfirmed ? "border-[#fe6839] bg-[#fe6839]" : "border-white/20 bg-[rgba(0,0,0,0.4)]"}`}
             >
               <svg
                 className={`h-3.5 w-3.5 text-white transition-all duration-200 ${ageConfirmed ? "scale-100 opacity-100" : "scale-50 opacity-0"}`}
@@ -1107,7 +1108,7 @@ const ConsentScreen: FC<{
             className={`flex cursor-pointer items-start gap-[calc(1rem-6*var(--tight))] rounded-[16px] border bg-white/5 px-[calc(1rem-4*var(--tight))] py-[calc(1rem-9*var(--tight))] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe6839]/50 ${termsAccepted ? "border-[rgba(254,104,57,0.3)]" : "border-white/10"}`}
           >
             <div
-              className={`mt-[calc(2px-4*var(--tight))] flex h-[calc(24px-4*var(--tight))] w-[calc(24px-4*var(--tight))] shrink-0 items-center justify-center rounded-[8px] border transition-all duration-200 ease-out ${termsAccepted ? "border-[#fe6839] bg-[#fe6839]" : "border-white/20 bg-[rgba(0,0,0,0.4)]"}`}
+              className={`mt-[calc(2px-4*var(--tight))] flex h-[calc(24px-4*var(--tight))] w-[calc(24px-4*var(--tight))] shrink-0 items-center justify-center rounded-[8px] border transition-colors duration-200 ease-out ${termsAccepted ? "border-[#fe6839] bg-[#fe6839]" : "border-white/20 bg-[rgba(0,0,0,0.4)]"}`}
             >
               <svg
                 className={`h-3.5 w-3.5 text-white transition-all duration-200 ${termsAccepted ? "scale-100 opacity-100" : "scale-50 opacity-0"}`}
@@ -1140,7 +1141,7 @@ const ConsentScreen: FC<{
                   href="/privacy-policy"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-all duration-300 hover:text-white hover:underline"
+                  className="text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-colors duration-300 hover:text-white hover:underline"
                 >
                   Privacy Policy
                 </Link>{" "}
@@ -1149,7 +1150,7 @@ const ConsentScreen: FC<{
                   href="/terms-and-conditions"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-all duration-300 hover:text-white hover:underline"
+                  className="text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-colors duration-300 hover:text-white hover:underline"
                 >
                   Terms &amp; Conditions
                 </Link>
@@ -1158,7 +1159,7 @@ const ConsentScreen: FC<{
                   href="/terms-of-use"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-all duration-300 hover:text-white hover:underline"
+                  className="text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-colors duration-300 hover:text-white hover:underline"
                 >
                   Terms of Use
                 </Link>
@@ -1167,7 +1168,7 @@ const ConsentScreen: FC<{
                   href="/digital-content-terms"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-all duration-300 hover:text-white hover:underline"
+                  className="text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-colors duration-300 hover:text-white hover:underline"
                 >
                   Digital Content &amp; Subscription Terms
                 </Link>{" "}
@@ -1176,7 +1177,7 @@ const ConsentScreen: FC<{
                   href="/medical-disclaimer"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-all duration-300 hover:text-white hover:underline"
+                  className="text-[#A78BFA] no-underline decoration-white/50 underline-offset-2 transition-colors duration-300 hover:text-white hover:underline"
                 >
                   Medical &amp; Psychological Disclaimer
                 </Link>
