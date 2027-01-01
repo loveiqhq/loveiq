@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, type FC, type ReactNode } from "react";
-import Link from "next/link";
 import { LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
 import { useIntroCardNav } from "../hooks/useIntroCardNav";
 import { GRADIENT_TEXT } from "../sheets/parts";
@@ -264,13 +263,15 @@ export const GuideScreen: FC<{
               so neither takes the other's taps. */}
           <div className={showLogo ? "flex flex-col items-end" : "contents"}>
             {showLogo && (
-              <Link
+              // A full page load, like "Return to site": Safari and Firefox take a reload of a page
+              // that <Link> opened for a new arrival, and proxy.ts would send it back to the survey.
+              // eslint-disable-next-line @next/next/no-html-link-for-pages
+              <a
                 href="/"
-                prefetch={false}
                 className="relative rounded-sm after:absolute after:inset-x-0 after:bottom-0 after:h-11 focus-visible-ring"
               >
                 <LoveIQWordmark />
-              </Link>
+              </a>
             )}
             <button
               type="button"
