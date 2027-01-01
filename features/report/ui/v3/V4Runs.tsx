@@ -1,5 +1,8 @@
+"use client";
+
 import { Fragment, type FC, type ReactNode } from "react";
 import type { Report3Run } from "@/data/report3-archetype-page";
+import { useRunsWithEvidence, V4EvidenceButton } from "./V4Evidence";
 
 /**
  * Weighted text runs — Report V4.
@@ -20,6 +23,8 @@ import type { Report3Run } from "@/data/report3-archetype-page";
  * (scrambled in decoy mode; lockedBlurCopy.ts). It sits in its own span, the space
  * before it left outside, so the span's first line box is the line where the tail
  * begins — which is what useRampFit measures.
+ *
+ * A sentence with a study behind it is followed by its "How do you know?" (V4Evidence).
  */
 
 interface Props {
@@ -48,7 +53,8 @@ const styled = (run: Report3Run, text: string): ReactNode => {
 
 const V4Runs: FC<Props> = ({ runs }) => (
   <>
-    {runs.map((run, i) => {
+    {useRunsWithEvidence(runs).map((run, i) => {
+      if ("claim" in run) return <V4EvidenceButton key={i} entry={run} />;
       if (!run.veiled) return <Fragment key={i}>{styled(run, run.text)}</Fragment>;
       const lead = /^\s*/.exec(run.text)?.[0] ?? "";
       return (

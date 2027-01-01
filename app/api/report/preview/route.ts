@@ -12,7 +12,6 @@ import {
   buildArchetypeContentForUser,
   buildPracticeTendenciesForUser,
   splitArticleForReader,
-  stripLockedEduBodyFromPayload,
 } from "@features/report/server/contentGating";
 import { isSectionUnlockedForPlan, isReportPurchasePlan } from "@features/report/server/access";
 import { buildPartnershipCopy } from "@features/report/server/partnershipCopy";
@@ -27,6 +26,7 @@ import type { GateRevealArm } from "@shared/experiments/gateRevealArm";
 import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 import { buildTourFirstReportPayload } from "@features/report/server/tourFirstReport";
 import { buildGateReveal } from "@features/report/server/gateReveal";
+import { payloadForReader } from "@features/report/server/evidence";
 
 /**
  * A report with no reader behind it — for looking at the design on a laptop.
@@ -214,7 +214,11 @@ export async function GET(request: Request) {
   const report2Copies = buildReport2ChapterCopies(archetype, unlocked);
   const report2Chapters = isV4Request ? forV4Page(report2Copies) : report2Copies;
 
-  const payload = stripLockedEduBodyFromPayload({
+  // `&evidence=1`: "How do you know?" behind the claims that have a study, as its switch
+  // (report_evidence) will give it.
+  const evidenceOn = isV4Request && url.searchParams.get("evidence") === "1";
+
+  const payload = payloadForReader(evidenceOn, {
     submissionId: null,
     accessPlan,
     // No reader behind a preview, so no name: Refer a friend starts empty (Marcus, 04.10).

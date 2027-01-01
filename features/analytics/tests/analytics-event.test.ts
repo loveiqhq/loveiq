@@ -503,6 +503,31 @@ describe("POST /api/analytics-event — the paygate's exit pages (28.10)", () =>
   });
 });
 
+describe("POST /api/analytics-event — How do you know?", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSubmissionLookup(42);
+  });
+
+  it.each(["report_evidence_opened", "report_evidence_paper_opened"])(
+    "stores %s against the report, with the study and its chapter",
+    async (event_type) => {
+      const metadata = { evidence_id: "made-up-study", section_id: "typical_beliefs" };
+      const res = await POST(makeRequest({ event_type, submission_id: 42, metadata }));
+      expect(res.status).toBe(204);
+      const insert = mockSupabaseFetch.mock.calls.find(
+        ([url]) => url === "/rest/v1/analytics_event"
+      );
+      expect(JSON.parse(String(insert?.[1]?.body))).toMatchObject({
+        event_type,
+        entity_type: "report",
+        survey_submission_id: 42,
+        metadata,
+      });
+    }
+  );
+});
+
 /**
  * A return through one of our emails' links, for the Slack journey's "Came back by email".
  * The campaign is printed there by name, so only what our links carry is stored.

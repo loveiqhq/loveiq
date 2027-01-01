@@ -136,6 +136,11 @@ export interface ReportData {
    */
   chapterReadingTimes?: Readonly<Record<string, number>> | null;
   /**
+   * The studies behind the claims this reader can read, for "How do you know?". Absent outside
+   * `?v4=1`, before the EUR 1.99 gate and while the `report_evidence` switch is off.
+   */
+  evidence?: readonly import("@features/report/server/evidence").ReaderEvidence[];
+  /**
    * Report 3.0's Typical Beliefs chapter, for `?v4=1`. NULL for any archetype the
    * content has not been scaled to yet, which is what ReportPage falls back on.
    */
@@ -399,6 +404,8 @@ interface ReportIdentifier {
    * Part of the effect's dependencies, so switching archetype refetches.
    */
   archetypeSlug?: string | null;
+  /** `?evidence=1` in preview mode: the studies behind the report's claims, switch or no switch. */
+  previewEvidence?: boolean;
   /**
    * The page is Report V4 (`?v4=1`). Only then does the API build V4's chapters: no
    * other version draws them, and a locked reader's copy of them is the real one
@@ -434,6 +441,7 @@ export function useReportData(identifier: ReportIdentifier) {
     previewGift,
     previewReveal,
     previewPrice,
+    previewEvidence,
     v4,
   } = identifier;
   // A preview needs no identifier: there is no reader to identify. Without this
@@ -499,6 +507,7 @@ export function useReportData(identifier: ReportIdentifier) {
               ...(previewGift ? { gift: "1" } : {}),
               ...(previewReveal ? { reveal: "1" } : {}),
               ...(previewPrice ? { price: previewPrice } : {}),
+              ...(previewEvidence ? { evidence: "1" } : {}),
             }).toString()}`
           : `/api/report?${params.toString()}`;
 
@@ -600,6 +609,7 @@ export function useReportData(identifier: ReportIdentifier) {
     previewGift,
     previewReveal,
     previewPrice,
+    previewEvidence,
     v4,
   ]);
 

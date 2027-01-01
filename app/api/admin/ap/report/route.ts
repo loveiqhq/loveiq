@@ -10,6 +10,7 @@ import {
 import { fetchReportReturns, POSTHOG_FROM, postHogFailed } from "@features/admin/server/ap/posthog";
 import {
   buildReportPage,
+  fetchEvidenceUse,
   fetchReaderReturns,
   fetchReportExtras,
   fetchReportTour,
@@ -69,6 +70,7 @@ export async function GET(request: Request) {
       votes,
       pings,
       gateSeen,
+      evidence,
     ] = await Promise.all([
       fetchFactsFor(filters.from, filters.to, filters),
       compared ? fetchFactsFor(compared.from, compared.to, filters) : Promise.resolve(null),
@@ -113,6 +115,11 @@ export async function GET(request: Request) {
             logger.warn({ err }, "AP report: the EUR 1.99 page's viewers could not be read");
             return null;
           }),
+      // "How do you know?" in the report. Without them, its line under Chapters says so.
+      fetchEvidenceUse(filters.from, filters.to).catch((err: unknown) => {
+        logger.warn({ err }, "AP report: the studies opened unavailable");
+        return null;
+      }),
     ]);
     return NextResponse.json(
       buildReportPage({
@@ -128,6 +135,7 @@ export async function GET(request: Request) {
         votes,
         pings,
         gateSeen,
+        evidence,
         gateOn: await gateRead,
         filters,
         today,

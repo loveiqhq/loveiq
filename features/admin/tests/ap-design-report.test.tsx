@@ -427,7 +427,8 @@ describe("the report page on screen", () => {
       "In this band",
       "Returned by then",
       "What brought readers back",
-      // The chapters' columns, the feedback figures.
+      // The chapters' columns and studies, the feedback figures.
+      "How do you know?",
       "Reach",
       "Feedback · good / bad",
       "Show more CTR",
@@ -468,6 +469,23 @@ describe("the report page on screen", () => {
     );
     const names = table.getAllByRole("rowheader").map((h) => h.textContent);
     expect(names.slice(0, 3)).toEqual(["Core Archetype", "Typical Beliefs", "The LoveIQ concept"]);
+  });
+
+  it("chapters: the studies opened and the papers followed, or that they went unread", () => {
+    const said = (evidence: ReturnType<typeof page>["evidence"]) => {
+      screenData.payload = page({ evidence });
+      render(createElement(ApReport));
+      const text = within(document.getElementById("chapters")!).getByText(
+        /^How do you know\?/
+      ).textContent;
+      cleanup();
+      return text;
+    };
+    const counts = { opened: { times: 12, readers: 9 }, papers: { times: 3, readers: 1 } };
+    expect(said(counts)).toContain(
+      "studies opened 12 times by 9 readers, their papers followed 3 times by 1 reader."
+    );
+    expect(said(null)).toContain("could not be read just now");
   });
 
   it("feedback: all time, the search finds a chapter's id, and the comment shows", () => {

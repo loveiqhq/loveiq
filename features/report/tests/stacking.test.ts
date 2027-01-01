@@ -31,4 +31,12 @@ describe("what sits on top of what on the report", () => {
     expect(tour).toBeLessThan(zIndex(css, ".report-share-modal"));
     expect(tour).toBeLessThan(zIndex(css, ".report-checkout-handoff"));
   });
+
+  it("keeps the share window's white card under all of its text", () => {
+    // On a phone the card was stretched to the screen: in a longer window, the study's too, the
+    // rest of the text stood on the dark behind it.
+    const rules = [...css.matchAll(/\.report-share-modal__viewport\s*\{([^}]*)\}/g)];
+    expect(rules).toHaveLength(2);
+    expect(rules.map(([, rule]) => rule).join()).not.toContain("stretch");
+  });
 });

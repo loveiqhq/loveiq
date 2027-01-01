@@ -44,6 +44,7 @@ import { rememberChapterAfterGate, takeChapterAfterGate } from "./chapterAfterGa
 import { V4ChapterCardsProvider } from "./v3/V4ChapterCards";
 import { V4ReadingTimesProvider } from "./v3/V4ChapterHead";
 import { V4ChapterLockProvider } from "./v3/V4ChapterLock";
+import { V4EvidenceProvider } from "./v3/V4Evidence";
 import { v4CardsFromV2 } from "./v3/v4CardsFromV2";
 import V3Intro from "./v3/V3Intro";
 import V4Part1 from "./v3/V4Part1";
@@ -2950,6 +2951,8 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
     previewPrice: isPreview
       ? ((["0", "1", "2"] as const).find((half) => half === searchParams.get("price")) ?? null)
       : null,
+    // `&evidence=1`: the studies behind its claims, before the `report_evidence` switch is on.
+    previewEvidence: isPreview && searchParams.get("evidence") === "1",
     // Only the V4 page asks for V4's chapters: no other version draws them, and a
     // locked reader's copy of them is the real one under the blur (final review 26.09).
     v4: isV4,
@@ -3489,7 +3492,12 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
       // Once per submission per tab session. Every phone reader gets it: the 50/50 test
       // against no pop-up (report_popup_2026_10) ended on 7 Dec 2026 with the pop-up kept.
       if (!claimPlansOffer(submissionId)) return;
-      scrollTeaserTimerRef.current = setTimeout(() => {
+      scrollTeaserTimerRef.current = setTimeout(function popUp() {
+        // A study being read ("How do you know?") isn't talked over: the offer waits.
+        if (document.querySelector(".rv4-evidence-window")) {
+          scrollTeaserTimerRef.current = setTimeout(popUp, 1600);
+          return;
+        }
         if (!isPricingModalOpenRef.current) {
           // Pricing 2.0: the scroll pop-up shows the NEW 3-tier plans modal
           // (ReportPricingModal), not the old single-price teaser — the same
@@ -4068,7 +4076,7 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
       : null;
 
   return (
-    <>
+    <V4EvidenceProvider entries={data.evidence}>
       {v4ThemeColor}
       {showReportV2 ? (
         <V4ChapterCardsProvider value={v4Chapters?.cards ?? null}>
@@ -4299,7 +4307,7 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
           seed={String(data.submissionId ?? "preview")}
         />
       ) : null}
-    </>
+    </V4EvidenceProvider>
   );
 };
 
