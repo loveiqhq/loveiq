@@ -249,7 +249,7 @@ export const GuideScreen: FC<{
       <div className="relative z-10 mx-auto flex w-full max-w-[1120px] flex-1 flex-col pb-[calc(6rem-40*var(--tight)+var(--liq-consent-h,0px))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[calc(1.5rem-12*var(--tight))] sm:pb-[calc(2.5rem-28*var(--tight)+var(--liq-consent-h,0px))] sm:pt-[calc(2.5rem-28*var(--tight))] sm:pl-[max(2.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(2.5rem,env(safe-area-inset-right,0px))]">
         {/* Header: "Short guide / before you start", Skip Intro */}
         <div
-          className="survey-animate flex items-center gap-4 px-[26px] text-[length:calc(18px-3*var(--tight))] leading-[calc(24px-6*var(--tight))] sm:px-0 sm:text-[length:calc(22px-5*var(--tight))] sm:leading-[calc(30px-10*var(--tight))]"
+          className="survey-animate relative z-10 flex items-center gap-4 px-[26px] text-[length:calc(18px-3*var(--tight))] leading-[calc(24px-6*var(--tight))] sm:px-0 sm:text-[length:calc(22px-5*var(--tight))] sm:leading-[calc(30px-10*var(--tight))]"
           style={{ animation: "survey-fade-in 600ms cubic-bezier(0.16,1,0.3,1) both" }}
         >
           <p className="flex-1 font-serif font-normal tracking-[-0.01em] text-white">
@@ -260,14 +260,15 @@ export const GuideScreen: FC<{
             <span>{GUIDE_HEADER.rest}</span>
           </p>
           {/* The logo and Skip Intro sit level with the title's two lines, so the card stays where it
-              is; without the logo this box isn't there. Their padding reaches past the lines, so on
-              the tightest screen each is still 24px high to tap. */}
+              is; without the logo this box isn't there. Each is 44px high to tap (its `after:`), the
+              logo upwards, to the screen's edge at most, and Skip Intro downwards, over the progress,
+              so neither takes the other's taps. */}
           <div className={showLogo ? "flex flex-col items-end" : "contents"}>
             {showLogo && (
               <Link
                 href={SKIPPED_WAY_BACK}
                 prefetch={false}
-                className="-mt-1.5 rounded-sm pt-1.5 focus-visible-ring"
+                className="relative rounded-sm after:absolute after:inset-x-0 after:bottom-0 after:h-11 focus-visible-ring"
               >
                 <LoveIQWordmark />
               </Link>
@@ -275,7 +276,7 @@ export const GuideScreen: FC<{
             <button
               type="button"
               onClick={onSkip}
-              className="-mb-1.5 pb-1.5 text-[12px] font-bold uppercase tracking-[1.2px] text-white/50 transition hover:text-white/80 focus-visible-ring"
+              className={`relative text-[12px] font-bold uppercase tracking-[1.2px] text-white/50 transition after:absolute after:inset-x-0 after:h-11 hover:text-white/80 focus-visible-ring ${showLogo ? "after:top-0" : "after:-top-2.5"}`}
             >
               Skip Intro
             </button>
