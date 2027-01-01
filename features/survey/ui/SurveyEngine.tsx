@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
+import posthog from "posthog-js";
 import { surveyQuestions } from "@/data/survey-data";
 import { useSurveyState, type AnswerValue } from "./hooks/useSurveyState";
 import SurveyControls from "./SurveyControls";
@@ -46,6 +47,7 @@ import {
   trackExperimentExposure,
 } from "@features/analytics/client";
 import { funnelVisitorId } from "@features/analytics/funnelVisitor";
+import { stopClarity } from "@shared/consent/browser";
 import { assignSurveyVariant, type SurveyVariant } from "@shared/experiments/surveyVariant";
 import { freshQuestionOrderArm, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 import type { DetailsQuestionsVisit } from "@shared/experiments/detailsQuestionsArm";
@@ -87,6 +89,7 @@ import {
   type OptInSheetDismissVia,
 } from "@features/survey/optInSheet";
 import {
+  ASKING_SHEETS,
   CHOOSE_PRICE_SHEETS,
   forgetSheetsShown,
   GATE_TEST_SHEETS,
@@ -257,6 +260,25 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   lateConsent,
 }) => {
   const asksConsent = !!lateConsent;
+  /** Those readers, until they agree. */
+  const beforeConsent = useCallback(() => asksConsent && !hasSurveyConsent(), [asksConsent]);
+  const unagreed = beforeConsent();
+  // No recorder runs on them: hidden or not, where a tap landed says which option it was, and
+  // PostHog's heatmaps, dead clicks and replays keep that (Clarity, which one is picked). Once they
+  // agree, or leave, PostHog's are on again, as our project has them; Clarity's with the next page.
+  useEffect(() => {
+    if (!unagreed) return;
+    const record = (on: boolean) =>
+      posthog.set_config({
+        autocapture: on,
+        capture_heatmaps: on,
+        capture_dead_clicks: on,
+        disable_session_recording: !on,
+      });
+    stopClarity();
+    record(false);
+    return () => record(true);
+  }, [unagreed]);
   // Mark's 50/50 (shared/experiments/gateRevealArm.ts, his write-up of 16 Nov): the halfway
   // sheet tells the EUR 1.99 offer in the words of the page that follows, the archetype free
   // before his new page and in the EUR 1.99 before today's. The arm comes from this run's session
@@ -360,11 +382,18 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const [detailsFocus, setDetailsFocus] = useState<DetailsField | undefined>(undefined);
   /** Whether Next would move on from the details screen's open field (DetailsStep says). */
   const [detailsReady, setDetailsReady] = useState(false);
-  /** The sheet goes; the caller then handles the reader's choice, if any. */
-  const closeOptInSheet = useCallback(() => {
-    optInSheetOpenRef.current = false;
-    setOptInSheetOpen(false);
-  }, []);
+  /**
+   * The sheet goes; the caller then handles the reader's choice, if any. Its events wait for the
+   * consent: it opens on a No, so that it did is an answer, and so is how it went.
+   */
+  const closeOptInSheet = useCallback(
+    (how: Parameters<typeof trackOptInSheetClosed>[0]) => {
+      optInSheetOpenRef.current = false;
+      setOptInSheetOpen(false);
+      if (!beforeConsent()) trackOptInSheetClosed(how);
+    },
+    [beforeConsent]
+  );
   /**
    * The sheets between questions (Mark, 11 Nov): the one open now, if any. The state draws
    * it; the ref answers at once for the handlers that run in the same tick. Shown: once per
@@ -766,9 +795,10 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       sheetOpenedAt.current = Date.now();
       cancelAutoAdvance();
       setOpenSheet(id);
-      trackSurveySheetShown({ sheet: id, question_id: qId });
+      if (!ASKING_SHEETS.has(id) || !beforeConsent())
+        trackSurveySheetShown({ sheet: id, question_id: qId });
     },
-    [shownSheets, startedAt, cancelAutoAdvance]
+    [shownSheets, startedAt, cancelAutoAdvance, beforeConsent]
   );
 
   /** The sheet goes; says which it was, for the caller to carry on. */
@@ -778,14 +808,16 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       if (!id) return null;
       openSheetRef.current = null;
       setOpenSheet(null);
-      trackSurveySheetClosed(
-        { sheet: id, question_id: sheetQid.current },
-        {
-          via,
-          ms_open: Date.now() - sheetOpenedAt.current,
-          ...(extra?.ticked === undefined ? {} : { ticked: extra.ticked }),
-        }
-      );
+      if (!ASKING_SHEETS.has(id) || !beforeConsent()) {
+        trackSurveySheetClosed(
+          { sheet: id, question_id: sheetQid.current },
+          {
+            via,
+            ms_open: Date.now() - sheetOpenedAt.current,
+            ...(extra?.ticked === undefined ? {} : { ticked: extra.ticked }),
+          }
+        );
+      }
       // Mark, 13 Nov: record the State of Desire tick. Kept for this run and sent with the
       // answers, whose message in #incoming-surveys says who asked for the study.
       if (id === "desire" && extra?.ticked !== undefined) {
@@ -793,7 +825,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       }
       return id;
     },
-    [startedAt]
+    [startedAt, beforeConsent]
   );
 
   // Navigation
@@ -845,7 +877,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
 
   /**
    * Make the entry on screen the questions' base, pointing at `index`, unless it
-   * already names that question. Done at the first move rather than on mount: React
+   * already names that question; an earlier run's consent page there is over (left on the entry,
+   * it took the next question's for its own, and Back left the survey). Done at the first move rather than on mount: React
    * runs this component's effects before SurveyPage's, so on mount the entry on screen
    * is still consent's, and stamping it turned Back from the first question into a
    * jump back to it. An entry naming ANOTHER question is out of step (another tab moved
@@ -855,7 +888,12 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   const markBase = useCallback((index: number, force = false) => {
     if (!force && window.history.state?.[QUESTION_STATE_KEY] === index) return;
     window.history.replaceState(
-      { ...window.history.state, [QUESTION_STATE_KEY]: index, [BASE_STATE_KEY]: index },
+      {
+        ...window.history.state,
+        [QUESTION_STATE_KEY]: index,
+        [BASE_STATE_KEY]: index,
+        [CONSENT_STATE_KEY]: undefined,
+      },
       ""
     );
   }, []);
@@ -877,9 +915,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     optInSheetOpenRef.current = true;
     cancelAutoAdvance();
     setOptInSheetOpen(true);
-    trackOptInSheetShown();
+    if (!beforeConsent()) trackOptInSheetShown();
     return true;
-  }, [startedAt, cancelAutoAdvance]);
+  }, [startedAt, cancelAutoAdvance, beforeConsent]);
 
   /**
    * Mark's micro-rewards (card "Six micro-rewards in survey"): in the half that sees them, the
@@ -1000,7 +1038,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     // (Mark, 30 Dec 2026), and never later than the last of them: nothing is sent without it.
     // "I agree" is this Next again, every check above included.
     const asksName = question?.qId === NAME_QID || question?.answerType === "details";
-    if (asksConsent && !hasSurveyConsent() && (asksName || currentIndex >= totalQuestions - 1)) {
+    if (beforeConsent() && (asksName || currentIndex >= totalQuestions - 1)) {
       cancelAutoAdvance();
       markBase(currentIndex);
       if (!window.history.state?.[CONSENT_STATE_KEY]) {
@@ -1106,7 +1144,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     detailsArm,
     offerEcho,
     clearEcho,
-    asksConsent,
+    beforeConsent,
     cancelAutoAdvance,
   ]);
 
@@ -1199,7 +1237,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
         // Back from the consent page to its question, or Forward onto it again, which is a Next:
         // refused, the history steps back as below.
         if (!onConsent) closeConsent();
-        else if (asksConsent && !hasSurveyConsent()) {
+        else if (beforeConsent()) {
           goNextRef.current();
           if (!consentOpenRef.current) window.history.back();
         }
@@ -1223,8 +1261,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       setShowPauseModal(false);
       // The opt-in's sheet too: it goes with the question it was asked over.
       if (optInSheetOpenRef.current) {
-        closeOptInSheet();
-        trackOptInSheetClosed({ outcome: "dismissed", via: "back" });
+        closeOptInSheet({ outcome: "dismissed", via: "back" });
       }
       // A sheet between questions goes with the question it was shown over.
       closeSheet("back");
@@ -1245,7 +1282,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     closeOptInSheet,
     closeSheet,
     clearEcho,
-    asksConsent,
+    beforeConsent,
     closeConsent,
   ]);
 
@@ -1322,8 +1359,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   }, []);
 
   const handleOptInSheetYes = useCallback(() => {
-    closeOptInSheet();
-    trackOptInSheetClosed({ outcome: "yes" });
+    closeOptInSheet({ outcome: "yes" });
     const yes = optInSheetYes.current;
     if (yes) setAnswer(OPT_IN_QID, yes);
     carryOnFromOptInSheet();
@@ -1331,8 +1367,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
 
   // "Not now": the No stands and the survey goes on, one tap, as Next would.
   const handleOptInSheetNotNow = useCallback(() => {
-    closeOptInSheet();
-    trackOptInSheetClosed({ outcome: "not_now" });
+    closeOptInSheet({ outcome: "not_now" });
     carryOnFromOptInSheet();
   }, [closeOptInSheet, carryOnFromOptInSheet]);
 
@@ -1340,8 +1375,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // still picked. It has been shown, so the next Next goes on without it.
   const handleOptInSheetDismiss = useCallback(
     (via: OptInSheetDismissVia) => {
-      closeOptInSheet();
-      trackOptInSheetClosed({ outcome: "dismissed", via });
+      closeOptInSheet({ outcome: "dismissed", via });
     },
     [closeOptInSheet]
   );
@@ -1748,12 +1782,12 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
 
           To restore the protection, put data-clarity-mask="true" back on the
           <main> below — that single attribute is the whole control. It is there, with PostHog's
-          ph-no-capture, in the version that asks for the consent after the name: those readers
-          have not agreed to anything yet. */}
+          ph-no-capture, in the version that asks for the consent after the name, until they agree:
+          no recorder runs on them, and this covers the moment before it stops. */}
       {consentOpen ? lateConsent?.(handleLateAgree) : null}
       <main
         id="main-content"
-        className={`relative flex min-h-dvh flex-col bg-white ${asksConsent ? "ph-no-capture" : ""}`}
+        className={`relative flex min-h-dvh flex-col bg-white ${unagreed ? "ph-no-capture" : ""}`}
         // pinch-zoom too: pan-y alone turned off zooming on the whole survey. Under the consent
         // page the question is hidden rather than gone, so Back finds it as it was; inline, as
         // `hidden` loses to `flex`.
@@ -1762,7 +1796,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
           ...(consentOpen ? { display: "none" } : null),
         }}
         data-survey-theme={surveyVariant}
-        data-clarity-mask={asksConsent || undefined}
+        data-clarity-mask={unagreed || undefined}
       >
         {/* Background gradient blurs */}
         <div className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -1965,11 +1999,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
         <SurveyPauseModal
           open={showPauseModal}
           // Until they agree the address is only in this browser, so no reminder can reach it.
-          email={
-            asksConsent && !hasSurveyConsent()
-              ? ""
-              : ((answers[EMAIL_QID] as string | undefined) ?? "")
-          }
+          email={unagreed ? "" : ((answers[EMAIL_QID] as string | undefined) ?? "")}
           onResume={handleResumeFromPause}
           onExit={handleExitFromPause}
         />

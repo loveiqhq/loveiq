@@ -1311,6 +1311,16 @@ function loadInitialStep(): number {
   return step === TOTAL_STEPS + 2 && !hasSurveyConsent() ? TOTAL_STEPS + 1 : step;
 }
 
+/** A run is under way in this browser, in this tab or another: its draft holds an answer. */
+function draftHasAnswers(): boolean {
+  try {
+    const draft = JSON.parse(localStorage.getItem(ANSWERS_STORAGE_KEY) ?? "null");
+    return Object.keys(draft?.answers ?? {}).length > 0;
+  } catch {
+    return false; // corrupted or unavailable
+  }
+}
+
 function loadSavedStep(): number {
   if (typeof window === "undefined") return 0;
 
@@ -1336,19 +1346,7 @@ function loadSavedStep(): number {
   }
 
   // 2. If localStorage has answers, skip to engine (returning user)
-  try {
-    const raw = localStorage.getItem(ANSWERS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed.answers && Object.keys(parsed.answers).length > 0) {
-        return TOTAL_STEPS + 2; // step 6 = engine
-      }
-    }
-  } catch {
-    /* corrupted or unavailable */
-  }
-
-  return 0;
+  return draftHasAnswers() ? TOTAL_STEPS + 2 : 0; // step 6 = engine
 }
 
 /* ------------------------------------------------------------------ */
@@ -1455,7 +1453,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
     const saved = loadSavedStep();
     // With no wizard the questions are the only step, except over a run this tab just finished.
     // They ask a run not begun for its own consent, whatever an earlier one left.
-    if (skipsWizard && saved !== TOTAL_STEPS + 2) forgetSurveyConsent();
+    if (skipsWizard && saved !== TOTAL_STEPS + 2 && !draftHasAnswers()) forgetSurveyConsent();
     const restored =
       skipsWizard && (saved !== 0 || !completedReportToken()) ? TOTAL_STEPS + 2 : loadInitialStep();
     // Straight into the survey from saved answers (the landing page's question saves one)
