@@ -10,7 +10,19 @@
  * a bot here; a test holds them to it.
  */
 export const BOT_UA_REGEX =
-  /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|outbrain|pinterest|vkshare|w3c_validator|whatsapp|telegrambot|applebot|gptbot|chatgpt|ccbot|claudebot|claude-web|claude-user|mistralai-user|perplexity|google-extended|google-inspectiontool|googleother|lighthouse|amazonbot|bytespider/i;
+  /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|outbrain|vkshare|w3c_validator|whatsapp|telegrambot|applebot|gptbot|chatgpt|ccbot|claudebot|claude-web|claude-user|mistralai-user|perplexity|google-extended|google-inspectiontool|googleother|lighthouse|amazonbot|bytespider/i;
+
+/**
+ * Not a reader: a crawler or link previewer (BOT_UA_REGEX, as proxy.ts counts no visit for
+ * one), or what AP-Analytics also leaves out of report sessions (its reading SQL): headless
+ * browsers, which link-scanning sandboxes run, and plain HTTP clients.
+ */
+const NOT_A_BROWSER =
+  /headless|^curl\/|^wget\/|python-requests|go-http-client|okhttp|node-fetch|axios\//i;
+
+export function isCrawler(userAgent: string | null | undefined): boolean {
+  return BOT_UA_REGEX.test(userAgent ?? "") || NOT_A_BROWSER.test(userAgent ?? "");
+}
 
 /**
  * The day the bots above were widened, for the note under AP-Analytics' visitor counts: from

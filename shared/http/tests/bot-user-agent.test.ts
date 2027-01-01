@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
+import { BOT_UA_REGEX, isCrawler } from "@shared/http/bot-user-agent";
 
 describe("bots, by user agent", () => {
   it("knows Google's inspection and research crawlers, Lighthouse and Claude-User (from 4 Dec 2026)", () => {
@@ -23,5 +23,47 @@ describe("bots, by user agent", () => {
     ]) {
       expect(BOT_UA_REGEX.test(ua), ua).toBe(false);
     }
+  });
+});
+
+describe("isCrawler: what AP-Analytics and the visit counter leave out", () => {
+  it("knows crawlers, link previewers, headless browsers and plain HTTP clients", () => {
+    for (const ua of [
+      "AdsBot-Google (+http://www.google.com/adsbot.html)",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+      "WhatsApp/2.23.20.0",
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0",
+      "curl/8.4.0",
+      "python-requests/2.31.0",
+      "okhttp/4.12.0",
+      "node-fetch/1.0",
+    ]) {
+      expect(isCrawler(ua), ua).toBe(true);
+    }
+  });
+
+  // The app's own browser names itself: one reader opened their report in it (28 Jul 2026).
+  it("tells Pinterest's app, a reader's browser, from its crawler", () => {
+    for (const ua of [
+      "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [Pinterest/iOS]",
+      "Mozilla/5.0 (Linux; Android 14; SM-S911B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36 [Pinterest/Android]",
+    ]) {
+      expect(isCrawler(ua), ua).toBe(false);
+    }
+    for (const ua of [
+      "Mozilla/5.0 (compatible; Pinterestbot/1.0; +http://www.pinterest.com/bot.html)",
+      "Pinterest/0.2 (+http://www.pinterest.com/bot.html)",
+    ]) {
+      expect(isCrawler(ua), ua).toBe(true);
+    }
+  });
+
+  it("lets a person's browser through, and a request with none", () => {
+    expect(
+      isCrawler(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15"
+      )
+    ).toBe(false);
+    expect(isCrawler(null)).toBe(false);
   });
 });

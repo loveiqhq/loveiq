@@ -32,7 +32,6 @@ import {
   buildReturnReply,
   emailLinkOf,
   emailNameOf,
-  isCrawler,
   isReturn,
   noteReaderReturn,
   readerOf,
@@ -180,32 +179,6 @@ describe("isReturn: what counts as coming back", () => {
     const at = new Date("2026-11-16T10:00:00.000Z");
     expect(isReturn({ source: "report", at }, { ...READER, finishedAt: null })).toBe(false);
     expect(isReturn({ source: "draft", at }, { ...READER, startedAt: null })).toBe(false);
-  });
-});
-
-describe("isCrawler: what AP-Analytics and the visit counter leave out", () => {
-  it("knows crawlers, link previewers, headless browsers and plain HTTP clients", () => {
-    for (const ua of [
-      "AdsBot-Google (+http://www.google.com/adsbot.html)",
-      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
-      "WhatsApp/2.23.20.0",
-      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0",
-      "curl/8.4.0",
-      "python-requests/2.31.0",
-      "okhttp/4.12.0",
-      "node-fetch/1.0",
-    ]) {
-      expect(isCrawler(ua), ua).toBe(true);
-    }
-  });
-
-  it("lets a person's browser through, and a request with none", () => {
-    expect(
-      isCrawler(
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15"
-      )
-    ).toBe(false);
-    expect(isCrawler(null)).toBe(false);
   });
 });
 

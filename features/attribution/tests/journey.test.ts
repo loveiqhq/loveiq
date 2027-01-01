@@ -283,6 +283,33 @@ describe("buildSubmissionJourney", () => {
       expect(j?.milestones.reportViewedAt).toBe("2026-08-24T10:15:00.000Z");
     });
 
+    // Google's ad bot opens readers' report links days later. Its rows stay in report_session,
+    // which AP-Analytics filters itself, but they are not the reader's open.
+    const CRAWLER_VISIT = {
+      started_at: "2026-08-24T10:13:00.000Z",
+      ended_at: "2026-08-24T10:19:00.000Z",
+      user_agent: "AdsBot-Google (+http://www.google.com/adsbot.html)",
+    };
+
+    it("takes no crawler's visit for the reader's open, nor its time for reading", async () => {
+      route({ reportSessions: [CRAWLER_VISIT] });
+      const j = await buildSubmissionJourney(1296);
+      expect(queryFor("/report_session?")).toContain("user_agent");
+      expect(j?.milestones.reportViewedAt).toBeNull();
+      expect(j?.timings.reportDwellMs).toBeNull();
+    });
+
+    it("dates the open from the reader's own visit when a crawler came first", async () => {
+      route({
+        reportSessions: [
+          CRAWLER_VISIT,
+          { started_at: "2026-08-24T10:40:00.000Z", ended_at: null, user_agent: null },
+        ],
+      });
+      const j = await buildSubmissionJourney(1296);
+      expect(j?.milestones.reportViewedAt).toBe("2026-08-24T10:40:00.000Z");
+    });
+
     it("is null only when neither source saw an open", async () => {
       route({ quotes: [QUOTE_PURCHASED], events: [], reportSessions: [] });
       const j = await buildSubmissionJourney(1296);
@@ -650,6 +677,19 @@ describe("buildSubmissionJourney", () => {
 
     route({});
     expect((await buildSubmissionJourney(1296))?.internal).toBe(false);
+  });
+
+  // The by-hand redraw may draw a card further back, so it must never see half an answer.
+  it("throws when any one source fails and the caller is strict", async () => {
+    route({});
+    await buildSubmissionJourney(1296);
+    const answer = mockSupabaseFetch.getMockImplementation()!;
+    for (const failing of mockSupabaseFetch.mock.calls.map((c) => String(c[0]))) {
+      mockSupabaseFetch.mockImplementation(async (path: string) =>
+        path === failing ? ({ ok: false, status: 500 } as Response) : answer(path)
+      );
+      await expect(buildSubmissionJourney(1296, { strict: true }), failing).rejects.toThrow();
+    }
   });
 
   it("still returns a journey when a source fails, rather than throwing", async () => {
@@ -1245,6 +1285,17 @@ describe("Marcus's rail, 9 Dec 2026", () => {
       route({ events: [{ event_type, event_time: "2026-12-09T14:36:59.000Z" }] });
       expect((await buildSubmissionJourney(1296))?.milestones.tutorialAt).toBe(expected);
     });
+
+    // Finished or skipped: a reader gone midway met the tour, but did not pass it.
+    it.each([
+      ["tour_completed", "2026-12-09T14:36:59.000Z"],
+      ["tour_skipped", "2026-12-09T14:36:59.000Z"],
+      ["tour_left", null],
+      ["tour_started", null],
+    ])("reads %s as the tour passed: %s", async (event_type, expected) => {
+      route({ events: [{ event_type, event_time: "2026-12-09T14:36:59.000Z" }] });
+      expect((await buildSubmissionJourney(1296))?.milestones.tourPassedAt).toBe(expected);
+    });
   });
 
   describe("the price page", () => {
@@ -1285,11 +1336,6 @@ describe("Marcus's rail, 9 Dec 2026", () => {
         { amount: 0, currency: "EUR", kind: "chosen" },
       ],
       [
-        "the E07 gift",
-        { amount: 0, is_test: false, metadata: { plan: "initial", gifted: INITIAL_UNLOCK_GIFT } },
-        { amount: 0, currency: "EUR", kind: "gift" },
-      ],
-      [
         "a team test",
         { amount: 1.99, is_test: true, metadata: { plan: "initial" } },
         { amount: 1.99, currency: "EUR", kind: "test" },
@@ -1299,14 +1345,80 @@ describe("Marcus's rail, 9 Dec 2026", () => {
         { amount: 0, is_test: false, metadata: {} },
         { amount: 0, currency: "EUR", kind: "code" },
       ],
-      [
-        "the feedback answer",
-        { amount: 0, is_test: false, metadata: { source: UNLOCK_FEEDBACK_SOURCE } },
-        { amount: 0, currency: "EUR", kind: "feedback" },
-      ],
     ])("names %s", async (_label, payment, expected) => {
       route({ payments: [{ payment_date_time: "2026-12-09T04:34:08.484Z", ...payment }] });
       expect((await buildSubmissionJourney(1296))?.paywallPayment).toEqual(expected);
+    });
+
+    // Ours to give, not theirs to pay: the rail shows how far the reader got (Mark, 23 Dec 2026).
+    const GIFT = {
+      amount: 0,
+      is_test: false,
+      payment_date_time: "2026-12-09T04:34:08.484Z",
+      metadata: { plan: "initial", gifted: INITIAL_UNLOCK_GIFT },
+    };
+
+    it.each([
+      ["E07's gift", GIFT],
+      ["E07's gift to one of the team", { ...GIFT, is_test: true }],
+      [
+        "the feedback answer's report",
+        { ...GIFT, metadata: { plan: "full_report", source: UNLOCK_FEEDBACK_SOURCE } },
+      ],
+    ])("counts %s as no payment", async (_label, payment) => {
+      route({ payments: [payment] });
+      expect((await buildSubmissionJourney(1296))?.paywallPayment).toBeUndefined();
+    });
+
+    it("names what a gifted reader pays later, not the gift", async () => {
+      route({
+        payments: [
+          GIFT,
+          {
+            amount: 19.99,
+            is_test: false,
+            payment_date_time: "2026-12-11T09:00:00.000Z",
+            metadata: { plan: "full_report" },
+          },
+        ],
+      });
+      expect((await buildSubmissionJourney(1296))?.paywallPayment).toEqual({
+        amount: 19.99,
+        currency: "EUR",
+        kind: "money",
+      });
+    });
+
+    // The card Mark asked about: left at the price page, gifted the next day, then Google's ad
+    // bot on the link. Six green dots; the reader took four of those steps.
+    it("stops a gifted reader's rail where they stopped, and still names the gift", async () => {
+      route({
+        payments: [GIFT],
+        reports: [
+          {
+            initial_gate_cohort_at: SUBMISSION.created_date_time,
+            initial_gift_arm: "gift",
+            initial_gate_seen_at: "2026-08-24T10:14:00.000Z",
+          },
+        ],
+        reportSessions: [
+          {
+            started_at: "2026-08-26T02:43:00.000Z",
+            ended_at: null,
+            user_agent: "AdsBot-Google (+http://www.google.com/adsbot.html)",
+          },
+        ],
+      });
+      const card = JSON.stringify(
+        buildJourneyMessage((await buildSubmissionJourney(1296))!, {
+          kind: "survey_completed",
+          questionCount: 59,
+        }).blocks
+      );
+      expect(card).toContain(
+        ":large_green_circle: Paywall hit  →  :red_circle: Paywall paid  →  :red_circle: Report unlocked"
+      );
+      expect(card).toContain("*Free* (€1.99 unlock gifted)");
     });
 
     it("names the price page's payment, not a later one", async () => {

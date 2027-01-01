@@ -28,6 +28,7 @@ import {
 } from "@features/checkout/server/reportPurchase";
 import {
   countryLabel,
+  MIN_MEASURABLE_DWELL_MS,
   type FreeUnlock,
   type SubmissionJourney,
 } from "@features/attribution/server/journey";
@@ -197,7 +198,7 @@ function trafficLine(journey: SubmissionJourney): string {
  * GREEN means reached, RED means not reached yet — the Formula One convention
  * asked for at the 2026-08-25 strategy meeting, so the rail is readable at a
  * glance without parsing labels. A green "Paywall paid" means a payment was made at the
- * price page, whatever its amount: the label says what it was ("€3.99", "€0", "€0 (gift)",
+ * price page, whatever its amount: the label says what it was ("€3.99", "€0", "€0 (code)",
  * "€1.99 (test)"), and without one, where a checkout was left ("opened checkout at €6.99").
  *
  * Every step keeps its text label, so colour is never the only channel. That is
@@ -216,8 +217,18 @@ function trafficLine(journey: SubmissionJourney): string {
  * beside the payment it announces. Two exceptions:
  *  - Opening the report proves a payment only behind the price page (`gateCohort`). Readers
  *    from before it opened their report for free, so their "Paywall paid" stays red.
- *  - E07's gift and the feedback answer unlock the report by email. They prove neither the
- *    tutorial nor the price page.
+ *  - E07's gift and the feedback answer's report are ours: we unlock it, by email. "Paywall paid"
+ *    stays red, and opening the report proves neither the tutorial nor the price page (Mark,
+ *    #all-loveiq, 23 Dec 2026). The "Funnel" line names the gift.
+ *
+ * "Report unlocked" asks for more than the open: the reader passed the tour too, finished or
+ * skipped (Mark, same thread, 28 Dec 2026). Asked for to the letter, it would turn real readers
+ * red. Of the 225 who opened their report from 30 Oct 2026 to 1 Jan 2027:
+ *  - 12 have no tour on record (the emails' €0 link opens without one, and a reader who scrolls
+ *    first gets none): nothing to pass, so the open is enough.
+ *  - 3 left the tour and read on: a minute of reading counts as well.
+ *  - 6 have no event of the wizard, which Mark named too: at least 5 came in by the report email's
+ *    link. Nothing records the wizard's opening, so it is not asked for.
  */
 /**
  * The stored states, in the order readers meet them. Exported so the milestone that a caller
@@ -234,6 +245,7 @@ export type JourneyStep = (typeof JOURNEY_STEPS)[number];
 
 const PAYWALL_DOT = 3;
 const PAID_DOT = 4;
+const UNLOCKED_DOT = 5;
 
 /**
  * The dot each stored state witnesses. "completed" is the wizard, which is green together
@@ -245,7 +257,7 @@ const FLOOR_DOT = new Map<JourneyStep, number>([
   ["paywall", PAYWALL_DOT],
   ["checkout", PAYWALL_DOT],
   ["paid", PAID_DOT],
-  ["report_opened", 5],
+  ["report_opened", UNLOCKED_DOT],
 ]);
 
 /** "€0" for nothing, else the price as the rest of the message writes it ("€3.99", "USD 9.50"). */
@@ -254,7 +266,7 @@ const amountText = (amount: number, currency: string) =>
 
 /**
  * "Paywall paid" with what was paid at the price page: "€3.99", "€0" chosen on Choose your
- * price, or another EUR 0 unlock and test by its kind ("€0 (gift)", "€1.99 (test)"). With no
+ * price, or another EUR 0 unlock and test by its kind ("€0 (code)", "€1.99 (test)"). With no
  * payment, where a checkout was left: "(opened checkout at €6.99)". The line redraws the moment
  * Stripe opens, before anyone knows whether the reader left it.
  */
@@ -300,18 +312,22 @@ export function journeyRail(
     [paidLabel(journey, checkoutOpened), Boolean(milestones.purchasedAt) || Boolean(payment)],
     ["Report unlocked", Boolean(milestones.reportViewedAt)],
   ];
-  const byEmailUnlock =
-    (payment?.kind === "gift" || payment?.kind === "feedback") && !journey.paid?.length;
+  // Unlocked, and by no payment of their own: we gave it.
+  const givenByUs = !payment && Boolean(journey.freeUnlocks?.length);
+  // Gone mid-tour: the open still proves the steps before it, but not its own dot.
+  const goneMidTour =
+    Boolean(milestones.tutorialAt) &&
+    !milestones.tourPassedAt &&
+    (journey.timings.reportDwellMs ?? 0) < MIN_MEASURABLE_DWELL_MS;
   // Walk backwards so the FURTHEST step reached fills in everything before it.
   let reached = false;
   const filled: boolean[] = [];
   for (let i = steps.length - 1; i >= 0; i -= 1) {
-    // Reading proves a payment only behind the price page: before it, the report was free.
-    if (i === PAID_DOT && !journey.gateCohort) reached = false;
-    // A gift or a feedback answer comes by email, not through the tutorial and the price page.
-    if (i === PAYWALL_DOT && byEmailUnlock) reached = false;
+    // Reading proves a payment only behind the price page (before it, the report was free), and
+    // only when the reader unlocked it themselves.
+    if (i === PAID_DOT && (!journey.gateCohort || givenByUs)) reached = false;
     reached = reached || steps[i]![1] || i === floorAt;
-    filled[i] = reached;
+    filled[i] = reached && !(i === UNLOCKED_DOT && goneMidTour);
   }
   const drawn = options.stopAtPaid ? steps.slice(0, PAID_DOT + 1) : steps;
   return drawn
@@ -639,8 +655,7 @@ function boldArmName(short: string): string {
  * unreachable in production — but the previous layout passed the bucket through untouched
  * and rendered a literal "undefined", where escaping it throws instead. A notification
  * builder should never be the thing that throws: the survey route builds this message
- * inside a fire-and-forget task, and the backfill cron turns any throw into a 500 that
- * abandons the rest of the run.
+ * inside a fire-and-forget task.
  */
 export function cameFromValue(journey: SubmissionJourney): string {
   const traffic = trafficParts(journey);

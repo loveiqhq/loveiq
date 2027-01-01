@@ -295,10 +295,9 @@ const LABELS: Record<ExperimentAxis, Record<string, ArmLabel>> = {
  *
  * Two things went wrong without this. `armLabel` returned an object whose
  * `short` was `undefined`, which the compact Slack layout then called
- * `.indexOf()` on and THREW — and in the backfill cron one throw abandons the
- * rest of the run. And `isKnownArm`, which is the whitelist deciding what
- * reaches the conversion digest and the axis trends, answered `true` for an arm
- * nobody has ever assigned.
+ * `.indexOf()` on and THREW. And `isKnownArm`, which is the whitelist deciding
+ * what reaches the conversion digest and the axis trends, answered `true` for an
+ * arm nobody has ever assigned.
  */
 function ownArm(axis: ExperimentAxis, arm: string): ArmLabel | undefined {
   // eslint-disable-next-line security/detect-object-injection -- axis is a closed union.

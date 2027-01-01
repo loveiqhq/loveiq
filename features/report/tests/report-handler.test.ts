@@ -1331,6 +1331,33 @@ describe("GET /api/report — the EUR 1.99 gate", () => {
     expect(vi.mocked(refreshJourneyMessage).mock.calls).toEqual([[55, "report_opened"]]);
   });
 
+  // Every dot is the reader's own step (Mark, 23 Dec 2026), and Google's ad bot opens report
+  // links days later. It is shown what a reader is; only the reader's record stays untouched.
+  describe("a crawler on the reader's link", () => {
+    const crawl = (query = "") =>
+      GET(
+        new Request(`http://localhost:3000/api/report?token=${OWNER_TOKEN}&v4=1${query}`, {
+          headers: { "user-agent": "AdsBot-Google (+http://www.google.com/adsbot.html)" },
+        })
+      );
+
+    it("keeps its session row and moves no Slack journey when the report opens", async () => {
+      mockGateEnabled.mockResolvedValue(false);
+      await crawl();
+      await flushAfterResponse();
+      expect(recordReportSessionView).toHaveBeenCalledTimes(1);
+      expect(refreshJourneyMessage).not.toHaveBeenCalled();
+    });
+
+    it("meets the price page without using up the reader's first view of it", async () => {
+      const body = await (await crawl("&gate=now")).json();
+      expect(body.gate).toBe("initial_unlock");
+      await flushAfterResponse();
+      expect(mockStampGateSeen).not.toHaveBeenCalled();
+      expect(refreshJourneyMessage).not.toHaveBeenCalled();
+    });
+  });
+
   it("stamps the gate's first view once, after the reply", async () => {
     await meetGet();
     await flushAfterResponse();

@@ -32,12 +32,8 @@ import {
   surveyMinutesFromDuration,
 } from "@features/report/logic/initialUnlockGate";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
-import {
-  emailLinkOf,
-  isCrawler,
-  noteReaderReturn,
-  readerOf,
-} from "@features/attribution/server/return-ping";
+import { emailLinkOf, noteReaderReturn, readerOf } from "@features/attribution/server/return-ping";
+import { isCrawler } from "@shared/http/bot-user-agent";
 import {
   buildArchetypeContentForUser,
   buildPracticeTendenciesForUser,
@@ -533,10 +529,13 @@ export async function GET(request: Request) {
           // Advance the Slack journey message now that the report has actually been
           // opened. report_session is the server-side truth here — analytics_event's
           // report_viewed sits behind the consent gate and undercounts it by ~31%.
-          // After-response and self-skipping, so a re-read costs nothing.
-          scheduleAfterResponse("journey-message-report-open", async () => {
-            await refreshJourneyMessage(submission.id, "report_opened");
-          });
+          // After-response and self-skipping, so a re-read costs nothing. Never for a crawler:
+          // every dot is the reader's own step.
+          if (!isCrawler(userAgent)) {
+            scheduleAfterResponse("journey-message-report-open", async () => {
+              await refreshJourneyMessage(submission.id, "report_opened");
+            });
+          }
         };
       }
     } catch (err) {
@@ -639,7 +638,8 @@ export async function GET(request: Request) {
           tourFirst.headers.set("Pragma", "no-cache");
           return tourFirst;
         }
-        if (personalReportId && !gateState?.seenAt) {
+        // A crawler's look is not the reader's first view of the page.
+        if (personalReportId && !gateState?.seenAt && !isCrawler(userAgent)) {
           const seenReportId = personalReportId;
           const seenSubmissionId = submission.id;
           // The price page's first view moves the Slack journey to "Paywall hit" (Marcus,
