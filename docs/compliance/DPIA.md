@@ -186,7 +186,8 @@ Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the re
   the `data-clarity-mask` on the survey root was removed, so Art. 9 answers are
   captured. One exception since 2026-09-29: the two free-text boxes for `16019` and
   `16020` carry `data-clarity-mask="true"`, so typed text about the respondent's own
-  sexuality is not recorded. See ROPA §"Consent — Clarity is NOT consent-gated". **Also open:**
+  sexuality is not recorded. Another since 2027-01-01: every question of the version of "Skip the
+  landing page" that asks for the consent after them (LAWFUL_BASIS A2). See ROPA §"Consent — Clarity is NOT consent-gated". **Also open:**
   GA4 and Google Ads loaded via
   `next/script` carrying only a `data-cookieyes` attribute, which did NOT
   withhold them (CookieYes was replaced by our own banner on 2026-12-04; Google's tags still load before an answer on purpose, owner decision 2026-09-05, and the answer arrives as a consent update). Measured on production 2026-08-10 with the banner untouched,
@@ -199,7 +200,8 @@ Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the re
   person (`distinct_id` = email once they submit): 207,633 such taps from 2,102 people between
   2026-08-24 and 2026-10-13. Masking them at the source (#578) shipped and was reverted the
   same evening at the owner's request; the data stays in PostHog (EU, processor under the DPA),
-  as with the replays above. The landing card's own `landing_card_answer` event carries the
+  as with the replays above. Not in the version of "Skip the landing page" that asks for the
+  consent after the questions: its questions carry `ph-no-capture` (2027-01-01). The landing card's own `landing_card_answer` event carries the
   value picked on its question (1-7) as well, with the question's id: Q01002 on the video page
   and the pain-point page's B, Q10003 on its version C. Both go to PostHog only, never to GA4
   (also 2026-10-13).

@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FC } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FC,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -15,6 +23,8 @@ interface SurveyControlsProps {
   onPause: () => void;
   autoAdvance: boolean;
   onToggleAutoAdvance: () => void;
+  /** Our logo at the row's left (SurveyEngine). Narrow phones have no room for the (i) beside it. */
+  logo?: ReactNode;
 }
 
 const AUTO_ADVANCE_HELP =
@@ -108,7 +118,12 @@ const CheckIcon: FC = () => (
   </svg>
 );
 
-const SurveyControls: FC<SurveyControlsProps> = ({ onPause, autoAdvance, onToggleAutoAdvance }) => {
+const SurveyControls: FC<SurveyControlsProps> = ({
+  onPause,
+  autoAdvance,
+  onToggleAutoAdvance,
+  logo,
+}) => {
   const helpTriggerRef = useRef<HTMLButtonElement | null>(null);
   const helpTooltipRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -270,6 +285,7 @@ const SurveyControls: FC<SurveyControlsProps> = ({ onPause, autoAdvance, onToggl
   return (
     <>
       <div className="flex flex-wrap items-center justify-end gap-3" data-survey-controls>
+        {logo}
         <div
           className={`flex items-center gap-1.5 rounded-full border px-2 py-1.5 transition-colors ${
             isHelpTooltipOpen
@@ -308,7 +324,7 @@ const SurveyControls: FC<SurveyControlsProps> = ({ onPause, autoAdvance, onToggl
             aria-label="Explain auto-advance"
             aria-describedby={isHelpTooltipOpen ? "survey-auto-advance-help" : undefined}
             aria-expanded={isHelpTooltipOpen}
-            className="flex h-6 w-6 items-center justify-center rounded-full text-[#8b6fbf]/90 transition hover:bg-[rgba(139,111,191,0.12)] hover:text-[#6b5b95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a78bfa]/50 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+            className={`flex h-6 w-6 items-center justify-center rounded-full text-[#8b6fbf]/90 transition hover:bg-[rgba(139,111,191,0.12)] hover:text-[#6b5b95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a78bfa]/50 focus-visible:ring-offset-2 focus-visible:ring-offset-white ${logo ? "max-[389px]:hidden" : ""}`}
             onBlur={useHoverTooltip ? scheduleTooltipClose : undefined}
             onClick={() => {
               if (useHoverTooltip) {

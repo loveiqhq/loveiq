@@ -4,19 +4,31 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * /survey reads Survey 2.0's switch on the server (survey2ForVisit) and hands the answer to the
  * page, which shows the new guide and gives a fresh run the 2.0 screens from the same boolean.
  */
-const { mockHeaders, mockSurvey2, mockDetails, mockRewards, mockGatePrice, mockGuideForAll } =
-  vi.hoisted(() => ({
-    mockHeaders: vi.fn(),
-    mockSurvey2: vi.fn(),
-    mockDetails: vi.fn(),
-    mockRewards: vi.fn(),
-    mockGatePrice: vi.fn(),
-    mockGuideForAll: vi.fn(),
-  }));
+const {
+  mockHeaders,
+  mockSurvey2,
+  mockDetails,
+  mockRewards,
+  mockGatePrice,
+  mockGuideForAll,
+  mockSkipsWizard,
+  mockEntitlement,
+} = vi.hoisted(() => ({
+  mockHeaders: vi.fn(),
+  mockSurvey2: vi.fn(),
+  mockDetails: vi.fn(),
+  mockRewards: vi.fn(),
+  mockGatePrice: vi.fn(),
+  mockGuideForAll: vi.fn(),
+  mockSkipsWizard: vi.fn(),
+  mockEntitlement: vi.fn(),
+}));
 vi.mock("next/headers", () => ({ headers: () => mockHeaders() }));
 vi.mock("@shared/observability/recordVisit", () => ({ recordSurveyPageView: vi.fn() }));
 vi.mock("@features/survey/ui/SurveyPage", () => ({ default: () => null }));
-vi.mock("@features/pay-to-start/server/entitlement", () => ({ findEntitlementByToken: vi.fn() }));
+vi.mock("@features/pay-to-start/server/entitlement", () => ({
+  findEntitlementByToken: (token: string) => mockEntitlement(token),
+}));
 vi.mock("@features/survey/server/sheetSwitches", () => ({
   surveySheetsForVisit: async () => [],
   gatePriceTestForVisit: (price: unknown) => mockGatePrice(price),
@@ -29,6 +41,9 @@ vi.mock("@features/survey/server/survey2Switch", () => ({
 vi.mock("@features/survey/server/guideSwitch", () => ({
   guideForAllVisit: (guide: unknown) => mockGuideForAll(guide),
 }));
+vi.mock("@features/survey/server/wizardSkip", () => ({
+  skipsWizardForVisit: (variant: unknown, cookie: unknown) => mockSkipsWizard(variant, cookie),
+}));
 
 import Page from "@/app/survey/page";
 
@@ -39,6 +54,7 @@ type PageElement = {
     rewards: unknown;
     gatePrice: unknown;
     guideForAll: unknown;
+    skipsWizard: unknown;
   };
 };
 
@@ -49,6 +65,8 @@ beforeEach(() => {
   mockGuideForAll.mockResolvedValue(false);
   mockDetails.mockResolvedValue(null);
   mockRewards.mockResolvedValue(null);
+  mockSkipsWizard.mockResolvedValue(false);
+  mockEntitlement.mockResolvedValue(null);
 });
 
 describe("/survey and Survey 2.0's switch", () => {
@@ -144,5 +162,33 @@ describe("/survey and the micro-rewards switch", () => {
     const element = (await Page()) as PageElement;
     expect(mockRewards).toHaveBeenCalledWith(undefined);
     expect(element.props.rewards).toBeNull();
+  });
+});
+
+// The third version of "Skip the landing page" (Mark, 30 Dec 2026) is known by the browser's
+// landing cookie (skipsWizardForVisit).
+describe("/survey and the version that skips the wizard", () => {
+  it("hands the page its answer, from the address and the cookie", async () => {
+    mockSkipsWizard.mockResolvedValue(true);
+    mockHeaders.mockResolvedValue(new Headers({ cookie: "a=1" }));
+    const element = (await Page({
+      searchParams: Promise.resolve({ variant: "lp_wizard_skipped" }),
+    })) as PageElement;
+    expect(mockSkipsWizard).toHaveBeenCalledWith("lp_wizard_skipped", "a=1");
+    expect(element.props.skipsWizard).toBe(true);
+  });
+
+  it("keeps the wizard for everyone else", async () => {
+    const element = (await Page()) as PageElement;
+    expect(mockSkipsWizard).toHaveBeenCalledWith(undefined, null);
+    expect(element.props.skipsWizard).toBe(false);
+  });
+
+  it("keeps it for a visitor who paid before the survey, whatever their cookie says", async () => {
+    mockSkipsWizard.mockResolvedValue(true);
+    mockEntitlement.mockResolvedValue({ status: "succeeded", consumed_submission_id: null });
+    mockHeaders.mockResolvedValue(new Headers({ cookie: `__Host-liq_pp=rpp_${"k".repeat(32)}` }));
+    const element = (await Page()) as PageElement;
+    expect(element.props.skipsWizard).toBe(false);
   });
 });

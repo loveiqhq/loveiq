@@ -3,6 +3,7 @@
 import { useEffect, useRef, useCallback } from "react";
 import type { AnswerValue } from "./useSurveyState";
 import { getSessionId } from "./surveySession";
+import { hasSurveyConsent } from "./surveyStorage";
 import { getCsrfToken } from "@shared/http/csrf-client";
 
 export function usePartialSave(
@@ -44,7 +45,9 @@ export function usePartialSave(
   const buildPayload = useCallback(() => {
     return {
       sessionId: sessionIdRef.current,
-      answers: answersRef.current,
+      // No answer leaves the browser before the reader agrees, which one version asks for after the
+      // name (SurveyEngine's `lateConsent`): until then, only how far they are.
+      answers: hasSurveyConsent() ? answersRef.current : {},
       currentIndex: currentIndexRef.current,
       startedAt: startedAtRef.current,
       ...(utmTrackerRef.current ? { utmTracker: utmTrackerRef.current } : {}),

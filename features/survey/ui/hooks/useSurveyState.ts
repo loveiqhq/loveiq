@@ -23,10 +23,13 @@ import {
   type MicroRewardsArm,
   type MicroRewardsVisit,
 } from "@shared/experiments/microRewardsArm";
+import { NAME_QID } from "@features/survey/survey2/details";
+import { isNonProdDeploy } from "@shared/env/is-non-prod-deploy";
 import { getSessionId } from "./surveySession";
 import {
   SURVEY_STATE_KEY,
   clearPersistedSurveyState,
+  hasSurveyConsent,
   loadPendingCompletion,
 } from "./surveyStorage";
 
@@ -158,15 +161,31 @@ export function runOrderArm(freshArm: QuestionOrderArm): QuestionOrderArm {
  * the survey opened its pre-report with nothing submitted (staging, 21 Dec). SurveyPage then starts
  * a new run, as a first visit would. A run not yet begun is left to the link. Previews never run
  * on production, so no reader's run is replaced. Server: false.
+ *
+ * The same for a check of the version with no wizard (`?variant=lp_wizard_skipped`, `skipsWizard`):
+ * it asks for the consent after the name, so a run that agreed without having given one began in
+ * another version, and would never show that page.
  */
-export function previewReplacesRun(freshArm: QuestionOrderArm, visits: Visits): boolean {
+export function previewReplacesRun(
+  freshArm: QuestionOrderArm,
+  visits: Visits,
+  skipsWizard = false
+): boolean {
   if (typeof window === "undefined") return false;
   const draft = loadDraft();
+  const params = new URLSearchParams(window.location.search);
+  if (
+    skipsWizard &&
+    isNonProdDeploy() &&
+    params.get("variant") === "lp_wizard_skipped" &&
+    hasSurveyConsent() &&
+    !draft.answers[NAME_QID]
+  ) {
+    return true;
+  }
   if (!hasProgress(draft)) return false;
   const arms = armsFor(draft, freshArm, visits);
-  const orderPreview = resolveQuestionOrderOverride(
-    new URLSearchParams(window.location.search).get("order")
-  );
+  const orderPreview = resolveQuestionOrderOverride(params.get("order"));
   return (
     (orderPreview !== null && arms.orderArm !== draft.orderArm) ||
     (isDetailsQuestionsArm(visits.detailsVisit) &&

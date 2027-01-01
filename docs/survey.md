@@ -32,6 +32,32 @@ A Survey 2.0 run shows its short guide on steps `0` to `2` instead of the intro 
 and so does every run while `survey_guide_all` is on (see [Survey 2.0](#survey-20)); steps `5` and
 `6` are the same.
 
+### No wizard: the consent after the name
+
+The third version of "Skip the landing page" (`lp_wizard_skipped`; Mark, 30 Dec 2026: "skip the
+entire pre-survey wizard, dive into the first question and after asking the name, we show the
+consent page") opens on step `6`. [`wizardSkip.ts`](../features/survey/server/wizardSkip.ts) tells
+the page, from the landing cookie while `landing_skip_test` is on, or from
+`?variant=lp_wizard_skipped` whatever the switch says. Off production that address also starts over
+a run begun in another version, so a tester always meets the consent page.
+
+- **Where it comes.** `SurveyEngine` shows `ConsentScreen` over the screen that asked the name
+  (`lateConsent`), on Next. Survey 2.0 asks the name last, so that is right before the report
+  (before the newsletter question in version B of its last questions); the classic survey asks it
+  first. It is never later than the last question: nothing is submitted without it.
+- **Back and Forward.** It has a history entry of its own (`history.state.surveyConsent`). Back
+  returns to the question as it was, Forward and a reload open it again, and "I agree" is Next
+  again, every check included. Question 1 takes the entry the visit arrived on, so Back from it
+  leaves the site.
+- **Before the reader agrees, no answer leaves the browser.** `/api/survey-partial` gets the
+  position with empty `answers` (so there is no reminder email to send), and the questions carry
+  `ph-no-capture` and `data-clarity-mask`, which keep them out of recordings and tapped-text
+  capture. `/api/survey-tracking` and the sheets' events are as in every version: which question,
+  how long, whether it was answered, and the taps on a sheet (the newsletter sheet's Yes included).
+- **Events.** `survey_late_consent_shown` and `survey_late_consent_agreed` (PostHog and GA4), not
+  `consent_view`, which is AP's page between the wizard and the questions.
+- **Logo.** Question 1 has ours, linked to `/`: these readers met neither the page nor the wizard.
+
 Inside `SurveyEngine`, the completion path moves through three internal phases:
 
 | Completion phase | Purpose                                                                     | Backing component    |
