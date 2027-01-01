@@ -19,6 +19,7 @@ vi.mock("@shared/observability/slack-alert-dedup", async (importOriginal) => ({
 }));
 
 import { GET } from "@/app/api/cron/journey-backfill/route";
+import { recordCronRun } from "@shared/observability/slack-alert-dedup";
 
 const SECRET = "test-cron-secret";
 
@@ -69,6 +70,16 @@ describe("GET /api/cron/journey-backfill", () => {
     mockRedraw.mockImplementation((id: number) => Promise.resolve(id !== 102));
     expect(await (await get("?ids=101,102,103")).json()).toEqual({ redrawn: 2, failed: [102] });
     expect(mockRedraw.mock.calls).toEqual([[101], [102], [103]]);
+    // A long list outlives CloudFront's answer: the run's own row has to name them too.
+    expect(recordCronRun).toHaveBeenLastCalledWith(
+      "journey-backfill",
+      expect.any(Number),
+      "error",
+      "not redrawn: 102"
+    );
+
+    await get("?ids=101,103");
+    expect(vi.mocked(recordCronRun).mock.lastCall?.slice(2)).toEqual(["success", undefined]);
   });
 
   it("edits nothing off production, or without the Slack bot", async () => {

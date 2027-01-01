@@ -43,6 +43,11 @@ export async function GET(request: Request) {
     if (!(await redrawJourneyMessage(id))) failed.push(id);
     await new Promise((resolve) => setTimeout(resolve, PACE_MS));
   }
-  await recordCronRun("journey-backfill", startedAtMs, "success");
+  await recordCronRun(
+    "journey-backfill",
+    startedAtMs,
+    failed.length > 0 ? "error" : "success",
+    failed.length > 0 ? `not redrawn: ${failed.join(",")}` : undefined
+  );
   return NextResponse.json({ redrawn: ids.length - failed.length, failed });
 }
