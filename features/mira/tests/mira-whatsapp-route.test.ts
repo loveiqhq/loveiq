@@ -29,10 +29,16 @@ const request = (method: string, body?: unknown) =>
 const ask = (consentVersion = WHATSAPP_CONSENT_VERSION) =>
   POST(request("POST", { consentVersion }));
 
+const signedIn = (minutesAgo: number) => ({
+  id: LEA,
+  email: "lea@example.com",
+  session: { id: "s1", signedInAt: Date.now() - minutesAgo * 60_000 },
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(verifyCsrfToken).mockResolvedValue(true);
-  vi.mocked(getMiraAccount).mockResolvedValue({ id: LEA, email: "lea@example.com" });
+  vi.mocked(getMiraAccount).mockResolvedValue(signedIn(1));
   db = fakeDb({ mira_user: [{ id: LEA, remember_chats: true, minor_at: null }] });
   vi.stubEnv("WHATSAPP_NUMBER", "15556525004");
   vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "111");
@@ -68,6 +74,17 @@ describe("/api/mira/whatsapp", () => {
     expect((await ask("mira-whatsapp-2026-01-01")).status).toBe(409);
     expect((await POST(request("POST", {}))).status).toBe(400);
     expect(db.tables.mira_whatsapp ?? []).toEqual([]);
+  });
+
+  it("asks a device that signed in long ago to sign in again", async () => {
+    vi.mocked(getMiraAccount).mockResolvedValue(signedIn(16));
+    const res = await ask();
+    expect([res.status, await res.json()]).toEqual([
+      403,
+      { error: expect.any(String), reauth: true },
+    ]);
+    expect(db.tables.mira_whatsapp ?? []).toEqual([]);
+    expect((await DELETE(request("DELETE"))).status).toBe(200);
   });
 
   it("needs Remember our conversations", async () => {

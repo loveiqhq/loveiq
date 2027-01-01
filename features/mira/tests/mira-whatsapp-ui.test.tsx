@@ -7,9 +7,11 @@ import { WhatsAppSettings } from "@features/mira/ui/WhatsAppSettings";
 const CHAT = "https://wa.me/15556525004";
 /** The server's answers, by method; `since` is when it says WhatsApp was connected. */
 let since: string | null = null;
+let reauth = false;
 const calls: Array<{ method: string; body: unknown }> = [];
 beforeEach(() => {
   since = null;
+  reauth = false;
   calls.length = 0;
   vi.stubGlobal(
     "fetch",
@@ -18,6 +20,7 @@ beforeEach(() => {
       calls.push({ method, body: init.body ? JSON.parse(String(init.body)) : undefined });
       if (method === "GET") return Response.json({ connectedSince: since, chatUrl: CHAT });
       if (method === "DELETE") return Response.json({ success: true });
+      if (reauth) return Response.json({ error: "x", reauth: true }, { status: 403 });
       return Response.json({ url: `${CHAT}?text=code`, expiresAt: "2027-01-01T12:15:00Z" });
     })
   );
@@ -56,6 +59,15 @@ describe("Settings' WhatsApp section", () => {
     act(() => void window.dispatchEvent(new Event("focus")));
     expect(await screen.findByText(/Connected since 1 Jan/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open WhatsApp" })).toHaveAttribute("href", CHAT);
+  });
+
+  it("offers to sign in again when the sign-in is too old", async () => {
+    reauth = true;
+    render(<WhatsAppSettings />);
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Connect WhatsApp" }));
+    expect(await screen.findByText(/please sign in again to connect WhatsApp/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeInTheDocument();
   });
 
   it("asks once before disconnecting, then says it did", async () => {

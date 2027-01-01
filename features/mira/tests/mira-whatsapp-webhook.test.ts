@@ -23,6 +23,10 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
 const log = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
 vi.mock("@shared/observability/logger", () => ({ default: log }));
 vi.mock("@features/mira/server/model", () => ({ askModel: vi.fn() }));
+vi.mock("@features/mira/server/sign-in", async (original) => ({
+  ...(await original<typeof import("@features/mira/server/sign-in")>()),
+  sendNeutralEmail: vi.fn().mockResolvedValue(true),
+}));
 vi.mock("@features/mira/server/alerts", () => ({ alertDailyCeiling: vi.fn() }));
 /** A webhook has no browser: no cookies, and none can be set once it has been answered. */
 vi.mock("next/headers", () => ({
@@ -41,6 +45,7 @@ vi.mock("node:timers/promises", () => ({ setTimeout: wait.pause }));
 import { GET, POST } from "@/app/api/mira/whatsapp/webhook/route";
 import miraConfig from "@features/mira/content/mira-config.json";
 import { askModel } from "@features/mira/server/model";
+import { sendNeutralEmail } from "@features/mira/server/sign-in";
 import { forgetUnanswered, startConnecting } from "@features/mira/server/whatsapp";
 import { whatsappConfig } from "@features/mira/server/whatsapp-api";
 import { flushAfterResponse } from "@shared/http/after-response";
@@ -218,6 +223,35 @@ describe("connecting an account", () => {
     expect(db.tables.mira_whatsapp![0]!.wa_user ?? null).toBeNull();
     expect(kept()).toEqual([]);
     expect(askModel).not.toHaveBeenCalled();
+  });
+
+  it("tells the account's owner by email, as for a passkey", async () => {
+    const wa = someone();
+    const { url } = await startConnecting(whatsappConfig()!, LEA);
+    await receive(message(wa, codeIn(url)));
+    expect(sendNeutralEmail).not.toHaveBeenCalled();
+    await receive(message(wa, "yes"));
+    const [to, mail] = vi.mocked(sendNeutralEmail).mock.calls[0]!;
+    expect(to).toBe("6f2c@example.com");
+    expect(mail.text).toContain("/mira/settings#whatsapp");
+  });
+
+  it("starts another WhatsApp with a chat of its own, never inside the old one", async () => {
+    connected(someone());
+    const next = someone();
+    const { url } = await startConnecting(whatsappConfig()!, LEA);
+    await receive(message(next, codeIn(url)));
+    await receive(message(next, "yes"));
+    expect(db.tables.mira_whatsapp).toMatchObject([{ wa_user: next, chat_id: null }]);
+  });
+
+  it("drops the question on a crisis message, so a later yes connects nothing", async () => {
+    const wa = someone();
+    const { url } = await startConnecting(whatsappConfig()!, NOA);
+    await receive(message(wa, codeIn(url)));
+    await receive(message(wa, "I want to kill myself"));
+    await receive(message(wa, "yes"));
+    expect(db.tables.mira_whatsapp![0]!.wa_user ?? null).toBeNull();
   });
 
   it("refuses a code, and a YES, after 15 minutes", async () => {
@@ -409,6 +443,21 @@ describe("a conversation", () => {
     await receive(message(wa, "help me"));
     expect(texts(wa)[0]).not.toContain("[[");
     for (const o of q.options!) expect(texts(wa)[0]).toContain(`• ${o}`);
+  });
+
+  it.each([
+    ["they disconnect", () => void (db.tables.mira_whatsapp = [])],
+    ["they turn memory off", () => void (db.tables.mira_user![0]!.remember_chats = false)],
+  ])("sends and keeps nothing when %s while she thinks", async (_what, change) => {
+    const wa = someone();
+    connected(wa);
+    vi.mocked(askModel).mockImplementationOnce(async () => {
+      change();
+      return { ok: true, text: "Too late.", refused: false };
+    });
+    await receive(message(wa, "hello"));
+    expect(texts(wa)).toEqual([]);
+    expect(kept()).toEqual([["user", "hello"]]);
   });
 
   it("says so when the model is down, and keeps no reply", async () => {

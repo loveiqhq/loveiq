@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { WHATSAPP_CONSENT_VERSION } from "@features/mira/server/config";
+import { Reauth } from "./account/SecuritySettings";
 import { miraApi } from "./api";
 import { AskFirst } from "./journal/parts";
 import { FOCUS_RING } from "./kit";
@@ -33,6 +34,7 @@ export function WhatsAppSettings() {
   const [agreed, setAgreed] = useState(false);
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reauth, setReauth] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -61,12 +63,18 @@ export function WhatsAppSettings() {
     setBusy(true);
     setError(null);
     setStatus(null);
-    const r = await miraApi<{ url: string }>("/api/mira/whatsapp", {
+    const r = await miraApi<{ url: string; reauth?: boolean }>("/api/mira/whatsapp", {
       body: { consentVersion: WHATSAPP_CONSENT_VERSION },
     });
     setBusy(false);
-    if (r.ok) setLink(r.data.url);
+    if (r.data.reauth) setReauth(true);
+    else if (r.ok) setLink(r.data.url);
     else setError(r.data.error ?? "That didn’t work. Please try again.");
+  }
+
+  async function signInAgain() {
+    await miraApi("/api/mira/auth", { body: { action: "logout" } });
+    window.location.replace("/mira/start?next=%2Fmira%2Fsettings%23whatsapp");
   }
 
   async function disconnect(): Promise<string | null> {
@@ -107,6 +115,12 @@ export function WhatsAppSettings() {
             run={disconnect}
           />
         </div>
+      ) : reauth ? (
+        <Reauth
+          what="connect WhatsApp"
+          onReauth={() => void signInAgain()}
+          onCancel={() => setReauth(false)}
+        />
       ) : link ? (
         <div className="flex flex-col gap-3 rounded-2xl border border-ap-line p-4">
           <p className="text-[15px] leading-relaxed">

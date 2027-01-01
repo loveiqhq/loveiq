@@ -17,6 +17,7 @@ import { outcomeOf } from "./outcome";
 import { personFor } from "./person";
 import { personalInstructions, stableInstructionsFor } from "./prompt";
 import { isCrisisMessage } from "./safety";
+import { sendNeutralEmail, whatsappConnectedNotice } from "./sign-in";
 import { addMessages, createChat, getMessages, getProfile, logMiraEvent } from "./store";
 import type { MiraProfile } from "./store";
 import { sendText, showTyping, WHATSAPP_USER, type WhatsAppConfig } from "./whatsapp-api";
@@ -139,7 +140,10 @@ export async function startConnecting(
 }
 
 /** Disconnect, in Settings or by STOP. The chat stays, as any chat does. False when there was none. */
-export async function disconnect(userId: string, how: "settings" | "message"): Promise<boolean> {
+export async function disconnect(
+  userId: string,
+  how: "settings" | "message" | "everywhere"
+): Promise<boolean> {
   const gone = await db(`/rest/v1/mira_whatsapp?user_id=eq.${enc(userId)}&select=user_id`, {
     method: "DELETE",
   });
@@ -162,10 +166,7 @@ async function askWhose(config: WhatsAppConfig, from: string, code: string): Pro
   const profile = asked ? await getProfile(asked.user_id) : null;
   if (!profile) return notice(config, from, "expired");
   // Only the newest question to a person counts.
-  await db(`/rest/v1/mira_whatsapp?pending_wa_user=eq.${enc(from)}&select=user_id`, {
-    method: "PATCH",
-    body: JSON.stringify(NO_QUESTION),
-  });
+  await dropQuestion(from);
   // The code is in the filter, so it works once even if it arrives twice at the same moment.
   const held = await db(
     `/rest/v1/mira_whatsapp?user_id=eq.${enc(profile.id)}&code_hash=eq.${hash}&select=user_id`,
@@ -183,17 +184,21 @@ async function askWhose(config: WhatsAppConfig, from: string, code: string): Pro
   return null;
 }
 
+/** Nothing asked any more: a later "yes" to something else must never connect anyone. */
+const dropQuestion = (from: string) =>
+  db(`/rest/v1/mira_whatsapp?pending_wa_user=eq.${enc(from)}&select=user_id`, {
+    method: "PATCH",
+    body: JSON.stringify(NO_QUESTION),
+  });
+
 /** Their answer to that question: YES connects the account it named, anything else drops it. */
 async function answersWhose(config: WhatsAppConfig, from: string, text: string): Promise<boolean> {
-  const [asked] = await db<{ user_id: string }>(
-    `/rest/v1/mira_whatsapp?pending_wa_user=eq.${enc(from)}&code_expires_at=gt.${enc(new Date().toISOString())}&select=user_id&limit=1`
+  const [asked] = await db<{ user_id: string; wa_user: string | null }>(
+    `/rest/v1/mira_whatsapp?pending_wa_user=eq.${enc(from)}&code_expires_at=gt.${enc(new Date().toISOString())}&select=user_id,wa_user&limit=1`
   );
   if (!asked) return false;
   if (!YES.test(text)) {
-    await db(`/rest/v1/mira_whatsapp?pending_wa_user=eq.${enc(from)}&select=user_id`, {
-      method: "PATCH",
-      body: JSON.stringify(NO_QUESTION),
-    });
+    await dropQuestion(from);
     return false;
   }
   // One WhatsApp, one account: the last they said yes to has it.
@@ -208,6 +213,8 @@ async function answersWhose(config: WhatsAppConfig, from: string, text: string):
       body: JSON.stringify({
         wa_user: from,
         linked_at: new Date().toISOString(),
+        // Another WhatsApp than before starts its own chat, never in the middle of the old one.
+        ...(asked.wa_user === from ? {} : { chat_id: null }),
         ...NO_QUESTION,
       }),
     }
@@ -216,6 +223,13 @@ async function answersWhose(config: WhatsAppConfig, from: string, text: string):
   const profile = await getProfile(asked.user_id);
   await sendText(config, from, welcome(profile?.name));
   logMiraEvent("whatsapp_connected", { userId: asked.user_id });
+  // The owner hears of it where a stranger with their browser can't, as for a passkey.
+  if (
+    profile &&
+    !(await sendNeutralEmail(profile.email, whatsappConnectedNotice(), "mira_whatsapp_connected"))
+  ) {
+    logger.warn("mira: the WhatsApp notice was not sent");
+  }
   return true;
 }
 
@@ -351,6 +365,7 @@ async function answerCrisis(config: WhatsAppConfig, from: string, text: string):
   const help = `${miraConfig.crisisMessage}\n\n${supportText(country)}`;
   // The one reply that is tried again: twice is better than not at all.
   if (!(await sendText(config, from, help))) await sendText(config, from, help);
+  await dropQuestion(from).catch(() => undefined);
   if (!link || !profile) return null;
   const who = { userId: profile.id };
   const often = { bucket: "mira-wa-crisis", limit: CRISES_KEPT_PER_DAY, windowMs: DAY_MS };
@@ -418,18 +433,28 @@ async function take(config: WhatsAppConfig, m: Inbound): Promise<Turn | null> {
   return { from, profile, chatId, messageId: messageId! };
 }
 
-/** Whether this is still the last thing they wrote in the chat; a later message answers for both. */
-async function isNewest(t: Turn): Promise<boolean> {
-  const [last] = await db<{ id: number }>(
-    `/rest/v1/mira_message?chat_id=eq.${enc(t.chatId)}&role=eq.user&select=id&order=id.desc&limit=1`
+/**
+ * Whether Mira may still answer this turn: the WhatsApp still connected to this account, its chats
+ * still kept (STOP, Disconnect or the switch may come while she thinks), and nothing written since
+ * (a later message answers for both).
+ */
+async function due(t: Turn): Promise<boolean> {
+  const [link, profile, [last]] = await Promise.all([
+    linkOf(t.from),
+    getProfile(t.profile.id),
+    db<{ id: number }>(
+      `/rest/v1/mira_message?chat_id=eq.${enc(t.chatId)}&role=eq.user&select=id&order=id.desc&limit=1`
+    ),
+  ]);
+  return (
+    link?.user_id === t.profile.id && profile?.remember_chats === true && last?.id === t.messageId
   );
-  return last?.id === t.messageId;
 }
 
 async function reply(config: WhatsAppConfig, t: Turn): Promise<void> {
   const { from, profile } = t;
   await pause(SETTLE_MS);
-  if (!(await isNewest(t))) return;
+  if (!(await due(t))) return;
   if (!(await everyoneMayAsk())) return void (await notice(config, from, "resting"));
   const live = await getCoachConfig();
   const { questions, sources, style, model } = live.config;
@@ -447,7 +472,7 @@ async function reply(config: WhatsAppConfig, t: Turn): Promise<void> {
     Date.now() + REPLY_BUDGET_MS,
     live.version ? { main: model.main, fallback: model.fallback } : undefined
   );
-  if (!(await isNewest(t))) return;
+  if (!(await due(t))) return;
   if (!result.ok) {
     return void (await notice(
       config,
