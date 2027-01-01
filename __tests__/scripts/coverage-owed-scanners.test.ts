@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,6 +8,7 @@ import {
   recordingSettled,
   requeueAction,
   scannersByTrigger,
+  watchesEverything,
 } from "@/scripts/lib/scanners-by-trigger.mjs";
 
 /**
@@ -16,24 +19,24 @@ import {
  */
 describe("which scanners still owe a finished reader a look", () => {
   const TRIGGERS = ["survey_started", "report_viewed", "dead_click", "rage_click"];
-  const sc = (id: string, trigger: string, sampling_mode: string) => ({
+  const sc = (id: string, trigger: string, sampling_rate: number) => ({
     id,
     name: id,
-    sampling_mode,
+    sampling_rate,
     query: { events: [{ id: trigger }] },
   });
   const byTrigger = scannersByTrigger([
-    sc("survey", "survey_started", "comprehensive"),
-    sc("report", "report_viewed", "comprehensive"),
-    sc("dead", "dead_click", "focused"),
-    sc("rage", "rage_click", "comprehensive"),
+    sc("survey", "survey_started", 1),
+    sc("report", "report_viewed", 1),
+    sc("dead", "dead_click", 0.5),
+    sc("rage", "rage_click", 1),
   ]);
   const owed = (counts: number[], seen: string[]) =>
     owedScanners(counts, TRIGGERS, byTrigger, new Set(seen))
       .map((s: { id: string }) => s.id)
       .sort();
 
-  it("owes a comprehensive scanner every session its trigger matched", () => {
+  it("owes a scanner that watches everything each session its trigger matched", () => {
     // Submission 2183: opened by the rage-click scanner alone.
     expect(owed([1, 1, 65, 1], ["rage"])).toEqual(["report", "survey"]);
   });
@@ -43,8 +46,8 @@ describe("which scanners still owe a finished reader a look", () => {
     expect(owed([1, 0, 0, 0], ["survey"])).toEqual([]);
   });
 
-  it("owes a focused scanner only a reader nothing else opened", () => {
-    // Focused skips by design; that is a spend decision, not a miss.
+  it("owes a scanner that samples only a reader nothing else opened", () => {
+    // Sampling skips by design; that is a spend decision, not a miss.
     expect(owed([1, 0, 3, 0], ["survey"])).toEqual([]);
     expect(owed([1, 0, 3, 0], [])).toEqual(["dead", "survey"]);
   });
@@ -54,11 +57,18 @@ describe("which scanners still owe a finished reader a look", () => {
       {
         id: "x",
         name: "x",
-        sampling_mode: "comprehensive",
+        sampling_rate: 1,
         query: { events: [{ id: "survey_started" }, { id: "report_viewed" }] },
       },
     ]);
     expect(owedScanners([1, 1, 0, 0], TRIGGERS, both, new Set()).length).toBe(1);
+  });
+
+  it("says so when PostHog no longer sends the setting, instead of owing nobody", () => {
+    // PostHog dropped sampling_mode on 2026-11-18, and the hourly job stayed green for six weeks.
+    expect(() => watchesEverything({ name: "LoveIQ survey UX", sampling_mode: "x" })).toThrow(
+      /no sampling_rate for LoveIQ survey UX/
+    );
   });
 });
 
@@ -151,7 +161,7 @@ describe("when the re-queue may ask for a look", () => {
  */
 describe("a finished reader who started the survey in an earlier visit", () => {
   const TRIGGERS = ["survey_started", "report_viewed", "dead_click", "rage_click"];
-  const survey = { id: "s", name: "LoveIQ survey UX", sampling_mode: "comprehensive" };
+  const survey = { id: "s", name: "LoveIQ survey UX", sampling_rate: 1 };
   const byTrigger = new Map([["survey_started", [survey]]]);
 
   it("still counts as having started it", () => {
@@ -171,5 +181,67 @@ describe("a finished reader who started the survey in an earlier visit", () => {
     expect(script).toContain(
       "owedScanners(asFinisher(counts, TRIGGERS), TRIGGERS, byTrigger, seenBy)"
     );
+  });
+});
+
+/**
+ * The job itself, with PostHog and the database answered from here. The rules above are
+ * tested as functions, and both times the job went quiet the hole was in the script: it read
+ * a setting PostHog had dropped, and it skipped a finisher whose last visit fired no trigger
+ * event (submission 2705, November 2026: the digest's audit was red for 13 days).
+ */
+describe("the hourly job", () => {
+  const FINISHER = "00000000-0000-4000-8000-000000000001";
+  const LEAVER = "00000000-0000-4000-8000-000000000002";
+  const run = (setting: { sampling_rate?: number }) => {
+    const scanner = {
+      id: "00000000-0000-4000-8000-000000000003",
+      name: "LoveIQ survey UX",
+      query: { events: [{ id: "survey_started" }] },
+      ...setting,
+    };
+    const answers = `
+      const at = new Date(Date.now() - 2 * 86_400_000).toISOString();
+      globalThis.fetch = async (url, init) => {
+        const sql = init?.body ? JSON.parse(init.body).query.query : "";
+        if (url.includes("survey_submission"))
+          return Response.json([{ id: 1, posthog_session_id: "${FINISHER}", created_date_time: at }]);
+        if (url.endsWith("/vision/scanners/"))
+          return Response.json({ results: [${JSON.stringify(scanner)}] });
+        if (sql.startsWith("SELECT t.sid")) return Response.json({ results: [["${LEAVER}", at, at]] });
+        if (sql.startsWith("SELECT session_id, max("))
+          return Response.json({ results: [["${FINISHER}", at]] });
+        return Response.json({ results: [] });
+      };`;
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        `data:text/javascript,${encodeURIComponent(answers)}`,
+        "scripts/ux-review-coverage.mjs",
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          POSTHOG_API_KEY: "x",
+          SUPABASE_URL: "https://db.invalid",
+          SUPABASE_SERVICE_ROLE_KEY: "x",
+        },
+      }
+    );
+    return { status, out: stdout + stderr };
+  };
+
+  it("owes a look to a finisher whose last visit fired nothing, and to a reader who left", () => {
+    const { status, out } = run({ sampling_rate: 1 });
+    expect(out).toContain("1 finished reader(s) and 1 (session, scanner) pair(s)");
+    expect(status).toBe(1);
+  });
+
+  it("stops when PostHog no longer sends the setting", () => {
+    const { status, out } = run({});
+    expect(out).toContain("could not measure: PostHog sent no sampling_rate for LoveIQ survey UX");
+    expect(status).toBe(2);
   });
 });
