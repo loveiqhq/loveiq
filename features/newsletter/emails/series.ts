@@ -497,7 +497,6 @@ interface GuideEmailCopy {
     name: string;
     lead: readonly [string, string];
     points: ReadonlyArray<readonly [string, string]>;
-    capitals: boolean;
   };
   footnotes: readonly [string, string];
 }
@@ -545,7 +544,7 @@ function guideEmail(c: GuideEmailInput, copy: GuideEmailCopy): KitEmail {
       quote(
         c.siteUrl,
         { portrait: "portraitDijana", alt: "Portrait of Dr. Dijana Galijašević", ...quoted },
-        "4px 42px 74px"
+        "4px 42px 62px"
       ),
       guideOffer(c.siteUrl, c.guideUrl, {
         ...offer,
@@ -647,7 +646,6 @@ export function bodyConfidenceEmail(c: GuideEmailInput): KitEmail {
         ],
         ["Works alone or together.", "Partner steps are always optional."],
       ],
-      capitals: true,
     },
     footnotes: [
       `${SOD_NOTE} (to 14 Oct 2026) · multiple choice`,
@@ -669,7 +667,7 @@ export function noveltyPlayEmail(c: GuideEmailInput): KitEmail {
     headline: ["Your guide to more", "novelty and play in sex"],
     wish: "bring more excitement, freshness or playfulness into your sex life",
     goodNews:
-      "It doesn’t have to mean the attraction is gone. Often the routine has become predictable, and routines can change.",
+      "It doesn’t mean the attraction is gone. Often the routine has become predictable, and routines can change.",
     stat: {
       lead: "",
       value: "4 in 10",
@@ -712,11 +710,10 @@ export function noveltyPlayEmail(c: GuideEmailInput): KitEmail {
         ],
         [
           "How to bring the excitement back.",
-          "Easy-to-try practices, with the research explaining why they may help.",
+          "Easy-to-try practices, with the research on why they may help.",
         ],
         ["Works alone or together.", "Every practice has a solo version."],
       ],
-      capitals: false,
     },
     footnotes: [
       "LoveIQ live survey, question 16001 · 2,312 respondents (881 men), to 21 Oct 2026 · multiple choice",
