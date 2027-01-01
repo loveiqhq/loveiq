@@ -58,6 +58,7 @@ export const KPI_SEGMENTS = [
   "Landing: pain points C",
   "Landing: shown",
   "Landing: skipped",
+  "Landing: wizard skipped",
 ] as const;
 export type KpiSegment = (typeof KPI_SEGMENTS)[number];
 
@@ -66,8 +67,8 @@ export type KpiSegment = (typeof KPI_SEGMENTS)[number];
  * The video page is one segment across rounds 3 and 4: round 3's white_video and round 4's video
  * are the same page under a new cookie value, so the week round 4 began writes one row for it.
  * The pain-point page's version C (26 Nov 2026) is a segment of its own, as it is a test of its
- * own: pooled with B, the week C began would mix two hero questions. So is each half of "Skip
- * the landing page": the half shown the page sees version C, but everyone outside the test (an
+ * own: pooled with B, the week C began would mix two hero questions. So is each version of "Skip
+ * the landing page": the one shown the page sees version C, but everyone outside the test (an
  * old cookie on another page, the days before it began) stays `pain_point_c`, and pooled with
  * them it would read differently here than on AP.
  * A segment writes rows only in weeks it had visits.
@@ -79,6 +80,7 @@ const LANDING_SEGMENTS: Array<[KpiSegment, string[]]> = [
   ["Landing: pain points C", ["pain_point_c"]],
   ["Landing: shown", ["lp_shown"]],
   ["Landing: skipped", ["lp_skipped"]],
+  ["Landing: wizard skipped", ["lp_wizard_skipped"]],
 ];
 
 /** A segment's count: its arms' counts added up. */
@@ -752,6 +754,7 @@ const SPLIT_LABEL: Record<string, string> = {
   "Landing: pain points C": "pain points C",
   "Landing: shown": "landing page shown",
   "Landing: skipped": "landing page skipped",
+  "Landing: wizard skipped": "landing page and wizard skipped",
 };
 
 function splitLine(s: KpiSummary): Span[] | null {
@@ -768,6 +771,7 @@ function splitLine(s: KpiSummary): Span[] | null {
         "Landing: pain points C",
         "Landing: shown",
         "Landing: skipped",
+        "Landing: wizard skipped",
       ],
     ],
   ];

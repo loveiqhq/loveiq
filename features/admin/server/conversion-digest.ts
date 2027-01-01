@@ -532,9 +532,12 @@ export function buildArmVerdict(
     };
   }
 
+  // Of more than two arms the best is tested against the next best: beating only the worst
+  // is no win. What is counted, and what is still needed, goes over all of them.
   const leader = arms[0]!;
   const runnerUp = arms[1]!;
   const smallest = arms.reduce((min, a) => (a.n < min.n ? a : min), arms[0]!);
+  const finished = arms.reduce((n, a) => n + a.n, 0);
   // Argument order is (control, controlSuccesses, variant, variantSuccesses), and
   // the sign of `delta` is variant-minus-control — so the runner-up goes in the
   // control slot to keep a positive delta meaning "the leader is ahead".
@@ -553,7 +556,7 @@ export function buildArmVerdict(
   // for the real pricing split reported "328 finished surveys so far" and no
   // shortfall at all — true, and useless, because the actual blocker was ten
   // purchases between the two arms.
-  const combinedShort = Math.max(0, 50 - (leader.n + runnerUp.n));
+  const combinedShort = Math.max(0, 25 * arms.length - finished);
 
   // 1. Too few finished surveys in total.
   if (combinedShort > 0) {
@@ -568,7 +571,7 @@ export function buildArmVerdict(
       axis,
       axisTitle,
       state: "insufficient-data",
-      sentence: `${axisTitle}: not enough data yet — ${leader.n + runnerUp.n} finished surveys so far${needed > 0 ? `, about ${needed} more needed${where}` : ""}.`,
+      sentence: `${axisTitle}: not enough data yet — ${finished} finished surveys so far${needed > 0 ? `, about ${needed} more needed${where}` : ""}.`,
       arms,
     };
   }
@@ -583,16 +586,16 @@ export function buildArmVerdict(
     };
   }
 
-  // 3. Plenty of finished surveys in both arms, but too few CONVERSIONS for the
+  // 3. Plenty of finished surveys in every arm, but too few CONVERSIONS for the
   //    z-test to be valid. Saying "no clear winner" here would claim we measured
   //    and found the arms equal, when the truth is the measurement cannot run.
   if (signal.significance === "insufficient-data") {
-    const totalConversions = leader.conversions + runnerUp.conversions;
+    const totalConversions = arms.reduce((n, a) => n + a.conversions, 0);
     return {
       axis,
       axisTitle,
       state: "insufficient-data",
-      sentence: `${axisTitle}: not enough purchases yet to compare — only ${totalConversions} across ${leader.n + runnerUp.n} finished surveys. Each side needs at least ${MIN_CELL_COUNT} before a comparison means anything.`,
+      sentence: `${axisTitle}: not enough purchases yet to compare — only ${totalConversions} across ${finished} finished surveys. Each side needs at least ${MIN_CELL_COUNT} before a comparison means anything.`,
       arms,
     };
   }

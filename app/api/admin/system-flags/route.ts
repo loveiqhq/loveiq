@@ -83,7 +83,8 @@ const ALLOWED_KEYS = new Set([
   "survey_2_details",
   // The six micro-rewards: change what half of every new survey taker sees, and when.
   "survey_2_micro_rewards",
-  // The "Skip the landing page" test: sends half of the people who arrive straight to the survey.
+  // The "Skip the landing page" test: sends two thirds of the people who arrive straight to the
+  // survey.
   "landing_skip_test",
   // The guides' paywall: when on, a guide closes to readers who haven't bought it.
   "guide_paywall",

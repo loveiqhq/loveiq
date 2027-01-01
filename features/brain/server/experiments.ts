@@ -201,7 +201,7 @@ export function sampleLine(r: ExperimentReadout, firstAt: number | null, now: nu
   if (have >= need) {
     return short.length
       ? `${head} The people are there, but ${buyers}.`
-      : `${head} Both have enough, so the verdict above is the answer.`;
+      : `${head} Every arm has enough, so the verdict above is the answer.`;
   }
   return `${head} ${when(need, hi > lo)}${short.length ? ` Also, ${buyers}.` : ""}`;
 }

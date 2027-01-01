@@ -298,6 +298,45 @@ describe("axis trend charts — which experiments may be drawn", () => {
     expect(young.text).toContain("300 finished");
   });
 
+  it("gives a test of three versions their counts, each against the control, and no chart", () => {
+    // "Skip the landing page" has three since 30 Dec 2026, and the picture draws two lines: a
+    // chart would leave one out, so it never promises one, however long the test has run.
+    const lastDay = plusDays(LANDING_TEST_START_DAY, 13);
+    const days = { days: 14, lastDay, completions: 10 };
+    const trends = buildAxisTrends(
+      [
+        ...rows("landing", "lp_wizard_skipped", { ...days, checkouts: 4 }),
+        ...rows("landing", "lp_skipped", { ...days, checkouts: 1, paid: 1 }),
+        ...rows("landing", "lp_shown", { ...days, checkouts: 1 }),
+      ],
+      lastDay,
+      ["landing"]
+    );
+    expect(trends.charted).toHaveLength(0);
+    expect(trends.skipped).toHaveLength(0);
+    expect(trends.counts.map((c) => c.text.split("\n"))).toEqual([
+      [
+        "*Landing page design* — since 6 Jan · no chart, because it draws only two versions",
+        "• *LP shown (V4 C)* — 140 finished → 14 checkout → 0 paid",
+        "• *LP skipped* — 140 finished → 14 checkout → 14 paid · against LP shown (V4 C): no clear winner yet",
+        "• *LP and wizard skipped* — 140 finished → 56 checkout → 0 paid · against LP shown (V4 C): a real difference — see AP-Analytics",
+      ],
+    ]);
+  });
+
+  it("keeps a running test's version on the list before anyone has finished in it", () => {
+    const only = { days: 1, lastDay: LANDING_TEST_START_DAY, completions: 2, checkouts: 0 };
+    const trends = buildAxisTrends(
+      [...rows("landing", "lp_shown", only), ...rows("landing", "lp_skipped", only)],
+      LANDING_TEST_START_DAY,
+      ["landing"]
+    );
+    expect(trends.counts[0]?.text).toContain(
+      "• *LP and wizard skipped* — 0 finished → 0 checkout → 0 paid · against LP shown (V4 C): too early to call"
+    );
+    expect(trends.counts[0]?.text).not.toContain("chart from");
+  });
+
   it("states the gap from the leading arm's side, whichever arm that is", () => {
     // `delta` is a-minus-b, and arms are label-ordered, so the leader is often
     // `b`. The inconclusive branch used to name `a` unconditionally, and the

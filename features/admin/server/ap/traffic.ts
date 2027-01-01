@@ -1422,7 +1422,7 @@ export function buildTraffic(input: {
       rows,
       total: allRow("All landing pages"),
       notes: [
-        "Ad spend isn't split by landing page: both versions get the same ads.",
+        "Ad spend isn't split by landing page: every version gets the same ads.",
         ...(hasNoArm
           ? [
               "No landing version: visitors who entered on another page (the survey, a report, a legal page), and finishers without a version.",
@@ -2084,17 +2084,21 @@ function buildExperiments(
       return { arm, name, visitors, starts, xs };
     });
     // Finished surveys need no start record: they're there whenever the visits are.
-    const [ka, kb] = rows.map((r) => (decidedBy === "starts" ? r.starts : vB ? null : r.xs.length));
-    const [a, b] = rows;
-    const t =
-      ka != null && kb != null
-        ? proportionTest(ka, a!.visitors, kb, b!.visitors)
+    const decided = (r: (typeof rows)[number]) =>
+      decidedBy === "starts" ? r.starts : vB ? null : r.xs.length;
+    // Each variant against the control, the first version listed.
+    const control = rows[0]!;
+    const against = (r: (typeof rows)[number]) => {
+      const [ka, kb] = [decided(control), decided(r)];
+      return ka != null && kb != null
+        ? proportionTest(ka, control.visitors, kb, r.visitors)
         : {
             lift: null,
             chance: null,
             confidence: null,
             why: vB ?? ended?.why ?? "Starts per version aren't complete for this range",
           };
+    };
     for (const [i, r] of rows.entries()) {
       arms.push({
         test,
@@ -2113,18 +2117,20 @@ function buildExperiments(
             : vB
               ? "Finished surveys per visit"
               : `Finished surveys per visit (${r.xs.length} of ${r.visitors})`,
-        ...(i === 0 ? { lift: null, chance: null, confidence: null, why: null } : t),
+        ...(i === 0 ? { lift: null, chance: null, confidence: null, why: null } : against(r)),
         ...(ended ? { ended: true } : {}),
       });
     }
   };
-  // Running: the pain-point page (the control) against no landing page, straight to the survey.
+  // Running: the pain-point page (the control) against no landing page, straight to the survey,
+  // and against no wizard either, straight to its first question.
   landingTest(
     landingTestName("skip"),
     `#${LANDING_TEST_ID} · Running since ${day(LANDING_TEST_START_DAY)}`,
     [
       ["lp_shown", landingVersionName("lp_shown")],
       ["lp_skipped", landingVersionName("lp_skipped")],
+      ["lp_wizard_skipped", landingVersionName("lp_wizard_skipped")],
     ],
     LANDING_TEST_START_DAY,
     "finished"

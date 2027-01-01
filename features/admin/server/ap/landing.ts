@@ -16,6 +16,7 @@ import {
   LANDING_PAIN_POINT_C_START_DAY,
   LANDING_TEST_ID,
   LANDING_TEST_START_DAY,
+  skipsLandingPage,
 } from "@shared/experiments/landingVariant";
 
 import {
@@ -72,8 +73,8 @@ export interface LandingTest {
   outcome?: string;
   /** What the test changes, where its name can't say it. */
   note?: string;
-  /** The control, then the variant. */
-  arms: [string, string];
+  /** The control, then its variant or variants. */
+  arms: [string, string, ...string[]];
 }
 
 /** A Berlin day as AP writes it: "26 Nov 2026". */
@@ -88,7 +89,8 @@ const day = (d: string) => rangeLabel(d, d);
  * video page, in B's place: a new test stacked on #10, with the same control (sync 25 Nov 2026:
  * a follow-up test gets a name of its own, its control and its variant), so B's days stay
  * #10's and C is read from its own first day. The running one is Mark's card "Skip the Landing
- * Page": its control is the page #12 kept, its variant no page at all.
+ * Page": its control is the page #12 kept. One variant has no page at all, and the other no survey
+ * wizard either (Mark, 30 Dec 2026).
  */
 export const LANDING_TESTS: LandingTest[] = [
   {
@@ -98,8 +100,8 @@ export const LANDING_TESTS: LandingTest[] = [
     from: LANDING_TEST_START_DAY,
     to: null,
     decision: "2027-02-03",
-    note: "Half the people who arrive go straight to the survey. They count as visits here before they're sent on, and have no bounce, time, CTA clicks or scroll: they haven't seen the page.",
-    arms: ["lp_shown", "lp_skipped"],
+    note: "A third of the people who arrive see the page, a third go straight to the survey and a third straight to its first question, past the wizard. Both versions that skip the page count as visits here before they're sent on, and have no bounce, time, CTA clicks or scroll: they haven't seen the page. In all three a start is a first question answered, not the survey opened.",
+    arms: ["lp_shown", "lp_skipped", "lp_wizard_skipped"],
   },
   {
     key: "pain-point-c",
@@ -152,12 +154,13 @@ export const LANDING_TESTS: LandingTest[] = [
  * the control (A) of #10 and #12 are the same page, so they carry the same name (Marcus, 19 Nov
  * 2026: the presenter video and the video page read as two pages). In #10, B is Marcus's
  * pain-point page, in #12 its version C; in #6, A had question 1 in the hero (the question card)
- * and B the video. The half shown the page in the running test sees #12's version C, so it has
- * that page's name; the other half has the name Mark's card gives it.
+ * and B the video. The running test's control sees #12's version C, so it has that page's name;
+ * LP skipped has the name Mark's card gives it, and the third version says what else it skips.
  */
 export const LANDING_ARM_NAMES: ReadonlyMap<string, string> = new Map([
   ["lp_shown", "Pain-point page C (V4 C)"],
   ["lp_skipped", "LP skipped"],
+  ["lp_wizard_skipped", "LP and wizard skipped"],
   ["video", "Video page (V3)"],
   ["pain_point", "Pain-point page (V4)"],
   ["pain_point_c", "Pain-point page C (V4 C)"],
@@ -613,22 +616,22 @@ export function buildLanding(input: {
     if (!w) continue;
     const ph = input.armEngagement[test.key];
     const byArm = new Map(ph && ph.ok ? ph.value.map((e) => [e.arm, e]) : []);
-    // This half opens the page only on its way back from the survey, never as a page to stay on.
-    byArm.delete("lp_skipped");
-    const [a, b] = test.arms.map((arm, i) =>
-      armRow(
-        facts,
-        test,
-        w,
-        arm,
-        i === 0 ? "Control" : "Variant",
-        today,
-        byArm.get(arm),
-        f.funnel === "free",
-        preFreeWhy !== null
+    rows.push(
+      ...test.arms.map((arm, i) =>
+        armRow(
+          facts,
+          test,
+          w,
+          arm,
+          i === 0 ? "Control" : "Variant",
+          today,
+          // These open the page only on the way back from the survey, never as a page to stay on.
+          skipsLandingPage(arm) ? undefined : byArm.get(arm),
+          f.funnel === "free",
+          preFreeWhy !== null
+        )
       )
-    ) as [ArmRow, ArmRow];
-    rows.push(a, b);
+    );
     tests.push(testLine(test, today));
     // A failed read is not a small sample: the table says which it was.
     if (ph && !ph.ok)

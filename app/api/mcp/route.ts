@@ -2138,11 +2138,16 @@ export const TOOLS = [
       "under other hosts, and deploy_env is missing before 2026-08-27). Leave out our own " +
       "tests: anyone whose person.properties.email ends '@loveiq.org', and anyone who ever " +
       "opened a page with 'variant=' in properties.$current_url (the team's arm override). " +
-      "THE RUNNING LANDING TEST, 'Skip the landing page': half of the people who arrive see the " +
-      "landing page (properties.landing_variant 'lp_shown') and half go straight to the survey " +
-      "('lp_skipped'). Both halves' events carry it, so split by properties.landing_variant, never " +
-      "by experiment_exposure: only the landing page sends that, and the skipped half opens it only " +
-      `on its way back from the survey. Compare the halves from toDateTime('${LANDING_TEST_START_DAY} 00:00:00'), ` +
+      "THE RUNNING LANDING TEST, 'Skip the landing page': a third of the people who arrive see the " +
+      "landing page (properties.landing_variant 'lp_shown'), a third go straight to the survey " +
+      "('lp_skipped') and a third straight to its first question, past the wizard " +
+      "('lp_wizard_skipped'). Every version's events carry it, so split by " +
+      "properties.landing_variant, never by experiment_exposure: only the landing page sends that, " +
+      "and the two that skip it open it only on the way back from the survey. In " +
+      "'lp_wizard_skipped' survey_started is everyone who arrived, not a choice, so compare " +
+      "survey_answer instead, and its consent page comes after the name: " +
+      "survey_late_consent_shown and survey_late_consent_agreed, never consent_view. Compare the " +
+      `versions from toDateTime('${LANDING_TEST_START_DAY} 00:00:00'), ` +
       "read in the project's Berlin time; before that day nobody is counted. It is decided on " +
       "finished surveys per visit, which our server counts (AP-Analytics, Landing page), so a gap " +
       "seen here is not its result. 'pain_point_c' is the same landing page outside the test. " +
@@ -2176,9 +2181,9 @@ export const TOOLS = [
       "a start that failed ('abandoned': the visitor left while it was starting). " +
       "Added 2026-10-13: landing_card_answer (a tap on question 1's card, properties.location " +
       "'hero' or 'footer', properties.value the point picked, 1 to 7, and from 2026-11-26 " +
-      "properties.question the survey question it answers: '10003' on 'pain_point_c', 'lp_shown' " +
-      "and 'lp_skipped', '01002' everywhere else and on every earlier event), cta_click with " +
-      "properties.element " +
+      "properties.question the survey question it answers: '10003' on 'pain_point_c', 'lp_shown', " +
+      "'lp_skipped' and 'lp_wizard_skipped', '01002' everywhere else and on every earlier event), " +
+      "cta_click with properties.element " +
       "'question_card' (that card's Continue; without it, the button beside it), " +
       "section_seen (properties.section, once per section per page: how far down a visitor " +
       "got) and cta_seen 'sticky_bar'. Round 4's new page adds cta_click locations " +
@@ -2205,11 +2210,11 @@ export const TOOLS = [
         query: {
           type: "string",
           description:
-            "One HogQL SELECT. For example, the visitors of each half of the running landing test and " +
-            "how many of them started the survey, our own tests left out: SELECT " +
+            "One HogQL SELECT. For example, the visitors of each version of the running landing test " +
+            "and how many of them answered a survey question, our own tests left out: SELECT " +
             "properties.landing_variant AS arm, count(DISTINCT person_id) AS visitors, " +
-            "count(DISTINCT if(event = 'survey_started', person_id, NULL)) AS n_started FROM events " +
-            "WHERE properties.landing_variant IN ('lp_shown', 'lp_skipped') AND " +
+            "count(DISTINCT if(event = 'survey_answer', person_id, NULL)) AS n_answered FROM events " +
+            "WHERE properties.landing_variant IN ('lp_shown', 'lp_skipped', 'lp_wizard_skipped') AND " +
             `properties.$host = 'www.loveiq.org' AND timestamp >= toDateTime('${LANDING_TEST_START_DAY} ` +
             "00:00:00') AND person_id NOT IN (SELECT person_id FROM events WHERE timestamp >= " +
             `toDateTime('${LANDING_TEST_START_DAY} 00:00:00') AND (match(toString(properties.$current_url), ` +

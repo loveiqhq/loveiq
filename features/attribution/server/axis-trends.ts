@@ -30,6 +30,7 @@ import { computeRate } from "@features/admin/server/digest-metrics";
 import { PRICE_TEST_START_DAY } from "@features/checkout/server/reportPurchase";
 import { LANDING_TEST_START_DAY } from "@shared/experiments/landingVariant";
 import {
+  activeArms,
   armLabel,
   AXIS_TITLES,
   type ExperimentAxis,
@@ -274,19 +275,24 @@ type ArmTotals = { arm: string; completions: number; checkouts: number; paid: nu
 
 /**
  * The bullets for an axis that cannot carry a trend line: one glance line, one
- * line per arm, the verdict, and why there is no chart.
+ * line per arm, the verdict, and why there is no chart. Two arms share one verdict, in
+ * the glance line; with more, each arm after the first (the control) has its own against it.
  */
 function countsFor(
   axis: ChartAxis,
   axisTitle: string,
-  a: ArmTotals,
-  b: ArmTotals,
+  arms: ArmTotals[],
   validFrom: string | null,
   reason: string
 ): AxisCounts {
   const since = validFrom ? `since ${human(validFrom)} · ` : "";
+  const control = arms[0]!;
+  const verdict = (t: ArmTotals) =>
+    verdictShort(control.completions, control.checkouts, t.completions, t.checkouts);
+  const pair = arms.length === 2;
   const armLine = (t: ArmTotals) =>
-    `• *${armLabel(axis, t.arm).short}* — ${t.completions} finished → ${t.checkouts} checkout → ${t.paid} paid`;
+    `• *${armLabel(axis, t.arm).short}* — ${t.completions} finished → ${t.checkouts} checkout → ${t.paid} paid` +
+    (pair || t === control ? "" : ` · against ${armLabel(axis, control.arm).short}: ${verdict(t)}`);
   return {
     axis,
     axisTitle,
@@ -295,9 +301,8 @@ function countsFor(
     // sentence, why the window starts where it does, what a trailing rate needs —
     // was explanation of an absence rather than information.
     text: [
-      `*${axisTitle}* — ${since}${verdictShort(a.completions, a.checkouts, b.completions, b.checkouts)} · ${reason}`,
-      armLine(a),
-      armLine(b),
+      `*${axisTitle}* — ${since}${pair ? `${verdict(arms[1]!)} · ` : ""}${reason}`,
+      ...arms.map(armLine),
     ].join("\n"),
   };
 }
@@ -360,6 +365,13 @@ export function buildAxisTrends(
       cur.paid += r.paid;
       byArm.set(r.arm, cur);
     }
+    // A running test's version nobody has finished in yet is still in the test, at zero.
+    const active = activeArms(axis);
+    if (byArm.size > 1 && !opts?.includeRetired) {
+      for (const arm of active) {
+        if (!byArm.has(arm)) byArm.set(arm, { completions: 0, checkouts: 0, paid: 0 });
+      }
+    }
     /**
      * Ordered by LABEL, not by volume.
      *
@@ -368,11 +380,16 @@ export function buildAxisTrends(
      * real pricing rows the arms sat at 14 and 15 completions, so one ordinary
      * day flips which arm is purple — and with it the colour of everything the
      * reader is trying to compare against yesterday's message. Label order also
-     * puts A before B, which is how the arms are named in the meeting.
+     * puts A before B, which is how the arms are named in the meeting. The running
+     * arms come in their own order (labels.ts), the control first.
      */
     const arms = [...byArm.entries()]
       .map(([arm, t]) => ({ arm, ...t }))
-      .sort((l, r) => armLabel(axis, l.arm).short.localeCompare(armLabel(axis, r.arm).short));
+      .sort(
+        (l, r) =>
+          active.indexOf(l.arm) - active.indexOf(r.arm) ||
+          armLabel(axis, l.arm).short.localeCompare(armLabel(axis, r.arm).short)
+      );
 
     if (arms.length < 2) {
       skipped.push({
@@ -386,6 +403,13 @@ export function buildAxisTrends(
             : "no arm has data"
         } in the comparable window, so there is nothing to compare against.`,
       });
+      continue;
+    }
+
+    // The picture draws two lines, so a chart of three versions would leave one out.
+    if (arms.length > 2) {
+      const reason = "no chart, because it draws only two versions";
+      counts.push(countsFor(axis, axisTitle, arms, validFrom, reason));
       continue;
     }
 
@@ -404,7 +428,7 @@ export function buildAxisTrends(
       const readyOn = human(addDays(validFrom ?? firstDay, MIN_TREND_DAYS));
       // eslint-disable-next-line security/detect-object-injection -- closed union.
       const why = AXIS_VALID_FROM[axis]?.why;
-      counts.push(countsFor(axis, axisTitle, a, b, validFrom, `chart from ${readyOn}`));
+      counts.push(countsFor(axis, axisTitle, arms, validFrom, `chart from ${readyOn}`));
       continue;
     }
 
@@ -416,8 +440,7 @@ export function buildAxisTrends(
         countsFor(
           axis,
           axisTitle,
-          a,
-          b,
+          arms,
           validFrom,
           `chart once ${smallLabel} passes ${MIN_ARM_COMPLETIONS} finished`
         )

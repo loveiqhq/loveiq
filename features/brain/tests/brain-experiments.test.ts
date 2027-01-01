@@ -179,7 +179,7 @@ describe("experiments: the registry, read", () => {
   });
 
   it("knows the landing split runs in production, and says so when no split does", async () => {
-    // "Skip the landing page": half of arrivals go straight to the survey.
+    // "Skip the landing page": two thirds of arrivals go straight to the survey.
     const real = await vi.importActual<typeof import("@features/admin/server/experiment-readouts")>(
       "@features/admin/server/experiment-readouts"
     );
@@ -217,7 +217,7 @@ describe("experiments: the registry, read", () => {
 
   it("reads a running test live from its own start, in /admin's words", async () => {
     rows = [row()];
-    // The half shown the landing page: a live arm, so the live readout counts it.
+    // The version shown the landing page: a live arm, so the live readout counts it.
     const arms: Array<[string, boolean]> = [
       ...Array.from({ length: 40 }, (): [string, boolean] => ["lp_shown", false]),
       ...Array.from({ length: 5 }, (): [string, boolean] => ["lp_shown", true]),
@@ -232,6 +232,24 @@ describe("experiments: the registry, read", () => {
     );
     expect(text).toMatch(/ {2}So far: .*5 of 45 bought \(11\.1%\)/);
     expect(text).not.toContain("- None. No test is being randomised");
+  });
+
+  it("reads a running test's three versions, and counts the buyers of all of them", async () => {
+    // "Skip the landing page" has three since 30 Dec 2026.
+    rows = [row()];
+    const buyers = { lp_shown: 1, lp_skipped: 2, lp_wizard_skipped: 4 };
+    const arms = LANDING_VARIANT_ARMS.flatMap((arm) =>
+      Array.from({ length: 40 }, (_, i): [string, boolean] => [arm, i < buyers[arm]])
+    );
+    const text = await listExperiments(
+      NOW,
+      vi.fn(async () => outcomes(arms))
+    );
+    for (const arm of ["LP shown (V4 C)", "LP skipped", "LP and wizard skipped"])
+      expect(text).toContain(arm);
+    expect(text).toContain(
+      "Not enough purchases yet to compare — 7 people have bought across all groups."
+    );
   });
 
   it("reads a running pricing test from the arm on its quote", async () => {
@@ -499,7 +517,7 @@ describe("experiments: the registry, read", () => {
   });
 
   describe("how many people a running test needs, and when it gets them", () => {
-    /** `n` people in each half of the landing test, `a` and `b` of them bought. */
+    /** `n` people in each of two versions of the landing test, `a` and `b` of them bought. */
     const split = (n: number, a: number, b: number) =>
       outcomes([
         ...Array.from({ length: n }, (_, i): [string, boolean] => ["lp_shown", i < a]),
@@ -536,7 +554,7 @@ describe("experiments: the registry, read", () => {
     it("never says enough while an arm is short of the buyers the readout needs", async () => {
       // 10 of 100 against 0 of 100: the formula is content with 74 a side, the readout is not.
       const line = await needed(split(100, 10, 0));
-      expect(line).not.toContain("Both have enough");
+      expect(line).not.toContain("has enough, so the verdict");
       expect(line).toContain(
         "The people are there, but the readout needs 5 buyers in every arm before it judges, " +
           "and LP skipped has 0."
@@ -549,7 +567,7 @@ describe("experiments: the registry, read", () => {
 
     it("says when the arms already have enough, or when it is out of reach", async () => {
       expect(await needed(split(500, 50, 25))).toContain(
-        "the smaller arm has 500. Both have enough, so the verdict above is the answer."
+        "the smaller arm has 500. Every arm has enough, so the verdict above is the answer."
       );
       expect(await needed(split(100, 11, 10))).toContain(
         "that is more than a year away, so purchases alone will not settle it"

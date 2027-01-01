@@ -151,7 +151,7 @@ describe("landing test windows", () => {
 
   it("lists the running test first, then version C's, round 4's B, paused, then #6, the video kept", () => {
     expect(LANDING_TESTS.map((t) => [t.key, t.name, t.arms])).toEqual([
-      ["skip", "LP skipped vs. pain-point page C", ["lp_shown", "lp_skipped"]],
+      ["skip", "LP skipped vs. pain-point page C", ["lp_shown", "lp_skipped", "lp_wizard_skipped"]],
       ["pain-point-c", "Pain-point page C vs. video page", ["video", "pain_point_c"]],
       ["pain-point", "Pain-point page vs. video page", ["video", "pain_point"]],
       ["hero", "Video page vs. question card", ["white_card", "white_video"]],
@@ -205,14 +205,15 @@ describe("landing test windows", () => {
       for (const q of posthog)
         expect(q).toContain(`run = '${t.code}' AND arm IN ('${t.arms[0]}', '${t.arms[1]}')`);
     }
-    // The skipped half has visits like any other, and nothing to read on a page it doesn't open.
+    // The versions that skip the page have visits like any other, and nothing to read on a page
+    // they don't open.
     const skip = test("skip");
     for (const q of tests)
       for (const arm of skip.arms)
         expect(q).toContain(`('${skip.code}', '${arm}', DATE '${skip.from}', (now()`);
     for (const q of posthog) {
       expect(q).toContain(`run = '${skip.code}' AND arm = 'lp_shown'`);
-      expect(q).not.toContain("lp_skipped");
+      expect(q).not.toMatch(/lp_(wizard_)?skipped/);
     }
   });
 
@@ -493,7 +494,7 @@ describe("buildLanding", () => {
     ]);
   });
 
-  it("gives the half that skips the page its visits and finishers, and no page engagement", () => {
+  it("gives the versions that skip the page visits and finishers, and no page engagement", () => {
     const p = buildLanding({
       facts: factsFixture({
         from: "2027-01-05",
@@ -504,7 +505,8 @@ describe("buildLanding", () => {
           { day: "2027-01-05", arm: "lp_shown", src: null, n: 9 },
           { day: "2027-01-06", arm: "lp_shown", src: null, n: 100 },
           { day: "2027-01-06", arm: "lp_skipped", src: null, n: 104 },
-          // The page outside the test (robots, the switch off): in neither half.
+          { day: "2027-01-06", arm: "lp_wizard_skipped", src: null, n: 98 },
+          // The page outside the test (robots, the switch off): in no version.
           { day: "2027-01-06", arm: "pain_point_c", src: null, n: 7 },
         ],
         starts: [],
@@ -512,6 +514,7 @@ describe("buildLanding", () => {
           sub({ id: 1, day: "2027-01-06", at: "2027-01-06T10:00:00Z", arm: "lp_shown" }),
           sub({ id: 2, day: "2027-01-06", at: "2027-01-06T10:00:00Z", arm: "lp_skipped" }),
           sub({ id: 3, day: "2027-01-07", at: "2027-01-07T10:00:00Z", arm: "lp_skipped" }),
+          sub({ id: 4, day: "2027-01-07", at: "2027-01-07T10:00:00Z", arm: "lp_wizard_skipped" }),
         ],
       }),
       previous: null,
@@ -521,27 +524,32 @@ describe("buildLanding", () => {
       ),
       today: "2027-01-13",
       now: new Date("2027-01-13T12:00:00Z"),
-      // People of the skipped half do open the page, coming back from the survey.
+      // People of those versions do open the page, coming back from the survey.
       armEngagement: {
-        skip: { ok: true, value: [ph("lp_shown", 90, 45), ph("lp_skipped", 40, 1)] },
+        skip: {
+          ok: true,
+          value: [ph("lp_shown", 90, 45), ph("lp_skipped", 40, 1), ph("lp_wizard_skipped", 30, 1)],
+        },
       },
       engagement: null,
     });
     expect(p.rows.map((r) => [r.testKey, r.label, r.status, r.visits, r.subs])).toEqual([
       ["skip", "Control · Pain-point page C (V4 C)", "Running", 100, 1],
       ["skip", "Variant · LP skipped", "Running", 104, 2],
+      ["skip", "Variant · LP and wizard skipped", "Running", 98, 1],
     ]);
     expect(p.rows[0]).toMatchObject({ bounce: 0.5, phSessions: 90 });
     // One bounce in 40 would read as a page that loses nobody.
-    expect(p.rows[1]).toMatchObject({
-      bounce: null,
-      phSessions: null,
-      medianSeconds: null,
-      cta: null,
-      scroll: null,
-    });
+    for (const row of p.rows.slice(1))
+      expect(row).toMatchObject({
+        bounce: null,
+        phSessions: null,
+        medianSeconds: null,
+        cta: null,
+        scroll: null,
+      });
     expect(p.tests).toEqual([
-      `#${LANDING_TEST_ID} LP skipped vs. pain-point page C: Running since 6 Jan 2027; its decision is due 3 Feb 2027. Half the people who arrive go straight to the survey. They count as visits here before they're sent on, and have no bounce, time, CTA clicks or scroll: they haven't seen the page.`,
+      `#${LANDING_TEST_ID} LP skipped vs. pain-point page C: Running since 6 Jan 2027; its decision is due 3 Feb 2027. A third of the people who arrive see the page, a third go straight to the survey and a third straight to its first question, past the wizard. Both versions that skip the page count as visits here before they're sent on, and have no bounce, time, CTA clicks or scroll: they haven't seen the page. In all three a start is a first question answered, not the survey opened.`,
     ]);
   });
 

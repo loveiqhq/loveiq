@@ -15,6 +15,7 @@ import type {
 } from "@features/admin/server/ap/landing";
 import type { Table, Tile } from "@features/admin/server/ap/common";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
+import { skipsLandingPage } from "@shared/experiments/landingVariant";
 
 import ApFilterBar from "./ApFilterBar";
 import { exportTables } from "./csv";
@@ -537,9 +538,9 @@ function EngagementTable({ data }: { data: LandingPayload }) {
       : null;
   const gtc = "minmax(220px, 2fr) repeat(7, minmax(80px, 1fr))";
   const tests = [...new Set(rows.map((r) => r.testKey))];
-  // The half that skips the page has nothing to read on it, however many visits it has.
-  const skipped = rows.some((r) => r.arm === "lp_skipped");
-  const unreadArms = rows.filter((r) => r.phSessions === null && r.arm !== "lp_skipped").length;
+  // A version that skips the page has nothing to read on it, however many visits it has.
+  const skipped = rows.some((r) => skipsLandingPage(r.arm));
+  const unreadArms = rows.filter((r) => r.phSessions === null && !skipsLandingPage(r.arm)).length;
   return (
     <Card labelledBy="h-engage">
       <SectionHead
@@ -660,7 +661,7 @@ function EngagementTable({ data }: { data: LandingPayload }) {
       )}
       {skipped && (
         <p className="m-0 text-xs text-ap-muted">
-          LP skipped has no figures: that half goes straight to the survey.
+          The versions that skip the page have no figures: they go straight to the survey.
         </p>
       )}
     </Card>

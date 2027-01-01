@@ -402,16 +402,19 @@ describe("rows and summaries", () => {
     expect(text).not.toContain("—");
   });
 
-  it("counts each half of the skip test alone, apart from the visits outside it", () => {
-    // The week the skip test began: everyone's page until 5 Jan 2027, then half and half. People
+  it("counts each version of the skip test alone, apart from the visits outside it", () => {
+    // The week the skip test began: everyone's page until 5 Jan 2027, then a third each. People
     // with an old landing cookie stay `pain_point_c` all through it on our other pages.
     const week = parseKpiWeek(
       raw({
-        visits: { all: 1000, by_arm: { pain_point_c: 200, lp_shown: 390, lp_skipped: 410 } },
+        visits: {
+          all: 1000,
+          by_arm: { pain_point_c: 200, lp_shown: 260, lp_skipped: 270, lp_wizard_skipped: 270 },
+        },
         starts: {
-          all: 300,
+          all: 400,
           google_ads: 200,
-          by_arm: { pain_point_c: 100, lp_shown: 78, lp_skipped: 164 },
+          by_arm: { pain_point_c: 100, lp_shown: 52, lp_skipped: 108, lp_wizard_skipped: 135 },
         },
       })
     );
@@ -422,8 +425,9 @@ describe("rows and summaries", () => {
     ).toEqual([
       ["All traffic", 1000],
       ["Landing: pain points C", 200],
-      ["Landing: shown", 390],
-      ["Landing: skipped", 410],
+      ["Landing: shown", 260],
+      ["Landing: skipped", 270],
+      ["Landing: wizard skipped", 270],
     ]);
     const landing = weeks.map(() => week);
     const s = summarize(buildKpiRows(landing, contexts), landing, contexts).find(
@@ -433,7 +437,7 @@ describe("rows and summaries", () => {
       .map((l) => l.map((x) => x.text).join(""))
       .join("\n");
     expect(text).toContain(
-      "By landing page: pain points C 50.0% (100 of 200), landing page shown 20.0% (78 of 390), landing page skipped 40.0% (164 of 410)."
+      "By landing page: pain points C 50.0% (100 of 200), landing page shown 20.0% (52 of 260), landing page skipped 40.0% (108 of 270), landing page and wizard skipped 50.0% (135 of 270)."
     );
   });
 
