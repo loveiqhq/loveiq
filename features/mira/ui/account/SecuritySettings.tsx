@@ -86,7 +86,7 @@ export function lastActive(iso: string, now = Date.now()): string {
   if (days <= 0) return "Active today";
   if (days === 1) return "Active yesterday";
   if (days < 7) return `Active ${days} days ago`;
-  return `Active on ${day(iso)}`;
+  return `Active on ${shortDate(iso, new Date(now))}`;
 }
 
 const PILL =
