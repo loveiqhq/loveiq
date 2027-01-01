@@ -210,16 +210,27 @@ describe("DELETE /api/mira/security", () => {
   });
 
   it("disconnects WhatsApp with every device, and keeps it when only one is signed out", async () => {
-    for (const name of ["NUMBER", "PHONE_NUMBER_ID", "ACCESS_TOKEN", "VERIFY_TOKEN"]) {
-      vi.stubEnv(`WHATSAPP_${name}`, "1");
-    }
-    vi.stubEnv("META_APP_SECRET", "1");
     db.tables.mira_whatsapp = [{ user_id: LEA, wa_user: "DE.1" }];
     await DELETE(at(undefined, `?device=${PHONE}`, "DELETE"));
     expect(db.tables.mira_whatsapp).toHaveLength(1);
     await DELETE(at(undefined, "?device=all", "DELETE"));
     expect(db.tables.mira_whatsapp).toEqual([]);
-    vi.unstubAllEnvs();
+  });
+
+  it("signs nobody out when WhatsApp can't be disconnected, so it can be tried again", async () => {
+    const before = db.tables.mira_session!.length;
+    const answer = (status: number) =>
+      vi
+        .mocked(supabaseFetch)
+        .mockImplementation(async (p, i) =>
+          p.startsWith("/rest/v1/mira_whatsapp") ? new Response("{}", { status }) : db.handle(p, i)
+        );
+    answer(503);
+    expect((await DELETE(at(undefined, "?device=all", "DELETE"))).status).toBe(500);
+    expect(db.tables.mira_session).toHaveLength(before);
+    expect(signOut).not.toHaveBeenCalled();
+    answer(404); // no such table yet: nobody can be connected
+    expect((await DELETE(at(undefined, "?device=all", "DELETE"))).status).toBe(200);
   });
 
   it("keeps a shared staff or Jarvis login's own sessions, but ends every one Mira made", async () => {
