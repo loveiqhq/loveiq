@@ -144,9 +144,14 @@ export async function disconnect(
   userId: string,
   how: "settings" | "message" | "everywhere"
 ): Promise<boolean> {
-  const gone = await db(`/rest/v1/mira_whatsapp?user_id=eq.${enc(userId)}&select=user_id`, {
-    method: "DELETE",
-  });
+  const res = await supabaseFetch(
+    `/rest/v1/mira_whatsapp?user_id=eq.${enc(userId)}&select=user_id`,
+    { method: "DELETE", headers: { Prefer: "return=representation" } }
+  );
+  // A database without the table yet: nobody is connected, and signing out must still work.
+  if (res.status === 404) return false;
+  if (!res.ok) throw new Error(`mira whatsapp DELETE failed (${res.status})`);
+  const gone = (await res.json()) as unknown[];
   if (gone.length > 0) logMiraEvent("whatsapp_disconnected", { userId }, { how });
   return gone.length > 0;
 }
