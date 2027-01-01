@@ -27,6 +27,7 @@ import SignUpFlow from "@features/mira/ui/SignUpFlow";
 import SecuritySettings, { lastActive } from "@features/mira/ui/account/SecuritySettings";
 import SharedReviewSettings from "@features/mira/ui/reviews/SharedReviewSettings";
 import { unlockMark, unlockName } from "@features/mira/ui/account/passkeys";
+import { shortDate } from "@features/mira/ui/kit/dates";
 
 // The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
 vi.mock("@features/mira/server/config", async (importOriginal) => ({
@@ -721,16 +722,13 @@ describe("Settings › Sign-in & security", () => {
         phone("here", true, "2026-11-22T09:14:00Z"),
       ],
     });
+    // shortDate, not "22 Nov": the page adds the year once it is no longer 2026.
     const at = (iso: string) =>
-      new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+      `${shortDate(iso)} at ${new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
     const rows = within(devices).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("This device");
-    expect(rows[0]).toHaveTextContent(
-      `Signed in 22 Nov at ${at("2026-11-22T09:14:00Z")} with a passkey`
-    );
-    expect(rows[1]).toHaveTextContent(
-      `Signed in 22 Nov at ${at("2026-11-22T08:05:00Z")} with a passkey`
-    );
+    expect(rows[0]).toHaveTextContent(`Signed in ${at("2026-11-22T09:14:00Z")} with a passkey`);
+    expect(rows[1]).toHaveTextContent(`Signed in ${at("2026-11-22T08:05:00Z")} with a passkey`);
   });
 
   it("signs out another device in place, and this one out of the page", async () => {
