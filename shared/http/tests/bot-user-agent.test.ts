@@ -42,6 +42,22 @@ describe("isCrawler: what AP-Analytics and the visit counter leave out", () => {
     }
   });
 
+  // The app's own browser names itself: one reader opened their report in it (28 Jul 2026).
+  it("tells Pinterest's app, a reader's browser, from its crawler", () => {
+    for (const ua of [
+      "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [Pinterest/iOS]",
+      "Mozilla/5.0 (Linux; Android 14; SM-S911B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36 [Pinterest/Android]",
+    ]) {
+      expect(isCrawler(ua), ua).toBe(false);
+    }
+    for (const ua of [
+      "Mozilla/5.0 (compatible; Pinterestbot/1.0; +http://www.pinterest.com/bot.html)",
+      "Pinterest/0.2 (+http://www.pinterest.com/bot.html)",
+    ]) {
+      expect(isCrawler(ua), ua).toBe(true);
+    }
+  });
+
   it("lets a person's browser through, and a request with none", () => {
     expect(
       isCrawler(

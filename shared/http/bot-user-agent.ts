@@ -10,7 +10,7 @@
  * a bot here; a test holds them to it.
  */
 export const BOT_UA_REGEX =
-  /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|outbrain|pinterest|vkshare|w3c_validator|whatsapp|telegrambot|applebot|gptbot|chatgpt|ccbot|claudebot|claude-web|claude-user|mistralai-user|perplexity|google-extended|google-inspectiontool|googleother|lighthouse|amazonbot|bytespider/i;
+  /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|outbrain|vkshare|w3c_validator|whatsapp|telegrambot|applebot|gptbot|chatgpt|ccbot|claudebot|claude-web|claude-user|mistralai-user|perplexity|google-extended|google-inspectiontool|googleother|lighthouse|amazonbot|bytespider/i;
 
 /**
  * Not a reader: a crawler or link previewer (BOT_UA_REGEX, as proxy.ts counts no visit for
