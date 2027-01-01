@@ -480,7 +480,7 @@ describe("the mood check's question 9", () => {
     const overTime = within(screen.getByRole("region", { name: "Over time" }));
     const sentence = overTime.getByText(/^2 results\./);
     expect(sentence.textContent).toMatch(
-      /^2 results\. Your latest is 3 of 27 on \d+ \w+, 1 point higher than last time\. Your answer to the last question matters more than this score\.$/
+      /^2 results\. Your latest is 3 of 27 on \d+ \w+(?: \d{4})?, 1 point higher than last time\. Your answer to the last question matters more than this score\.$/
     );
     expect(sentence.textContent).not.toMatch(/minimal/i);
     // Its panel is question 9's, with the warm words and the way to Mira.
