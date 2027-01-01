@@ -68,6 +68,9 @@ export interface PaywallPayment {
 /** The tour's own events: any of them means the reader met the Report Tutorial. */
 const TUTORIAL_EVENTS = new Set(["tour_started", "tour_completed", "tour_skipped", "tour_left"]);
 
+/** The tour's ends that pass it. `tour_left` is a reader gone midway. */
+const TOUR_PASSED_EVENTS = new Set(["tour_completed", "tour_skipped"]);
+
 export interface JourneyArms {
   /** Raw stored values — "white" | "white_prev" | "control" | null etc. Label via labels.ts. */
   landing: string | null;
@@ -156,6 +159,8 @@ export interface SubmissionJourney {
      * completed, skipped, left). Absent from journeys built before the rail had the step.
      */
     tutorialAt?: string | null;
+    /** When the reader finished or skipped the tour, which the rail's "Report unlocked" asks for. */
+    tourPassedAt?: string | null;
   };
   money: {
     plan: string | null;
@@ -857,6 +862,7 @@ export async function buildSubmissionJourney(
       .filter((v): v is string => Boolean(v))
       .sort()[0] ?? null;
   const tutorialAt = events.find((e) => TUTORIAL_EVENTS.has(e.event_type))?.event_time ?? null;
+  const tourPassedAt = events.find((e) => TOUR_PASSED_EVENTS.has(e.event_type))?.event_time ?? null;
   const checkoutStartedAt =
     purchased?.checkout_started_at ??
     quotes.find((q) => q.checkout_started_at)?.checkout_started_at ??
@@ -958,6 +964,7 @@ export async function buildSubmissionJourney(
       checkoutStartedAt,
       purchasedAt,
       tutorialAt,
+      tourPassedAt,
     },
     money: purchased
       ? {

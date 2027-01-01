@@ -1285,6 +1285,17 @@ describe("Marcus's rail, 9 Dec 2026", () => {
       route({ events: [{ event_type, event_time: "2026-12-09T14:36:59.000Z" }] });
       expect((await buildSubmissionJourney(1296))?.milestones.tutorialAt).toBe(expected);
     });
+
+    // Finished or skipped: a reader gone midway met the tour, but did not pass it.
+    it.each([
+      ["tour_completed", "2026-12-09T14:36:59.000Z"],
+      ["tour_skipped", "2026-12-09T14:36:59.000Z"],
+      ["tour_left", null],
+      ["tour_started", null],
+    ])("reads %s as the tour passed: %s", async (event_type, expected) => {
+      route({ events: [{ event_type, event_time: "2026-12-09T14:36:59.000Z" }] });
+      expect((await buildSubmissionJourney(1296))?.milestones.tourPassedAt).toBe(expected);
+    });
   });
 
   describe("the price page", () => {

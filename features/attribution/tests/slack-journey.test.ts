@@ -248,6 +248,28 @@ describe("journey rail — Marcus's six steps", () => {
     ]);
   });
 
+  // Mark, 28 Dec 2026: "Report unlocked" also asks that the reader passed the tour.
+  it.each([
+    ["passed the tour", { tutorialAt: AT, tourPassedAt: AT }, null, true],
+    ["left the tour midway", { tutorialAt: AT }, null, false],
+    ["left the tour, then read for a minute", { tutorialAt: AT }, 60_000, true],
+    ["left the tour, then read for less", { tutorialAt: AT }, 59_000, false],
+    ["was never shown the tour", {}, null, true],
+  ] as const)("a reader who opened the report and %s", (_label, tour, reportDwellMs, green) => {
+    const reader = journey({
+      gateCohort: true,
+      paywallPayment: { amount: 0, currency: "EUR", kind: "chosen" },
+      timings: { ...journey().timings, reportDwellMs },
+      milestones: milestones({ paywallInitiatedAt: AT, reportViewedAt: AT, ...tour }),
+    });
+    for (const floor of [undefined, "report_opened"] as const) {
+      const drawn = dots(survey(reader, floor).blocks);
+      expect(drawn[5]).toBe(`${green ? REACHED : NOT_REACHED} Report unlocked`);
+      // The open still proves the steps before it.
+      expect(drawn.slice(0, 5).every((dot) => dot.startsWith(REACHED))).toBe(true);
+    }
+  });
+
   it("keeps a server-witnessed step green", () => {
     expect(dots(survey(journey(), "paywall").blocks)[3]).toBe(`${REACHED} Paywall hit`);
     expect(dots(survey(journey(), "paid").blocks)[4]).toBe(`${REACHED} Paywall paid`);

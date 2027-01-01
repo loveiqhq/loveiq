@@ -28,6 +28,7 @@ import {
 } from "@features/checkout/server/reportPurchase";
 import {
   countryLabel,
+  MIN_MEASURABLE_DWELL_MS,
   type FreeUnlock,
   type SubmissionJourney,
 } from "@features/attribution/server/journey";
@@ -219,6 +220,15 @@ function trafficLine(journey: SubmissionJourney): string {
  *  - E07's gift and the feedback answer's report are ours: we unlock it, by email. "Paywall paid"
  *    stays red, and opening the report proves neither the tutorial nor the price page (Mark,
  *    #all-loveiq, 23 Dec 2026). The "Funnel" line names the gift.
+ *
+ * "Report unlocked" asks for more than the open: the reader passed the tour too, finished or
+ * skipped (Mark, same thread, 28 Dec 2026). Asked for to the letter, it would turn real readers
+ * red. Of the 225 who opened their report from 30 Oct 2026 to 1 Jan 2027:
+ *  - 12 were never shown a tour (the emails' €0 link opens without one, and a reader who scrolls
+ *    first gets none): nothing to pass, so the open is enough.
+ *  - 3 left the tour and read on: a minute of reading counts as well.
+ *  - 6 have no event of the wizard, which Mark named too. They came in by the report email's link,
+ *    and nothing records the wizard's opening, so it is not asked for.
  */
 /**
  * The stored states, in the order readers meet them. Exported so the milestone that a caller
@@ -235,6 +245,7 @@ export type JourneyStep = (typeof JOURNEY_STEPS)[number];
 
 const PAYWALL_DOT = 3;
 const PAID_DOT = 4;
+const UNLOCKED_DOT = 5;
 
 /**
  * The dot each stored state witnesses. "completed" is the wizard, which is green together
@@ -246,7 +257,7 @@ const FLOOR_DOT = new Map<JourneyStep, number>([
   ["paywall", PAYWALL_DOT],
   ["checkout", PAYWALL_DOT],
   ["paid", PAID_DOT],
-  ["report_opened", 5],
+  ["report_opened", UNLOCKED_DOT],
 ]);
 
 /** "€0" for nothing, else the price as the rest of the message writes it ("€3.99", "USD 9.50"). */
@@ -312,6 +323,11 @@ export function journeyRail(
     if (i === PAID_DOT && (!journey.gateCohort || givenByUs)) reached = false;
     reached = reached || steps[i]![1] || i === floorAt;
     filled[i] = reached;
+  }
+  // The open proves the steps before it; its own dot is not for a reader gone mid-tour.
+  const leftTheTour = Boolean(milestones.tutorialAt) && !milestones.tourPassedAt;
+  if (leftTheTour && (journey.timings.reportDwellMs ?? 0) < MIN_MEASURABLE_DWELL_MS) {
+    filled[UNLOCKED_DOT] = false;
   }
   const drawn = options.stopAtPaid ? steps.slice(0, PAID_DOT + 1) : steps;
   return drawn
