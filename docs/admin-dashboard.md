@@ -127,8 +127,8 @@ state check expects it on.
 `LANDING_TEST_START_DAY` ([`landingVariant.ts`](../shared/experiments/landingVariant.ts)). It is
 decided on finished surveys per visit. Both halves' visits are counted on `/`, before the skipped
 half is sent on; that half has no bounce, time, CTA clicks or scroll, because it hasn't seen the
-page. The state check expects its switch on, so AP shows an amber line from the deploy until the
-switch goes on.
+page. The state check expects its switch on from that day; before it, a switch still off is no amber
+line.
 
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:
