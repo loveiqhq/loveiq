@@ -1064,7 +1064,8 @@ describe("proxy middleware — landing page (__liq_lv)", () => {
 
 /**
  * "Skip the landing page" (Mark's card, from 6 Jan 2027): while its switch, `landing_skip_test`, is
- * on, half of the people arriving on "/" get the page and half go straight to the survey.
+ * on, a third of the people arriving on "/" get the page, a third go straight to the survey's wizard
+ * and a third straight to its first question.
  */
 describe("proxy: the skip-the-landing-page test", () => {
   const SITE = "https://www.loveiq.org";
@@ -1135,11 +1136,11 @@ describe("proxy: the skip-the-landing-page test", () => {
     };
   }
 
-  /** The next coins land here: an even byte shows the page, an odd one skips it. */
-  function coinLands(byte: number) {
-    (globalThis.crypto as { getRandomValues: (a: Uint8Array) => Uint8Array }).getRandomValues = (
+  /** The next draws land here: 0 shows the page, 1 skips it, 2 skips the wizard too, 3 is 0 again. */
+  function coinLands(draw: number) {
+    (globalThis.crypto as { getRandomValues: (a: Uint32Array) => Uint32Array }).getRandomValues = (
       buf
-    ) => buf.fill(byte);
+    ) => buf.fill(draw);
   }
 
   beforeEach(() => {
@@ -1153,20 +1154,63 @@ describe("proxy: the skip-the-landing-page test", () => {
     __resetSystemFlagsCacheForTests();
   });
 
-  it("deals each arrival a half by a crypto coin, both sides reachable", async () => {
-    for (const byte of [0, 254]) {
-      coinLands(byte);
+  it("deals each arrival one of the three versions by a crypto draw, a third each", async () => {
+    // Every third number is the same version, over the whole range the draw comes from.
+    for (const draw of [0, 3, 4_294_967_295]) {
+      coinLands(draw);
       const shown = await open("/");
-      expect(shown.sentTo).toBeNull();
-      expect(shown.page).toBe("lp_shown");
-      expect(shown.cookies["__liq_lv"]).toBe("lp_shown");
+      expect(shown.sentTo, String(draw)).toBeNull();
+      expect(shown.page, String(draw)).toBe("lp_shown");
+      expect(shown.cookies["__liq_lv"], String(draw)).toBe("lp_shown");
     }
-    for (const byte of [1, 255]) {
-      coinLands(byte);
+    for (const draw of [1, 4, 4_294_967_293]) {
+      coinLands(draw);
       const skipped = await open("/");
-      expect(skipped.sentTo).toBe(`${SITE}/survey?lp=skipped`);
-      expect(skipped.cookies["__liq_lv"]).toBe("lp_skipped");
+      expect(skipped.sentTo, String(draw)).toBe(`${SITE}/survey?lp=skipped`);
+      expect(skipped.cookies["__liq_lv"], String(draw)).toBe("lp_skipped");
     }
+    for (const draw of [2, 5, 4_294_967_294]) {
+      coinLands(draw);
+      const wizardToo = await open("/");
+      expect(wizardToo.sentTo, String(draw)).toBe(`${SITE}/survey?lp=skipped`);
+      expect(wizardToo.cookies["__liq_lv"], String(draw)).toBe("lp_wizard_skipped");
+    }
+  });
+
+  it("sends the version that skips the wizard too by every rule of the one that keeps it", async () => {
+    const held = { __liq_lv: "lp_wizard_skipped" };
+    // Kept by the browser that holds it, sent on with its tags, its visit counted once, as its own.
+    coinLands(0);
+    const kept = await open("/?gclid=Cj0abc", { cookies: held });
+    expect(kept.sentTo).toBe(`${SITE}/survey?gclid=Cj0abc&lp=skipped`);
+    expect(kept.init?.status).toBe(307);
+    expect(kept.cookies["__liq_lv"]).toBeUndefined();
+    expect(kept.visits.map(([version]) => version)).toEqual(["lp_wizard_skipped"]);
+    // A click inside our site still reaches the page, and our own checks.
+    for (const how of [
+      { headers: { "sec-fetch-site": "same-origin" } },
+      { cookies: { loveiq_probe: "1" } },
+    ] satisfies Load[]) {
+      const inside = await open("/", { ...how, cookies: { ...how.cookies, ...held } });
+      expect(inside.sentTo).toBeNull();
+      expect(inside.page).toBe("lp_wizard_skipped");
+    }
+    // The survey it lands on is its own, and no second visit.
+    const survey = await open("/survey?lp=skipped", { cookies: { ...held, liq_dv: TODAY } });
+    expect(survey.layoutVisit).toBeNull();
+    expect(survey.surveyView).toBe("lp_wizard_skipped");
+    // The test over, it goes back to the page everyone gets.
+    __resetSystemFlagsCacheForTests({ landing_skip_test: false });
+    const over = await open("/", { cookies: held });
+    expect(over.sentTo).toBeNull();
+    expect(over.page).toBe("pain_point_c");
+    expect(over.cookies["__liq_lv"]).toBe("pain_point_c");
+    // And its link opens it with the switch off too, from anywhere.
+    const link = await open("/?variant=lp_wizard_skipped", {
+      headers: { "sec-fetch-site": "same-origin" },
+    });
+    expect(link.sentTo).toBe(`${SITE}/survey?variant=lp_wizard_skipped&lp=skipped`);
+    expect(link.cookies["__liq_lv"]).toBe("lp_wizard_skipped");
   });
 
   it("keeps the half a browser holds, whatever the coin says", async () => {

@@ -15,20 +15,26 @@ import {
   isLandingVariant,
   isLiveLandingArm,
   normalizeLandingVariant,
+  skipsLandingPage,
 } from "@shared/experiments/landingVariant";
 
 /**
- * Round 5 of the landing A/B, "Skip the landing page": half of the people who arrive see the
- * landing page (`lp_shown`), half go straight to the survey's wizard (`lp_skipped`); the
- * proxy's own tests pin who is dealt what. Round 4, the video page against Marcus's new
+ * Round 5 of the landing A/B, "Skip the landing page": a third of the people who arrive see the
+ * landing page (`lp_shown`), a third go straight to the survey's wizard (`lp_skipped`) and a third
+ * straight to its first question (`lp_wizard_skipped`); the proxy's own tests pin who is dealt what. Round 4, the video page against Marcus's new
  * pain-point page, ended on 21 Dec 2026 with the new page kept. The pieces live in
  * several files and a broken link in any one of them loses the test's data without
  * breaking the page — so they are pinned here rather than left to a read-through.
  */
-describe("landing A/B — the two arms", () => {
-  it("deals the running test's two halves; every earlier round's value stays valid", () => {
-    // The landing page (the control), then the half that skips it.
-    expect([...LANDING_VARIANT_ARMS]).toEqual(["lp_shown", "lp_skipped"]);
+describe("landing A/B — the running test's versions", () => {
+  it("deals the running test's three versions; every earlier round's value stays valid", () => {
+    // The landing page (the control), then the two that skip it.
+    expect([...LANDING_VARIANT_ARMS]).toEqual(["lp_shown", "lp_skipped", "lp_wizard_skipped"]);
+    expect(LANDING_VARIANT_ARMS.filter(skipsLandingPage)).toEqual([
+      "lp_skipped",
+      "lp_wizard_skipped",
+    ]);
+    expect(skipsLandingPage(undefined)).toBe(false);
     for (const half of LANDING_VARIANT_ARMS) {
       expect(isLandingVariant(half)).toBe(true);
       expect(isLiveLandingArm(half)).toBe(true);
@@ -108,10 +114,10 @@ describe("landing A/B — the two arms", () => {
     expect(page).toContain("LANDING_VARIANT_HEADER");
     // ...and not by importing next/headers' cookies (the comment explains why).
     expect(page).not.toMatch(/^import \{[^}]*\bcookies\b/m);
-    // The pain-point page for B, C and both halves of the running test (the skipped half reaches it
-    // by our logo and "Return to site"), round 2's V1 for QA, and the white page for the rest.
+    // The pain-point page for B, C and every version of the running test (the two that skip it reach
+    // it by our logo and "Return to site"), round 2's V1 for QA, and the white page for the rest.
     expect(page).toMatch(
-      /variant === "pain_point" \|\|\s*variant === "pain_point_c" \|\|\s*variant === "lp_shown" \|\|\s*variant === "lp_skipped" \? \(\s*<LandingPagePainPoint variant=\{variant\} \/>\s*\) : variant === "white_prev" \? \(\s*<LandingPageWhiteV1 \/>\s*\) : \(\s*<LandingPageWhite variant=\{variant\} \/>\s*\)/
+      /variant === "pain_point" \|\|\s*variant === "pain_point_c" \|\|\s*variant === "lp_shown" \|\|\s*skipsLandingPage\(variant\) \? \(\s*<LandingPagePainPoint variant=\{variant\} \/>\s*\) : variant === "white_prev" \? \(\s*<LandingPageWhiteV1 \/>\s*\) : \(\s*<LandingPageWhite variant=\{variant\} \/>\s*\)/
     );
     // ...and the white page shows the video for the control and round 3's video arm.
     const current = readFileSync(

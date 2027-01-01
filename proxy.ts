@@ -10,6 +10,8 @@ import {
   LANDING_VARIANT_HEADER,
   isLandingVariant,
   isLiveLandingArm,
+  LANDING_VARIANT_ARMS,
+  skipsLandingPage,
   type LandingVariant,
 } from "@shared/experiments/landingVariant";
 import { hostOfReferrer, sanitizeUtmSource } from "@shared/url/utm";
@@ -124,9 +126,10 @@ const LANDING_BOT_UA_REGEX = BOT_UA_REGEX;
 
 /**
  * Landing variant for a `/` request. **"Skip the landing page" (from 6 Jan 2027): while its
- * switch, `landing_skip_test`, is on, half of the people arriving get the page (`lp_shown`) and
- * half go straight to the survey (`lp_skipped`, sent on where the response is made).** Off, or
- * when the switch can't be read, every visitor gets "pain_point_c", the page round 4 left. See
+ * switch, `landing_skip_test`, is on, a third of the people arriving get the page (`lp_shown`), a
+ * third go straight to the survey's wizard (`lp_skipped`) and a third straight to its first
+ * question (`lp_wizard_skipped`), both sent on where the response is made.** Off, or when the
+ * switch can't be read, every visitor gets "pain_point_c", the page round 4 left. See
  * shared/experiments/landingVariant.ts for every round.
  *
  * Order matters:
@@ -136,8 +139,8 @@ const LANDING_BOT_UA_REGEX = BOT_UA_REGEX;
  *   - `?variant=` is a QA override for any valid value ("video" opens the old page), and
  *     it re-stamps the cookie below, so the survey that follows carries it. It works with the
  *     switch off too;
- *   - a browser keeps the half its cookie holds; one arriving without a half gets a coin flip,
- *     whatever an earlier round left in the cookie. The switch is read for these two only;
+ *   - a browser keeps the version its cookie holds; one arriving without one is dealt one at
+ *     random, whatever an earlier round left in the cookie. The switch is read for these two only;
  *   - everyone else gets "pain_point_c", re-stamped onto the cookie on the next visit to `/`.
  *
  * Round 2 (V2 "white" vs V1 "white_prev"), for the record:
@@ -163,16 +166,16 @@ async function resolveLandingVariant(request: NextRequest): Promise<LandingVaria
   if (isLandingVariant(override)) return override;
 
   const held = request.cookies.get(LANDING_VARIANT_COOKIE)?.value;
-  const half = isLiveLandingArm(held) ? held : isArrival(request) ? flipLandingCoin() : null;
-  if (half && (await isFeatureEnabled("landing_skip_test", false))) return half;
+  const dealt = isLiveLandingArm(held) ? held : isArrival(request) ? dealLandingVersion() : null;
+  if (dealt && (await isFeatureEnabled("landing_skip_test", false))) return dealt;
 
   return "pain_point_c";
 }
 
-function flipLandingCoin(): LandingVariant {
-  const buf = new Uint8Array(1);
-  crypto.getRandomValues(buf);
-  return (buf[0]! & 1) === 0 ? "lp_shown" : "lp_skipped";
+/** One of the running test's versions, each as likely as the others. */
+function dealLandingVersion(): LandingVariant {
+  const [draw] = crypto.getRandomValues(new Uint32Array(1));
+  return LANDING_VARIANT_ARMS[draw! % LANDING_VARIANT_ARMS.length]!;
 }
 
 // Daily dedup flag for the consent-independent unique-visit count (the
@@ -353,7 +356,7 @@ export function shouldCountVisit(request: NextRequest): boolean {
 /**
  * True when a person arrives from outside our site: a visit we would count that no page of ours
  * led to. WebKit before 16.4 sends no `sec-fetch-site`, so there the referrer says it. Only an
- * arrival is dealt a half of the landing test or sent past the page, so our logo and "Return to
+ * arrival is dealt a version of the landing test or sent past the page, so our logo and "Return to
  * site" always reach it and nobody goes round in a circle.
  */
 function isArrival(request: NextRequest): boolean {
@@ -852,8 +855,8 @@ export async function proxy(request: NextRequest) {
   // present (keeps the DB write in Node app code, not the edge middleware).
   const visitDay = reportingDay();
   // Sent here past the landing page, which counted the visit. A browser that keeps no cookies (a
-  // machine, mostly) shows neither that nor its half, so its survey page would count again, as a
-  // visit no half owns. One that keeps them counts here by its cookies, as always.
+  // machine, mostly) shows neither that nor its version, so its survey page would count again, as a
+  // visit no version owns. One that keeps them counts here by its cookies, as always.
   const countedOnLanding =
     request.nextUrl.pathname === "/survey" &&
     request.nextUrl.searchParams.get("lp") === "skipped" &&
@@ -944,12 +947,13 @@ export async function proxy(request: NextRequest) {
   // Create response with security headers
   let response: NextResponse;
   if (
-    landingVariant === "lp_skipped" &&
-    (isArrival(request) || request.nextUrl.searchParams.get("variant") === "lp_skipped")
+    skipsLandingPage(landingVariant) &&
+    (isArrival(request) || request.nextUrl.searchParams.get("variant") === landingVariant)
   ) {
-    // The half that skips the landing page goes to the survey, with the address's tags. A redirect,
-    // because the survey, its tracking and its way back all go by that address; temporary and never
-    // stored, because the test ends. The cookies below go out with it.
+    // The versions that skip the landing page go to the survey, with the address's tags (which of
+    // the two it is, the survey reads off the cookie). A redirect, because the survey, its tracking
+    // and its way back all go by that address; temporary and never stored, because the test ends.
+    // The cookies below go out with it.
     const survey = publicUrl(request);
     survey.pathname = "/survey";
     survey.searchParams.set("lp", "skipped");
@@ -1171,7 +1175,7 @@ export async function proxy(request: NextRequest) {
 
   // Landing variant cookie, (re)minted on `/` for non-bots whenever it differs from
   // the resolved variant: a first visit, a `?variant=` override that should stick, a
-  // cookie from an earlier round, or a half once its test's switch is off. FUNCTIONAL
+  // cookie from an earlier round, or a version once its test's switch is off. FUNCTIONAL
   // cookie — stores only the variant, no PII — set regardless of analytics consent,
   // like the CSRF cookie. Bots are never given one.
   if (isLandingRoute && landingVariant) {

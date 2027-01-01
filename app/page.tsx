@@ -6,6 +6,7 @@ import LandingPagePainPoint from "@features/landing/ui/painpoint/LandingPagePain
 import {
   LANDING_VARIANT_HEADER,
   normalizeLandingVariant,
+  skipsLandingPage,
 } from "@shared/experiments/landingVariant";
 import { jsonLdString } from "@shared/seo/json-ld";
 import { organizationId, researcherPersonsJsonLd } from "@shared/seo/structured-data";
@@ -124,8 +125,8 @@ const researchersSchema = researcherPersonsJsonLd();
 export default async function Page() {
   // Since round 4 ended (2026-12-21) every visitor and crawler gets the new pain-point page
   // ("pain_point_c", asking Q10003; see resolveLandingVariant). "Skip the landing page" (from
-  // 2027-01-06) changes who comes here, not the page: both of its halves have this one, the
-  // skipped half when our logo or "Return to site" leads it here. The video page ("video",
+  // 2027-01-06) changes who comes here, not the page: all of its versions have this one, the two
+  // that skip it when our logo or "Return to site" leads them here. The video page ("video",
   // round 4's control) and the page as released ("pain_point", paused B) stay open for QA.
   // The page is decided in proxy.ts and handed over as a request header rather than read
   // from cookies() here — on the visit that MINTS the cookie, cookies() cannot see it yet,
@@ -157,7 +158,7 @@ export default async function Page() {
       {variant === "pain_point" ||
       variant === "pain_point_c" ||
       variant === "lp_shown" ||
-      variant === "lp_skipped" ? (
+      skipsLandingPage(variant) ? (
         <LandingPagePainPoint variant={variant} />
       ) : variant === "white_prev" ? (
         <LandingPageWhiteV1 />

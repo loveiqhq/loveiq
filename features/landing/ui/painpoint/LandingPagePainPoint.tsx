@@ -25,7 +25,7 @@ import { PP_REUSED_H2, PP_REUSED_SHELL, PP_TYPE } from "./ppStyles";
  * "Mobile · Hero 3" at 390, reviewed by Hana). Its version C (`pain_point_c`) is the same
  * page, its hero asking Q10003, with the privacy line under the film (PHero): it beat the video
  * page (features/landing/ui/white/LandingPageWhite.tsx) on 21 Dec 2026 and is every visitor's,
- * both halves of "Skip the landing page" (`lp_shown`, `lp_skipped`) included. B still opens for
+ * every version of "Skip the landing page" (`lp_shown` and the two that skip it) included. B still opens for
  * `?variant=pain_point`; see shared/experiments/landingVariant.ts.
  *
  * Its sections live in this folder. Where the design reuses a live section (archetypes,

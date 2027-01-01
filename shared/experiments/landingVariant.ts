@@ -64,15 +64,17 @@
  * test's days are LANDING_PAIN_POINT_C_START_DAY to LANDING_PAIN_POINT_C_LAST_DAY.
  *
  * ROUND 5, "SKIP THE LANDING PAGE" (Mark's card; Marcus's proposal at the 2026-12-18 sync): does
- * the landing page earn its place? Of the people who arrive, half see it and half go straight to
- * the survey's wizard:
- *   - `"lp_shown"`   — the control: the page `"pain_point_c"` renders, unchanged
- *   - `"lp_skipped"` — proxy.ts answers `/` with a temporary redirect to /survey
- * Two new values again, for round 3's reason: round 4's one-year cookies must not park a
- * returning visitor in one half. The switch `landing_skip_test` starts and stops it; off,
- * everyone gets `"pain_point_c"`, as crawlers always do. All three render the same page: the
- * skipped half still reaches it through the wizard's logo and "Return to site". Its readouts
- * start at LANDING_TEST_START_DAY.
+ * the landing page earn its place, and the wizard after it? (Mark, 2026-12-30: "a third variant
+ * where we skip the entire pre-survey wizard".) The people who arrive are dealt evenly:
+ *   - `"lp_shown"`          — the control: the page `"pain_point_c"` renders, unchanged
+ *   - `"lp_skipped"`        — proxy.ts answers `/` with a temporary redirect to /survey: the wizard
+ *   - `"lp_wizard_skipped"` — the same redirect, and /survey opens on its first question; the
+ *     consent page comes once the survey has asked the name
+ * New values again, for round 3's reason: round 4's one-year cookies must not park a returning
+ * visitor in one version. The switch `landing_skip_test` starts and stops it; off, everyone gets
+ * `"pain_point_c"`, as crawlers always do. All of them render the same page: the two that skip it
+ * still reach it through our logo and "Return to site". Its readouts start at
+ * LANDING_TEST_START_DAY.
  *
  * The variant flows through the funnel for attribution:
  *   - `LandingPageTracker` sets it as a GA4 user property and PostHog
@@ -97,15 +99,16 @@ export type LandingVariant =
   | "pain_point"
   | "pain_point_c"
   | "lp_shown"
-  | "lp_skipped";
+  | "lp_skipped"
+  | "lp_wizard_skipped";
 
 /**
  * Bumped every round so GA4 and PostHog keep the tests apart: `landing-white-ab` is
  * round 1 (dark vs white), `landing-white-rebuild-ab` round 2 (V2 vs V1),
  * `landing-hero-video-ab` round 3 (question card vs video), `landing-pain-point-ab`
  * round 4 (video page vs the new pain-point page), `landing-skip-ab` round 5 (the landing page
- * vs straight to the survey). Round 5's skipped half never loads the landing page, so it sends
- * no `experiment_exposure`: split it by `landing_variant` instead.
+ * vs straight to the survey). Round 5's two versions that skip the landing page never load it, so
+ * they send no `experiment_exposure`: split the test by `landing_variant` instead.
  */
 export const LANDING_VARIANT_EXPERIMENT = "landing-skip-ab";
 
@@ -209,21 +212,30 @@ export function isLandingVariant(value: string | null | undefined): value is Lan
     value === "pain_point" ||
     value === "pain_point_c" ||
     value === "lp_shown" ||
-    value === "lp_skipped"
+    value === "lp_skipped" ||
+    value === "lp_wizard_skipped"
   );
 }
 
 /**
- * The running test's two halves, in reading order (the control first). Every other value is
- * history, valid on stored rows and for `?variant=`; `pain_point_c` is also what crawlers get, and
- * everyone while the test's switch is off (proxy.ts).
+ * The running test's versions, in reading order (the control first), dealt evenly. Every other
+ * value is history, valid on stored rows and for `?variant=`; `pain_point_c` is also what crawlers
+ * get, and everyone while the test's switch is off (proxy.ts).
  */
 export const LANDING_VARIANT_ARMS = [
   "lp_shown",
   "lp_skipped",
+  "lp_wizard_skipped",
 ] as const satisfies readonly LandingVariant[];
 
-/** Whether a stored value is a half of the running test: a cookie holding any other is dealt again. */
+/** The running test's versions that go straight to the survey, past the landing page. */
+export function skipsLandingPage(
+  value: string | null | undefined
+): value is "lp_skipped" | "lp_wizard_skipped" {
+  return value === "lp_skipped" || value === "lp_wizard_skipped";
+}
+
+/** Whether a stored value is a version of the running test: a cookie holding any other is dealt again. */
 export function isLiveLandingArm(
   value: string | null | undefined
 ): value is (typeof LANDING_VARIANT_ARMS)[number] {
