@@ -55,9 +55,10 @@ export function buildStage(app: App, cfg: StageConfig) {
   );
   // The company's static sites (appliedpsychometrics.org, novutalent.com): prod's account only.
   if (!prod) return { alerts, network, data, host, edge, ci };
-  const sites = new SitesStack(app, name("Sites"), {
+  const sites = new SitesStack(app, name("Sites"), cfg, {
     env: { account: cfg.account, region: "us-east-1" },
     terminationProtection: true,
+    webAclArn: edge.webAclArn,
   });
   return { alerts, network, data, host, edge, ci, sites };
 }

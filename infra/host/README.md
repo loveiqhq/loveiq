@@ -73,10 +73,10 @@ Every key becomes a line of `app.env`, except keys starting `HOST_`: those confi
 `host.env` without the prefix, and are not passed to the app:
 
 `HOST_ORIGIN_DOMAIN` (e.g. `origin.aws.loveiq.org`), `HOST_SITE_HOSTS` (space-separated viewer hosts, becomes
-the Caddy allow-list), `HOST_GOOGLE_WIF_AUDIENCE`, `HOST_SRH_TOKEN` (required: srh's token, hex, the same value
+the Caddy allow-list; prod's must name `appliedpsychometrics.org` for the Libido Blueprint to answer there), `HOST_GOOGLE_WIF_AUDIENCE`, `HOST_SRH_TOKEN` (required: srh's token, hex, the same value
 as the app's `KV_REST_API_TOKEN`; `KV_REST_API_URL` is `http://srh:8079`; without it `deploy.sh` stops). `CRON_SECRET` must also be present: it is rendered into a 0400 curl
 header file (`run/cron-secrets/cron-auth`, owned by the cron container's user), the only secret that container sees, so it is never on a command line or in `ps`. `/loveiq/<stage>/origin-verify` is a String parameter in us-east-1: CloudFront resolves it for the header at an Edge deploy, `deploy.sh` reads it for Caddy. Changing it: until both have run, Caddy answers CloudFront 403, so do it in a quiet hour.
-Put the new value, deploy the Edge stack with the reference changed (CloudFormation re-resolves only a changed
+Put the new value, deploy the Edge stack (prod: and the Sites stack, which sends the same header) with the reference changed (CloudFormation re-resolves only a changed
 property, e.g. `{{resolve:ssm:/loveiq/<stage>/origin-verify:2}}`), then run "Deploy (AWS)" at once.
 Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `host.env`).
 

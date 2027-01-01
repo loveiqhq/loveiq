@@ -30,7 +30,7 @@ When the limit rises, staging moves to its own account and prod stays where it i
 | `LoveIQ-<stage>-Host`    | eu-central-1 | The EC2 host (Docker Compose, see `infra/host/`), Elastic IP, recover and reboot alarms, image registry, static-files bucket, host role (its own parameters only), host watch alarms, Route 53 sub-zone for the origin name. |
 | `LoveIQ-<stage>-Edge`    | us-east-1    | CloudFront, WAF, the viewer-request function, certificates, and (prod) the alias-domain redirects.                                                                                                                           |
 | `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub role `deploy` (deploy.yml). No GitHub role deploys infrastructure.                                                                                                                                            |
-| `LoveIQ-prod-Sites`      | us-east-1    | Prod account only: appliedpsychometrics.org and novutalent.com (S3, CloudFront, vercel.json's headers and redirects, a GitHub deploy role per site repository).                                                              |
+| `LoveIQ-prod-Sites`      | us-east-1    | Prod account only: appliedpsychometrics.org and novutalent.com (S3, CloudFront, vercel.json's headers and redirects, a GitHub deploy role per site repository). The first's Libido Blueprint paths go to the app.            |
 | `LoveIQ-backup`          | eu-central-1 | Management account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                                            |
 
 Logs: Vector on each host ships every container's output to CloudWatch Logs, group
@@ -42,6 +42,11 @@ Request path: viewer → CloudFront (TLS, WAF, host allow-list) → Origin Shiel
 (only CloudFront's address ranges, and only with the `X-Origin-Verify` header) → Next.js. Static
 `/_next/static` files come from S3. `/relay/*` goes
 straight to PostHog EU.
+
+`appliedpsychometrics.org/libido-blueprint` takes the same path from its own distribution
+(`LoveIQ-prod-Sites`): the same origin, cache rules and WAF, from `infra/lib/app-behaviors.ts`. Only
+the paths in `appPaths` (`infra/lib/sites-stack.ts`) reach the app there; a new API route the Libido
+Blueprint calls has to be added to it (a test reads the feature's code and fails) and deployed by hand.
 
 ## Commands
 
