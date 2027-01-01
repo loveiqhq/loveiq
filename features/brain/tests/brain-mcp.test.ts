@@ -9648,8 +9648,10 @@ describe("query_product_analytics — counting what visitors did, from PostHog",
     expect(guide).toContain(
       "'10003' on 'pain_point_c', 'lp_shown', 'lp_skipped' and 'lp_wizard_skipped'"
     );
-    // The last test's event stops with this one's release: nothing of it is still sent.
-    expect(guide).not.toContain("still sent");
+    // The page outside this test still names the last one (landingExperimentOf): no comparison.
+    expect(guide).toContain(
+      "still sent for the page outside the running test, and compares nothing"
+    );
     // The query it offers to copy does the same.
     const example = JSON.stringify(tool.inputSchema);
     expect(example).toContain(

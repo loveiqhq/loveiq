@@ -2160,7 +2160,7 @@ export const TOOLS = [
       `before toDateTime('${LANDING_PAIN_POINT_C_LAST_DAY} 00:00:00') + INTERVAL 1 DAY, read in the ` +
       "project's Berlin time). On 2026-12-21 the new pain-point page was kept, ahead but not " +
       "proven, and with the release that followed it became the landing page: after " +
-      `${LANDING_PAIN_POINT_C_LAST_DAY} this event went on until the running test's release, and compares nothing. ` +
+      `${LANDING_PAIN_POINT_C_LAST_DAY} this event is still sent for the page outside the running test, and compares nothing. ` +
       "Before it, 'pain_point' (the pain-point page as released, " +
       `asking question 01002 beside its film) ran against 'video' from ${LANDING_PAIN_POINT_START_DAY} ` +
       `to ${LANDING_PAIN_POINT_LAST_DAY}, its last whole day: it was paused for version C early on 2026-11-26. ` +

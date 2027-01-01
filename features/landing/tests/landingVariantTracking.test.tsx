@@ -33,9 +33,9 @@ describe("landing A/B — the arm reaches the analytics", () => {
     const exposure = vi.spyOn(analytics, "trackExperimentExposure").mockImplementation(() => {});
     vi.spyOn(analytics, "trackLandingPageView").mockImplementation(() => {});
     const { default: LandingPageTracker } = await import("@features/landing/ui/LandingPageTracker");
-    const { LANDING_VARIANT_EXPERIMENT } = await import("@shared/experiments/landingVariant");
 
-    // The running test's two halves, plus the values a landing still renders outside it.
+    // The running test's two halves, plus the values a landing still renders outside it: those keep
+    // round 4's name, so while the test's switch is off every event is as it was before it.
     for (const arm of [
       "lp_shown",
       "lp_skipped",
@@ -52,7 +52,7 @@ describe("landing A/B — the arm reaches the analytics", () => {
       render(<LandingPageTracker variant={arm} />);
       expect(setVariant).toHaveBeenCalledWith(arm);
       expect(exposure).toHaveBeenCalledWith({
-        experiment: LANDING_VARIANT_EXPERIMENT,
+        experiment: arm.startsWith("lp_") ? "landing-skip-ab" : "landing-pain-point-ab",
         variant: arm,
         surface: "landing",
       });
