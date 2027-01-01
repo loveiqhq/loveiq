@@ -148,7 +148,7 @@ function Run({ run }: { run: GuideRun }): ReactNode {
       href={run.href}
       target="_blank"
       rel="noopener noreferrer"
-      className="font-semibold text-[#fe6839] underline decoration-[#fe6839] decoration-2 underline-offset-2 transition-all duration-300 hover:text-[#ff8a6a] hover:decoration-[#ff8a6a]"
+      className="font-semibold text-[#fe6839] underline decoration-[#fe6839] decoration-2 underline-offset-2 transition-colors duration-300 hover:text-[#ff8a6a] hover:decoration-[#ff8a6a]"
     >
       {run.link}
     </a>
