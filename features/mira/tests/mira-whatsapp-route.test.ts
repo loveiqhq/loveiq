@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb } from "./fake-db";
 
 const LEA = "6f2c4a1e-1111-4222-8333-944455556666";
+const SESSION = "0a1b2c3d-1111-4222-8333-944455556666";
 let db = fakeDb();
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: vi.fn((path: string, init?: RequestInit) => db.handle(path, init)),
@@ -32,14 +33,17 @@ const ask = (consentVersion = WHATSAPP_CONSENT_VERSION) =>
 const signedIn = (minutesAgo: number) => ({
   id: LEA,
   email: "lea@example.com",
-  session: { id: "s1", signedInAt: Date.now() - minutesAgo * 60_000 },
+  session: { id: SESSION, signedInAt: Date.now() - minutesAgo * 60_000 },
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(verifyCsrfToken).mockResolvedValue(true);
   vi.mocked(getMiraAccount).mockResolvedValue(signedIn(1));
-  db = fakeDb({ mira_user: [{ id: LEA, remember_chats: true, minor_at: null }] });
+  db = fakeDb({
+    mira_user: [{ id: LEA, remember_chats: true, minor_at: null }],
+    mira_session: [{ id: SESSION, user_id: LEA }],
+  });
   vi.stubEnv("WHATSAPP_NUMBER", "15556525004");
   vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "111");
   vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "token");
@@ -85,6 +89,12 @@ describe("/api/mira/whatsapp", () => {
     ]);
     expect(db.tables.mira_whatsapp ?? []).toEqual([]);
     expect((await DELETE(request("DELETE"))).status).toBe(200);
+  });
+
+  it("hands out nothing to a device signed out while it was asking", async () => {
+    db.tables.mira_session = [];
+    expect((await ask()).status).toBe(401);
+    expect(db.tables.mira_whatsapp).toEqual([]);
   });
 
   it("needs Remember our conversations", async () => {

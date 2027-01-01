@@ -15,7 +15,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { WHATSAPP_CONSENT_VERSION } from "@features/mira/server/config";
-import { isRecentSignIn } from "@features/mira/server/devices";
+import { findSession, isRecentSignIn } from "@features/mira/server/devices";
 import { isMinor } from "@features/mira/server/minor";
 import { getMiraAccount } from "@features/mira/server/session";
 import { getProfile, logMiraEvent } from "@features/mira/server/store";
@@ -87,6 +87,11 @@ export async function POST(request: Request) {
       );
     }
     const link = await startConnecting(g.config, g.account.id);
+    // Signed out everywhere meanwhile? Its last look at WhatsApp may have come before this row.
+    if ((await findSession(session.id)) === "gone") {
+      await disconnect(g.account.id, "everywhere");
+      return refuse("Please sign in again.", 401);
+    }
     logMiraEvent("whatsapp_connect_started", { userId: g.account.id });
     return NextResponse.json(link, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
