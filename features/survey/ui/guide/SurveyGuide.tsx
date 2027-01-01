@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, type FC, type ReactNode } from "react";
-import Link from "next/link";
 import { SKIPPED_WAY_BACK } from "@shared/experiments/landingVariant";
 import { LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
 import { useIntroCardNav } from "../hooks/useIntroCardNav";
@@ -265,13 +264,14 @@ export const GuideScreen: FC<{
               so neither takes the other's taps. */}
           <div className={showLogo ? "flex flex-col items-end" : "contents"}>
             {showLogo && (
-              <Link
+              // A full page load, as "Return to site" is: a reload of a page <Link> opened looks like
+              // a new arrival to proxy.ts.
+              <a
                 href={SKIPPED_WAY_BACK}
-                prefetch={false}
                 className="relative rounded-sm after:absolute after:inset-x-0 after:bottom-0 after:h-11 focus-visible-ring"
               >
                 <LoveIQWordmark />
-              </Link>
+              </a>
             )}
             <button
               type="button"
