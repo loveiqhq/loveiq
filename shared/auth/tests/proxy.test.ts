@@ -1287,6 +1287,11 @@ describe("proxy: the skip-the-landing-page test", () => {
   const NOT_ARRIVING: [string, Load][] = [
     ["a click inside our site", { headers: { "sec-fetch-site": "same-origin" } }],
     ["a click from our other addresses", { headers: { "sec-fetch-site": "same-site" } }],
+    // iPhone Safari marks every reload `none`, as it does a typed address.
+    [
+      "an iPhone's reload of the page one of ours led to",
+      { headers: { "sec-fetch-site": "none", referer: `${SITE}/about` } },
+    ],
     ["a page Next loads by itself", { headers: { "sec-fetch-dest": "empty" } }],
     ["a browser's preview", { headers: { "sec-purpose": "prefetch;prerender" } }],
     ["our own checks", { cookies: { loveiq_probe: "1" } }],
@@ -1315,6 +1320,19 @@ describe("proxy: the skip-the-landing-page test", () => {
     const none = await open("/", how);
     expect(none.sentTo).toBeNull();
     expect(none.page).toBe("pain_point_c");
+  });
+
+  it("still takes a typed address, Google and an ad for arrivals", async () => {
+    const google = { referer: "https://www.google.com/" };
+    for (const [path, headers] of [
+      ["/", { "sec-fetch-site": "none" }],
+      ["/", google],
+      ["/?gclid=Cj0K-abc_1", google],
+      ["/?gclid=Cj0K-abc_1", {}],
+    ] as const) {
+      const { sentTo } = await open(path, { headers });
+      expect(sentTo, `${path} ${JSON.stringify(headers)}`).toContain(`${SITE}/survey?`);
+    }
   });
 
   it("keeps the page a browser came back to, however it loads it again", async () => {

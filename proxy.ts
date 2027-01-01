@@ -355,18 +355,19 @@ export function shouldCountVisit(request: NextRequest): boolean {
 
 /**
  * True when a person arrives from outside our site: a visit we would count that no page of ours
- * led to. WebKit before 16.4 sends no `sec-fetch-site`, so there the referrer says it. Only an
- * arrival is dealt a version of the landing test or sent past the page, so our logo and "Return to
- * site" always reach it and nobody goes round in a circle. Their address says so itself
- * (SKIPPED_WAY_BACK): loaded again it can look like an arrival, as Firefox's reload repeats the
- * site that first led here and Safari's Back names none.
+ * led to. The referrer is asked first: iPhone Safari marks a reload `none`, like a typed address,
+ * and WebKit before 16.4 sends no `sec-fetch-site` at all. Only an arrival is dealt a version of the
+ * landing test or sent past the page, so our logo and "Return to site" always reach it and nobody
+ * goes round in a circle. Their address says so itself (SKIPPED_WAY_BACK): loaded again it can look
+ * like an arrival, as Firefox's reload repeats the site that first led here and Safari's Back names
+ * none.
  */
 function isArrival(request: NextRequest): boolean {
   if (!shouldCountVisit(request)) return false;
+  if (refererHost(request) === publicUrl(request).hostname) return false;
   if (request.nextUrl.searchParams.get("lp") === "skipped") return false;
   const site = request.headers.get("sec-fetch-site");
-  if (site) return site !== "same-origin" && site !== "same-site";
-  return refererHost(request) !== publicUrl(request).hostname;
+  return site !== "same-origin" && site !== "same-site";
 }
 
 // Visitor id cookie for top-of-funnel attribution. Stable per-browser UUID
