@@ -44,6 +44,8 @@ const LIST = "Applied Psychometrics emails about your report <report.appliedpsyc
 
 interface Report {
   id: string;
+  /** When the reader agreed and the survey began. */
+  consent_at: string | null;
   created_at: string;
   report_token_hash: string | null;
   libido_blueprint_contact: { email: string; name: string | null };
@@ -66,7 +68,8 @@ async function reportsDue(name: FollowUp, nowMs: number): Promise<Report[]> {
   const until = nowMs - hours * HOUR;
   const between = (column: string) =>
     `&${column}=lte.${iso(until)}&${column}=gt.${iso(until - CATCH_UP_HOURS * HOUR)}`;
-  const columns = "id,created_at,report_token_hash,libido_blueprint_contact!inner(email,name)";
+  const columns =
+    "id,consent_at,created_at,report_token_hash,libido_blueprint_contact!inner(email,name)";
   const rows = await fetchAllRows<Report>(
     "/rest/v1/libido_blueprint_response?select=" +
       (after === "survey"
@@ -112,6 +115,12 @@ function isDue(name: FollowUp, id: string, reader: Reader): boolean {
   );
   if (bought || newest.response_id !== id) return false;
   return name !== "libido_price_reminder" || priceEmail(reader) !== undefined;
+}
+
+/** How long the survey took, if one sitting explains it: a pause would count the hours in between. */
+function minutesOf({ consent_at, created_at }: Report): number | undefined {
+  const minutes = Math.round((Date.parse(created_at) - Date.parse(consent_at ?? "")) / 60_000);
+  return minutes >= 3 && minutes <= 30 ? minutes : undefined;
 }
 
 const CALL: FollowUp = "libido_founder_call";
@@ -167,6 +176,7 @@ async function sendFollowUp(name: FollowUp, ctx: JourneyContext): Promise<StageC
       reportUrl: `${testOrigin()}${path}`,
       unsubscribeUrl: wayOut,
       yesterday: reportingDay(new Date(spokenOf)) === previousReportingDay(new Date(ctx.nowMs)),
+      minutes: minutesOf(report),
       texts: name === "libido_chapter_teaser" ? await reportTexts() : undefined,
       bookingUrl: name === CALL ? bookingUrl() : undefined,
     });

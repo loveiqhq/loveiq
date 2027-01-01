@@ -30,8 +30,8 @@ export const libidoEmailsEnabled = (): boolean =>
  * email-authentication records".
  */
 export const FROM = "Applied Psychometrics <hello@appliedpsychometrics.org>";
-/** U4 is Mark's and Marcus's own invitation, from the same address. */
-export const FROM_FOUNDERS = `Mark and Marcus from ${FROM}`;
+/** U4 is Mark's and Marcus's own invitation, from the same address: "Mark & Marcus · Applied Psychometrics". */
+export const FROM_FOUNDERS = `=?UTF-8?Q?Mark_=26_Marcus_=C2=B7?= ${FROM}`;
 
 /** What every email about a report carries: who writes, and whose report it is for the opens. */
 export const asCompany = (responseId: string, from = FROM): Pick<SendSpec, "from" | "tags"> => ({

@@ -6,6 +6,7 @@
  *
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org,mo@loveiq.org             # dry run
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org --only i2,c1 --send      # sends
+ *   … --as-sent: without the notice on top, to compare with the board. Only the subject says "Trial".
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org --libido --send           # the Libido Blueprint's
  *
  * Needs SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY in the environment (`set -a; . ./.env.local; set +a`). Refuses any
@@ -484,6 +485,7 @@ const libidoFollowUps = (after: "survey" | "payment") =>
           FOLLOW_UP_EMAILS[email]({
             ...libidoReader,
             yesterday: true,
+            minutes: 12,
             texts: libidoTexts(),
             bookingUrl: `${SITE}/`,
           }),
@@ -568,12 +570,15 @@ async function main(): Promise<void> {
     );
   const picked = only.length ? trials.filter((t) => only.includes(t.key)) : trials;
   const send = process.argv.includes("--send");
+  const asSent = process.argv.includes("--as-sent");
   const resend = send ? getMailer() : null;
   if (send && !sesKeysSet())
     throw new Error("SES_ACCESS_KEY_ID or SES_SECRET_ACCESS_KEY is not set");
 
   for (const [i, trial] of picked.entries()) {
-    const email = withTrialNotice(trial, trial.build(), i + 1, picked.length);
+    const built = trial.build();
+    const noticed = withTrialNotice(trial, built, i + 1, picked.length);
+    const email = asSent ? { ...built, subject: noticed.subject } : noticed;
     for (const address of to) {
       if (!resend) {
         console.log(`dry run · ${address} · ${email.subject} · ${Buffer.byteLength(email.html)} B`);
