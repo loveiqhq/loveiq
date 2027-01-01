@@ -215,6 +215,19 @@ describe("experiments: the registry, read", () => {
     expect(load).toHaveBeenCalledWith("2026-08-27T00:00:00Z");
   });
 
+  it("lists a planned test as planned only: its split is in the code before its switch goes on", async () => {
+    // "Skip the landing page" shipped switched off, a draft in the registry.
+    liveAxes.push("landing");
+    rows = [row({ id: 1016, name: "Skip the landing page", status: "draft" })];
+    const text = await listExperiments(
+      NOW,
+      vi.fn(async () => nobody())
+    );
+    expect(text).toContain("RUNNING NOW\n- None. No test is being randomised right now.");
+    expect(text).toContain("PLANNED\n- #1016 Skip the landing page (draft, Landing page design");
+    expect(text).not.toContain("being randomised with no hypothesis");
+  });
+
   it("reads a running test live from its own start, in /admin's words", async () => {
     rows = [row()];
     // The version shown the landing page: a live arm, so the live readout counts it.

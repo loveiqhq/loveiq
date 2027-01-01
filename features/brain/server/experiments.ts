@@ -354,8 +354,9 @@ export async function listExperiments(
   const out = ["RUNNING NOW"];
   for (const e of running) out.push(describe(e), await readLine(e, now, load));
   // A split being randomised with nothing registered against it is the confusion the
-  // registry exists to end, so it is named rather than left out.
-  const covered = new Set(running.map((e) => e.axis));
+  // registry exists to end, so it is named rather than left out. A planned test is registered:
+  // its split can ship before it starts, behind a switch.
+  const covered = new Set([...running, ...planned].map((e) => e.axis));
   const unregistered = LIVE_AXES.filter((a) => !covered.has(a));
   if (unregistered.length) {
     const outcomes = await load(`${isoDay(now - 30 * DAY_MS)}T00:00:00Z`);
