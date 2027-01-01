@@ -314,6 +314,11 @@ export function journeyRail(
   ];
   // Unlocked, and by no payment of their own: we gave it.
   const givenByUs = !payment && Boolean(journey.freeUnlocks?.length);
+  // Gone mid-tour: the open still proves the steps before it, but not its own dot.
+  const goneMidTour =
+    Boolean(milestones.tutorialAt) &&
+    !milestones.tourPassedAt &&
+    (journey.timings.reportDwellMs ?? 0) < MIN_MEASURABLE_DWELL_MS;
   // Walk backwards so the FURTHEST step reached fills in everything before it.
   let reached = false;
   const filled: boolean[] = [];
@@ -322,12 +327,7 @@ export function journeyRail(
     // only when the reader unlocked it themselves.
     if (i === PAID_DOT && (!journey.gateCohort || givenByUs)) reached = false;
     reached = reached || steps[i]![1] || i === floorAt;
-    filled[i] = reached;
-  }
-  // The open proves the steps before it; its own dot is not for a reader gone mid-tour.
-  const leftTheTour = Boolean(milestones.tutorialAt) && !milestones.tourPassedAt;
-  if (leftTheTour && (journey.timings.reportDwellMs ?? 0) < MIN_MEASURABLE_DWELL_MS) {
-    filled[UNLOCKED_DOT] = false;
+    filled[i] = reached && !(i === UNLOCKED_DOT && goneMidTour);
   }
   const drawn = options.stopAtPaid ? steps.slice(0, PAID_DOT + 1) : steps;
   return drawn
