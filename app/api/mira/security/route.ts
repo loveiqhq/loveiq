@@ -114,6 +114,12 @@ export async function DELETE(request: Request) {
     // device signed in to try again; and whether or not WhatsApp is switched on just now.
     if (all) await disconnect(account.id, "everywhere");
     const gone = await signOutDevices(account.id, all ? undefined : device.data);
+    // Again, for one a device that was still signed in started a moment ago.
+    if (all) {
+      await disconnect(account.id, "everywhere").catch((err: unknown) =>
+        logger.error({ err }, "mira: WhatsApp was not checked again after signing out")
+      );
+    }
     if (!all && gone.length === 0) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
