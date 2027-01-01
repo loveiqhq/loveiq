@@ -114,6 +114,7 @@ import {
   shouldCountVisit,
 } from "@/proxy";
 import { renderBrandHeader } from "@shared/emails/shared";
+import { SKIPPED_WAY_BACK } from "@shared/experiments/landingVariant";
 import { __resetSystemFlagsCacheForTests } from "@shared/flags/system-flags";
 import logger from "@shared/observability/logger";
 import { reportingDay } from "@shared/time/reporting-day";
@@ -1314,6 +1315,22 @@ describe("proxy: the skip-the-landing-page test", () => {
     const none = await open("/", how);
     expect(none.sentTo).toBeNull();
     expect(none.page).toBe("pain_point_c");
+  });
+
+  it("keeps the page a browser came back to, however it loads it again", async () => {
+    // The survey's logo and "Return to site" lead here. Firefox's reload repeats the site that first
+    // led to us, and Safari's Back (after another page) names none: each looks like an arrival.
+    for (const site of ["cross-site", "none"]) {
+      const how = { headers: { "sec-fetch-site": site } };
+      const back = await open(SKIPPED_WAY_BACK, { ...how, cookies: { __liq_lv: "lp_skipped" } });
+      expect(back.sentTo, site).toBeNull();
+      expect(back.page, site).toBe("lp_skipped");
+      expect(back.cookies["__liq_lv"], site).toBeUndefined();
+      // Someone they send that address to sees the page too, in neither half.
+      const friend = await open(SKIPPED_WAY_BACK, how);
+      expect(friend.sentTo, site).toBeNull();
+      expect(friend.page, site).toBe("pain_point_c");
+    }
   });
 
   it("sends an iPhone before iOS 16.4 on too when another site led to us", async () => {

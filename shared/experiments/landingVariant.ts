@@ -235,6 +235,12 @@ export function skipsLandingPage(
   return value === "lp_skipped" || value === "lp_wizard_skipped";
 }
 
+/**
+ * The skipped half's way back to the page: our logo on the survey, and its "Return to site".
+ * `lp=skipped` tells proxy.ts that the page was asked for, however a browser loads it again.
+ */
+export const SKIPPED_WAY_BACK = "/?lp=skipped";
+
 /** Whether a stored value is a version of the running test: a cookie holding any other is dealt again. */
 export function isLiveLandingArm(
   value: string | null | undefined

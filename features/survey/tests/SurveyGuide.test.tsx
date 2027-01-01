@@ -15,6 +15,7 @@ import {
 } from "@features/survey/ui/hooks/surveyStorage";
 import { COMPLETED_REPORT_KEY } from "@features/survey/ui/hooks/surveySession";
 import { __resetFunnelPingsForTests } from "@features/analytics/client";
+import { SKIPPED_WAY_BACK } from "@shared/experiments/landingVariant";
 
 /**
  * Survey 2.0's short guide (Mark's Pre Survey Wizard, row "Suggestion · 3 cards excl. future/past
@@ -617,7 +618,10 @@ describe("the short guide for someone who skipped the landing page", () => {
     render(<SurveyPage survey2 />);
     for (const heading of [CARD_1, CARD_2, CARD_3]) {
       await screen.findByRole("heading", { name: heading });
-      expect(screen.getByRole("link", { name: "LoveIQ" })).toHaveAttribute("href", "/");
+      expect(screen.getByRole("link", { name: "LoveIQ" })).toHaveAttribute(
+        "href",
+        SKIPPED_WAY_BACK
+      );
       if (heading !== CARD_3) await userEvent.click(continueButton());
     }
   });
