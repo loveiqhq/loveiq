@@ -666,7 +666,14 @@ export type MiraEventName =
   | "session_resumed"
   | "session_cancelled"
   | "session_reminder_sent"
-  | "session_attended";
+  | "session_attended"
+  // WhatsApp (1 Jan 2027, server/whatsapp.ts): the link to connect made, connected, disconnected
+  // ({ how }: in Settings or by STOP). Messages there are message_sent and reply_shown with
+  // `channel: "whatsapp"`, and whatsapp_message, as AP counts by name. Never who they are there.
+  | "whatsapp_connect_started"
+  | "whatsapp_connected"
+  | "whatsapp_message"
+  | "whatsapp_disconnected";
 
 /**
  * The KPI log. Written after the response, so it never slows a reply; a lost row is logged.

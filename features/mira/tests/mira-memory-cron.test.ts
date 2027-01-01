@@ -78,6 +78,21 @@ beforeEach(() => {
 });
 
 describe("mira-memory: sign-in leftovers (22 Nov 2026)", () => {
+  it("clears WhatsApp connections nobody finished, only where WhatsApp is set up", async () => {
+    const touched = () =>
+      vi.mocked(supabaseFetch).mock.calls.filter(([p]) => p.startsWith("/rest/v1/mira_whatsapp?"));
+    vi.mocked(supabaseFetch).mockImplementation(async () => json([]));
+    await run();
+    expect(touched()).toEqual([]);
+    for (const name of ["NUMBER", "PHONE_NUMBER_ID", "ACCESS_TOKEN", "VERIFY_TOKEN"]) {
+      vi.stubEnv(`WHATSAPP_${name}`, "1");
+    }
+    vi.stubEnv("META_APP_SECRET", "1");
+    await run();
+    vi.unstubAllEnvs();
+    expect(touched().map(([, init]) => init?.method)).toEqual(["DELETE", "PATCH"]);
+  });
+
   it("deletes expired passkey challenges, day-old email changes and devices unseen for 90 days", async () => {
     const before = Date.now();
     expect((await run()).status).toBe(200);

@@ -278,6 +278,7 @@ function Overview({ data }: { data: Data }) {
       <StyleTipCard data={data} />
       <MenuCard data={data} />
       <ToolsCard data={data} />
+      <WhatsAppCard data={data} />
       <SignInCard data={data} />
       <Sources data={data} />
       {(data.guides ?? [null]).map((g) => (
@@ -381,6 +382,27 @@ function ToolsCard({ data }: { data: Data }) {
         ["Used a suggestion", t.followUsed, "Tapped one of them"],
       ]}
       note="People: an account, or a browser before it signs in, that wrote to Mira in the range; each counts once per row. Recorded from 2 Dec 2026, the tools’ release."
+    />
+  );
+}
+
+/** Mira on WhatsApp (1 Jan 2027); nothing to show until somebody uses it. */
+function WhatsAppCard({ data }: { data: Data }) {
+  const w = data.whatsapp;
+  if (w.people === 0) return null;
+  return (
+    <FunnelCard
+      id="whatsapp"
+      title="WhatsApp"
+      description="How many accounts connect WhatsApp to Mira, and how many write to her there."
+      base={w.people}
+      rows={[
+        ["Asked for a link", w.asked, "Ticked the box in Settings and got a link with a code"],
+        ["Connected", w.connected, "Sent the code from their own WhatsApp"],
+        ["Wrote to Mira there", w.wrote, "At least one message she answers"],
+        ["Disconnected", w.left, "In Settings, or by writing STOP"],
+      ]}
+      note="People: accounts that did any of this in the range; each counts once per row. Their messages and Mira’s replies there also count in the figures above, as in the web chat."
     />
   );
 }

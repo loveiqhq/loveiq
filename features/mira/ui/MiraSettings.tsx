@@ -110,6 +110,7 @@ type SectionId =
   | "security"
   | "coaching"
   | "privacy"
+  | "whatsapp"
   | "checks"
   | "sharing"
   | "notifications"
@@ -147,6 +148,8 @@ export type SettingsSlots = {
   weeklySession?: ReactNode;
   /** ChecksSettings: "Mira may use my check results" and deleting them. */
   checks?: ReactNode;
+  /** WhatsAppSettings: connecting WhatsApp, only where it is set up. */
+  whatsapp?: ReactNode;
 };
 
 const TEXT_CHOICES: Array<[TextSize, string]> = [
@@ -248,6 +251,7 @@ export default function MiraSettings({
   journal,
   weeklySession,
   checks,
+  whatsapp,
 }: SettingsSlots = {}) {
   const router = useRouter();
   // "Delete all chats" empties the sidebar's list as well (MiraSidebar.tsx).
@@ -282,6 +286,7 @@ export default function MiraSettings({
       // Each named as its heading says (and as the menu does: the self-checks are Assessments).
       ["coaching", "How Mira coaches you"],
       ["privacy", "What Mira remembers"],
+      ...(whatsapp ? ([["whatsapp", "WhatsApp"]] as Array<[SectionId, string]>) : []),
       ...(checks ? ([["checks", "Assessments"]] as Array<[SectionId, string]>) : []),
       ...(sharedReview ? ([["sharing", "Your rating of Mira"]] as Array<[SectionId, string]>) : []),
       ["notifications", "Notifications"],
@@ -685,6 +690,8 @@ export default function MiraSettings({
                       </Link>
                     </p>
                   </SettingsSection>
+
+                  {whatsapp ? <Slot id="whatsapp">{whatsapp}</Slot> : null}
 
                   {checks ? <Slot id="checks">{checks}</Slot> : null}
                 </>

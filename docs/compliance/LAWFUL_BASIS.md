@@ -241,6 +241,12 @@ Bases NOT in use: (c) legal obligation (we don't process for tax/accounting beyo
 - **Calls**: the talk is free, with no strings attached, as the question says. Experts outside LoveIQ may take calls only after signing a processor agreement (Art. 28 GDPR), and are never added to #expert-talks (data protection officer, 2026-11-28). How a call is made, on every #expert-talks post: from a work phone; the caller's first name and LoveIQ, and the talk named only once it's the reader; a voicemail says only "LoveIQ, we'll try again"; no saved contact; a note keeps only the date and the outcome (DPIA R3.9)
 - **Withdraw**: email `hello@loveiq.org`: no call, and the number and the #expert-talks post are deleted (privacy policy §3.6), or a DSAR delete. The phone field's help text names the address
 
+### A28 — Mira on WhatsApp (from 2027-01-01; off until its settings are set)
+
+- **Data**: what the person and Mira write to each other on WhatsApp (as A16's messages, kept in one chat of the account's); the consent, when and to which wording; the id WhatsApp makes for the person and our business, since when it is connected; the hash of the one-time connecting code, and who sent it until they confirm that the account is theirs, 15 minutes each. Never the phone number
+- **Basis**: as A16, (a) consent with Art. 9(2)(a), given with its own tick in Settings before the connecting code is made: the messages pass through Meta
+- **Withdrawal**: STOP in the chat or Disconnect in Settings, effective at once: the id and the consent row are deleted, the chat stays until the person deletes it; deleting the account; an under-18 stop deletes the chats
+
 ## Withdrawal of consent flows
 
 For activities under basis (a):

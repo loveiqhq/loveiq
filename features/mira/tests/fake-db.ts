@@ -9,6 +9,7 @@ type Handler = (body: Record<string, unknown>, path: string) => Response | Promi
 const KEYS: Record<string, string> = {
   mira_email_change: "user_id",
   mira_sign_in_code: "email",
+  mira_whatsapp: "user_id",
 };
 
 /** An access token as Supabase issues it (the signature is Supabase's to check, mocked here). */
@@ -121,7 +122,10 @@ export function fakeDb(
             : {
                 created_at: new Date().toISOString(),
                 ...(table === "mira_session" ? { last_seen_at: new Date().toISOString() } : {}),
-                ...(key === "id" && item.id === undefined ? { id: crypto.randomUUID() } : {}),
+                // mira_message counts up (bigint identity); every other id is a uuid.
+                ...(key === "id" && item.id === undefined
+                  ? { id: table === "mira_message" ? rows.length + 1 : crypto.randomUUID() }
+                  : {}),
                 ...item,
               };
         if (at >= 0) rows[at] = row;

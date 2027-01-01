@@ -151,6 +151,11 @@ export default function PrivacyPolicyPage() {
                   from your browser
                 </li>
                 <li>
+                  If you connect WhatsApp to your Mira account: your chat with Mira there, which
+                  WhatsApp (Meta) carries, and the id WhatsApp makes for you and us, never your
+                  phone number
+                </li>
+                <li>
                   Your LoveIQ test result, only if you choose to let Mira use it to tailor your
                   coaching
                 </li>

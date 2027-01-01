@@ -973,6 +973,10 @@ describe("fetchMira", () => {
       "dictation_started",
       "followup_shown",
       "followup_used",
+      "whatsapp_connect_started",
+      "whatsapp_connected",
+      "whatsapp_message",
+      "whatsapp_disconnected",
     ]);
     const paths = mockFetchAllRows.mock.calls.map((c) => c[0] as string);
     expect(paths.find((p) => p.startsWith("/rest/v1/mira_nudge"))).toContain(
@@ -981,6 +985,29 @@ describe("fetchMira", () => {
     const lookup = paths.find((p) => p.startsWith("/rest/v1/app_user"))!;
     expect(lookup).toContain(`email=in.(${encodeURIComponent('"a+b@example.com"')})`);
     expect(lookup).not.toContain("loveiq.org");
+  });
+
+  it("counts accounts on WhatsApp, each once per row", () => {
+    const at = Date.parse("2026-11-03T10:00:00Z");
+    const did = (name: string, user_id: string, minutes: number) => ({
+      name,
+      anon_id: null,
+      user_id,
+      at: at + minutes * 60_000,
+      detail: null,
+    });
+    const events = [
+      ...PEOPLE.events,
+      did("whatsapp_connect_started", "wa-lea", 0),
+      did("whatsapp_connected", "wa-lea", 1),
+      did("whatsapp_message", "wa-lea", 2),
+      did("whatsapp_message", "wa-lea", 3),
+      did("whatsapp_connect_started", "wa-noa", 0),
+      did("whatsapp_disconnected", "wa-ben", 5),
+      did("whatsapp_connected", "wa-old", -60 * 24 * 90),
+    ];
+    const { whatsapp } = page({ ...PEOPLE, events } as typeof PEOPLE, "2026-11-02", "2026-11-15");
+    expect(whatsapp).toEqual({ people: 3, asked: 2, connected: 1, wrote: 1, left: 1 });
   });
 
   it("reads every event in one request however many there are, never row by row", async () => {

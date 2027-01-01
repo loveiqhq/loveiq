@@ -31,24 +31,22 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import miraConfig from "@features/mira/content/mira-config.json";
-import { alertAnonShare, alertDailyCeiling } from "@features/mira/server/alerts";
+import { alertAnonShare } from "@features/mira/server/alerts";
 import { anonId, knownAnonId } from "@features/mira/server/anon";
 import {
   ANON_FREE_CHATS,
   ANON_GLOBAL_DAILY_MESSAGES,
   CONSENT_VERSION,
   DAILY_MESSAGES,
-  GLOBAL_DAILY_MESSAGES,
   HISTORY_TURNS,
   MAX_MESSAGE_CHARS,
   MVP_ONLY,
 } from "@features/mira/server/config";
-import { checksForMira } from "@features/mira/server/checks";
 import { crisisFor, requestCountry } from "@features/mira/server/crisis";
-import { goalsForPrompt } from "@features/mira/server/goals";
+import { cleanHistory } from "@features/mira/server/history";
 import { invitationShown } from "@features/mira/server/intake";
 import { getCoachConfig } from "@features/mira/server/coach-config";
-import { journalContext } from "@features/mira/server/journal";
+import { DAILY, DAY_MS, everyoneMayAsk } from "@features/mira/server/limits";
 import {
   cleanFollowUps,
   cleanTitle,
@@ -64,6 +62,8 @@ import {
   type MiraTurn,
   type ModelResult,
 } from "@features/mira/server/model";
+import { outcomeOf } from "@features/mira/server/outcome";
+import { personFor } from "@features/mira/server/person";
 import { streamReply, type Finished } from "@features/mira/server/reply-stream";
 import { CRISIS_QUIET_DAYS, hadCrisis, lastChat } from "@features/mira/server/nudges";
 import {
@@ -73,7 +73,7 @@ import {
   weeklySessionInstructions,
   type CoachingStyle,
 } from "@features/mira/server/prompt";
-import { isCrisisMessage, parseReply, type CitedSource } from "@features/mira/server/safety";
+import { isCrisisMessage, type CitedSource } from "@features/mira/server/safety";
 import { getMiraAccount } from "@features/mira/server/session";
 import {
   addMessages,
@@ -82,7 +82,6 @@ import {
   renameChat,
   openingTitle,
   deleteAnonChats,
-  findAssessment,
   getMessages,
   getProfile,
   keepAnonExchange,
@@ -115,15 +114,12 @@ const turnSchema = z.object({
   content: z.string().max(4000),
 });
 
-/** What the model is sent of the earlier turns: the newest ones that fit. */
-const MAX_HISTORY_CHARS = 24_000;
-
 const schema = z.object({
   message: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
   consent: z.literal(true),
   chatId: z.string().uuid().optional(),
   // The hard cap: 24 turns of at most 4,000 characters (96,000). A long chat is trimmed to
-  // MAX_HISTORY_CHARS in cleanHistory, never refused, or it would fail on every later message.
+  // what fits in cleanHistory (server/history.ts), never refused, or it would fail on every later message.
   history: z.array(turnSchema).max(HISTORY_TURNS).optional(),
   style: styleSchema.optional(),
   /** The intake question this message answers (Mira's last reply asked it). */
@@ -193,30 +189,12 @@ function spokenSession(raw: Record<string, unknown>): string | undefined {
     : undefined;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_BODY_CHARS = 200_000;
 /** The function's own limit (maxDuration, 75 s) less time to store the reply and answer. */
 const ROUTE_BUDGET_MS = 65_000;
 const PER_MINUTE = { bucket: "mira-chat", limit: 20, windowMs: 60_000 };
 const RESTING_BODY = { error: "Mira is resting for today. Please come back tomorrow." };
 const RESTING = () => NextResponse.json(RESTING_BODY, { status: 503 });
-/**
- * Everyone's model calls together, per UTC day (so resting ends at midnight UTC; the team is
- * alerted once that day). Checked only for a message that goes to the model: after the person's
- * own daily caps and, without an account, after the free message, so someone at a cap or past
- * the free message can't spend everyone's (round-4 security SEC-R4-1).
- */
-const everyoneMayAsk = async () => {
-  const allowed = (
-    await checkRateLimit(`all:${new Date().toISOString().slice(0, 10)}`, {
-      bucket: "mira-global-day",
-      limit: GLOBAL_DAILY_MESSAGES,
-      windowMs: DAY_MS,
-    })
-  ).allowed;
-  if (!allowed) alertDailyCeiling();
-  return allowed;
-};
 /**
  * Signed-out messages that go to the model count here first, against their half of everyone's
  * ceiling (ANON_GLOBAL_DAILY_MESSAGES), so signed-in accounts always keep the other half,
@@ -247,27 +225,6 @@ async function sessionMemory(userId: string) {
 
 /** Crisis exchanges stored and counted a day per network: the reply itself is never limited. */
 const CRISIS_LOGGED_PER_DAY = 50;
-/** A paying-attention daily ceiling per account: model cost and abuse, not a product limit. */
-const DAILY = { bucket: "mira-daily", limit: DAILY_MESSAGES, windowMs: DAY_MS };
-
-function cleanHistory(history: MiraTurn[]): MiraTurn[] {
-  const turns: MiraTurn[] = [];
-  for (const t of history) {
-    if (!t.content.trim()) continue;
-    const last = turns.at(-1);
-    // Mira's first reply and the intake invitation are two messages on screen, one turn here.
-    if (last?.role === t.role) last.content += `\n\n${t.content}`;
-    else turns.push({ role: t.role, content: t.content });
-  }
-  const recent = turns.slice(-HISTORY_TURNS);
-  // A long chat keeps its newest turns: the oldest go until the rest fits.
-  let chars = recent.reduce((n, t) => n + t.content.length, 0);
-  while (recent.length > 1 && chars > MAX_HISTORY_CHARS) chars -= recent.shift()!.content.length;
-  // The model's conversation must open with the person; Mira's greeting is UI, not history.
-  while (recent[0]?.role === "assistant") recent.shift();
-  return recent;
-}
-
 /**
  * Sanjin's message E and the support lines for the person's country. Nothing here can stop it:
  * the profile's country, the stored copy and the KPI rows are best effort, and past the
@@ -448,35 +405,15 @@ export async function POST(request: Request) {
       remember = profile.remember_chats;
       timeZone = profile.time_zone ?? null;
       country = profile.country && profile.country !== "OTHER" ? profile.country : country;
-      // Challenges & goals: their goals on the go, read beside the result, so Mira can check in.
-      // The MVP hides goals, self-checks, weekly sessions and the journal: Mira reads none of them.
-      const goals = MVP_ONLY
-        ? Promise.resolve([])
-        : goalsForPrompt(account.id, profile.time_zone).catch((err) => {
-            logger.warn({ err }, "mira: goals were not read for the chat");
-            return [];
-          });
-      const [assessment, checks, slot, last] = await Promise.all([
-        profile.use_assessment ? findAssessment(account.email).catch(() => null) : null,
-        // Self-check bands only with "Mira may use my check results"; a failed read adds none.
-        MVP_ONLY ? [] : checksForMira(account.id).catch(() => []),
+      // The MVP hides weekly sessions, goals, self-checks and the journal: Mira reads none of them.
+      const [known, slot, last] = await Promise.all([
+        personFor(profile, account.email),
         MVP_ONLY ? undefined : getSlot(account.id).catch(() => undefined),
         opening && profile.remember_chats ? sessionMemory(account.id).catch(() => null) : null,
       ]);
+      person = known;
       weekly = slot;
       earlier = last?.turns.map(({ role, content }) => ({ role, content })) ?? null;
-      person = {
-        signedIn: true,
-        name: profile.name,
-        gender: profile.gender,
-        country: profile.country,
-        archetype: assessment?.archetype ?? null,
-        replyLanguage: profile.reply_language,
-        goals: await goals,
-        checks,
-      };
-      // The daily journal's last 7 days, only if the person let Mira read it (server/journal.ts).
-      person.journal = MVP_ONLY ? null : await journalContext(account.id).catch(() => null);
       // A saved chat is read from storage only while remembering is on: with it off nothing new is
       // stored, so the conversation on the page is the only full one (round-2 audit CHAT-8).
       if (askedChatId && remember && (await ownsChat(account.id, askedChatId))) {
@@ -626,28 +563,10 @@ export async function POST(request: Request) {
           : "Mira is busy for a moment. Please try again.";
       return { status, body: { error } };
     }
-    const out = result.refused ? null : parseReply(result.text, known);
-    const minor = Boolean(out?.minor);
-    if (out?.crisis && !out.text) {
-      // A stop rail fired and the reply held nothing else (the token, perhaps a Sources line):
-      // the fixed message, so the support panel still opens.
-      reply = miraConfig.crisisMessage;
-      crisis = true;
-    } else if (minor && !out?.crisis) {
-      reply = miraConfig.minorMessage; // Sanjin's message G, whatever the model wrote
-    } else if (!out?.text) {
-      // Declined or empty: a neutral line, and the support panel opens in case something happened.
-      reply = miraConfig.refusalMessage;
-      refused = true;
-    } else {
-      reply = stopped && seen ? seen : out.text; // stopped: only the words that were shown
-      sources = out.sources;
-      crisis = out.crisis;
-      support = out.support;
-      ask = out.ask;
-      // parseReply never offers one beside a crisis or an under-18 stop; the MVP hides goals.
-      goal = MVP_ONLY ? null : (out.goal ?? null);
-    }
+    const out = outcomeOf(result, known);
+    const { minor } = out;
+    ({ sources, crisis, refused, support, ask, goal } = out);
+    reply = stopped && seen && out.hers ? seen : out.reply; // stopped: only the words that were shown
 
     // The invitation is its own message after Mira's reply (with reply buttons). Not when her reply
     // already asked an intake question: that question's buttons come first.
@@ -748,13 +667,13 @@ export async function POST(request: Request) {
     if (isFirst) logMiraEvent("chat_started", who, { signedIn: Boolean(account), chip });
     if (titled) logMiraEvent("chat_titled", who);
     // With its chat's id, so the picks forget it when that chat is deleted (round-3 R3-DATA-1).
-    if (chip === -1 && out?.topic && !crisis) {
+    if (chip === -1 && out.topic && !crisis) {
       logMiraEvent("chat_topic", who, { topic: out.topic, ...(chatId ? { chat: chatId } : {}) });
     }
     if (answering && intakeIds.has(answering))
       logMiraEvent("intake_answered", who, { q: answering });
     // A reply that was only markers gets the refusal message: it referred nobody.
-    if (out?.refer && !refused) logMiraEvent("referred", who);
+    if (out.refer && !refused) logMiraEvent("referred", who);
     logMiraEvent("message_sent", who, { signedIn: Boolean(account), chars: message.length });
     logMiraEvent("reply_shown", who, { sources: sources.map((s) => s.id), crisis });
     if (stopped) logMiraEvent("reply_stopped", who);
@@ -783,7 +702,7 @@ export async function POST(request: Request) {
         ...(title ? { title } : {}),
         ...(minor ? { minor: true } : {}),
         // A referral (the event's own rule): the chat asks for no rating after it (reviews/ReviewAsk).
-        ...(out?.refer && !refused ? { refer: true } : {}),
+        ...(out.refer && !refused ? { refer: true } : {}),
         ...(ask ? { ask } : {}),
         ...(goal ? { goal } : {}),
         ...(invitation ? { invitation } : {}),

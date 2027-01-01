@@ -8,7 +8,8 @@
  * email changes waiting more than a day, and signed-in devices not seen for 90 days (they sign in
  * again; features/mira/server/devices.ts). Since 24 Nov 2026 also each chat kept without an
  * account (mira_chat.anon_id) 12 months after its last message (`updated_at`, which every new
- * message moves). Production host only. Protected by `Authorization: Bearer ${CRON_SECRET}`.
+ * message moves). Since 1 Jan 2027 also WhatsApp connections nobody finished (server/whatsapp.ts).
+ * Production host only. Protected by `Authorization: Bearer ${CRON_SECRET}`.
  */
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
@@ -16,6 +17,8 @@ import { supabaseFetch } from "@features/admin/server/supabase";
 import { DEVICE_IDLE_DAYS } from "@features/mira/server/devices";
 import { MIRA_CREATED } from "@features/mira/server/sign-in";
 import { deleteAccount } from "@features/mira/server/store";
+import { forgetUnanswered } from "@features/mira/server/whatsapp";
+import { whatsappConfig } from "@features/mira/server/whatsapp-api";
 import { isProdCronHost } from "@shared/http/is-prod-cron-host";
 import logger from "@shared/observability/logger";
 import { recordCronRun } from "@shared/observability/slack-alert-dedup";
@@ -170,6 +173,7 @@ export async function GET(request: Request) {
       const res = await supabaseFetch(path, { method: "DELETE" });
       if (!res.ok) throw new Error(`sign-in leftovers: status ${res.status}`);
     }
+    if (whatsappConfig()) await forgetUnanswered();
     // Chats kept without an account: the same 12 months, each from its own last message.
     const yearAgo = new Date(startedAtMs);
     yearAgo.setUTCMonth(yearAgo.getUTCMonth() - MEMORY_MONTHS);

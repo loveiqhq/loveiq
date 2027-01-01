@@ -68,6 +68,12 @@ export const CONSENT_VERSION = "mira-2026-12-01"; // 1 Dec: the step moved into 
 export const USE_CHECKS_VERSION = "mira-checks-2026-11-22";
 
 /**
+ * The wording of the WhatsApp tick (ui/WhatsAppSettings.tsx), kept with the yes in mira_whatsapp.
+ * Bump it when that wording changes: a page still showing the old one is asked to reload.
+ */
+export const WHATSAPP_CONSENT_VERSION = "mira-whatsapp-2027-01-01";
+
+/**
  * The wording of Talk's notice about the browser's speech service (ui/voice/VoicePanel.tsx),
  * kept in the browser once agreed and recorded as voice_notice_agreed. Bump it when that wording
  * changes: a browser that agreed to an older one is asked again.

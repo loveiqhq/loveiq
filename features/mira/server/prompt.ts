@@ -164,12 +164,24 @@ export function spokenInstruction(): string {
   ].join("\n");
 }
 
+/**
+ * A message on WhatsApp (server/whatsapp.ts). Never a looser rule, as for a spoken turn: the stop
+ * rails, fixed messages and markers stay as written. To be checked by Sanjin.
+ */
+export function whatsappInstruction(): string {
+  return [
+    "WHATSAPP",
+    "The person is writing to you on WhatsApp, in one chat that goes on over days, so don't greet them again each time. Write the way a calm person texts: usually two to five short sentences, plain text, one thought or question at a time. No headings, bold, tables or links. There are no buttons here: when you ask an intake question with its marker, the app lists its answers under your message. Don't offer a goal, a weekly session or anything else the person would have to tap. Your rules, fixed messages and markers apply exactly as in the app; the Sources line and the markers still go at the very end, and the app removes them before sending.",
+  ].join("\n");
+}
+
 export function personalInstructions(
   style: CoachingStyle | null | undefined,
   person: PersonContext,
   opts: {
     topic?: boolean;
     voice?: boolean;
+    whatsapp?: boolean;
     invitation?: boolean;
     scales?: readonly StyleScale[];
   } = {}
@@ -229,6 +241,7 @@ export function personalInstructions(
     );
   }
   if (opts.voice) lines.push("", spokenInstruction());
+  if (opts.whatsapp) lines.push("", whatsappInstruction());
   return lines.join("\n");
 }
 

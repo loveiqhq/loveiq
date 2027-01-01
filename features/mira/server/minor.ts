@@ -35,7 +35,11 @@ import { dropPendingChange } from "./email-change";
 /** This browser or this account said its person is under 18. */
 export async function isMinor(userId: string | null): Promise<boolean> {
   if ((await cookies()).get(MINOR_COOKIE)?.value === "1") return true;
-  if (!userId) return false;
+  return userId ? accountIsMinor(userId) : false;
+}
+
+/** The account alone, where there is no browser to ask: a message on WhatsApp. */
+export async function accountIsMinor(userId: string): Promise<boolean> {
   const res = await supabaseFetch(
     `/rest/v1/mira_user?id=eq.${encodeURIComponent(userId)}&minor_at=not.is.null&select=id&limit=1`
   );
@@ -84,7 +88,14 @@ export async function stopForMinor(userId: string | null): Promise<void> {
       logger.error({ err }, "mira: an under-18 stop was not saved in full")
     );
   }
-  if (!userId) return;
+  if (userId) await stopAccountForMinor(userId);
+}
+
+/**
+ * The account's part of the stop, on its own where there is no browser to mark: a message on
+ * WhatsApp. Its WhatsApp stays connected, so message G is what it gets there from then on too.
+ */
+export async function stopAccountForMinor(userId: string): Promise<void> {
   // Each step on its own, so one that fails, even at once, never stops the others.
   const steps: Array<() => Promise<unknown>> = [
     () =>
