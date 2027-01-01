@@ -25,7 +25,7 @@ import {
 } from "@shared/experiments/microRewardsArm";
 import { NAME_QID } from "@features/survey/survey2/details";
 import { isNonProdDeploy } from "@shared/env/is-non-prod-deploy";
-import { getSessionId } from "./surveySession";
+import { completedReportToken, getSessionId } from "./surveySession";
 import {
   SURVEY_STATE_KEY,
   clearPersistedSurveyState,
@@ -291,6 +291,9 @@ export function useSurveyState({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    // Finished: the submission cleared the draft. This save can come after it (the two race), and a
+    // draft brought back reads as a new run on a reload (#393). The next run forgets the token first.
+    if (completedReportToken()) return;
     try {
       localStorage.setItem(SURVEY_STATE_KEY, JSON.stringify(state));
     } catch {

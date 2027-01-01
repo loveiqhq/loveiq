@@ -1699,14 +1699,14 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       ? detailsReady
       : (hasAnswer && isEmailValid && isSelectionCountValid && isExpertPhoneValid) ||
         !question.required;
-  // Only for an answer that is missing: a wrong one (an email, too many picks) is already
-  // explained at the field.
   /**
    * Question 1 of the version with no wizard: the first thing of ours these readers see, with the
    * cookie box still up. It has our logo, their way to the site, and on a phone Next waits under
-   * the box until it has something to do, where it would cover the answers (390x664).
+   * the box until it has something to do: pinned above it, it covered the answers (390x664).
    */
   const opensTheVisit = asksConsent && currentIndex === 0;
+  // Only for an answer that is missing: a wrong one (an email, too many picks) is already
+  // explained at the field.
   const blockedHint =
     blocked === "missing" && !hasAnswer ? "Answer this question to continue." : null;
   // Mark's micro-rewards on this question: Echo A's sentence for the answer given, or Echo B's
