@@ -114,19 +114,16 @@ export function accentHeading(before: string, accent: string, after = ""): strin
  * A heading whose last words are upright gradient text a weight up: "Your result is ready. Open
  * it for free." (I1 €0 first, Mark, 18 Dec 2026). accentHeading's accent is italic.
  */
-export function gradientEndHeading(
-  before: string,
-  accent: string,
-  gradient = TEXT_GRADIENT
-): string {
+export function gradientEndHeading(before: string, accent: string): string {
   return row(
-    `<h1 style="${H1_STYLE}">${e(before)}<span style="font-weight:600; ${gradientTextStyle("#c167cf", gradient)}">${e(accent)}</span></h1>`,
+    `<h1 style="${H1_STYLE}">${e(before)}<span style="font-weight:600; ${gradientTextStyle("#c167cf")}">${e(accent)}</span></h1>`,
     "32px 40px 20px"
   );
 }
 
 /** Paragraphs of body copy. Each item is trusted HTML: callers escape what they put in. */
-export function paragraphs(items: string[], size = 17, lh = size >= 17 ? 27 : 24): string {
+export function paragraphs(items: string[], size = 17): string {
+  const lh = size >= 17 ? 27 : 24;
   return row(
     items
       .map(
@@ -153,51 +150,40 @@ export interface ButtonOptions {
   notes?: string[];
   /** The "Or paste this link into your browser" line. On for every main button. */
   pasteLink?: boolean;
-  /** Across the whole card, larger and without the arrow, its notes larger too. */
-  wide?: boolean;
-  /** Under all of it, trusted HTML. */
-  below?: string;
 }
 
 /**
  * The main call to action: the gradient pill, a VML twin for Outlook on Windows (which draws
  * neither gradients nor rounded corners), the notes and the paste-this-link line.
  */
-export function button({
-  href,
-  label,
-  notes = [],
-  pasteLink = true,
-  wide = false,
-  below = "",
-}: ButtonOptions): string {
+export function button({ href, label, notes = [], pasteLink = true }: ButtonOptions): string {
   const url = e(href);
-  const text = wide ? e(label) : `${e(label)}&nbsp;&rarr;`;
-  const width = wide ? 520 : buttonWidth(label);
+  const text = `${e(label)}&nbsp;&rarr;`;
+  const width = buttonWidth(label);
   const notesHtml = notes
     .map(
       (n) =>
-        `<p style="margin:12px 0 0; text-align:center; font-family:${SANS}; font-size:${wide ? "14px; line-height:21px" : "13px; line-height:20px"}; color:${C.muted};">${n}</p>`
+        `<p style="margin:12px 0 0; text-align:center; font-family:${SANS}; font-size:13px; line-height:20px; color:${C.muted};">${n}</p>`
     )
     .join("");
   const paste = pasteLink ? pasteLine(href, "center") : "";
   return row(`
-<table role="presentation"${wide ? ' width="100%"' : ""} cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;">
   <tr>
-    <td align="center" bgcolor="${C.violet}" style="border-radius:9999px; background-color:${C.violet}; background-image:${wide ? "linear-gradient(90deg,#fe6839 0%,#d27aa0 50%,#a78bfa 100%)" : GRADIENT}; box-shadow:0 10px 26px -12px rgba(191,102,217,0.75);">
+    <td align="center" bgcolor="${C.violet}" style="border-radius:9999px; background-color:${C.violet}; background-image:${GRADIENT}; box-shadow:0 10px 26px -12px rgba(191,102,217,0.75);">
       <!--[if mso]>
-      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:${wide ? 58 : 52}px; v-text-anchor:middle; width:${width}px;" arcsize="50%" stroke="f" fillcolor="${C.violet}">
+      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:52px; v-text-anchor:middle; width:${width}px;" arcsize="50%" stroke="f" fillcolor="${C.violet}">
         <w:anchorlock/>
         <center style="color:#ffffff; font-family:Arial, sans-serif; font-size:16px; font-weight:bold;">${text}</center>
       </v:roundrect>
       <![endif]-->
       <!--[if !mso]><!-- -->
-      <a class="btn" href="${url}" target="_blank" rel="noopener noreferrer" style="${wide ? "display:block; padding:18px 32px" : "display:inline-block; padding:16px 32px"}; font-family:${SANS}; font-size:${wide ? "18px; font-weight:700; line-height:22px" : "16px; font-weight:700; line-height:20px"}; color:#ffffff; text-decoration:none; border-radius:9999px;">${text}</a>
+      <a class="btn" href="${url}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:16px 32px; font-family:${SANS}; font-size:16px; font-weight:700; line-height:20px; color:#ffffff; text-decoration:none; border-radius:9999px;">${text}</a>
       <!--<![endif]-->
     </td>
   </tr>
 </table>
-${notesHtml}${paste}${below}`);
+${notesHtml}${paste}`);
 }
 
 /** The "Or paste this link into your browser" line, for mail apps that block buttons. */
@@ -221,8 +207,7 @@ export function outlineButton(href: string, label: string): string {
 </table>`;
 }
 
-/** `now` is the step the reader is on: it wears the ring, which the next step wears without one. */
-export type StepState = "done" | "now" | "next" | "todo";
+export type StepState = "done" | "next" | "todo";
 
 export interface Step {
   state: StepState;
@@ -242,12 +227,12 @@ export function badge(style: string, content: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="${style}">${content}</td></tr></table>`;
 }
 
-function stepDisc(look: "done" | "ring" | "plain", n: number): string {
+function stepDisc(state: StepState, n: number): string {
   const base = `width:36px; height:36px; border-radius:9999px; text-align:center; vertical-align:middle; font-family:${SERIF}; font-size:16px; font-weight:600; line-height:36px;`;
   const disc =
-    look === "done"
+    state === "done"
       ? badge(`${base} background-color:${C.doneDisc}; color:#ffffff;`, "&#10003;")
-      : look === "ring"
+      : state === "next"
         ? badge(
             `${base} width:32px; height:32px; line-height:32px; border:2px solid ${C.pink}; background-color:#fcf9ff; color:#3a2a55;`,
             String(n)
@@ -265,7 +250,6 @@ function chipHtml(text: string, bg: string, ink: string): string {
 
 /** "Where you are now": the reader's progress, one row per step. */
 export function steps(list: Step[], title = "Where you are now"): string {
-  const ringed = list.some((s) => s.state === "now") ? "now" : "next";
   const rows = list
     .map((s, i) => {
       const done = s.state === "done";
@@ -283,7 +267,7 @@ export function steps(list: Step[], title = "Where you are now"): string {
   <td style="padding:16px 0; ${border}">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
       <tr>
-        ${stepDisc(done ? "done" : s.state === ringed ? "ring" : "plain", i + 1)}
+        ${stepDisc(s.state, i + 1)}
         <td style="padding-left:16px; vertical-align:middle;">
           <div style="font-family:${SANS}; font-size:15px; line-height:22px; font-weight:700; color:${titleInk};">${e(s.title)}</div>
           <div style="font-family:${SANS}; font-size:14px; line-height:20px; color:${detailInk};">${e(s.detail)}</div>
@@ -530,8 +514,8 @@ export function smallNote(html: string, align: "left" | "center" = "center"): st
 export interface PricePanel {
   kicker: string;
   line: string;
-  /** The list price, struck through. Without one the price itself is drawn smaller. */
-  was?: string;
+  /** The list price, struck through. */
+  was: string;
   /** The price the reader pays. */
   now: string;
   /** "€10 credit applied". */
@@ -553,7 +537,7 @@ export function pricePanel({ kicker, line, was, now, chip }: PricePanel): string
         <div style="font-family:${SANS}; font-size:15px; line-height:22px; color:${C.body};">${e(line)}</div>
       </td>
       <td class="stack stack-start" valign="middle" align="right" style="vertical-align:middle; text-align:right; white-space:nowrap;">
-        ${was ? `<del style="font-family:${SANS}; font-size:16px; line-height:34px; color:#8a8594; text-decoration:line-through;">${e(was)}</del>&nbsp;&nbsp;` : ""}<span style="font-family:${SERIF}; font-size:${was ? 34 : 26}px; line-height:34px; font-weight:600; ${gradientTextStyle("#c167cf")}">${e(now)}</span>
+        <del style="font-family:${SANS}; font-size:16px; line-height:34px; color:#8a8594; text-decoration:line-through;">${e(was)}</del>&nbsp;&nbsp;<span style="font-family:${SERIF}; font-size:34px; line-height:34px; font-weight:600; ${gradientTextStyle("#c167cf")}">${e(now)}</span>
         <div style="height:6px; line-height:6px; font-size:0;">&nbsp;</div>
         ${chipHtml(chip, C.creditBg, C.creditInk)}
       </td>
@@ -562,34 +546,15 @@ export function pricePanel({ kicker, line, was, now, chip }: PricePanel): string
 </table>`);
 }
 
-/** Who an email is from, and where the reader can write to. */
-export interface Sender {
-  team: string;
-  support: string;
-  /** For an email people sign themselves: the last line, the thanks, and who they are. */
-  line?: string;
-  thanks?: string;
-  role?: string;
-}
-const LOVEIQ: Sender = { team: "Your LoveIQ team", support: "hello@loveiq.org" };
-
 /** "Something not working?" and the sign-off, above the card's end. */
-export function signOff({ team, support, line, thanks, role }: Sender = LOVEIQ): string {
-  const last = line
-    ? e(line)
-    : `Something not working? Write to <a href="mailto:${support}" style="color:${C.linkViolet}; font-weight:600;">${support}</a> and we&rsquo;ll sort it out.`;
+export function signOff(): string {
   return row(
     `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
   <tr><td style="padding-top:24px; border-top:1px solid ${C.line};">
-    <p style="margin:0 0 16px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">${last}</p>
-    <div style="font-family:${SERIF}; font-style:italic; font-size:17px; line-height:24px; color:${C.body};">${e(thanks ?? "With kindness,")}</div>
-    <div style="font-family:${SERIF}; font-size:17px; line-height:24px; font-weight:600; color:${C.ink};">${e(team)}</div>${
-      role
-        ? `
-    <div style="padding-top:2px; font-family:${SANS}; font-size:13px; line-height:20px; color:${C.muted};">${e(role)}</div>`
-        : ""
-    }
+    <p style="margin:0 0 16px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">Something not working? Write to <a href="mailto:hello@loveiq.org" style="color:${C.linkViolet}; font-weight:600;">hello@loveiq.org</a> and we&rsquo;ll sort it out.</p>
+    <div style="font-family:${SERIF}; font-style:italic; font-size:17px; line-height:24px; color:${C.body};">With kindness,</div>
+    <div style="font-family:${SERIF}; font-size:17px; line-height:24px; font-weight:600; color:${C.ink};">Your LoveIQ team</div>
   </td></tr>
 </table>`,
     "8px 40px 40px"
@@ -608,24 +573,12 @@ export interface ShellOptions {
   /** "You get this email because you finished the LoveIQ test." */
   reason: string;
   unsubscribeUrl?: string;
-  /** Another sender's logo, in place of LoveIQ's. */
-  logo?: string;
-  /** More for the <head>: styles of its own. */
-  head?: string;
 }
 
 /** Hidden preview text, padded so the body's first words never trail into the preview. */
 function preheader(text: string): string {
   const pad = "&#8199;&#65279;&#847; ".repeat(60);
   return `<div style="display:none; max-height:0; max-width:0; overflow:hidden; opacity:0; mso-hide:all; font-size:1px; line-height:1px; color:${C.page};">${e(text)}${pad}</div>`;
-}
-
-function loveIqLogo(siteUrl: string): string {
-  const mark = `${getEmailImageBaseUrl(siteUrl)}${EMAIL_LOGO_PATH}`;
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-            <td style="vertical-align:middle;"><img src="${e(mark)}" width="28" height="28" alt="LoveIQ" style="display:block; border:0; width:28px; height:28px; border-radius:7px;"></td>
-            <td style="vertical-align:middle; padding-left:10px; font-family:${SERIF}; font-size:20px; font-weight:700; line-height:20px;"><span style="color:${C.ink};">Love</span><span style="color:#c167cf; background:${TEXT_GRADIENT}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">IQ</span></td>
-          </tr></table>`;
 }
 
 export function shell({
@@ -635,9 +588,8 @@ export function shell({
   rows,
   reason,
   unsubscribeUrl,
-  logo = loveIqLogo(siteUrl),
-  head = "",
 }: ShellOptions): string {
+  const logo = `${getEmailImageBaseUrl(siteUrl)}${EMAIL_LOGO_PATH}`;
   const unsubscribe = unsubscribeUrl
     ? `<div style="padding-top:6px;"><a href="${e(unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe from these emails</a></div>`
     : "";
@@ -661,7 +613,7 @@ export function shell({
     .choice { display: block !important; width: 100% !important; box-sizing: border-box; }
     .choice-gap { display: block !important; width: 100% !important; height: 12px !important; }
   }
-</style>${head}
+</style>
 </head>
 <body style="margin:0; padding:0; background-color:${C.page}; -webkit-font-smoothing:antialiased;">
 ${preheader(previewText)}
@@ -673,7 +625,10 @@ ${preheader(previewText)}
         <tr><td height="4" bgcolor="${C.violet}" style="height:4px; font-size:0; line-height:0; background-color:${C.violet}; background-image:${GRADIENT};">&nbsp;</td></tr>
         ${CARD_TOP}
         <tr><td class="px" style="padding:28px 40px 0;">
-          ${logo}
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+            <td style="vertical-align:middle;"><img src="${e(logo)}" width="28" height="28" alt="LoveIQ" style="display:block; border:0; width:28px; height:28px; border-radius:7px;"></td>
+            <td style="vertical-align:middle; padding-left:10px; font-family:${SERIF}; font-size:20px; font-weight:700; line-height:20px;"><span style="color:${C.ink};">Love</span><span style="color:#c167cf; background:${TEXT_GRADIENT}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">IQ</span></td>
+          </tr></table>
         </td></tr>
         ${rows.join("\n")}
       </table>
@@ -708,17 +663,12 @@ export function textSteps(list: Step[], title = "WHERE YOU ARE NOW"): string[] {
   ];
 }
 
-export function textFooter(
-  reason: string,
-  unsubscribeUrl?: string,
-  { team, support, line, thanks, role }: Sender = LOVEIQ
-): string[] {
+export function textFooter(reason: string, unsubscribeUrl?: string): string[] {
   return [
-    line ?? `Questions? Reply to this email or write to ${support}.`,
+    "Questions? Reply to this email or write to hello@loveiq.org.",
     "",
-    thanks ?? "With kindness,",
-    team,
-    ...(role ? [role] : []),
+    "With kindness,",
+    "Your LoveIQ team",
     "",
     "-- ",
     "Applied Psychometrics UG · Berlin",

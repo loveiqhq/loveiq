@@ -65,13 +65,22 @@ before building on any core file.
   emails are the same for everyone, so they promise it to nobody, and their chapter list says that some
   chapters depend on the answers. The test's own map before the details screen still names all twelve.
 - `emails/journey.ts` — every email's words, on Mark's boards of 29 Dec 2026; `emails/kit.ts` — their
-  look, on LoveIQ's email kit with the company's logo, fonts and blocks; `server/emails.ts` sends them.
+  look: every size, color and gap is the board's own, so read a new block's numbers off its board, never
+  off LoveIQ's kit, which has others. Small labels are in capitals as the boards draw them (`caps`); Mark's
+  rule of 14 Dec says sentence case, and his boards are newer. `server/emails.ts` sends them.
+  A gradient under words comes from a `<style>` only (`GRADIENTS`), so no mail app is left with clear
+  letters and no gradient. Gmail was read back on 1 Jan 2027: it keeps all of it but the shadows.
+  Where the code differs from the boards on purpose: no "Anonymous by default" in I1, which goes to
+  somebody's own address (DPIA §6 on LoveIQ's email); the most a report can hold for "10 more pages" and
+  "[14] Chapters"; "what helps with each reason" for the chapter some reports leave out; the test to share,
+  not the report; I3 names the minutes the survey took (`consent_at` to `created_at`) only where one
+  sitting explains them; the order, the consent and the terms under C1's card, which the contract needs.
   A subject or preview never names the topic, no email says what a reader answered or what their report
   found, and prices come from the paywall's own limits (`tests/journey-emails.test.ts` holds all of
   them to it). Their pictures lie under `public/libido-blueprint/`: the company's site hands the app
   nothing else.
 - `scripts/email-trials.ts --libido` — a trial of each to team addresses, for Mark's yes before its switch
-  goes on. `LIBIDO_TEXTS` names the private rows' file (U3's sample is written from them), and the live
+  goes on; `--as-sent` leaves the yellow notice out, to compare with a board. `LIBIDO_TEXTS` names the private rows' file (U3's sample is written from them), and the live
   site's settings give it the live addresses. Until this is on production the pictures come from a pushed
   commit: `EMAIL_IMAGE_BASE_URL=https://raw.githubusercontent.com/loveiqhq/loveiq/<commit>/public`.
 

@@ -99,11 +99,15 @@ function newSurvey(a: {
   /** "Email me a 5€ off code." */
   ticked?: boolean;
   at?: number;
+  /** From "I agree" to the last answer. */
+  minutes?: number;
 }) {
   const id = a.id ?? ids[nextId++]!;
-  const created_at = new Date(START + (a.at ?? 0) * HOUR).toISOString();
+  const done = START + (a.at ?? 0) * HOUR;
+  const created_at = new Date(done).toISOString();
   return {
     id,
+    consent_at: new Date(done - (a.minutes ?? 12) * 60_000).toISOString() as string | null,
     created_at,
     report_token_hash: reportLink(id).hash as string | null,
     unlocked_at: null as string | null,
@@ -323,11 +327,11 @@ describe("GET /api/cron/libido-emails", () => {
   it("says yesterday only of the day before, in Berlin", async () => {
     survey();
     await hours(24, 24);
-    expect(mails()[0].text).toContain("Yesterday you answered");
+    expect(mails()[0].text).toContain("Yesterday you invested");
     // A run made up in the small hours: the survey was the day before yesterday.
     survey({ email: "late@example.com", at: 12.5 });
     await hours(42, 42);
-    expect(mails()[1].text).toContain("You answered");
+    expect(mails()[1].text).toContain("You invested");
     // The reminder speaks of the email before it, sent 18 hours ago.
     sends.push({
       id: 99,
@@ -338,6 +342,26 @@ describe("GET /api/cron/libido-emails", () => {
     });
     await hours(48, 48);
     expect(mails().at(-1).text).toContain("Yesterday we wrote");
+  });
+
+  it("says how long the survey took, unless a pause was in it", async () => {
+    for (const minutes of [2, 3, 30, 31, 190])
+      survey({ email: `m${minutes}@example.com`, minutes });
+    survey({ email: "unknown@example.com" }).consent_at = null;
+    await hours(24, 24);
+    const said = Object.fromEntries(
+      mails()
+        .filter((m) => /decide what/.test(m.subject))
+        .map((m) => [m.to, /invested (\d+) minutes/.exec(m.text)?.[1]])
+    );
+    expect(said).toStrictEqual({
+      "m2@example.com": undefined,
+      "m3@example.com": "3",
+      "m30@example.com": "30",
+      "m31@example.com": undefined,
+      "m190@example.com": undefined,
+      "unknown@example.com": undefined,
+    });
   });
 
   it("makes up a missed run for six hours, then lets that email go", async () => {
@@ -595,7 +619,8 @@ describe("the founders' call", () => {
     expect(sent()).toEqual([[120, "mia@example.com", "libido_founder_call"]]);
     const [mail] = mails();
     expect(mail.from).toBe(
-      "Mark and Marcus from Applied Psychometrics <hello@appliedpsychometrics.org>"
+      // "Mark & Marcus · Applied Psychometrics", as an email's header writes what isn't plain ASCII.
+      "=?UTF-8?Q?Mark_=26_Marcus_=C2=B7?= Applied Psychometrics <hello@appliedpsychometrics.org>"
     );
     // "Reply to this email": someone reads that inbox.
     expect(mail.replyTo).toBe("hello@loveiq.org");

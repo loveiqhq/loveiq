@@ -3,13 +3,25 @@
  * survey (Mark's board of 29 Dec 2026). Who gets it and when: server/stateOfDesire.ts.
  */
 import { eur } from "@features/email-journeys/emails/facts";
-import { C, SANS, SERIF, e, hiLine, row, type KitEmail } from "@features/email-journeys/emails/kit";
+import { C, e, hiLine, row, type KitEmail } from "@features/email-journeys/emails/kit";
 import { DESIRE_SHEET_COPY } from "@features/survey/surveySheetsCopy";
 import { EMAIL_LINKS, tagEmailLink } from "@shared/emails/email-link";
 import { REPORTING_TIME_ZONE } from "@shared/time/reporting-day";
 
 import { greetingName } from "./journey";
-import { companyEmail, cta, lead, picture, titleAccent, type Block } from "./kit";
+import {
+  LILAC_PANEL,
+  TABLE,
+  caps,
+  companyEmail,
+  cta,
+  lead,
+  picture,
+  sans,
+  serif,
+  titleAccent,
+  type Block,
+} from "./kit";
 
 /** The price the survey's sheet shows beside the tick, and what €5 off leaves of it. */
 const { price: PRICE, titleLead, titleEmphasis, titleEnd, coverLabel } = DESIRE_SHEET_COPY;
@@ -21,12 +33,12 @@ function theReport(): Block {
     "What 2,369 adults told us, including where women and men want the same thing, and where they don’t.";
   return {
     html: row(`
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.lilac}" style="background-color:${C.lilac}; border-radius:27px;">
+${TABLE} ${LILAC_PANEL}>
   <tr>
-    <td width="96" valign="middle" style="width:96px; padding:24px 0 24px 24px;"><img src="${e(picture("state-of-desire.jpg"))}" width="96" height="134" alt="${e(coverLabel)}" style="display:block; border:0; width:96px; height:134px; border-radius:4px; box-shadow:0 10px 18px -10px rgba(107,91,149,0.65);"></td>
-    <td valign="middle" style="padding:24px 24px 24px 20px;">
-      <div style="font-family:${SERIF}; font-size:21px; line-height:27px; font-weight:500; color:${C.ink};">${e(heading)}</div>
-      <div style="padding-top:8px; font-family:${SANS}; font-size:15px; line-height:23px; color:${C.body};">${e(words)}</div>
+    <td class="cover" width="96" valign="middle" style="width:96px; padding:24px 0 24px 24px;"><img src="${e(picture("state-of-desire.jpg"))}" width="96" height="134" alt="${e(coverLabel)}" style="display:block; border:0; width:96px; height:134.4px; border-radius:4px; box-shadow:0 10px 18px -10px rgba(107,91,149,0.65);"></td>
+    <td class="beside" valign="middle" style="padding:24px 24px 24px 20px;">
+      <div style="${serif(21, 27, 500)}">${e(heading)}</div>
+      <div style="padding-top:8px; ${sans(15, 23)}">${e(words)}</div>
     </td>
   </tr>
 </table>`),
@@ -36,11 +48,11 @@ function theReport(): Block {
 
 const yourCode = (code: string, until: string): Block => ({
   html: row(`
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fcf9ff" style="background-color:#fcf9ff; border:2px dashed #cdb8f5; border-radius:20px;">
+${TABLE} bgcolor="#fcf9ff" style="border-collapse:separate; background-color:#fcf9ff; border:2px dashed #cdb8f5; border-radius:20px;">
   <tr><td class="panel-pad" align="center" style="padding:22px 24px;">
-    <div style="font-family:${SANS}; font-size:12px; line-height:16px; font-weight:700; color:#6b5b95;">Your code</div>
+    <div style="${sans(11, 15, C.linkViolet)} font-weight:700; ${caps(1.1)}">Your code</div>
     <div style="padding-top:10px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:26px; line-height:32px; font-weight:800; letter-spacing:2px; color:${C.ink};">${e(code)}</div>
-    <div style="padding-top:10px; font-family:${SANS}; font-size:15px; line-height:22px; color:${C.body};"><del style="color:${C.faint};">${PRICE}</del>&nbsp; <strong style="font-weight:800; color:#2e7d5b;">${WITH_CODE}</strong> with your code &middot; valid until ${e(until)}</div>
+    <div style="padding-top:10px; ${sans(15, 22)}"><del style="color:${C.faint};">${PRICE}</del>&nbsp; <strong style="font-weight:800; color:#2e7d5b;">${WITH_CODE}</strong> with your code &middot; valid until ${e(until)}</div>
   </td></tr>
 </table>`),
   text: [`Your code: ${code}`, `${WITH_CODE} instead of ${PRICE}, valid until ${until}`],

@@ -1157,7 +1157,8 @@ and its emails carry the Applied Psychometrics name.
       review on Trustpilot (8.7, 16). A buyer who got their money back or disputed the payment is asked
       for one too, because Trustpilot forbids choosing whom to ask.
     - Who gets one follows from time and the payment, never from an answer. No email says what a person
-      answered or what their report found.
+      answered or what their report found. One says how many minutes the survey took (`i3`), from the two
+      times its row already holds.
     - Each has a one-click unsubscribe, which stops all of them and LoveIQ's marketing. A payment ends
       the offers. A bounce, a spam complaint, an erasure or a LoveIQ reader's restriction ends all of
       them.

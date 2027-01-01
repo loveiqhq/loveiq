@@ -6,7 +6,7 @@
  * what the report found: that stays behind the private link.
  */
 import { eur, GUARANTEE_DAYS } from "@features/email-journeys/emails/facts";
-import { e, hiLine, type KitEmail, type Sender } from "@features/email-journeys/emails/kit";
+import { e, hiLine, type KitEmail } from "@features/email-journeys/emails/kit";
 import { CHOOSE_PRICE_CUSTOM_MIN_CENTS } from "@features/report/logic/choosePrice";
 import { rotateReasons, type UnlockReason } from "@features/unlock-feedback/logic/reasons";
 import { EMAIL_LINKS, tagEmailLink, type EmailLink } from "@shared/emails/email-link";
@@ -19,7 +19,7 @@ import type { ReportTexts } from "../logic/report";
 import type { ScreenKey } from "../server/reportView";
 import {
   GUARANTEE,
-  SUPPORT_EMAIL,
+  MORE_PAGES,
   answers,
   aside,
   body,
@@ -35,11 +35,11 @@ import {
   note,
   numbered,
   offer,
+  paragraphs,
   picks,
   progress,
   questions,
   review,
-  smallPrint,
   stillOpen,
   testOrigin,
   title,
@@ -47,6 +47,7 @@ import {
   titleEnd,
   whyUnlock,
   type Block,
+  type SignOff,
 } from "./kit";
 import { sampleCard } from "./sample-card";
 
@@ -59,10 +60,8 @@ const TRUSTPILOT = "https://www.trustpilot.com/evaluate/loveiq.org";
 /** The footer's reason: what the reader did, by what the email follows. */
 const BECAUSE = {
   survey: "You get this email because you finished the test.",
-  payment: "You get this email because you bought the full report.",
+  payment: "You get this email because you bought your full report.",
 };
-
-const KEEP = "Keep this email. Your link brings you back to your report.";
 
 /**
  * A name goes into the greeting only when the whole of it reads as a name (letters, spaces, hyphens
@@ -87,45 +86,55 @@ export function reportReadyEmail(a: {
     previewText: "Start reading for free. The rest opens at a price you choose.",
     blocks: [
       titleEnd("Your report is ready.", "Start reading for free."),
-      lead(
-        `${hiLine(name)}\nYou answered some very personal questions, which took honesty.\nIt shows in your result.`
+      paragraphs(
+        17,
+        27,
+        [
+          `${hiLine(name)}\nYou answered some very personal questions, which took honesty.\nIt shows in your result.`,
+        ],
+        26
       ),
       body(
         "We read the pattern in your answers: what switches your libido on and off, where your desire is going right now, and what might be behind it.",
-        "The first part of your report is free: **your profile and how your libido works**. The full report opens at a price you choose.\nThe full report goes further: your turn-ons and turn-offs, what’s behind them, and **your next step**."
+        "The first part of your report is free: **your profile and how your libido works**. The full report opens at a price you choose.^^\nThe full report goes further: your turn-ons and turn-offs, what’s behind them, and **your next step**.^^"
       ),
       hiddenTurnOn(),
-      cta(tagEmailLink(a.reportUrl, EMAIL_LINKS.libidoReportReady), "Read my free report", [KEEP]),
+      cta(tagEmailLink(a.reportUrl, EMAIL_LINKS.libidoReportReady), "Read my free report", [
+        // Its board adds "Anonymous by default": not to somebody's own address.
+        "The full report at a price you choose",
+      ]),
       progress([
-        { state: "done", title: "Take the survey", detail: "Done, your answers are in" },
+        { look: "done", title: "Take the survey", detail: "Done, your answers are in" },
         {
-          state: "done",
+          look: "done",
           title: "Get your free report",
           detail: "Your profile, how your libido works and where your desire goes",
         },
         {
-          state: "next",
+          look: "ring",
           title: "Unlock the full report",
           detail: `At a price you choose, from ${MIN_PRICE}`,
+          next: true,
         },
       ]),
       inside(),
     ],
     reason: BECAUSE.survey,
     unsubscribeUrl: a.unsubscribeUrl,
+    under: 32,
   });
 }
 
-const PRIVATE = "Yours stays private: they don’t see what it says.";
 const INVITE_TWO = {
-  heading: "Invite two people you trust",
-  body: `Some of the best conversations start with “this part sounds like me”. They take the test and get their own report. ${PRIVATE}`,
+  heading: "Share it with two people you trust",
+  body: "Some of the best conversations start with “this part sounds like me”.",
 };
 
 /**
  * C1: the full report, once it is paid. Also the contract's written confirmation (§ 312f BGB). The
  * buyer's right of withdrawal ends only once they have it, with their consent and what they
- * confirmed at checkout (§ 356 (6) no. 2): a new design keeps `order` and `consent` word for word.
+ * confirmed at checkout (§ 356 (6) no. 2): a new design keeps `order` and `consent` word for word. They
+ * stand under the card, which is as its board draws it.
  *
  * `reportUrl` is null in the copy for a buyer who paid under another address (the order is theirs,
  * the report may not be), and for a report whose link can't be made again.
@@ -146,17 +155,19 @@ export function reportPaidEmail(a: {
     { label: "terms & conditions", url: tag(`${COMPANY_SITE}/terms`) },
     { label: "digital content terms", url: tag(`${COMPANY_SITE}/subscription-terms`) },
   ];
-  const receipt = smallPrint(
-    [
-      e(order),
-      `${consent} Our ${terms.map((t) => `<a href="${e(t.url)}" style="color:#6b5b95;">${e(t.label)}</a>`).join(" and ")} apply.`,
-      e(guarantee),
-    ],
-    [order, consent, terms.map((t) => `Our ${t.label}: ${t.url}`).join("\n"), guarantee]
-  );
   const foot = {
     reason: BECAUSE.payment,
     unsubscribeUrl: a.unsubscribeUrl,
+    under: 32,
+    terms: {
+      html: [
+        // Gmail makes a map link of an address; `plain` keeps it as the other words (kit.ts).
+        e(order).replace(/Hasenheide [^.]+/, '<span class="plain">$&</span>'),
+        `${consent} Our ${terms.map((t) => `<a href="${e(t.url)}" style="color:#6b6678; text-decoration:underline;">${e(t.label)}</a>`).join(" and ")} apply.`,
+        e(guarantee),
+      ],
+      text: [order, consent, terms.map((t) => `Our ${t.label}: ${t.url}`).join("\n"), guarantee],
+    },
   };
   if (!a.reportUrl)
     return companyEmail({
@@ -168,7 +179,6 @@ export function reportPaidEmail(a: {
         body(
           "Your full report opens with the same link as before: the button in the email we sent when you finished the survey. In this browser, it’s already open."
         ),
-        receipt,
       ],
       ...foot,
     });
@@ -184,10 +194,11 @@ export function reportPaidEmail(a: {
       body(
         "It reads the patterns in your answers: what switches your libido on and off, where your desire goes, what might be behind it, and one next step that fits you."
       ),
-      cta(tag(a.reportUrl), "Open my full report", [KEEP]),
+      cta(tag(a.reportUrl), "Open my full report", [
+        "Keep this email. Your link brings you back to your report.",
+      ]),
       invite({ ...INVITE_TWO, tag }),
       questions(),
-      receipt,
     ],
     ...foot,
   });
@@ -222,6 +233,8 @@ export interface FollowUpParams {
   unsubscribeUrl: string;
   /** The day the email speaks of was yesterday: the survey's for I3, I3's own for I4. */
   yesterday: boolean;
+  /** For I3 only: how many minutes the survey took, where that is known. */
+  minutes?: number;
   /** For U3 only: the rows its sample is written from. */
   texts?: ReportTexts;
   /** For U4 only: where a call with the founders is booked. */
@@ -238,7 +251,12 @@ const followUp =
         tag: (url: string) => string;
         at: (story: ScreenKey) => string;
       }
-    ) => Pick<KitEmail, "subject"> & { previewText: string; blocks: Block[]; signedBy?: Sender }
+    ) => Pick<KitEmail, "subject"> & {
+      previewText: string;
+      blocks: Block[];
+      signedBy?: SignOff;
+      under?: number;
+    }
   ) =>
   (a: FollowUpParams): KitEmail => {
     const name = greetingName(a.name);
@@ -258,19 +276,19 @@ const followUp =
 
 const whereYouAre = () =>
   progress([
-    { state: "done", title: "Take the survey", detail: "Done, your answers are in" },
-    { state: "now", title: "Read your free report", detail: "Open now, no payment needed" },
+    { look: "done", title: "Take the survey", detail: "Done, your answers are in" },
+    { look: "ring", title: "Read your free report", detail: "Open now, no payment needed" },
     {
-      state: "next",
+      look: "plain",
       title: "Unlock the full report",
       detail: "Turn-ons, turn-offs, what’s behind them and your next step",
+      next: true,
     },
   ]);
 
 /** U4 is Mark's and Marcus's own invitation. An answer to it reaches the inbox we read. */
-const FOUNDERS: Sender = {
+const FOUNDERS: SignOff = {
   team: "Mark and Marcus",
-  support: SUPPORT_EMAIL,
   line: "None of the times work for you? Reply to this email and we’ll find one.",
   thanks: "Thank you for helping us make the test better,",
   role: "Founders of Applied Psychometrics",
@@ -283,10 +301,12 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
     subject: "Here’s what the full report opens for you",
     previewText: "What’s behind your answers, and one next step that fits you.",
     blocks: [
-      titleAccent("Here’s what ", "the full report", " opens\u00a0for\u00a0you"),
+      titleAccent("Here’s what ", "the full\nreport", " opens for you"),
       lead(
-        `${hi}\nYour free chapters are open. The full report goes further, and you choose what you pay for it, from ${MIN_PRICE}.`,
-        "You will unlock **every other chapter in full**: your turn-ons and turn-offs, what’s behind them, and your next step."
+        `${hi}\nYour free chapters are open. The full report goes further, and you choose what you pay for it, from ${MIN_PRICE}.`
+      ),
+      lead(
+        `You will unlock **${MORE_PAGES}**: your turn-ons and turn-offs, what’s behind them, what helps with each reason, and your next step.`
       ),
       hiddenTurnOn(),
       cta(at("unlock"), "Unlock my full report", [
@@ -297,33 +317,37 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
   })),
 
   /** I3 */
-  libido_choose_price: followUp(EMAIL_LINKS.libidoChoosePrice, ({ name, hi, at, yesterday }) => ({
-    subject: `${name ? `${name}, you` : "You"} decide what your full report is worth`,
-    previewText: `Pay what feels fair, from ${MIN_PRICE}.`,
-    blocks: [
-      title("You decide what\u00a0it’s\u00a0worth"),
-      lead(
-        `${hi}\n${yesterday ? "Yesterday you" : "You"} answered some very personal questions. **The rest of your report has been waiting ever since**, and we’d rather you read it than leave it there.`,
-        `So **you decide what your full report is worth to you**. Money can be tight these days, so **it starts at ${MIN_PRICE}**.`
-      ),
-      body(
-        "Your free chapters show how your libido works and where your desire goes. The full report shows what’s behind it: your turn-ons and turn-offs, the reasons, and one next step that fits you.",
-        "It reads a pattern, not a verdict."
-      ),
-      hiddenTurnOn(),
-      cta(at("unlock"), "Choose my price"),
-      whereYouAre(),
-      chapterMap(),
-      whyUnlock(),
-    ],
-  })),
+  libido_choose_price: followUp(
+    EMAIL_LINKS.libidoChoosePrice,
+    ({ name, hi, at, yesterday, minutes }) => ({
+      subject: `${name ? `${name}, you` : "You"} decide what your full report is worth`,
+      previewText: `Pay what feels fair, from ${MIN_PRICE}.`,
+      under: 32,
+      blocks: [
+        title("You decide what it’s worth"),
+        lead(
+          `${hi}\n${yesterday ? "Yesterday " : ""}${minutes ? `**${yesterday ? "you" : "You"} invested ${minutes} minutes** and` : yesterday ? "you" : "You"} answered some very personal questions. **The rest of your report has been waiting ever since**, and we’d rather you read it than leave it there.`,
+          `So **you decide what your full report is worth to you**. Money can be tight these days, so **it starts at ${MIN_PRICE}.**`
+        ),
+        body(
+          "Your free chapters show how your libido works and where your desire goes. The full report shows what’s behind it: your turn-ons and turn-offs, the reasons, and one next step that fits you.",
+          "It reads a pattern, not a verdict."
+        ),
+        hiddenTurnOn(),
+        cta(at("unlock"), "Choose my price"),
+        whereYouAre(),
+        chapterMap(),
+        whyUnlock(),
+      ],
+    })
+  ),
 
   /** I4 */
   libido_price_reminder: followUp(EMAIL_LINKS.libidoPriceReminder, ({ hi, at, yesterday }) => ({
     subject: "The rest of your report is still waiting",
     previewText: `You decide what it’s worth, from ${MIN_PRICE}. It’s one tap away.`,
     blocks: [
-      title("The rest of your report\nis still waiting."),
+      title("The rest of your\nreport is still waiting."),
       lead(
         `${hi}\n${yesterday ? "Yesterday we" : "We"} wrote that you decide what your full report is worth to you.\nIt’s still waiting: pay what feels fair, from ${MIN_PRICE}.`
       ),
@@ -338,9 +362,9 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
     subject: "Your free chapters are only the start",
     previewText: "Every other chapter in full, at a price you choose.",
     blocks: [
-      titleAccent("Your free chapters are ", "only\u00a0the\u00a0start"),
+      titleAccent("Your free chapters\nare ", "only the start"),
       lead(
-        `${hi}\nYour free chapters show how your libido works and where your desire goes right now. The full report shows why: what switches it on and off, and what might be behind it.`
+        `${hi}\nYour free chapters show how your libido works and where your desire goes right now. The full report shows why: what switches it on and off, what might be behind it, and what helps with each reason.`
       ),
       questions(),
       offer(MIN_PRICE),
@@ -403,7 +427,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
     subject: "The rest of your report is still yours",
     previewText: `From ${MIN_PRICE}, whenever you’re ready. No deadline.`,
     blocks: [
-      titleAccent("The rest of ", "your report", " is\u00a0still\u00a0yours"),
+      titleAccent("The rest of ", "your report", " is still yours"),
       lead(
         `${hi}\nYou choose what you pay for your full report, from ${MIN_PRICE}. There’s no deadline.`
       ),
@@ -432,7 +456,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
           }))
         ),
         stillOpen(MIN_PRICE, at("unlock")),
-        closing("One tap is enough. This is the last email we send about your full report."),
+        closing("One tap is enough. This is the last email we send about the full report."),
       ],
     })
   ),
@@ -443,12 +467,14 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
     previewText: "Your full report is open. Three good places to go next.",
     blocks: [
       title("Pick up where you left off"),
-      lead(`${hi}\nYour full report is open. These three chapters are good places to go next.`),
-      picks("Three chapters you should read", [
+      lead(
+        `${hi}\nYour full report is open, and every chapter is yours.\nThese three are good places to go next.`
+      ),
+      picks("3 Chapters you should read", [
         {
           part: "Full report · The why",
           question: "What switches your libido on?",
-          chapter: "What turns you on",
+          chapter: "Your turn-ons",
           href: at("turn_ons"),
         },
         {
@@ -469,7 +495,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
     ],
   })),
 
-  /** C3: "share" is an invitation to take the test, on Mark's boards of C1, C3 and C4 alike. */
+  /** C3. The boards of C1, C3 and C4 share the report, which is the reader's alone: here it is the test. */
   libido_invite_friend: followUp(EMAIL_LINKS.libidoInviteFriend, ({ hi, tag }) => ({
     subject: "Could this help a friend?",
     previewText: "Someone you know might like to read theirs too.",
@@ -480,7 +506,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
       ),
       invite({
         heading: "Invite a friend to take the test",
-        body: `They get their own report. ${PRIVATE}`,
+        body: "They get their own report. Yours stays private: they don’t see what it says.",
         tag,
       }),
       inside(),
@@ -494,7 +520,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
     blocks: [
       title("Why keep this to yourself?"),
       lead(
-        `${hi}\nWhen a partner or a friend takes the test too, the conversations that matter can get easier.`
+        `${hi}\nSharing the test with a partner or a friend can make the conversations that matter easier.`
       ),
       invite({ ...INVITE_TWO, tag }),
     ],
@@ -509,7 +535,7 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
     previewText:
       "Good or bad, an honest review helps the next person decide. It takes about two minutes.",
     blocks: [
-      titleAccent("Would you share how Applied Psychometrics was ", "for you", "?", [34, 41]),
+      titleAccent("Would you share how Applied\nPsychometrics was ", "for you", "?", [34, 41]),
       lead(
         `${hi}\nYou got your full report a week ago. We’d like to know how it was.`,
         "Could you take two minutes to share your experience on Trustpilot? Honest reviews, good or bad, help others decide whether Applied Psychometrics is right for them."
@@ -519,10 +545,8 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
         question: "How would you rate Applied Psychometrics?",
         hint: "Tap a star to start your review",
         label: "Write my review",
-        notes: [
-          "Opens Trustpilot. It asks you to sign in before you post.",
-          "Our reviews are on the page of LoveIQ, our other test.",
-        ],
+        // The page there names LoveIQ only, so the line says why.
+        note: "Opens the Trustpilot page of LoveIQ, our other test. You sign in to post.",
       }),
       note(
         "Your privacy comes first",
@@ -532,5 +556,10 @@ export const FOLLOW_UP_EMAILS: Record<FollowUp, (a: FollowUpParams) => KitEmail>
         "We’re a small team in Berlin. Your words help someone who is unsure whether a test like this is for them."
       ),
     ],
+    signedBy: {
+      thanks: "With kindness,",
+      team: "Your Applied Psychometrics team",
+      line: undefined,
+    },
   })),
 };

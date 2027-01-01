@@ -1,7 +1,7 @@
 /**
  * What every Libido Blueprint email holds to (Mark's boards of 29 Dec 2026): discreet in an inbox list,
- * the company's own logo, pictures and small labels, prices from the code that charges them, and
- * nothing of the reader's answers.
+ * the company's own logo and pictures, prices from the code that charges them, nothing of the reader's
+ * answers, and the styles Gmail needs to draw the boards.
  */
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +20,9 @@ import { HELD_BACK } from "@features/libido-blueprint/logic/heldBack";
 import { FOLLOW_UPS, type FollowUp } from "@features/libido-blueprint/logic/journey";
 import { reportTextsFromRows } from "@features/libido-blueprint/server/store";
 import { LIBIDO_TRIALS, trialFrom, withTrialNotice } from "../../../scripts/email-trials";
+
+import PEOPLE from "./fixtures/report-profiles.json";
+import { testPayload, type TestPerson } from "./reportFixture";
 
 const REPORT = `https://appliedpsychometrics.org/libido-blueprint/report/${"a".repeat(32)}`;
 const TEST = "https://appliedpsychometrics.org/libido-blueprint";
@@ -132,7 +135,7 @@ const EMAILS = {
 const ALL = Object.entries(EMAILS);
 const words = (html: string) =>
   html
-    .replace(/<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, "")
+    .replace(/<style[\s\S]*?<\/style>|<!--[\s\S]*?-->|<wbr>/g, "")
     .replace(/<[^>]+>/g, " ")
     .replace(/&[a-z#0-9]+;/gi, " ")
     .replace(/\s+/g, " ");
@@ -155,7 +158,13 @@ describe("every Libido Blueprint email", () => {
     if (Object.values(ELSEWHERE).includes(t.opens)) expect(href).toBe(t.opens);
     else expect(href.startsWith(`${t.opens}?utm_source=email&amp;`)).toBe(true);
     expect(html).toContain(`xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}"`);
-    expect(html).toContain(`Or paste this link into your browser: <a href="${href}"`);
+    // Its words are the bare address: our tags and the chapter would only make it longer. Where it may
+    // break is ours to say, or a report's link is wider than a small phone.
+    const [, pasted, address] =
+      /Or paste this link into your browser: <a href="([^"]+)"[^>]*>(.+?)<\/a>/.exec(html)!;
+    expect(pasted).toBe(href);
+    expect(`https://${address!.replaceAll("<wbr>", "")}`).toBe(t.opens);
+    for (const part of address!.split("<wbr>")) expect(part.length).toBeLessThanOrEqual(25);
     expect(text).toContain(href.replaceAll("&amp;", "&"));
   });
 
@@ -176,24 +185,55 @@ describe("every Libido Blueprint email", () => {
       // C5 says whose page the review goes on, since that page names LoveIQ only.
       const own = part
         .replaceAll("hello@loveiq.org", "")
-        .replaceAll(key === REVIEW ? TRUSTPILOT : "\0", "")
-        .replace(key === REVIEW ? "on the page of LoveIQ, our other test." : "\0", "");
+        .replaceAll(
+          key === REVIEW ? /(https:\/\/)?www\.trustpilot\.com\/evaluate\/loveiq\.org/g : "\0",
+          ""
+        )
+        .replace(key === REVIEW ? "the Trustpilot page of LoveIQ, our other test." : "\0", "");
       expect(own).not.toMatch(/loveiq/i);
     }
   });
 
-  it.each(ALL)("%s: no label in capitals (Mark, 14 Dec 2026)", (_key, { email }) => {
+  // The boards draw them so. Typed in capitals, a screen reader would spell them out.
+  it.each(ALL)("%s: only its small labels are in capitals, by style", (_key, { email }) => {
     const { html, text } = email("Mia");
-    expect(html).not.toMatch(/text-transform/);
+    for (const [, style] of html.matchAll(/style="([^"]*text-transform:uppercase[^"]*)"/g))
+      expect(style).toMatch(/font-size:(8\.5|10|11|12)px/);
     expect(`${words(html)} ${text}`).not.toMatch(/\b[A-Z]{4,}\b/);
+  });
+
+  // What Gmail keeps was read back from a real one on 1 Jan 2027.
+  it.each(ALL)("%s: is drawn in Gmail as on the board", (_key, { email }) => {
+    const { html } = email("Mia");
+    const body = html.slice(html.indexOf("<body"));
+    // Its Android app reads no gradient from `background-image`, and no app but Apple's a margin below 0.
+    expect(html).not.toContain("background-image");
+    expect(body).not.toMatch(/margin[a-z-]*:[^;"]*-[\d.]/);
+    // Letters go clear in the rule that brings their gradient, never on their own: Outlook draws none.
+    expect(body).not.toMatch(/text-fill-color|color:transparent|background-clip/);
+    for (const [tag, name] of body.matchAll(/<[a-z]+ class="g-([a-z]+)"[^>]*>/g)) {
+      expect(tag).toMatch(/color:#[0-9a-f]{6};"/);
+      expect(html).toMatch(
+        new RegExp(
+          `u \\+ \\.body \\.g-${name} \\{ background: linear-gradient\\([^;]+\\); background-clip: text; color: transparent !important; \\}`
+        )
+      );
+    }
+    expect(html).toContain('<body class="body"');
+    // Without our fonts, in the ones that run like them, and never thinner than the boards.
+    for (const [family] of html.matchAll(/font-family:Lora,[^;]*/g))
+      expect(family).toMatch(/^font-family:Lora, (ui-serif, 'PT Serif'|'Times New Roman'), /);
+    expect(html).not.toContain("font-smoothing");
   });
 
   it.each(ALL)("%s: promises nothing we don't keep", (_key, { email }) => {
     const { html, text } = email("Mia");
     for (const part of [words(html), text]) {
       expect(part).not.toMatch(/anonymous/i);
-      // Chapters and pages differ from reader to reader.
-      expect(part).not.toMatch(/\d+ (more )?(pages|chapters)/i);
+      // Chapters and pages differ from reader to reader: only the most there can be is named.
+      expect(part.replace(/up to (11 more pages|15 chapters)|3 chapters you/gi, "")).not.toMatch(
+        /\d+ (more )?(pages|chapters)/i
+      );
       // A report can leave these two out: a list may name them, and says so. No sentence promises one,
       // and no question says the report answers it.
       if (/worrying|in the way/i.test(part))
@@ -201,6 +241,26 @@ describe("every Libido Blueprint email", () => {
       expect(part).not.toMatch(/what you can stop worrying|What can you stop worrying/);
       expect(part).not.toMatch(/[–—[\]]/);
     }
+  });
+
+  it("names the most a report can hold, as the engine has it", () => {
+    const reports = (Object.keys(PEOPLE) as TestPerson[]).map((person) => {
+      const { screens } = testPayload(person, false);
+      const more = screens.filter((s) => s.locked);
+      return {
+        more: more.length,
+        reasons: more.filter((s) => s.key.startsWith("reason_")).length,
+        // The cover and the paywall are no chapters.
+        chapters: screens.length - 2,
+      };
+    });
+    const range = (key: "more" | "reasons" | "chapters") => {
+      const counts = reports.map((r) => r[key]);
+      return [Math.min(...counts), Math.max(...counts)];
+    };
+    expect(range("more")).toEqual([7, 11]);
+    expect(range("chapters")).toEqual([11, 15]);
+    expect(range("reasons")[1]).toBe(4);
   });
 
   it.each(ALL)("%s: names the money-back guarantee where its board does", (key, { email }) => {
@@ -237,7 +297,7 @@ describe("SD, the State of Desire code", () => {
     // The subject is Mark's own second choice: his first names the study.
     expect(subject).toBe("What 2,369 adults told us, now €5 off");
     expect(text).toContain("Your €5 off for the State of Desire 2026 report");
-    expect(html).toContain("Your €5 off for the<br><em");
+    expect(html).toContain('Your €5 off for the <br class="wide"><em class="g-accent"');
   });
 
   it("is about the study only: no link to the reader's report, and a way out", () => {
@@ -267,7 +327,8 @@ describe("the follow-ups", () => {
     expect(html).toContain(`<a href="${OUT.replace("&", "&amp;")}"`);
     expect(text).toContain(`Unsubscribe: ${OUT}`);
     // What they did, never a wish for our hints: it goes to whoever left that switch off too.
-    const did = FOLLOW_UPS[key].after === "survey" ? "finished the test" : "bought the full report";
+    const did =
+      FOLLOW_UPS[key].after === "survey" ? "finished the test" : "bought your full report";
     for (const part of [html, text]) {
       expect(part).toContain(`You get this email because you ${did}.`);
       expect(part).not.toMatch(/\bhints\b/i);
@@ -280,6 +341,18 @@ describe("the follow-ups", () => {
         const { html, text } = followUp(key, { yesterday });
         for (const part of [words(html), text]) expect(/\byesterday\b/i.test(part)).toBe(yesterday);
       }
+  });
+
+  it("says how long the survey took where that is known, and nothing where it isn't", () => {
+    for (const [yesterday, minutes, said] of [
+      [true, 12, "Yesterday you invested 12 minutes and answered some very personal questions."],
+      [false, 12, "You invested 12 minutes and answered some very personal questions."],
+      [true, undefined, "Yesterday you answered some very personal questions."],
+      [false, undefined, "You answered some very personal questions."],
+    ] as const) {
+      const { html, text } = followUp("libido_choose_price", { yesterday, minutes });
+      for (const part of [words(html), text]) expect(part.replace(/\s+/g, " ")).toContain(said);
+    }
   });
 
   it("name the paywall's own lowest price", async () => {
@@ -440,20 +513,13 @@ describe("C3 and C4, the invitations", () => {
       href!.replaceAll("&amp;", "&")
     );
     expect(links).toEqual([
-      "https://appliedpsychometrics.org/libido-test",
       `https://appliedpsychometrics.org/libido-test?utm_source=email&utm_medium=nurture&utm_campaign=${key}`,
       OUT,
     ]);
-    // What the reader passes on: no tags and, for SES, no click tracking, so a friend's visit isn't
-    // counted as the reader's. A link of our own, because Gmail made one of the first half only.
-    expect(html).toMatch(
-      /<a ses:no-track href="[^"]+"[^>]*>appliedpsychometrics\.org\/libido-test<\/a>/
-    );
+    expect(words(html)).toMatch(/Send them the page this button opens\.\s+Share the test/);
     expect(text).toContain(
       "Send them this address: https://appliedpsychometrics.org/libido-test\n"
     );
-    for (const part of [words(html), text])
-      expect(part).toContain("Yours stays private: they don’t see what it says.");
   });
 });
 
@@ -484,7 +550,7 @@ describe("C5, the review", () => {
     expect(html + text).not.toContain("/report/");
     for (const part of [words(html), text]) {
       expect(part).toContain("Your review is public, so share only what you’re comfortable with.");
-      expect(part).toContain("It asks you to sign in before you post.");
+      expect(part).toContain("You sign in to post.");
     }
   });
 });
@@ -538,22 +604,28 @@ describe("the paid email", () => {
   it("invites two people to take the test, and never to open the report", () => {
     const { html, text } = reportPaidEmail({ name: null, amountText: "€6.99", reportUrl: REPORT });
     const page = "https://appliedpsychometrics.org/libido-test";
-    for (const part of [html, text]) {
-      expect(part).toContain(page);
-      expect(part).toContain("they don’t see what it says");
-    }
-    // The other links: the address to pass on as it is, then the test's page and our terms, tagged
-    // as this email's.
+    for (const part of [html, text]) expect(part).toContain(page);
+    // The other links: the test's page and our terms, tagged as this email's.
     const others = [...html.matchAll(/ href="(https[^"]+)"/g)].map(([, href]) => href!);
     expect(others.filter((href) => !href.startsWith(REPORT)).map((h) => h.split("?")[0])).toEqual([
-      page,
       page,
       "https://appliedpsychometrics.org/terms",
       "https://appliedpsychometrics.org/subscription-terms",
     ]);
-    expect(others.filter((href) => href === page)).toHaveLength(1);
-    for (const href of others.filter((h) => h !== page))
-      expect(href).toContain("&amp;utm_campaign=libido_report_paid");
+    for (const href of others) expect(href).toContain("&amp;utm_campaign=libido_report_paid");
+  });
+
+  // The card is the board's alone; the contract's confirmation still has to reach the buyer.
+  it("confirms the order under the card, in both parts", () => {
+    const { html, text } = reportPaidEmail({ name: "Mia", amountText: "€6.99", reportUrl: REPORT });
+    for (const part of [words(html), text]) {
+      const order = part.indexOf("Your order: the full report of the Libido Blueprint, €6.99");
+      expect(order).toBeGreaterThan(part.indexOf("The questions"));
+      expect(part.slice(order)).toContain("this ends your right of withdrawal");
+    }
+    expect(words(html).indexOf("Your order:")).toBeGreaterThan(
+      words(html).indexOf("Your Applied Psychometrics team")
+    );
   });
 });
 
@@ -564,7 +636,7 @@ describe("on a phone", () => {
   // At 375 pixels "report" stood alone between the two halves of I4's title.
   it("breaks a title where the board does on a wide screen only", () => {
     const { html, text } = built("i4");
-    expect(html).toContain('report <br class="wide">is still waiting.</h1>');
+    expect(html).toContain('The rest of your <br class="wide">report is still waiting.</h1>');
     expect(text).toContain("The rest of your report is still waiting.");
   });
 
@@ -572,7 +644,7 @@ describe("on a phone", () => {
   it("keeps the guarantee under a button on one line", () => {
     for (const key of ["i2", "u2"])
       expect(built(key).html, key).toContain(
-        '<span style="white-space:nowrap;">14-day money-back guarantee</span>'
+        '<span class="whole">14-day money-back guarantee</span>'
       );
   });
 
@@ -581,14 +653,14 @@ describe("on a phone", () => {
     for (const key of all.filter((k) => k !== "u3")) {
       const { html, text } = built(key);
       const shown = html.replace(/<(style|title)[\s\S]*?<\/\1>/g, "");
-      const whole =
-        shown.match(/<span style="white-space:nowrap;">turn-o(?:n|ff)s?<\/span>/gi) ?? [];
+      const whole = shown.match(/<span class="whole">turn-o(?:n|ff)s?<\/span>/gi) ?? [];
       const split = shown
-        .replace(/<span style="white-space:nowrap;">[^<]*<\/span>/g, "")
+        .replace(/<span class="whole">[^<]*<\/span>/g, "")
         .replace(/<[^>]*>/g, " ")
         .match(/turn-o/gi);
       expect(split, key).toBeNull();
-      expect(text, key).not.toContain("nowrap");
+      expect(html, key).toContain(".whole { white-space: nowrap !important; }");
+      expect(text, key).not.toContain('whole"');
       // Its picture's address has the word too.
       expect(html, key).not.toMatch(/="[^"]*<span/);
       seen += whole.length;
@@ -616,7 +688,7 @@ describe("trial sends (scripts/email-trials.ts --libido)", () => {
     const sent = LIBIDO_TRIALS.map((t, i) => {
       const { subject, html, text } = withTrialNotice(t, t.build(), i + 1, LIBIDO_TRIALS.length);
       expect(trialFrom(t), t.key).toBe(
-        `${t.key === "u4" ? "Mark and Marcus from " : ""}Applied Psychometrics <hello@appliedpsychometrics.org>`
+        `${t.key === "u4" ? "=?UTF-8?Q?Mark_=26_Marcus_=C2=B7?= " : ""}Applied Psychometrics <hello@appliedpsychometrics.org>`
       );
       expect(html, t.key).toContain(
         `Trial ${i + 1}/${LIBIDO_TRIALS.length} · ${t.code} · ${t.name}`
