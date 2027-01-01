@@ -69,3 +69,13 @@ for (const banner of ["answered", "up"] as const) {
     expect(wrong).toEqual([]);
   });
 }
+test("a browser without dvh (before Safari 15.4 and Chrome 108) keeps the full sizes", async ({
+  page,
+}) => {
+  await page.route("**/*.css", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replaceAll("dvh", "zz") });
+  });
+  await page.goto("/survey?order=survey2");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("font-size", /^(26|28|44)px$/);
+});
