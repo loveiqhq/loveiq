@@ -2383,6 +2383,15 @@ function adversarialProbes(): RetrievalProbe[] {
     ),
     P("false-b2b-neutral-finds-it", "are we B2B or B2C", bodyHas(/B2C/, 5)),
     P("false-b2b-neutral-2", "what is our market entry strategy", bodyHas(/B2C/, 8)),
+    // No word of it is rare, and on 2 January 2027 the bonus for rare words lost its answer.
+    // Six results, as Jarvis reads in a call: with twelve it was still there, so no probe failed.
+    P(
+      "common-words-price-test",
+      "What price test is running right now?",
+      topTitle(/Choose your price|What we charge/, 4),
+      undefined,
+      6
+    ),
     P(
       "false-many-sales-sept",
       "how many sales did we make in september",
