@@ -1,0 +1,134 @@
+# The PR gate, only watching (1 Jan 2027). It reads and walks a pull request into main and writes what it
+# found in one comment. Nothing waits for it and it never fails: first it has to prove itself.
+#
+# WHOSE: the GitHub logins in the repository variable PR_GATE_AUTHORS, a JSON list. Empty it to switch the
+# gate off.
+#
+# Never pull_request_target (see decision-guard.yml). The jobs here run the pull request's code, so they hold
+# no secret; pr-gate-read.yml, which reads it with Claude, never runs it. The gate's scripts come from main.
+name: PR gate
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  # To measure the gate on an old pull request: the code before it, and the code as it was handed over. From
+  # a throwaway branch only: what runs on main can write to the caches that main's other jobs trust.
+  workflow_dispatch:
+    inputs:
+      base: { description: "Commit before the pull request", type: string, required: true }
+      head: { description: "Commit to check", type: string, required: true }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-gate-${{ inputs.head || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  HEAD: ${{ inputs.head || github.event.pull_request.head.sha }}
+
+jobs:
+  start:
+    name: Start
+    if: >-
+      (inputs.head != '' && github.ref != 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      contains(fromJSON(vars.PR_GATE_AUTHORS || '[]'), github.event.pull_request.user.login))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+    steps:
+      # Where the pull request left main, not where main is now: else it is blamed for what others fixed since.
+      - id: base
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq .merge_base_commit.sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+        env:
+          BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+
+  read:
+    name: Read
+    needs: start
+    permissions:
+      contents: read
+      id-token: write
+    uses: loveiqhq/loveiq/.github/workflows/pr-gate-read.yml@main
+    with:
+      base: ${{ needs.start.outputs.base }}
+      head: ${{ inputs.head || github.event.pull_request.head.sha }}
+
+  walk:
+    name: Walk (${{ matrix.mode }} ${{ matrix.part }})
+    needs: start
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [banner, small, flat, zoom, twice]
+        part: [1, 2, 3]
+    steps:
+      - &gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head != '' && github.sha || 'main' }}
+          path: gate
+          sparse-checkout: scripts/pr-gate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD }}
+          path: pr
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.start.outputs.base }}
+          path: base
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      # Failing to run is an answer too: the verdict says so when a lane left no file.
+      - run: node gate/scripts/pr-gate/walk.mjs --mode "$MODE" --part "$PART/3" --pr pr --base base --out "$MODE-$PART.json"
+        continue-on-error: true
+        env:
+          MODE: ${{ matrix.mode }}
+          PART: ${{ matrix.part }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-${{ env.HEAD }}-${{ matrix.mode }}-${{ matrix.part }}
+          path: ${{ matrix.mode }}-${{ matrix.part }}.json
+          if-no-files-found: ignore
+
+  verdict:
+    name: Verdict
+    needs: [start, read, walk]
+    if: ${{ !cancelled() && needs.start.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - *gate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-${{ env.HEAD }}-*
+          path: lanes
+          merge-multiple: true
+        # What is missing then shows as "could not run".
+        continue-on-error: true
+      - *node
+      - run: |
+          mkdir -p lanes
+          printf '%s' "$READ" > lanes/read.json
+          node gate/scripts/pr-gate/verdict.mjs --lanes lanes --head "$HEAD" ${PR:+--pr "$PR"}
+        env:
+          READ: ${{ needs.read.outputs.result }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.head == '' && github.event.pull_request.number || '' }}

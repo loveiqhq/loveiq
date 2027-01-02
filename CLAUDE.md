@@ -496,6 +496,7 @@ The middleware (`proxy.ts`) relaxes CSP in dev mode:
 - `container-image.yml` — Builds the arm64 container image (AWS hosting) and smoke-tests it
 - `brain-daily.yml` — The company brain's daily brief and decision miner, run through `claude -p` on the Team subscription (`CLAUDE_CODE_OAUTH_TOKEN`), not on the app host; started on time by the host's cron (`/api/cron/start-github-jobs`)
 - `decision-guard.yml`: Warns on a pull request that goes against a decision recorded in the company brain, and never blocks it. The warning gives only the decision's id and date, because this repository is public: ask Jarvis for the id (`docs/runbooks/COMPANY_BRAIN.md`, "The decision guard")
+- `pr-gate.yml`: Reads a pull request with Claude (`pr-gate-read.yml`) and runs its browser tests again on small, short and zoomed screens, with the cookie banner open and with double taps. It writes what it finds in one comment and never blocks. It runs for the authors in a repository variable, a JSON list (the head of the file names it); empty it to switch the gate off. Claude has no stored key and its own monthly limit in the Console. After a change to `scripts/pr-gate/` or to Claude's version there, measure it again on merged pull requests before you trust it.
 
 Runs on push/PR to `main`.
 

@@ -30,6 +30,9 @@ describe("GitHub Actions are pinned to commits", () => {
         const ref = m[2];
         // A local action (./path) has no ref to pin.
         if (ref.startsWith("./")) continue;
+        // Our own workflow as it is on main, which is protected: pr-gate.yml calls the reading job this
+        // way, so that a pull request can't change the one job that gets access to Claude.
+        if (/^loveiqhq\/loveiq\/\.github\/workflows\/[\w-]+\.yml@main$/.test(ref)) continue;
         if (!/@[0-9a-f]{40}$/.test(ref)) offenders.push(`${name}:${i + 1} ${ref}`);
       }
     }
