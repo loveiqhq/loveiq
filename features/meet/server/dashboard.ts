@@ -4,14 +4,15 @@
  */
 export type Metric = "sales" | "revenue" | "visitors" | "submissions" | "ad_spend" | "cac";
 
-/** Where each figure stands in the dashboard's summary. */
+/** Where each figure stands in the dashboard's summary. It writes "—" for the average of no sale,
+ *  "1 sale", and whole euros without cents. */
 export const FIGURES: Record<Metric, RegExp> = {
-  sales: /Avg\. payment: €[\d.,]+ · (\d[\d,]*) sales/,
-  revenue: /Revenue: €([\d,]+\.\d{2})/,
+  sales: /Avg\. payment: \S+ · (\d[\d,]*) sales?\b/,
+  revenue: /Revenue: €([\d,]+(?:\.\d{2})?)/,
   visitors: /Visitors: ([\d,]+)/,
   submissions: /· ([\d,]+) submissions/,
   ad_spend: /Google Ads spend €([\d,]+\.\d{2})/,
-  cac: /CAC \(paid\): €([\d,]+\.\d{2})/,
+  cac: /CAC \(paid\): €([\d,]+(?:\.\d{2})?)/,
 };
 
 /** A figure from the summary as a number ("1,384.97" is 1384.97), or null when it isn't there. */

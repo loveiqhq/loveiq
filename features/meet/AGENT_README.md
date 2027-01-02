@@ -100,6 +100,23 @@ open-bot-avatar@0.5.2 --ignore-scripts` in `~/jarvis-meet`): without it the tile
   needs the organiser's plan, each speaker's consent and stops after 90 minutes. Sources:
   `research_notes/Jarvis multilingual hearing` (Eman's machine).
 - **Batch of 20 Dec afternoon:** "Jarvis, park that" (or "park the …") keeps a topic for later: listed at the end and in the notes. "Jarvis, what did I miss?" posts what was said before the asker joined (never with a guest). "Note that as a decision" and "make that a task for …" now ask first and save only on the same person's yes, and never with someone from outside on the call. Its tile shows "Off the record" while it takes no notes, the dashboard and period under a number answer, the agenda when it's suggested and what isn't covered at 5 minutes left. The recap at the end is followed by its first two lines out loud.
+- `server/watches.ts`, "tell me when…" (2 Jan 2027): "Jarvis, tell me when paid conversion falls below 3%" sets an
+  alarm on a dashboard figure: sales, revenue, visitors, finished surveys, ad spend, cost per buyer or paid
+  conversion (sales per finished survey). He says what the figure means, where it is and what he'll check,
+  and saves it on the same person's yes; "what are you watching?" lists them, "stop watching the conversion"
+  ends one. Never with guests. A pattern (`WATCH_ASK`) picks the requests, the fast model reads them
+  (`alarmPrompt`), and code checks every field.
+  - The runner looks once an hour, never at :41 to :46 (the hourly imports), with one `get_business_numbers`
+    call a span. An alarm goes off once. What went off is saved before anyone is told.
+  - "7 days" and "30 days" are whole days up to yesterday, as the dashboard's. A count "below" something, and ad
+    spend, go by whole days: a day so far is low every morning. His day begins at 08:00 in Berlin: until then
+    he looks at the day before, so the last hour of a day or month counts and no phone buzzes for it at night.
+  - Paid conversion and cost per buyer need 20 finished surveys in the span.
+  - The message goes to their phone through the Bark app. Without a key, or after three failed hours, he says
+    it in their next call, right after his hello.
+  - Two 0600 files in `~/.config/jarvis-meet/`: `watches.json` (the alarms, with when and with which figures
+    each went off) and `bark.json` (`{"Ana Test": "<key>"}`, the name as Meet shows it, or the first name). The
+    `paused` file stops the looks too.
 - **A wrong record in the brain:** put its id (`decision/…`, `drive/doc:…`) on a line of `~/.config/jarvis-meet/ignored-records` and Jarvis leaves it out from the next call on, until someone removes the record itself.
 - **Claude seats:** every `~/.config/jarvis-meet/claude-token.*` file is another seat. A session whose seat is used up asks the same question again on the next one.
 - **A lost sign-in:** when Meet asks for a name, the bot's Google sign-in is gone: it stops and AP alerts ("its Google sign-in is gone"). After every passing self-test the profile is copied to `chrome-profile.backup`. To restore: stop `org.loveiq.jarvis-meet`, then `rm -rf ~/.config/jarvis-meet/chrome-profile && cp -R ~/.config/jarvis-meet/chrome-profile.backup ~/.config/jarvis-meet/chrome-profile`, and run the quick self-test from its LaunchAgent (never Chrome over SSH: the keychain isn't there).

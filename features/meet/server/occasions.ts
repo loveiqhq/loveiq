@@ -14,7 +14,7 @@ export interface Occasion {
 }
 
 /** Today where the team is, as YYYY-MM-DD. */
-const teamDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/Berlin" });
+export const teamDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/Berlin" });
 
 /** A line for the greeting prompt, or null on an ordinary day. */
 export function occasionFor(name: string, today: Date, people: readonly Occasion[]): string | null {

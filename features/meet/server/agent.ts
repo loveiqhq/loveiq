@@ -75,6 +75,7 @@ import {
   draftPrompt,
   parseDraft,
   type Draft,
+  alarmPrompt,
 } from "./prompts";
 import { createSentenceSplitter } from "./speech";
 import { createTranscript, newWords, type Utterance } from "./transcript";
@@ -88,6 +89,19 @@ import {
   toLatin,
   type Lang,
 } from "./language";
+import {
+  cantWatch,
+  line,
+  LIST_ASK,
+  message,
+  parseAsked,
+  SAYS,
+  WATCH_ASK,
+  type Asked,
+  type Rule,
+  type Watch,
+  type Watches,
+} from "./watches";
 
 /**
  * Jarvis in a meeting: hears the captions, answers when its name is said, and in correct
@@ -236,6 +250,8 @@ export interface AgentOptions {
   onStrike?: (from: number) => void;
   /** The team sync: what the records can't answer here may wait for a later call (`toAsk`). */
   carries?: boolean;
+  /** The alarms people set in calls (watches.ts); off when unset. */
+  watches?: Watches;
   log?: (event: Record<string, unknown>) => void;
 }
 
@@ -512,7 +528,7 @@ const WORK_ASK =
 /** A yes and nothing else ("Yes, Jarvis.", "Jarvis, add them"), and a no: a remark that only starts
  *  with "okay" is neither (review, 19 Dec). Matched on the words without the name or punctuation. */
 const YES_ONLY =
-  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|of course|absolutely|ja|jawohl|genau|gerne|klar|mach das|da|može|moze|naravno|važi|vazi|dodaj ih)(?: (?:please|go ahead|do it|thanks|thank you|bitte|danke|molim|hvala))?$/i;
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|save it|of course|absolutely|ja|jawohl|genau|gerne|klar|mach das|speichern|da|može|moze|naravno|važi|vazi|dodaj ih|sa[cč]uvaj)(?: (?:please|go ahead|do it|save it|thanks|thank you|bitte|danke|speichern|molim|hvala|sa[cč]uvaj)){0,2}$/i;
 const NO_ONLY =
   /^(?:(?:no|nope)(?: (?:not now|not yet|thanks|thank you|leave (?:them|it)))?|not now|not yet|later|skip it|no thanks|leave (?:them|it)|nein(?: danke)?|nee|nicht jetzt|später|ne(?: hvala)?|nemoj|ne sada|kasnije)$/i;
 
@@ -1077,6 +1093,21 @@ export function createAgent(given: AgentOptions) {
   let pendingFollowUps: { f: FollowUps; until: number } | null = null;
   /** "Shall I record this?": saved only on its asker's yes (20 Dec). */
   let pendingWriteback: { speaker: string; item: Writeback; until: number } | null = null;
+  /** "Save it?": an alarm he said back, or one without a `rule` yet, whose number he asked for. */
+  let pendingWatch: {
+    speaker: string;
+    said: string;
+    typed: boolean;
+    rule?: Rule;
+    until: number;
+  } | null = null;
+  /** Alarms that went off for someone whose phone couldn't be reached: said to them here. */
+  let unheard: Watch[] = [];
+  try {
+    unheard = o.watches?.unheard() ?? [];
+  } catch (err) {
+    log({ type: "alarm_failed", error: String(err).slice(0, 200) });
+  }
   /** Topics parked for later ("Jarvis, park that"): listed at the end and in the notes. */
   const parked: string[] = [];
   /** When each person joined (Meet's notice), for "what did I miss?". */
@@ -2222,6 +2253,11 @@ export function createAgent(given: AgentOptions) {
     const whenGone = new Promise<null>((r) => stop?.addEventListener("abort", () => r(null)));
     const drop = () => log({ type: "dropped", request: request.slice(0, 200) });
     if (CATCH_UP.test(request)) return void (await catchUp(speaker));
+    // whoever Meet gives no name for can't be told
+    if (o.watches && speaker !== "Someone" && WATCH_ASK.test(request)) {
+      const about = alarm(speaker, request, viaChat).catch(alarmFailed(viaChat));
+      if (await about) return;
+    }
     // Guests on the call: general questions get a general answer; company ones get nothing.
     const [guests, muted] = await Promise.all([
       o.io.hasOutsiders?.().catch(() => true) ?? false,
@@ -2957,7 +2993,7 @@ export function createAgent(given: AgentOptions) {
     if (sharing && sharing.since >= from) background(() => stopSharing("struck"));
     policy.clear();
     if (floor) void o.io.raiseHand?.(false).catch(() => {});
-    floor = pendingFollowUps = pendingWriteback = pendingWork = pendingShare = null;
+    floor = pendingFollowUps = pendingWriteback = pendingWork = pendingShare = pendingWatch = null;
     counted = vote = null;
     lastAnswer = "";
     toReview.length = toTranslate.length = 0;
@@ -3188,6 +3224,117 @@ export function createAgent(given: AgentOptions) {
       );
     }
     log({ type: "writeback", kind: item.kind });
+  }
+
+  /** What he says about an alarm: in the chat to someone who typed, else out loud. */
+  async function tellThem(typed: boolean, text: string): Promise<true> {
+    // an "okay" from here on answers him: it isn't the rest of their request
+    if (asking && asking.stop.signal === inHand.getStore()?.stop) asking.begun = true;
+    await (typed ? o.io.chat(text) : sayOrChat(text));
+    lastAnswer = text;
+    return true;
+  }
+  /** The alarms' file, most likely: they hear that it didn't work. */
+  const alarmFailed = (typed: boolean) => (err: unknown) => {
+    if (err === STALE) throw err;
+    log({ type: "alarm_failed", error: String(err).slice(0, 200) });
+    return tellThem(typed, SAYS[lang].failed);
+  };
+  /** Alarms are on our own figures: none with someone from outside there (fail closed). */
+  async function noAlarms() {
+    if (!(await o.io.hasOutsiders?.().catch(() => true))) return false;
+    await o.io.chat(`${outside()}, so I'll leave alarms for later.`);
+    return true;
+  }
+
+  /** "Tell me when…", "what are you watching?", "stop watching…". False when it was another question after
+   *  all ("tell me when we launched"). `more`: it goes on from his question for the number, which he
+   *  asks only once. */
+  async function alarm(speaker: string, request: string, typed: boolean, more = false) {
+    const [watches, says] = [o.watches!, SAYS[lang]];
+    const tell = (text: string) => tellThem(typed, text);
+    show("thinking");
+    const mine = watches.mine(speaker);
+    const prompt = alarmPrompt(
+      recent(),
+      request,
+      mine.map((w) => line(w, "en"))
+    );
+    let asked: Asked | null = LIST_ASK.test(request) ? { do: "list" } : null;
+    for (let i = 0; !asked && i < 2; i++) {
+      const a = await (o.checker ?? o.answerer).ask(prompt).catch(() => null);
+      if (a && !a.isError) asked = parseAsked(a.text);
+    }
+    log({ type: "alarm_asked", kind: asked?.do ?? "unread" });
+    if (asked?.do === "none") return false;
+    if (await noAlarms()) return true;
+    if (!asked) return tell(says.failed);
+    if (asked.do === "list") return tell(watches.listed(speaker, lang));
+    if (asked.do === "other") return tell(cantWatch(lang));
+    if (asked.do === "stop") {
+      if (stale()) return true;
+      const these = mine.filter((_, i) => asked.alarms.includes(i + 1));
+      return tell(watches.stop(these, lang));
+    }
+    let rule: Rule | undefined;
+    if (asked.do === "watch") {
+      if (voiced() && !typed) await sayAll((lastFiller = freshLine(fillers(), lastFiller)));
+      const { ok, text } = await watches.offer(asked.rule, lang, (p) =>
+        o.brain.call("get_business_numbers", p)
+      );
+      // a guest may have come in while the dashboard answered
+      if (await unsaid()) return true;
+      await tell(text);
+      if (!ok) return true;
+      rule = asked.rule;
+    } else if (more) return true;
+    else await tell(says.number);
+    const until = now() + WRITEBACK_YES_MS + (await o.io.speakingFor()) * 1000;
+    pendingWatch = { speaker, said: request, typed, rule, until };
+    return true;
+  }
+
+  /** What its asker says to "Save it?", or to his question for the number. */
+  function alarmReply(speaker: string, text: string, addressed: boolean): boolean {
+    if (pendingWatch && now() > pendingWatch.until) pendingWatch = null;
+    const p = pendingWatch;
+    if (!p || paused || p.speaker !== speaker) return false;
+    const reply = bare(text);
+    const no = NO_ONLY.test(reply) || /^(?:no|nope|nein|nee|ne)\b/i.test(reply);
+    const number = /\d/.test(text) && !/\?\s*$/.test(text);
+    if (p.rule && YES_ONLY.test(reply)) {
+      const rule = p.rule;
+      pendingWatch = null;
+      later(() => saveAlarm({ ...p, rule }).catch(alarmFailed(p.typed)));
+    } else if (no && !number) {
+      pendingWatch = null;
+      later(() => tellThem(p.typed, SAYS[lang].dropped));
+    } else if (no || (!p.rule && (addressed ? number : !toSomeoneElse(text)))) {
+      // "No, below 4%": what he said back isn't what they want
+      pendingWatch = { ...p, rule: undefined };
+      const all = `${p.said} ${text}`;
+      later(() => alarm(speaker, all, p.typed, true).catch(alarmFailed(p.typed)));
+    } else return false;
+    return true;
+  }
+
+  async function tellAlarm(w: Watch) {
+    if (await unsaid()) return;
+    unheard = unheard.filter((x) => x !== w);
+    const { call } = message(w, lang);
+    if (voiced()) await sayAll(call);
+    await o.io.chat(call).catch(() => {});
+    o.watches!.told(w.id);
+    log({ type: "alarm_told" });
+  }
+
+  async function saveAlarm(p: { speaker: string; said: string; typed: boolean; rule: Rule }) {
+    // a guest may have joined since the question
+    if ((await noAlarms()) || stale()) return;
+    o.watches!.add({ ...p.rule, who: p.speaker, said: offRecord ? "" : p.said, lang });
+    log({ type: "alarm_saved", metric: p.rule.metric });
+    feel("warm", 2);
+    await tellThem(p.typed, SAYS[lang].saved);
   }
 
   /** "What did I miss?": what was said before the asker joined; never with guests (20 Dec). */
@@ -3840,6 +3987,7 @@ export function createAgent(given: AgentOptions) {
         return;
       }
     }
+    if (alarmReply(u.speaker, u.text, addr.addressed)) return;
     if (sharing && !paused && STOP_SHARE.test(u.text)) {
       later(() => stopSharing("asked"), true);
       return;
@@ -4211,7 +4359,7 @@ export function createAgent(given: AgentOptions) {
         later(() => command(c, sender), c.kind !== "park");
         return;
       }
-      if (paused) return;
+      if (paused || alarmReply(sender || "Someone", text, addr.addressed)) return;
       const request = addr.addressed ? addr.request : null;
       if (!request) return;
       later(() => answer(sender || "Someone", request, true));
@@ -4340,6 +4488,16 @@ export function createAgent(given: AgentOptions) {
         // a moment after the last arrival, so people who join together get one hello
         if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)
           await greetArrivals(t);
+        // and right after it, the alarm their phone never got
+        const rang = unheard.find((w) => isHere(w.who));
+        if (
+          rang &&
+          !arrivals.length &&
+          !queued &&
+          !(paused || guestNow || tour || standup) &&
+          t - lastHumanAt >= 2_000
+        )
+          later(() => tellAlarm(rang));
         if (
           !gathered &&
           !tour &&

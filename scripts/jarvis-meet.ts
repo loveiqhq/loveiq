@@ -68,6 +68,7 @@ import { speakable } from "@features/meet/server/speakable";
 import { playUntil } from "@features/meet/server/speech";
 import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
 import { createEars, earsInstalled, type Heard } from "@features/meet/server/ears";
+import { createWatches, watchFile } from "@features/meet/server/watches";
 import { buildFace } from "@features/meet/server/face";
 import {
   CAPTION_LANGUAGE,
@@ -797,6 +798,7 @@ async function main() {
     onFeedback: noteFeedback,
     // by its exact title: "Sync with Ana" is someone's one-to-one (review, 24 Dec)
     carries: /^loveiq sync$/i.test((values.topic ?? "").trim()),
+    watches: createWatches({ file: watchFile(join(DIR, "watches.json")), now: Date.now }),
     onStrike: (from) => writeFileSync(logFile, trimLog(readFileSync(logFile, "utf8"), from)),
   });
   if (values.tour) agent.tour(values.tour);
