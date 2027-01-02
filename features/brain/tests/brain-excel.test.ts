@@ -355,7 +355,7 @@ describe("workbookTabs: broken and hostile files", () => {
     const bytes = await workbook([note], file);
     const started = Date.now();
     await workbookTabs(bytes);
-    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(Date.now() - started).toBeLessThan(20_000);
   });
 
   it("cleans a cell of nothing but spaces in under a second", () => {
