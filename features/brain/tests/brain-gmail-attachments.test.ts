@@ -6,10 +6,12 @@ vi.mock("@shared/observability/logger", () => ({
 
 /**
  * Each attachment fetch returns `size` characters of filler, base64url-encoded, or `fill`
- * when set; an attachment id listed in `failing` answers 503, as a download that failed.
+ * when set, or the bytes `files` holds for its id; an attachment id listed in `failing`
+ * answers 503, as a download that failed.
  */
 const size = { chars: 30_000 };
 const fill: { text: string | null } = { text: null };
+const files = new Map<string, Uint8Array>();
 const failing = new Set<string>();
 /** Attachment ids whose download times out: `fetchWithTimeout` throws rather than answering. */
 const timingOut = new Set<string>();
@@ -25,7 +27,7 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
       ok: true,
       status: 200,
       json: async () => ({
-        data: Buffer.from(fill.text ?? "x".repeat(size.chars), "utf8")
+        data: Buffer.from(files.get(url.split("/").pop()!) ?? fill.text ?? "x".repeat(size.chars))
           .toString("base64")
           .replace(/\+/g, "-")
           .replace(/\//g, "_"),
@@ -52,6 +54,7 @@ import {
   MAX_ATTACHMENT_CHARS_PER_THREAD,
   MAX_ATTACHMENTS_PER_THREAD,
 } from "@features/brain/server/ingest/gmail";
+import { cell, row, text as words, workbook } from "./workbook";
 
 /** Read in time, so never null; a null here fails loudly rather than as a type error. */
 async function read(mailbox: string, thread: unknown): Promise<string> {
@@ -62,6 +65,7 @@ async function read(mailbox: string, thread: unknown): Promise<string> {
 
 beforeEach(() => {
   fill.text = null;
+  files.clear();
   failing.clear();
   timingOut.clear();
 });
@@ -171,6 +175,90 @@ describe("attachment budgets", () => {
     timingOut.add("a0");
     const got = await threadAttachmentText("tok", "me@loveiq.org", withFiles(2) as never);
     expect(got).toEqual({ text: expect.stringContaining("notes1.txt"), retry: true });
+  });
+});
+
+/** Budgets, price lists and plans come as .xlsx, and the mail around one reads as complete without it. */
+describe("Excel workbooks attached to a mail", () => {
+  const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const attached = (filename: string, id: string, mimeType = XLSX) => ({
+    mimeType,
+    filename,
+    body: { attachmentId: id, size: 9_000 },
+  });
+  const mail = (...parts: unknown[]) => ({
+    id: "t1",
+    messages: [{ id: "m1", payload: { parts } }],
+  });
+  const notes = { ...attached("notes.txt", "n"), mimeType: "text/plain" };
+
+  it("reads every tab under the file's own heading", async () => {
+    files.set(
+      "x",
+      await workbook(
+        [
+          { name: "Prices", rows: row(words("A1", "Basic"), cell("B1", "8.0999999999999996")) },
+          { name: "Dates", rows: row(words("A1", "Until"), cell("C1", 46387, 's="1"')) },
+        ],
+        { formats: [14] }
+      )
+    );
+    expect(await read("me@loveiq.org", mail(attached("Offer.xlsx", "x")))).toBe(
+      "## Attachment: Offer.xlsx\n## Prices\nBasic, 8.1\n\n## Dates\nUntil, , 2026-12-31"
+    );
+  });
+
+  it("gives each tab its share of one attachment's limit", async () => {
+    const long = row(words("A1", "word ".repeat(20))).repeat(1_000);
+    files.set(
+      "x",
+      await workbook([
+        { name: "Log", rows: long },
+        { name: "Summary", rows: row(words("A1", "the point")) },
+      ])
+    );
+    const text = await read("me@loveiq.org", mail(attached("Log.xlsx", "x")));
+    expect(text).toContain("## Summary\nthe point");
+    expect(text).not.toContain("this attachment is longer");
+  });
+
+  it("gives nothing for a damaged one, and still reads the file beside it", async () => {
+    files.set("x", new TextEncoder().encode("PK\x03\x04 and then nothing"));
+    size.chars = 5;
+    const got = await threadAttachmentText(
+      "tok",
+      "me@loveiq.org",
+      mail(attached("Offer.xlsx", "x"), notes) as never
+    );
+    expect(got).toEqual({ text: "## Attachment: notes.txt\nxxxxx", retry: false });
+  });
+
+  // Rows so long that the text that would be kept holds four addresses, not twenty-five.
+  it("leaves out a list of people, as Drive does, however long its rows are", async () => {
+    const people = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        row(words("A1", `p${i}@example.com`), words("B1", "x".repeat(5_000)))
+      ).join("");
+    files.set("x", await workbook([{ name: "T", rows: people(25) }]));
+    expect(await read("me@loveiq.org", mail(attached("Guests.xlsx", "x")))).toBe("");
+    // The control: a few addresses are a document that mentions people.
+    files.set("x", await workbook([{ name: "T", rows: people(6) }]));
+    expect(await read("me@loveiq.org", mail(attached("Team.xlsx", "x")))).toContain(
+      "p0@example.com"
+    );
+  });
+
+  it("does not try an old binary .xls", async () => {
+    const old = attached("Offer.xls", "x", "application/vnd.ms-excel");
+    expect(await read("me@loveiq.org", mail(old))).toBe("");
+  });
+
+  /** Anyone can write to hr@, so it reads no more than it did. Its name says there is one to open. */
+  it("does not read one in the hiring inbox, and names it as before", async () => {
+    files.set("x", await workbook([{ name: "T", rows: row(words("A1", "not read")) }]));
+    expect(await read("hr@loveiq.org", mail(attached("Task.xlsx", "x")))).toBe(
+      "Also attached, not read by the brain (open the email to see it): Task.xlsx"
+    );
   });
 });
 

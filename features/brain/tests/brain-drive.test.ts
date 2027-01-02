@@ -283,23 +283,22 @@ vi.mock("unpdf", () => ({
 
 import {
   docToRows,
-  fitTabs,
   gaveNothing,
   ingestDrive,
   isAuthoredMarketingCopy,
   isIllustrativeFigures,
-  isPersonalDataExport,
   isPrivateLegalMatter,
   isJobApplication,
   isVendorBilling,
   markedParts,
-  sheetCell,
   sheetTabsWithRows,
 } from "@features/brain/server/ingest/drive";
+import { fitTabs, sheetCell } from "@features/brain/server/ingest/spreadsheet";
 // The predicate lives in `upsert` rather than here: `drive` imports `gmail`, so the
 // mailbox walk cannot import it back, and the same contract arrives both ways.
-import { isLegalInstrument } from "@features/brain/server/ingest/upsert";
+import { isLegalInstrument, isPersonalDataExport } from "@features/brain/server/ingest/upsert";
 import { COST_SHEET_ID } from "@features/brain/server/cost-sheet";
+import { cell, row, text, workbook } from "./workbook";
 
 const STAMP = "2026-08-28T04:47:00.000Z";
 const FILE = {
@@ -1370,6 +1369,107 @@ describe("spreadsheets — every tab, not just the first", () => {
     sheetValues = [{ values: [] }, { values: [[""], [" "]] }];
     await ingestDrive(STAMP, () => false, null);
     expect(writtenBody()).not.toContain("Business Case");
+  });
+});
+
+/** An .xlsx on Drive is no Google Sheet: the Sheets API refuses it, so it is downloaded and read here. */
+describe("Excel workbooks", () => {
+  const XLSX = {
+    ...FILE,
+    id: "xlsx1",
+    name: "Budget 2027.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    size: "20480",
+    webViewLink: "https://docs.google.com/spreadsheets/d/xlsx1/edit?usp=drivesdk&rtpof=true",
+  };
+  const written = () =>
+    dbCalls
+      .filter((c) => c.method === "POST" && c.path.includes("brain_chunk"))
+      .flatMap((c) => JSON.parse(c.body) as Array<Record<string, unknown>>);
+
+  beforeEach(() => {
+    files = [XLSX];
+    existing = [];
+    dbCalls.length = 0;
+    httpCalls.length = 0;
+    listOk = true;
+    alwaysMorePages = false;
+    exportBody = "Summary\n\nWe agreed to ship the paywall.";
+  });
+  afterEach(() => {
+    pdfBytes = new Uint8Array([37, 80, 68, 70]);
+  });
+
+  it("asks Drive for them, downloads one and files every tab under its heading", async () => {
+    pdfBytes = await workbook(
+      [
+        { name: "Costs", rows: row(text("A1", "Tool"), cell("C1", 46387, 's="1"')) },
+        { name: "Old", rows: row(text("A1", "never indexed")), state: "hidden" },
+        { name: "Plan", rows: row(text("A1", "Hire"), cell("B1", 2)) },
+      ],
+      { formats: [14] }
+    );
+    const res = await ingestDrive(STAMP);
+    expect(decodeURIComponent(httpCalls.find(isWalkListing)!)).toContain(
+      `mimeType='${XLSX.mimeType}'`
+    );
+    expect(httpCalls.filter((u) => u.includes("xlsx1"))).toEqual([
+      expect.stringContaining("/files/xlsx1?alt=media"),
+    ]);
+    expect(res.complete).toBe(true);
+    expect(written()).toEqual([
+      expect.objectContaining({
+        source_id: "doc:xlsx1",
+        title: "Drive: Budget 2027.xlsx",
+        body: "Budget 2027.xlsx\n\n## Costs\nTool, , 2026-12-31\n\n## Plan\nHire, 2",
+        // What the daily tab check goes by: it can't ask the Sheets API about this one.
+        meta: expect.objectContaining({ format: "xlsx" }),
+      }),
+    ]);
+  });
+
+  it("counts a damaged one as empty, finishes the walk, and leaves it alone until it is edited", async () => {
+    files = [XLSX, FILE];
+    pdfBytes = (await workbook([{ name: "T", rows: row(text("A1", "x")) }])).slice(0, 400);
+    const res = await ingestDrive(STAMP);
+    expect(res.complete).toBe(true);
+    expect(res.detail).toContain(" empty=1");
+    expect(res.detail).not.toContain("exportFailed");
+    expect(written().map((r) => r.source_id)).toEqual(["doc:1AbCdEf"]);
+    httpCalls.length = 0;
+    await ingestDrive(STAMP);
+    expect(httpCalls.some((u) => u.includes("/files/xlsx1?alt=media"))).toBe(false);
+  });
+
+  it("never downloads one over 20 MB, or one Drive gives no size for", async () => {
+    files = [
+      { ...XLSX, id: "huge", size: String(20 * 1024 * 1024 + 1) },
+      { ...XLSX, id: "no-size", size: undefined },
+      FILE,
+    ];
+    await ingestDrive(STAMP);
+    expect(httpCalls.some((u) => u.includes("alt=media"))).toBe(false);
+  });
+
+  it("refuses one that is a list of people, like any other file", async () => {
+    const people = Array.from({ length: 25 }, (_, i) => row(text("A1", `person${i}@example.com`)));
+    pdfBytes = await workbook([{ name: "T", rows: people.join("") }]);
+    const res = await ingestDrive(STAMP);
+    expect(res.detail).toContain(" refusedAsPeopleList=1");
+    expect(written()).toEqual([]);
+  });
+
+  it("marks only the example tab's parts, as in a Google Sheet", () => {
+    const tabs =
+      "## Costs\nTool, 12\n\n## Goals\nKPI, Example, Formula / Calculation\nReaders, 4321";
+    const marks = docToRows(XLSX, tabs, STAMP).map((r) => [
+      r.body.includes("4321"),
+      r.title.includes("[example figures"),
+    ]);
+    expect(marks).toEqual([
+      [false, false],
+      [true, true],
+    ]);
   });
 });
 

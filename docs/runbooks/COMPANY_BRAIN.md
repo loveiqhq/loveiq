@@ -86,13 +86,13 @@ loaded.
 Added 2026-09-19, after a spreadsheet that was indexed, counted and reconciled
 turned out to hold one tab of two. Counting documents cannot see inside them.
 
-| Read                                                    | Not read                                       |
-| ------------------------------------------------------- | ---------------------------------------------- |
-| Every tab of a Google Sheet, each under its own heading | Images and video outside Slack — no OCR        |
-| PDF, Word and text attachments on email threads         | Anything over 4 MB — that is data, not prose   |
-| PDF, Word and text files shared in Slack channels       | `.xlsx` and `.pptx` uploads — no parser here   |
-| Google Docs, including documents with several tabs      | Files in channels the bot was never invited to |
-| Slack screenshots and recordings, in words              | HEIC photos — Claude cannot read them          |
+| Read                                                                               | Not read                                                   |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Every tab of a Google Sheet or an Excel file (`.xlsx`), each under its own heading | Images and video outside Slack — no OCR                    |
+| PDF, Word, Excel and text attachments on email threads                             | Anything over 4 MB — that is data, not prose               |
+| PDF, Word and text files shared in Slack channels                                  | `.xlsx` in Slack and in `hr@`; `.xls` and `.pptx` anywhere |
+| Google Docs, including documents with several tabs                                 | Files in channels the bot was never invited to             |
+| Slack screenshots and recordings, in words                                         | HEIC photos — Claude cannot read them                      |
 
 Bounded on purpose: at most five attachments per email thread and about ten
 chunks' worth of text per thread, because five 20,000-character attachments is a
@@ -111,6 +111,20 @@ parse; a PDF past that is stopped, and in `hr@` the rest of its thread is left u
 and named. In every mailbox, as each thread is next read, a file attached again in a
 reply is read once, and a file whose download failed is tried again on the next run
 instead of being stored as having no text.
+
+**Excel files** (`.xlsx`, on Drive and attached to mail, since 2 January 2027;
+`features/brain/server/ingest/spreadsheet.ts`) come out as a Google Sheet does: every tab
+under its heading, cells joined with commas. A day reads 2026-12-31, hours added up 37:30:00,
+a percentage 30%; any other number comes without its format, so €2,000.00 reads 2000. A
+formula gives the value Excel stored with it, and hidden tabs are left out. Anyone can send
+one by mail, so what a file may cost has limits: 20 MB on Drive and 4 MB in mail as sent,
+20 MB unpacked, 5,000 parts, 500 tabs. A tab that is longer is cut and says so, and a last
+line says how many tabs could not be read. A damaged or locked file gives nothing. In mail
+the tabs share one attachment's 20,000 characters. Two places do not read them: the hiring
+inbox, which names one like any other unread file, and Slack, whose files of today and
+yesterday are read again on every pass, in the website's own process.
+`GMAIL_BUILDER_VERSION` 11 has every thread read once more, so attachments from before that
+day come in too.
 
 A part of a document that contains a credential is refused and replaced with a
 short note saying so, rather than vanishing — the surrounding parts still say
@@ -368,6 +382,9 @@ same thing is the failure this corpus has hit more than once:
   email bodies by subject (the SHA draft thread, freelance-contract and
   salary-and-contract emails). A meeting _about_ a contract stays: compensation
   discussion is inside the open-access decision, the instrument is not.
+- **Lists of people** — a file with more than 20 different email addresses
+  (`isPersonalDataExport`, beside `isJobApplication`): every file on Drive, and every Excel
+  file attached to a mail.
 - **Customer mail** — the `hello@` mailbox customers write to, for the same reason
   `#email-inbox`, which forwards it, is never read: what a customer writes to us
   privately is not indexed.
@@ -1791,7 +1808,9 @@ Until 2026-08-29 this indexed Google Docs only, which was 24 meeting notes. What
 Text comes out three ways, and asking the wrong one is a 403 that reads like a
 permission error: Google-native files must be **exported** (Docs to text, Sheets to
 CSV), plain-text formats **download** with `alt=media`, and `.docx` downloads then
-goes through `mammoth`, which was already a dependency.
+goes through `mammoth`, which was already a dependency. `.xlsx` downloads too, up to 20 MB, and
+is read by `spreadsheet.ts` ("Excel files" above): the Sheets API refuses an Excel file, which is
+also why the daily check of a sheet's tabs leaves them out (`meta.format`).
 
 Code files (`.py`, `.js`) download as plain text too, and a `.zip` is read for the text files
 inside it (code, JSON, Markdown, HTML, YAML), each under its own path. Handover packages arrive
@@ -1806,8 +1825,8 @@ it were indexed (2026-12-17). Zips and code go in on stricter terms than documen
   in Drive's listing, so a bigger one is never downloaded.
 - **Nothing a document would be refused for.** Contracts, CVs, lists of people, private legal
   papers and chats inside a zip stay out. So do CSVs (the team's data export is one per table),
-  SQL dumps, hidden files, macOS metadata and anything named like a secret. Every file is judged on
-  its whole text, before its secrets come out.
+  Excel files, SQL dumps, hidden files, macOS metadata and anything named like a secret. Every
+  file is judged on its whole text, before its secrets come out.
 - **No keys.** A file that holds one is replaced by a note and named in the log, so somebody can
   rotate it. Around a secret's name (password, token, API key and the like, in English, German and
   Bosnian) or a login in a web address, whole paragraphs are left out, from 100 characters before
@@ -1843,8 +1862,8 @@ questions it cannot answer. And **one PDF is capped at 400,000 characters** (~16
 chunks) with the cut stated in the text, because nothing else in this pipeline caps
 a single document — see the note on `PDF_TEXT_LIMIT`.
 
-**A spreadsheet gets 800,000 characters, shared fairly between its tabs** (since
-2026-10-16; `SHEET_TEXT_LIMIT` and `fitTabs`). Before, the whole file was cut at 400,000,
+**A spreadsheet, Google's or Excel's, gets 800,000 characters, shared fairly between its tabs**
+(since 2026-10-16; `SHEET_TEXT_LIMIT` and `fitTabs`). Before, the whole file was cut at 400,000,
 so a workbook's later tabs were never indexed: "Assessments" had 5 of its 22 tabs. Now a
 tab under its fair share goes in whole, the larger ones share the rest, and each cut tab
 says it was cut.

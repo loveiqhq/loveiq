@@ -129,6 +129,9 @@ describe("sheetTabReading with a sheet it cannot read", () => {
     "doc:C": { title: "Drive: Hiring", body: "## Open\nrows", tabs: ["Open", "Closed"] },
   };
 
+  /** What the check asked the corpus for its spreadsheets. */
+  let asked = "";
+
   async function reading(status: Record<string, { meta?: number; values?: number }>) {
     vi.resetModules();
     vi.doMock("@shared/http/google-oauth", () => ({
@@ -139,10 +142,12 @@ describe("sheetTabReading with a sheet it cannot read", () => {
     }));
     vi.doMock("@features/admin/server/supabase", () => ({
       countRows: async () => 0,
-      supabaseFetch: async () =>
-        new Response(JSON.stringify(Object.keys(DOCS).map((id) => ({ source_id: id }))), {
+      supabaseFetch: async (path: string) => {
+        asked = path;
+        return new Response(JSON.stringify(Object.keys(DOCS).map((id) => ({ source_id: id }))), {
           status: 200,
-        }),
+        });
+      },
       fetchAllRows: async (path: string) => {
         const id = decodeURIComponent(/source_id=like\.([^&*]+)\*/.exec(path)![1]!);
         return [{ source_id: id, title: DOCS[id]!.title, body: DOCS[id]!.body }];
@@ -177,6 +182,11 @@ describe("sheetTabReading with a sheet it cannot read", () => {
     expect(r?.what).toBe("spreadsheet tabs present in the corpus (3 of 3 sampled read)");
     // Budget 2 of 2, Personal plan 1 of 1, Hiring 1 of 2.
     expect([r?.left.value, r?.right.value]).toEqual([5, 4]);
+  });
+
+  it("leaves Excel files out, whose link looks the same but which the Sheets API refuses with a 400", async () => {
+    await reading({});
+    expect(asked).toContain("url=ilike.*%2Fspreadsheets%2F*&meta->>format=is.null&");
   });
 
   it("skips a sheet that answers 403, names it, and compares the rest", async () => {

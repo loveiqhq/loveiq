@@ -15,6 +15,16 @@ import {
   TEAM_FOLDER_TAG,
 } from "@features/admin/server/team-export";
 import { splitBody } from "./notion";
+import {
+  fitTabs,
+  readCapped,
+  SHEET_TEXT_LIMIT,
+  sheetLine,
+  tabText,
+  workbookTabs,
+  XLSX_MIME,
+  type ZipEntry,
+} from "./spreadsheet";
 import { looksLikeWhatsAppExport, whatsappRows } from "./whatsapp";
 import { domainMailboxes } from "./gmail";
 import {
@@ -32,6 +42,7 @@ import {
   type BrainRow,
   type IngestResult,
   isJobApplication,
+  isPersonalDataExport,
   isRecruitingConversation,
 } from "./upsert";
 
@@ -274,6 +285,7 @@ const PDF_MIN_CHARS = 200;
  *  - Google Docs and Sheets EXPORT (Docs to text, Sheets to CSV).
  *  - Plain-text formats DOWNLOAD as-is (`alt=media`).
  *  - `.docx` downloads and goes through `mammoth`, which is already a dependency.
+ *  - `.xlsx` downloads and goes through `workbookTabs`: the Sheets API refuses an Excel file.
  *
  *  - PDFs DOWNLOAD and go through `unpdf`. Drive refuses to export them ("Export
  *    only supports Docs Editors files", HTTP 403), so the bytes are fetched and
@@ -302,6 +314,7 @@ const ZIP_MIMES = new Set(["application/zip", "application/x-zip-compressed"]);
 const WANTED_MIMES = [
   DOC_MIME,
   SHEET_MIME,
+  XLSX_MIME,
   DOCX_MIME,
   PDF_MIME,
   ...PLAIN_MIMES,
@@ -721,47 +734,6 @@ function textOf(bytes: Uint8Array): string {
 const SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
 
 /**
- * 800,000 characters a spreadsheet, SHARED FAIRLY BETWEEN ITS TABS.
- *
- * The whole file used to be cut at 400,000, so every tab after the first big one was never
- * indexed. The "Assessments" workbook holds 3.2 million characters in 22 tabs, 2.3 million of
- * them in Challenges, and only its first 5 tabs were in the corpus when the team searched for
- * its Emotions, Areas of life and Life Situations tabs on 2026-10-16. Now a tab smaller than
- * its fair share goes in whole, what it leaves is shared among the larger ones, and a cut is
- * said where it is made, so every tab is there.
- */
-const SHEET_TEXT_LIMIT = 800_000;
-
-const TAB_CUT =
-  "[truncated: this tab is longer than the brain indexes; open the sheet for the rest]";
-
-/** The tabs' texts joined, each cut to its fair share of `budget`. Exported for tests. */
-export function fitTabs(
-  tabs: string[],
-  budget: number = SHEET_TEXT_LIMIT,
-  cutNote: string = TAB_CUT
-): string {
-  const allow = new Array<number>(tabs.length).fill(0);
-  let left = budget;
-  // Smallest first: a tab under the even share frees the rest for the bigger ones.
-  const bySize = tabs.map((t, i) => [t.length, i] as const).sort((a, b) => a[0] - b[0]);
-  bySize.forEach(([size, i], k) => {
-    const share = Math.floor(left / (tabs.length - k));
-    allow[i] = Math.min(size, share);
-    left -= allow[i]!;
-  });
-  return tabs
-    .map((tab, i) => {
-      if (tab.length <= allow[i]!) return tab;
-      // On a line, so a row is never half shown; the heading always stays.
-      const head = tab.indexOf("\n") + 1 || tab.length;
-      const at = tab.lastIndexOf("\n", allow[i]);
-      return `${tab.slice(0, Math.max(at, head))}\n${cutNote}`;
-    })
-    .join("\n\n");
-}
-
-/**
  * EVERY TAB, not just the first one.
  *
  * `files.export?mimeType=text/csv` is what this used to do, and CSV is a
@@ -817,18 +789,6 @@ export async function sheetTabsWithRows(token: string, fileId: string): Promise<
   });
 }
 
-/**
- * One cell as `sheetText` writes it: on one line. A line break inside a cell would let it
- * forge the "## <tab>" heading `markedParts` splits a spreadsheet at (cutting an example
- * tab's later rows away from its mark), and let `fitTabs`, which cuts at line ends, cut a
- * row in the middle.
- */
-export function sheetCell(cell: unknown): string {
-  return String(cell ?? "")
-    .trim()
-    .replace(/\s*\n\s*/g, " ");
-}
-
 async function sheetText(token: string, fileId: string): Promise<string> {
   const titles = await sheetTabTitles(token, fileId);
   if (titles.length === 0) return "";
@@ -845,18 +805,10 @@ async function sheetText(token: string, fileId: string): Promise<string> {
   if (!valRes.ok) throw new Error(`sheets-values ${valRes.status}`);
   const payload = (await valRes.json()) as { valueRanges?: Array<{ values?: unknown[][] }> };
 
-  const parts: string[] = [];
-  (payload.valueRanges ?? []).forEach((vr, i) => {
-    const rows = (vr.values ?? [])
-      .map((row) => row.map(sheetCell).join(", ").trim())
-      .filter((line) => line.replace(/,/g, "").trim().length > 0);
-    if (rows.length === 0) return;
-    // NAME THE TAB. Without it two tables run together and a reader cannot tell which
-    // sheet a number came from — the same reason chunks carry their document title.
-    parts.push(`## ${titles[i] ?? `Sheet ${i + 1}`}\n${rows.join("\n")}`);
-  });
-
-  return clean(fitTabs(parts));
+  const tabs = (payload.valueRanges ?? []).map((vr, i) =>
+    tabText(titles[i] ?? `Sheet ${i + 1}`, (vr.values ?? []).map(sheetLine).filter(Boolean))
+  );
+  return clean(fitTabs(tabs.filter(Boolean)));
 }
 
 async function docText(
@@ -922,6 +874,10 @@ async function docText(
     return clean(out.value);
   }
 
+  // A damaged or locked workbook has no tabs, so it counts with the other duds.
+  if (mimeType === XLSX_MIME)
+    return clean(fitTabs(await workbookTabs(new Uint8Array(await res.arrayBuffer()))));
+
   if (mimeType && ZIP_MIMES.has(mimeType))
     return zipText(new Uint8Array(await res.arrayBuffer()), isOutOfTime);
   return textOf(new Uint8Array(await res.arrayBuffer()));
@@ -969,75 +925,19 @@ function withoutSecrets(text: string, file: string): string {
 }
 
 /**
- * Files inside a zip worth reading: code, data and notes. No CSV: the team's data export is one
- * per table, customers' answers among them, and inside a zip nothing marks it as the export.
+ * Files inside a zip worth reading: code, data and notes. No CSV and no Excel: the team's data
+ * export is one CSV per table, customers' answers among them, and inside a zip nothing marks it, or
+ * a workbook made from it, as the export.
  */
 const ZIP_TEXT_NAME = /\.(py|json|md|txt|html?|js|mjs|ya?ml)$/i;
 /** Never read from an archive: hidden files, macOS metadata, and anything named like a secret. */
 const ZIP_SKIP_NAME = /(^|[\\/])(\.|__MACOSX\/)|secret|credential|token|password|\.env/i;
-/** A zip bigger than this is not a handover package, and is not downloaded. */
+/** A zip bigger than this is not a handover package, nor an Excel file a document: not downloaded. */
 const ZIP_MAX_BYTES = 20 * 1024 * 1024;
 /** At most this many files are read from one archive, none past 2 MB unpacked, 8 MB in all. */
 const ZIP_MAX_FILES = 400;
 const ZIP_MAX_FILE_BYTES = 2 * 1024 * 1024;
 const ZIP_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
-
-type ZipEntry = {
-  internalStream(type: "uint8array"): ZipStream;
-  /** The size its header claims. */
-  _data: { uncompressedSize?: number };
-};
-type ZipStream = {
-  on(event: "data", cb: (chunk: Uint8Array) => void): ZipStream;
-  on(event: "error", cb: (err: Error) => void): ZipStream;
-  on(event: "end", cb: () => void): ZipStream;
-  resume(): ZipStream;
-  pause(): ZipStream;
-};
-
-/**
- * One entry, unpacked while COUNTING the bytes that really come out, and stopped past `max`: a
- * zip's header can lie about an entry's size, the inflated stream cannot. `data` is null when it is
- * too big or unreadable; `size` is what came out either way.
- */
-function readCapped(
-  entry: ZipEntry,
-  max: number
-): Promise<{ data: Uint8Array | null; size: number }> {
-  return new Promise((resolve) => {
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    let settled = false;
-    const settle = (data: Uint8Array | null) => {
-      if (settled) return;
-      settled = true;
-      resolve({ data, size });
-    };
-    const stream = entry.internalStream("uint8array");
-    stream
-      .on("data", (chunk) => {
-        if (settled) return;
-        size += chunk.length;
-        if (size > max) {
-          stream.pause();
-          settle(null);
-          return;
-        }
-        chunks.push(chunk);
-      })
-      .on("error", () => settle(null))
-      .on("end", () => {
-        const out = new Uint8Array(size);
-        let at = 0;
-        for (const c of chunks) {
-          out.set(c, at);
-          at += c.length;
-        }
-        settle(out);
-      });
-    stream.resume();
-  });
-}
 
 /**
  * The text files inside a zip, each under its own path (`## engine/engine.py`), in path order and
@@ -1074,7 +974,7 @@ export async function zipText(
         ? { data: null, size: 0 }
         : await readCapped(entry, max);
     unpacked += size;
-    if (!data) {
+    if (!data || size > max) {
       missing += 1;
       continue;
     }
@@ -1115,45 +1015,6 @@ type NoRows =
  * that ever shows up as `stopped=time-budget` run after run. Exported for tests.
  */
 export const gaveNothing = new Map<string, { edited: string; why: NoRows }>();
-
-/**
- * How many distinct email addresses make a document a LIST OF PEOPLE rather than a
- * document that happens to mention some.
- *
- * Measured across every Drive document in the corpus on 2026-09-17, and the two groups do
- * not overlap remotely. The largest ordinary document — a "Team Members" page — carries
- * SIX. Everything above that is an export: 1,429 addresses in
- * `loveiq_audience1_completers_all.csv`, 533 in its opt-in twin, 121 in
- * `loveiq_audience2_abandoners.csv`, and 100 apiece in four `.json` fixtures. Twenty sits
- * in the gap with a wide margin on both sides.
- */
-export const MAX_ADDRESSES_PER_DOC = 20;
-
-// Bounded (an address is at most 64@255), or one long line without an @ takes minutes.
-const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}/g;
-
-/**
- * Is this file a personal-data export?
- *
- * `brain_chunk` must never index user-level rows — survey answers, individual reports,
- * email addresses. That rule was written for the ingesters and then not enforced anywhere:
- * an audit on 2026-09-17 found three marketing audience exports sitting in Drive and fully
- * indexed, putting 2,083 real people's addresses into a corpus any team member can search
- * with one shared token.
- *
- * Counted on DISTINCT addresses across the whole document, not per chunk, because that is
- * the only level where the signal exists. A 2,400-character chunk of a CSV holds five to
- * nine addresses — indistinguishable from a calendar invite with nine guests.
- */
-export function isPersonalDataExport(text: string): boolean {
-  const seen = new Set<string>();
-  for (const m of text.match(EMAIL_IN_TEXT) ?? []) {
-    seen.add(m.toLowerCase());
-    // Stop early: a 1,429-address CSV need not be fully de-duplicated to be recognised.
-    if (seen.size > MAX_ADDRESSES_PER_DOC) return true;
-  }
-  return false;
-}
 
 /**
  * A FILING IN SOMEONE'S PRIVATE LEGAL PROCEEDING.
@@ -1295,7 +1156,7 @@ export function isIllustrativeFigures(text: string): boolean {
  * as before: the header is in part 1 and the figures in later parts, so the mark has to
  * reach parts that do not contain it.
  *
- * Only `sheetText` writes those headings: `sheetCell` keeps a cell from writing one.
+ * Only `tabText` writes those headings: `sheetCell` keeps a cell from writing one.
  */
 export function markedParts(
   name: string,
@@ -1393,6 +1254,8 @@ export function docToRows(file: DriveFile, raw: string, stampedAt: string): Brai
       kind: isMeetingNote ? "meeting-notes" : "drive-doc",
       ...(authored ? { authored: true } : {}),
       v: DRIVE_BUILDER_VERSION,
+      // Its link looks like a Google Sheet's, and the daily tab check must not ask Google about it.
+      ...(file.mimeType === XLSX_MIME ? { format: "xlsx" } : {}),
       owner,
       created: file.createdTime ?? null,
       edited,
@@ -1407,7 +1270,8 @@ export function docToRows(file: DriveFile, raw: string, stampedAt: string): Brai
 
   // Split rather than let the write path slice the tail off — a call note is
   // routinely longer than the 2,400-character ceiling.
-  const marked = markedParts(name, text, file.mimeType === SHEET_MIME);
+  const isSheet = file.mimeType === SHEET_MIME || file.mimeType === XLSX_MIME;
+  const marked = markedParts(name, text, isSheet);
   const parts = marked.map((p) => p.body);
 
   /**
@@ -1761,6 +1625,8 @@ function excludedByListing(f: DriveFile, teamExport: ReadonlySet<string>): boole
     isJobApplication(f.name) ||
     isLegalInstrument(f.name) ||
     isUnwantedPackage(f) ||
+    // Anybody can share one with us. Without a size this is NaN, which is not "at most" either.
+    (f.mimeType === XLSX_MIME && !(Number(f.size) <= ZIP_MAX_BYTES)) ||
     isLeftOutByName(f)
   );
 }
