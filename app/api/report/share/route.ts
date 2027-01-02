@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { verifyCsrfToken } from "@shared/http/csrf";
+import { isNamedRobot } from "@shared/http/bot-user-agent";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import logger from "@shared/observability/logger";
@@ -276,6 +277,11 @@ export async function GET(request: Request) {
       { error: "Please try again later." },
       { status: 429, headers: retryAfterHeaders(rate.resetAt) }
     );
+  }
+
+  // As on GET /api/report: no robot sees what belongs to one reader, here who they shared with.
+  if (isNamedRobot(request.headers.get("user-agent"))) {
+    return NextResponse.json({ error: "Report not found." }, { status: 404 });
   }
 
   const url = new URL(request.url);

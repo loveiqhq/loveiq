@@ -576,6 +576,17 @@ describe("GET /api/report/share", () => {
     expect(res.status).toBe(404);
   });
 
+  it("gives a robot no recipient's address, and looks nothing up for it", async () => {
+    allowRateLimit();
+    const res = await GET(
+      new Request(getRequest(VALID_OWNER_TOKEN).url, {
+        headers: { "user-agent": "AdsBot-Google (+http://www.google.com/adsbot.html)" },
+      })
+    );
+    expect(res.status).toBe(404);
+    expect(mockResolveOwner).not.toHaveBeenCalled();
+  });
+
   it("returns seats and shares list on success", async () => {
     allowRateLimit();
     defaultOwner();

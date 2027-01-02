@@ -29,6 +29,17 @@ const SHARED_DISALLOW = [
 const SEARCH_ENGINE_USER_AGENTS = ["Googlebot", "Bingbot"];
 const SEARCH_ENGINE_DISALLOW = ["/api/", "/admin"];
 
+// Google's ad crawlers ignore "*", so they are named. They check the pages our ads lead to, and
+// stay out of every page that belongs to one reader. /survey stays open to them: an ad or the
+// landing test can lead there, and Google disapproves an ad whose page its crawler may not fetch.
+const AD_CRAWLER_USER_AGENTS = [
+  "AdsBot-Google",
+  "AdsBot-Google-Mobile",
+  "AdsBot-Google-Mobile-Apps",
+  "Mediapartners-Google",
+];
+const AD_CRAWLER_DISALLOW = ["/report", "/checkout", "/why", "/email-preferences"];
+
 // Explicit allowlist for the major AI-training and AI-search crawlers, so
 // our policy toward them is intentional rather than defaulted-to via the `*`
 // wildcard. Each gets the same disallow set as everyone else. The search
@@ -70,6 +81,11 @@ export default function robots(): MetadataRoute.Robots {
         userAgent,
         allow: "/",
         disallow: SEARCH_ENGINE_DISALLOW,
+      })),
+      ...AD_CRAWLER_USER_AGENTS.map((userAgent) => ({
+        userAgent,
+        allow: "/",
+        disallow: AD_CRAWLER_DISALLOW,
       })),
       ...AI_USER_AGENTS.map((userAgent) => ({
         userAgent,

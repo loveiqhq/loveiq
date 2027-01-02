@@ -41,7 +41,11 @@ describe("robots.txt", () => {
   it("keeps the private pages closed to every other crawler", async () => {
     const rules = [(await robotsFor("https://www.loveiq.org")).rules].flat();
     const others = rules.filter(
-      (rule) => rule.userAgent !== "Googlebot" && rule.userAgent !== "Bingbot"
+      (rule) =>
+        rule.userAgent !== "Googlebot" &&
+        rule.userAgent !== "Bingbot" &&
+        // Google's ad crawlers, tested below.
+        !/^(AdsBot|Mediapartners)-Google/.test(String(rule.userAgent))
     );
 
     expect(others.length).toBeGreaterThan(1); // "*" and the AI crawlers
@@ -49,6 +53,28 @@ describe("robots.txt", () => {
       expect([rule.disallow].flat(), String(rule.userAgent)).toEqual(
         expect.arrayContaining(["/report", "/survey", "/checkout", "/login", "/why"])
       );
+    }
+  });
+
+  it("keeps Google's ad crawlers, which ignore \"*\", out of every page that is one reader's", async () => {
+    // They read only a group that names them.
+    const rules = [(await robotsFor("https://www.loveiq.org")).rules].flat();
+    for (const agent of [
+      "AdsBot-Google",
+      "AdsBot-Google-Mobile",
+      "AdsBot-Google-Mobile-Apps",
+      "Mediapartners-Google",
+    ]) {
+      const rule = rules.find((r) => r.userAgent === agent);
+      expect(rule, agent).toBeDefined();
+      const closed = [rule!.disallow ?? []].flat();
+      expect(closed, agent).toEqual(
+        expect.arrayContaining(["/report", "/checkout", "/why", "/email-preferences"])
+      );
+      // An ad or the landing test can lead to the survey, and Google disapproves an ad whose page
+      // its crawler may not fetch.
+      expect(closed, agent).not.toContain("/survey");
+      expect(closed, agent).not.toContain("/");
     }
   });
 

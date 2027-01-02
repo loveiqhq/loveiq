@@ -76,8 +76,8 @@ into the question order test.
 
 From 15 Dec 2026 (`20261215150000`) a "paywall reached" mark made by a crawler (Google's ad crawler
 above all) is kept apart from readers': `/api/price` writes it to
-`report_price_quote.crawler_paywall_reached_at` and leaves the Slack journey alone, and the crawler
-gets the same page and price as a person. The ad crawler had opened 5 people's reports in 30 days
+`report_price_quote.crawler_paywall_reached_at` and leaves the Slack journey alone. Since January
+2027 a robot that names itself gets no report at all (`isNamedRobot`), so it reaches no paywall. The ad crawler had opened 5 people's reports in 30 days
 after they had read them, and its mark took their place. Its earlier marks are moved there too, so
 the funnel's paywall step and the prices table read the same figures, and none of its marks is
 counted.
