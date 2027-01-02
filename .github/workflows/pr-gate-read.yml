@@ -25,7 +25,7 @@ jobs:
   read:
     name: Claude
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 65
     outputs:
       result: ${{ steps.review.outputs.result }}
     steps:
@@ -58,7 +58,7 @@ jobs:
               | jq -r .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.new"
             mv "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
           }
-          (for _ in {1..12}; do sleep 180; again; done) > /dev/null 2>&1 &
+          (for _ in {1..20}; do sleep 180; again; done) > /dev/null 2>&1 &
           trap "kill $! || true" EXIT
           node gate/scripts/pr-gate/review.mjs --repo pr --base "$BASE" --head "$HEAD" --out read.json
           echo "result=$(jq -c . read.json)" >> "$GITHUB_OUTPUT"

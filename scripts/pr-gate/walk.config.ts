@@ -33,8 +33,13 @@ export default defineConfig({
   // The project keeps its name: some tests read it to know which device they are on.
   projects: base.projects
     ?.filter((project) => project.name === process.env.PR_GATE_ON)
-    .map((project) => ({ ...project, use: { ...project.use, ...mode } })) as never,
+    .map((project) => ({
+      ...project,
+      use: { ...project.use, actionTimeout: 15_000, ...mode },
+    })) as never,
   reporter: "json",
   retries: Number(process.env.PR_GATE_RETRIES),
   workers: 2,
+  // The look before each click takes time (walk.fixture.ts), and a click that can't be done is soon clear.
+  timeout: 90_000,
 });

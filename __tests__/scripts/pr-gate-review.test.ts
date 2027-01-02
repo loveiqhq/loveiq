@@ -43,8 +43,9 @@ describe("pr-gate review", () => {
     const checklist = readFileSync("scripts/pr-gate/checklist.md", "utf8");
     const titles = [...checklist.matchAll(/^## (.+)$/gm)].map((match) => match[1]);
     const shared = ["How to use", "Needs a run, not a read"];
-    expect([...READERS.flat(), ...shared].sort()).toEqual(titles.sort());
-    const own = partOf(checklist, READERS[0]);
+    const parts = READERS.flatMap((reader) => reader.parts);
+    expect([...parts, ...shared].sort()).toEqual(titles.sort());
+    const own = partOf(checklist, READERS[0].parts);
     expect(own).toContain("### T1.");
     expect(own).not.toContain("### S1.");
     const all = unanswered(own, []);
