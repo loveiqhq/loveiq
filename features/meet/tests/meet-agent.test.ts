@@ -3223,6 +3223,30 @@ describe("meet agent: follow-up drafts after the call (20 Dec)", () => {
   });
 });
 
+describe("meet agent: where a question's answer stands (2 Jan 2027)", () => {
+  const asked = async (question: string) => {
+    const h = harness();
+    h.caption("b", "Mark", question);
+    await h.advance(3000);
+    return h.brain.search.mock.calls.map(([, o]) => o);
+  };
+
+  it.each([
+    "Jarvis, what price test is running right now?",
+    "Jarvis, which experiments are live at the moment?",
+    "Jarvis, what are our current tests?",
+  ])("looks in the team's list of tests for: %s", async (question) => {
+    expect(await asked(question)).toContainEqual(
+      expect.objectContaining({ meta: { database: "Test Repository", status: "Running" } })
+    );
+  });
+
+  it("doesn't for a test that is over", async () => {
+    const all = await asked("Jarvis, did the price test in December work?");
+    expect(all.some((o) => o?.meta)).toBe(false);
+  });
+});
+
 describe("meet agent: the Board for a period (20 Dec)", () => {
   it("searches the Board with the period's start as well", async () => {
     const h = harness();
