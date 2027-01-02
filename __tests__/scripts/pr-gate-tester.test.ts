@@ -38,6 +38,11 @@ describe("pr-gate proof", () => {
   const gone = fails("Error: expect(locator).toBeVisible() failed\nLocator: summary");
 
   it("believes only what shows every time, by what the test expects", () => {
+    // As Playwright writes it, in colour.
+    const coloured = fails(
+      "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m).toBeVisible() failed"
+    );
+    expect(judged([coloured, coloured], [passes])).toBe("new");
     expect(judged([gone, gone], [passes])).toBe("new");
     expect(judged([gone, passes], [passes])).toBeUndefined();
     expect(judged([], [])).toBeUndefined();
