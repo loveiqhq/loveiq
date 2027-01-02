@@ -33,7 +33,7 @@ import {
 } from "@features/report/logic/initialUnlockGate";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
 import { emailLinkOf, noteReaderReturn, readerOf } from "@features/attribution/server/return-ping";
-import { isCrawler } from "@shared/http/bot-user-agent";
+import { isCrawler, isNamedRobot } from "@shared/http/bot-user-agent";
 import {
   buildArchetypeContentForUser,
   buildPracticeTendenciesForUser,
@@ -163,6 +163,11 @@ export async function GET(request: Request) {
         },
       }
     );
+  }
+
+  // A report is one reader's, so no robot gets one, whatever its link (isNamedRobot).
+  if (isNamedRobot(userAgent)) {
+    return NextResponse.json({ error: "Report not found." }, { status: 404 });
   }
 
   const rawPricingSessionId = url.searchParams.get("pricingSessionId") ?? undefined;
@@ -304,8 +309,7 @@ export async function GET(request: Request) {
     // A reader back on a later day gets a "Came back" reply in their #incoming-surveys thread,
     // with the email link they came through (return-ping.ts). The report and the EUR 1.99 page
     // alike; never a friend's share view, the gate's own follow-up request, one of our probes or
-    // a crawler: AdsBot-Google opens report links days after the survey (49 of the 161 report
-    // sessions of 27 Oct to 15 Nov 2026).
+    // an automated browser (isCrawler; a robot that names itself got no report at all, above).
     if (
       !isShareAccess &&
       url.searchParams.get("gate") !== "now" &&

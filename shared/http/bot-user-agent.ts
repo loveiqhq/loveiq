@@ -25,6 +25,16 @@ export function isCrawler(userAgent: string | null | undefined): boolean {
 }
 
 /**
+ * A robot that names itself: a search or ad crawler, an AI tool's, a link previewer. None of them
+ * ever gets a report (GET /api/report). Cubot is a phone brand, so a person's browser can say
+ * "bot"; headless browsers are left to isCrawler, since ours test the report that way.
+ */
+export function isNamedRobot(userAgent: string | null | undefined): boolean {
+  const ua = userAgent ?? "";
+  return BOT_UA_REGEX.test(ua) && !/\bcubot\b/i.test(ua);
+}
+
+/**
  * The day the bots above were widened, for the note under AP-Analytics' visitor counts: from
  * then on those tools' page loads are no longer visits, so visitors read slightly lower. It is
  * the deploy day: set it to the day the change reaches production.

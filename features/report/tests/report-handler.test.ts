@@ -202,6 +202,28 @@ describe("GET /api/report", () => {
     expect(config.limit).toBeGreaterThanOrEqual(KNOWN_ARCHETYPES.length + 1);
   });
 
+  it("never gives a robot a report, and looks nothing up for it", async () => {
+    // A report is one reader's: a robot with the link gets the answer a link that is gone gets.
+    allowCsrf();
+    allowRateLimit();
+    const token = `rpt_${"a".repeat(20)}`;
+    for (const ua of [
+      "AdsBot-Google (+http://www.google.com/adsbot.html)",
+      "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; AdsBot-Google-Mobile; +http://www.google.com/mobile/adsbot.html)",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    ]) {
+      const res = await GET(
+        new Request(`http://localhost:3000/api/report?token=${token}`, {
+          headers: { "user-agent": ua },
+        })
+      );
+      expect(res.status, ua).toBe(404);
+      expect((await res.json()).error).toBe("Report not found.");
+    }
+    expect(mockFetchWithTimeout).not.toHaveBeenCalled();
+    expect(mockResolveShare).not.toHaveBeenCalled();
+  });
+
   it("returns 400 when sessionId is not a valid UUID", async () => {
     allowCsrf();
     allowRateLimit();
@@ -1331,28 +1353,22 @@ describe("GET /api/report — the EUR 1.99 gate", () => {
     expect(vi.mocked(refreshJourneyMessage).mock.calls).toEqual([[55, "report_opened"]]);
   });
 
-  // Every dot is the reader's own step (Mark, 23 Dec 2026), and Google's ad bot opens report
-  // links days later. It is shown what a reader is; only the reader's record stays untouched.
+  // Google's ad bot opens report links days later (every dot is the reader's own step: Mark,
+  // 23 Dec 2026). A robot is given nothing and leaves the reader's record untouched.
   describe("a crawler on the reader's link", () => {
-    const crawl = (query = "") =>
-      GET(
-        new Request(`http://localhost:3000/api/report?token=${OWNER_TOKEN}&v4=1${query}`, {
-          headers: { "user-agent": "AdsBot-Google (+http://www.google.com/adsbot.html)" },
-        })
-      );
-
-    it("keeps its session row and moves no Slack journey when the report opens", async () => {
+    it("is given nothing, on the report or the price page, and leaves no trace", async () => {
       mockGateEnabled.mockResolvedValue(false);
-      await crawl();
+      for (const query of ["", "&gate=now"]) {
+        const res = await GET(
+          new Request(`http://localhost:3000/api/report?token=${OWNER_TOKEN}&v4=1${query}`, {
+            headers: { "user-agent": "AdsBot-Google (+http://www.google.com/adsbot.html)" },
+          })
+        );
+        expect(res.status, query).toBe(404);
+        expect(await res.json(), query).toEqual({ error: "Report not found." });
+      }
       await flushAfterResponse();
-      expect(recordReportSessionView).toHaveBeenCalledTimes(1);
-      expect(refreshJourneyMessage).not.toHaveBeenCalled();
-    });
-
-    it("meets the price page without using up the reader's first view of it", async () => {
-      const body = await (await crawl("&gate=now")).json();
-      expect(body.gate).toBe("initial_unlock");
-      await flushAfterResponse();
+      expect(recordReportSessionView).not.toHaveBeenCalled();
       expect(mockStampGateSeen).not.toHaveBeenCalled();
       expect(refreshJourneyMessage).not.toHaveBeenCalled();
     });

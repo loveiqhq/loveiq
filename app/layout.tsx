@@ -19,6 +19,7 @@ import { flaggedVisit, recordUniqueVisit } from "@shared/observability/recordVis
 import { jsonLdString } from "@shared/seo/json-ld";
 import { organizationJsonLd, websiteJsonLd } from "@shared/seo/structured-data";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
+import { REPORT_ADDRESS_GUARD } from "@features/analytics/report-address-guard";
 import { siteUrl } from "@shared/seo/site-url";
 import { SITE_DESCRIPTION, SITE_TITLE, pageMetadata } from "@shared/seo/page-metadata";
 
@@ -178,8 +179,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               window.gtag('js', new Date());
               window.__loveiqGtagBootstrapped = true;
             }
+            ${REPORT_ADDRESS_GUARD}
             window.gtag('config', 'G-QTYY69L46N', {
-              page_path: window.location.pathname,
+              page_path: window.location.pathname.replace(/^\\/report\\/[^/]+/, '/report/[token]'),
             });
           `}
           </Script>
