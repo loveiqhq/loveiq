@@ -89,23 +89,24 @@ function result({ status, findings, tests, stuck, screens, unproven }) {
 
 /** The comment, from each lane's result. */
 export function comment(lanes, head) {
-  const all = Object.entries(LANES).map(([id, { name }]) => ({
+  const all = Object.entries(LANES).map(([id, { name, parts }]) => ({
     name,
+    walk: parts.length > 0,
     ...(lanes[id] ?? joined([undefined])),
   }));
   const rows = all.map((lane) => `| ${lane.name} | ${result(lane)} |`);
-  // The same problem on several screens is one line.
+  // The same problem on several screens is one line. The worst stand first. A walk runs the pull request's code
+  // and could call itself anything, so what it reports comes after what Claude saw.
+  const worst = ["blocker", "bug", "polish"];
   const groups = new Map();
-  for (const { name, findings } of all)
+  for (const { name, findings, walk } of all)
     for (const finding of findings) {
       const key = [finding.file, finding.claim].join();
-      if (!groups.has(key)) groups.set(key, { ...finding, on: new Set() });
+      const rank = walk ? worst.length : worst.indexOf(finding.severity);
+      if (!groups.has(key)) groups.set(key, { ...finding, rank, on: new Set() });
       groups.get(key).on.add(name);
     }
-  const worst = ["blocker", "bug", "polish"];
-  const sorted = [...groups.values()].sort(
-    (a, b) => worst.indexOf(a.severity) - worst.indexOf(b.severity)
-  );
+  const sorted = [...groups.values()].sort((a, b) => a.rank - b.rank);
   // GitHub refuses a comment over 65,536 characters, so a very long list ends with whole findings left out.
   const told = (findings, room) => {
     const list = findings.map(

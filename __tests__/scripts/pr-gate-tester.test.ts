@@ -88,6 +88,16 @@ describe("pr-gate proof", () => {
       /1\. [^\n]*hidden[^]*2\. [^\n]*one[^]*<details>[^]*1\. [^\n]*two[^]*<\/details>/
     );
     expect(text).not.toContain("three");
+    // The walks run the pull request's code, so nothing they call themselves puts them above Claude.
+    const loud = { ...finding, severity: "blocker", claim: "loud", old: undefined };
+    const both = comment(
+      {
+        small: joined([{ status: "ok", findings: [loud] }]),
+        use: joined([proven(tester, ["new"])]),
+      },
+      "abc"
+    );
+    expect(both).toMatch(/1\. [^\n]*hidden[^]*2\. [^\n]*one[^]*3\. [^\n]*loud/);
     // Without an answer from the proof nothing is quietly dropped.
     expect(row(undefined)).toContain(
       "its findings could not be repeated, 1 to look at, 2 screens opened, 3 more"
