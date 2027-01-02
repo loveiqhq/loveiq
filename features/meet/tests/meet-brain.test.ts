@@ -59,6 +59,64 @@ describe("meet brain: search results the bot can read in a second", () => {
     expect(snippetsForPrompt([roster])).toContain("Jane Doe: Developer");
   });
 
+  it("gives the model the whole week's sheet: next week comes after this one (2 Jan 2027)", () => {
+    const sheet = {
+      n: 1,
+      kind: "plan",
+      title: "What is on the board this week and next week",
+      id: "plan/plan:board-week",
+      body:
+        "Due this week: " +
+        "Wed: A task (Ana Test), WIP ".repeat(20) +
+        "Due next week: Mon: Launch",
+    };
+    expect(snippetsForPrompt([sheet])).toContain("Due next week: Mon: Launch");
+  });
+
+  describe("the part of a record that is about the question (2 Jan 2027)", () => {
+    const found = async (question: string, body: string) => {
+      const text = [
+        "<<<SOURCE 1>>>",
+        "[1] (doc) README",
+        "id: doc/a",
+        "",
+        body,
+        "<<<END SOURCE 1>>>",
+      ];
+      const fetchImpl = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              result: { content: [{ type: "text", text: text.join("\n") }] },
+            }),
+            { status: 200 }
+          )
+      );
+      const brain = createBrainClient({ url: "https://x.test", token: "t", fetchImpl });
+      return snippetsForPrompt(await brain.search(question));
+    };
+    const table = "| email_1 | Enrolling new people | ".repeat(20);
+
+    it("goes to the sentence that answers it, when that stands further down", async () => {
+      const line = await found(
+        "When did the newsletter go live?",
+        table + "The newsletter went live on 14 December 2026, with four emails. " + table
+      );
+      expect(line).toContain("The newsletter went live on 14 December 2026");
+      expect(line.length).toBeLessThan(420);
+    });
+
+    it("stays at the beginning when that says as much", async () => {
+      const line = await found(
+        "When did the newsletter go live?",
+        "The newsletter is live since December. " + table + "Newsletter emails that are live: four."
+      );
+      expect(line).toContain(": README. The newsletter is live since December.");
+    });
+  });
+
   it("searches every source the team's Jarvis searches, with the shared token", async () => {
     const fetchImpl = vi.fn(
       async () =>
