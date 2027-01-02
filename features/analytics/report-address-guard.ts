@@ -2,14 +2,14 @@
  * Keeps report keys out of everything Google's tags send. A report's address is its key: whoever
  * has it can open the report (`rpt_`), a shared one (`rpts_`) or a prepaid one (`rpp_`). Google
  * reads the page's address itself, so the guard wipes the keys from each request to Google as it
- * leaves (fetch, sendBeacon, and the images and scripts Google Ads measures with), and nothing
+ * leaves (fetch, sendBeacon, and the images, scripts and frames Google Ads measures with), and nothing
  * else: our own requests need the key. Requests that carry none go out unchanged.
  *
  * Inline in app/layout.tsx, ahead of Google's script. Tested in tests/report-address-guard.test.ts.
  */
 export const REPORT_ADDRESS_GUARD = `(function () {
   var KEY = /rp(?:ts?|p)_[A-Za-z0-9]{8,}/g;
-  var GOOGLE = /^https:\\/\\/([^/]+\\.)?(google|google-analytics|googleadservices|doubleclick|googlesyndication)\\.[a-z.]+\\//;
+  var GOOGLE = /^https:\\/\\/([^/]+\\.)?(google|google-analytics|googleadservices|googletagmanager|doubleclick|googlesyndication)\\.[a-z.]+\\//;
   function wipe(value) {
     return typeof value === "string" ? value.replace(KEY, "[token]") : value;
   }
@@ -31,7 +31,7 @@ export const REPORT_ADDRESS_GUARD = `(function () {
         ? beacon.call(navigator, wipe(String(url)), wipe(body))
         : beacon.apply(navigator, arguments);
     };
-  [window.HTMLImageElement, window.HTMLScriptElement].forEach(function (Tag) {
+  [window.HTMLImageElement, window.HTMLScriptElement, window.HTMLIFrameElement].forEach(function (Tag) {
     var src = Tag && Object.getOwnPropertyDescriptor(Tag.prototype, "src");
     if (!src || !src.set) return;
     Object.defineProperty(Tag.prototype, "src", {

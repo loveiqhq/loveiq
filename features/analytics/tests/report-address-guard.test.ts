@@ -12,7 +12,7 @@ const GA = "https://www.google-analytics.com/g/collect?v=2&dl=";
 const page = (path: string) => encodeURIComponent("https://www.loveiq.org" + path);
 
 const realFetch = window.fetch;
-const realSrc = [HTMLImageElement, HTMLScriptElement].map(
+const realSrc = [HTMLImageElement, HTMLScriptElement, HTMLIFrameElement].map(
   (Tag) => [Tag.prototype, Object.getOwnPropertyDescriptor(Tag.prototype, "src")!] as const
 );
 const realBeacon = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
@@ -60,7 +60,8 @@ describe("report keys in what Google's tags send", () => {
           page("/report/" + KEY)
       )
     );
-    expect(left).toHaveLength(3);
+    await window.fetch("https://www.googletagmanager.com/td?id=G-1&dl=" + page("/report/" + KEY));
+    expect(left).toHaveLength(4);
     for (const request of left) {
       expect(request).not.toMatch(/rpts?_/);
       expect(request).toContain("[token]");
@@ -68,7 +69,7 @@ describe("report keys in what Google's tags send", () => {
   });
 
   it("are wiped from the images and scripts Google Ads measures with, not from our own", () => {
-    for (const tag of ["img", "script"] as const) {
+    for (const tag of ["img", "script", "iframe"] as const) {
       const ours = document.createElement(tag);
       ours.src = "/media/a?token=" + KEY;
       expect(ours.src, tag).toContain(KEY);
@@ -99,5 +100,7 @@ describe("report keys in what Google's tags send", () => {
     expect(guard).toBeGreaterThan(0);
     expect(guard).toBeLessThan(layout.indexOf("window.gtag('config', 'G-QTYY69L46N'"));
     expect(guard).toBeLessThan(layout.indexOf("gtag/js?id=G-QTYY69L46N"));
+    // The address GA's config names itself carries no key either.
+    expect(layout).not.toMatch(/page_path: window\.location\.pathname,/);
   });
 });
