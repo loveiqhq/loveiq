@@ -33,6 +33,8 @@
 
 **Notifications:**
 
+- Bark (`api.day.app`) - Rings the on-call iPhone when the site is down or the checkout breaks ([runbook](../runbooks/PHONE_ALARM.md))
+  - Key: `BARK_KEY` env var, production only; the text never names a customer
 - Slack Webhooks - Team notifications for surveys, contacts, and payments
   - Contact webhook: `SLACK_CONTACT_WEBHOOK_URL` env var
   - Survey webhook: `SLACK_SURVEY_WEBHOOK_URL` env var
