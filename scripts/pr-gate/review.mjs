@@ -188,7 +188,9 @@ export function strangers(file, before, after) {
     if (!folder || entry.link || (inside && plain)) return [];
     if (JSON.stringify(old[path]) === JSON.stringify(entry)) return [];
     const own = `https://registry.npmjs.org/${name}/-/${name.split("/").pop()}-${entry.version}.tgz`;
-    if (entry.resolved === own) return [];
+    // A version or a place with a slash or ".." in it would make another package's address look like its own.
+    const honest = PLACE.test(path) && /^\d[\w.+-]*$/.test(entry.version);
+    if (honest && entry.resolved === own) return [];
     const claim = `${name} would not come from its own place on npm.`;
     return [{ ...finding, claim, proof: entry.resolved ?? "it has no address" }];
   });

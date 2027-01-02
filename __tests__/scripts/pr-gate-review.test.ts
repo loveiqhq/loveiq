@@ -81,6 +81,10 @@ describe("pr-gate review", () => {
     expect(strangers("package-lock.json", "", lock("zod", own))).toEqual([]);
     const without = lock("zod", own).replace(/,"resolved":"[^"]+"/, "");
     expect(strangers("package-lock.json", lock("zod", own), without)).toHaveLength(1);
+    const trick = "4.0.0/../../../other/-/other-1.0.0";
+    const other = `https://registry.npmjs.org/zod/-/zod-${trick}.tgz`;
+    const disguised = lock("zod", other).replace('"4.0.0"', JSON.stringify(trick));
+    expect(strangers("package-lock.json", "", disguised)).toHaveLength(1);
     const bundled = lock("zod", "https://example.com/zod.tgz").replace(
       '"version"',
       '"inBundle":true,"version"'
