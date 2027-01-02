@@ -12,7 +12,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-  # To measure the gate on an old pull request: the code before it, and the code as it was handed over.
+  # To measure the gate on an old pull request: the code before it, and the code as it was handed over. From
+  # a throwaway branch only: what runs on main can write to the caches that main's other jobs trust.
   workflow_dispatch:
     inputs:
       base: { description: "Commit before the pull request", type: string, required: true }
@@ -26,28 +27,43 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
   HEAD: ${{ inputs.head || github.event.pull_request.head.sha }}
 
 jobs:
+  start:
+    name: Start
+    if: >-
+      (inputs.head != '' && github.ref != 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      contains(fromJSON(vars.PR_GATE_AUTHORS || '[]'), github.event.pull_request.user.login))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+    steps:
+      # Where the pull request left main, not where main is now: else it is blamed for what others fixed since.
+      - id: base
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq .merge_base_commit.sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+        env:
+          BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+
   read:
     name: Read
-    if: >-
-      inputs.head != '' || (!github.event.pull_request.draft &&
-      contains(fromJSON(vars.PR_GATE_AUTHORS || '[]'), github.event.pull_request.user.login))
+    needs: start
     permissions:
       contents: read
       id-token: write
     uses: loveiqhq/loveiq/.github/workflows/pr-gate-read.yml@main
     with:
-      base: ${{ inputs.base || github.event.pull_request.base.sha }}
+      base: ${{ needs.start.outputs.base }}
       head: ${{ inputs.head || github.event.pull_request.head.sha }}
 
   walk:
     name: Walk (${{ matrix.mode }} ${{ matrix.part }})
-    if: >-
-      inputs.head != '' || (!github.event.pull_request.draft &&
-      contains(fromJSON(vars.PR_GATE_AUTHORS || '[]'), github.event.pull_request.user.login))
+    needs: start
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
@@ -70,7 +86,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.BASE }}
+          ref: ${{ needs.start.outputs.base }}
           path: base
           persist-credentials: false
       - &node
@@ -91,8 +107,8 @@ jobs:
 
   verdict:
     name: Verdict
-    needs: [read, walk]
-    if: always() && needs.read.result != 'skipped'
+    needs: [start, read, walk]
+    if: always() && needs.start.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
