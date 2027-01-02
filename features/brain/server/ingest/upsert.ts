@@ -408,23 +408,13 @@ const PERSON_KEY = new RegExp(
 const ABOUT_A_FIELD = /^(?:string|integer|boolean|enum|—)$/i;
 /** One word with a digit in it. Under `user_id` in a specification stands a field's name or a sentence. */
 const isId = (c: string): boolean =>
-  c.length <= MAX_CELL && /\d/.test(c) && /^[\w.:@#/-]+$/.test(c);
-/** A line's cells, parted by commas, semicolons, tabs or bars. One inside quotes parts nothing. */
-const cellsOf = (line: string): string[] =>
-  line
-    .replace(/"[^"]*"/g, (q) => q.slice(1, -1).replace(/[,;\t|]/g, " "))
-    .split(/[,;\t|]/)
-    .map((c) => c.trim());
+  c.length <= MAX_CELL && /\d/.test(c) && /^[\w.:@#/+=-]+$/.test(c);
 
-/**
- * One row per person: answers or scores under numbered people, with no address in sight (2 Jan 2027).
- */
-function numbersPeople(text: string): boolean {
-  const people = new Set<string>();
-  for (const [, id] of text.matchAll(PERSON_KEY))
-    if (isId(id!) && people.add(id!).size > MAX_NUMBERED_PEOPLE) return true;
+/** More numbered people than MAX_NUMBERED_PEOPLE in a table, parted as `cellsOf` parts its lines. */
+function tableOfPeople(text: string, cellsOf: (line: string) => string[]): boolean {
   let column = -1;
   let width = 0;
+  let people: Set<string>[] = [];
   for (const line of text.split("\n")) {
     // the next tab of a sheet, with columns of its own
     if (line.startsWith("## ")) column = -1;
@@ -433,16 +423,35 @@ function numbersPeople(text: string): boolean {
     if (cells.length < 2) continue;
     const found = cells.findIndex((c) => c.length <= MAX_CELL && PERSON_COLUMN.test(c));
     if (found >= 0 && !cells.some((c) => ABOUT_A_FIELD.test(c))) {
-      [column, width] = [found, cells.length];
-      people.clear();
-    } else if (column >= 0) {
-      // a comma in a cell before it moves the id to the right: a sheet's text has no quotes
-      const moved = Math.min(2, Math.max(0, cells.length - width));
-      const id = cells.slice(column, column + 1 + moved).find(isId);
-      if (id && people.add(id).size > MAX_NUMBERED_PEOPLE) return true;
+      [column, width, people] = [found, cells.length, []];
+      continue;
+    }
+    if (column < 0) continue;
+    // a comma in a cell before the id moves it to the right, each by one: as far as the row is too long
+    for (let by = 0; by <= Math.max(0, cells.length - width); by++) {
+      const id = cells[column + by] ?? "";
+      if (isId(id) && (people[by] ??= new Set()).add(id).size > MAX_NUMBERED_PEOPLE) return true;
     }
   }
   return false;
+}
+
+const SEPARATOR = /[,;\t|]/;
+const plainCells = (line: string): string[] =>
+  line.split(SEPARATOR).map((c) => c.trim().replace(/^"|"$/g, ""));
+/** A separator inside quotes parts nothing. */
+const quotedCells = (line: string): string[] =>
+  plainCells(line.replace(/"[^"]*"/g, (q) => q.slice(1, -1).replace(/[,;\t|]/g, " ")));
+
+/**
+ * One row per person: answers or scores under numbered people, with no address in sight (2 Jan 2027).
+ * Read both with and without its quotes: one stray quote would hide the rows from the first reading.
+ */
+function numbersPeople(text: string): boolean {
+  const people = new Set<string>();
+  for (const [, id] of text.matchAll(PERSON_KEY))
+    if (/\d/.test(id!) && people.add(id!).size > MAX_NUMBERED_PEOPLE) return true;
+  return tableOfPeople(text, quotedCells) || tableOfPeople(text, plainCells);
 }
 
 /**

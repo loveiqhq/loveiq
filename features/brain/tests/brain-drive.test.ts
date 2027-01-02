@@ -2219,8 +2219,21 @@ describe("personal-data exports are refused", () => {
       const rows = Array.from({ length: 30 }, (_, i) => `${city},p-${i},5`);
       expect(isPersonalDataExport(["city,person_id,score", ...rows].join("\n"))).toBe(true);
     }
-    const json = Array.from({ length: 30 }, (_, i) => ({ submission_id: 1000 + i, answer: 5 }));
-    expect(isPersonalDataExport(JSON.stringify(json))).toBe(true);
+    // many commas before the id, and a quote that never closes
+    for (const note of [
+      "too long, too slow, too dull, too much",
+      'she said "no, and then, nothing',
+    ]) {
+      const rows = Array.from({ length: 30 }, (_, i) => `${note},p-${i},5`);
+      expect(isPersonalDataExport(["note,person_id,score", ...rows].join("\n"))).toBe(true);
+    }
+    for (const id of ["", "auth0|", "Zx+/="]) {
+      const json = Array.from({ length: 30 }, (_, i) => ({
+        submission_id: `${id}${i}`,
+        answer: 5,
+      }));
+      expect(isPersonalDataExport(JSON.stringify(json))).toBe(true);
+    }
   });
 
   it("judges a file made to keep it busy at once", () => {
