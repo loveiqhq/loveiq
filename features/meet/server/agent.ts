@@ -2589,18 +2589,21 @@ export function createAgent(given: AgentOptions) {
     const current = changing ? sharing!.draft.html : undefined;
     if (!proactive) await sayOrChat(changing ? "On it." : "On it. Give me a minute.");
     log({ type: "draft_started", proactive, changing });
+    feel("busy", 90);
     background(async () => {
       const job = (draftJob = inHand.getStore());
       try {
         const variants = !proactive && !changing && VARIANTS.test(request);
-        const r = await drafter.ask(
-          draftPrompt({
-            recent: recent(),
-            speaker,
-            request: variants ? request + VARIANTS_ASK : request,
-            current,
-          })
-        );
+        const r = await drafter
+          .ask(
+            draftPrompt({
+              recent: recent(),
+              speaker,
+              request: variants ? request + VARIANTS_ASK : request,
+              current,
+            })
+          )
+          .finally(() => feel("busy", 0));
         if (await unsaid()) {
           log({ type: "draft_withheld" });
           return;
@@ -2608,10 +2611,12 @@ export function createAgent(given: AgentOptions) {
         const d = r.isError ? null : parseDraft(r.text);
         if (!d) {
           log({ type: "draft_failed", detail: r.text.slice(0, 200) });
+          feel("unsure", 3);
           if (!proactive) later(() => o.io.chat("I couldn't put a draft together this time."));
           return;
         }
         await draw(d.html);
+        feel("delighted", 4);
         if (variants) variantDraft = d;
         if (changing && sharing) {
           sharing.draft = d;

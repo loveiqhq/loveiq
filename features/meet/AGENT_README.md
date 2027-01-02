@@ -68,13 +68,15 @@ a JSON-lines log to `~/.local/share/jarvis-meet/`.
   filler ("One sec.") at once instead of after 0.45 s. It runs only on the Studio, which needs
   `npm install onnxruntime-node @huggingface/transformers` in `~/jarvis-meet` and the model's files in
   `~/.cache/jarvis-meet/eot/anyreach`. About 2 s to load, 0.1 to 0.3 s a turn.
-- `server/face.ts`: its face on the camera tile, a visi figure (github.com/joshkim456/visi, MIT, pinned
-  to 0.2.0). It listens, tilts its head while it thinks, moves with its own voice while it speaks, is
-  delighted to greet someone, warm at a thanks and unsure when it doesn't know, and nods along to a
-  longer point now and then. Only visi's renderer is used, not its React component. visi is installed
-  only on the Studio (`npm i visi-react@0.2.0 --ignore-scripts` in `~/jarvis-meet`): without it, or
-  without WebGL, the tile keeps its orb, so removing that folder turns the face off. Its frames are
-  drawn by the tile's own timer, because requestAnimationFrame stops while the Studio's screen sleeps.
+- `server/face.ts`: its face on the camera tile, a soft purple heart with two eyes, drawn by Open Bot
+  Avatar (github.com/DominikScholz/open-bot-avatar, MIT, pinned to 0.5.2; Eman's pick, 2 Jan 2027, in
+  place of visi). It leans in while it listens, turns into three dots when it thinks for longer than half
+  a second, stretches with its own voice, sleeps when paused, is at work while it makes a draft and
+  celebrates when one is ready. Another figure is one line, `HEART`: any outline in a 100 x 100 box with
+  its eyes (the project's gallery has 23). The package is installed only on the Studio (`npm i
+open-bot-avatar@0.5.2 --ignore-scripts` in `~/jarvis-meet`): without it the tile keeps its orb, so
+  removing that folder turns the face off; without WebGL2 the heart is flat. Its frames are drawn by the
+  tile's own timer, because requestAnimationFrame stops while the Studio's screen sleeps.
 - `server/language.ts`: English, German and Bosnian (20 Dec). Meet's live captions follow one language at
   a time, chosen per viewer: "Jarvis, German" (spoken or typed; "auf Deutsch", "na bosanskom", "back to
   English" too) switches Jarvis's own captions, and a meeting titled "[DE]", "(BS)" or "auf Deutsch" starts
