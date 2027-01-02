@@ -43,6 +43,7 @@ import { addDays } from "@features/admin/server/ap/days";
 import { clearFactsCache } from "@features/admin/server/ap/facts";
 import { parseFilters } from "@features/admin/server/ap/filters";
 import { fmt } from "@features/admin/server/ap/format";
+import { FIGURES, figure, type Metric } from "@features/meet/server/dashboard";
 import { CircuitOpenError } from "@shared/http/circuit-breaker";
 
 const TOKEN = "test-token-ap-numbers";
@@ -322,6 +323,31 @@ describe("get_business_numbers counts as the AP-Analytics dashboard does", () =>
         "revenue",
       ].map(sum)
     ).toEqual([300, 60, 6, 1, 1, 29.99]);
+  });
+
+  it("is read by Jarvis figure by figure, also with no sale, one sale and whole euros", async () => {
+    const read = async (day: string) => {
+      const { text } = await call({ since: day, until: day });
+      return Object.fromEntries(
+        (Object.keys(FIGURES) as Metric[]).map((m): [string, number | null] => [m, figure(text, m)])
+      );
+    };
+    expect(await read("2026-10-13")).toEqual({
+      sales: 0,
+      revenue: 0,
+      visitors: 100,
+      submissions: 2,
+      ad_spend: 0,
+      cac: null,
+    });
+    expect(await read("2026-10-14")).toEqual({
+      sales: 1,
+      revenue: 29.99,
+      visitors: 100,
+      submissions: 2,
+      ad_spend: 40,
+      cac: 40,
+    });
   });
 
   it("walks the journey through the pre-unlock page, read as the Assessment A route reads it", async () => {

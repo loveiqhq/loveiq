@@ -6,6 +6,8 @@
  *
  *   ~/.config/jarvis-meet/runner.json  {"organizers": ["ec@loveiq.org"]}: who can bring it in
  *   ~/.config/jarvis-meet/paused       while this file exists it joins nothing (the off switch)
+ *   ~/.config/jarvis-meet/watches.json the alarms people set in calls, looked at once an hour
+ *   ~/.config/jarvis-meet/bark.json    {"<name>": "<key>"}: whose phone an alarm can reach (Bark app)
  *
  * One call at a time (the bot has one Chrome profile). A call that crashes while its meeting
  * still runs is joined again, up to 3 tries; a finished call or a refused join is not.
@@ -36,6 +38,7 @@ import {
   type RunnerConfig,
   type SelfTestRun,
 } from "@features/meet/server/runner";
+import { bark, createWatches, hourly, watchFile } from "@features/meet/server/watches";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
 const STATE = join(homedir(), ".local", "share", "jarvis-meet", "joined.json");
@@ -225,6 +228,31 @@ readCalendar(new Date(), new Date(Date.now() + 24 * HOUR))
   .catch((err: unknown) => log("runner started; calendar not readable: " + String(err)));
 setInterval(() => void poll().catch((err: unknown) => log("poll failed: " + String(err))), POLL_MS);
 setInterval(heartbeat, 5 * 60_000);
+
+/** The alarms people set in calls ("tell me when…"): a look at the dashboard once an hour. */
+const watches = createWatches({ file: watchFile(join(DIR, "watches.json")), now: Date.now });
+const phones = (): Record<string, string> => {
+  try {
+    return JSON.parse(readFileSync(join(DIR, "bark.json"), "utf8")) as Record<string, string>;
+  } catch {
+    // no keys yet, or not readable: he says it in their next call (the error would quote the file)
+    return {};
+  }
+};
+const lookAtAlarms = hourly(
+  () =>
+    watches.look({
+      numbers: (p) => brain.call("get_business_numbers", p),
+      keys: phones,
+      push: bark,
+      log,
+    }),
+  Date.now
+);
+setInterval(() => {
+  if (existsSync(join(DIR, "paused"))) return;
+  void lookAtAlarms().catch((err: unknown) => log("alarms: " + String(err)));
+}, POLL_MS);
 
 /**
  * Tomorrow's guests, researched the evening before (20 Dec): from 17:00 Berlin, once a day, each

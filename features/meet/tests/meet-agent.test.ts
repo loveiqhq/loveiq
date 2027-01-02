@@ -11,6 +11,7 @@ import { BOARD, createAgent, hello } from "@features/meet/server/agent";
 import { BOT_NAMES, type Mode } from "@features/meet/server/addressing";
 import type { BrainSource } from "@features/meet/server/brain";
 import type { Answer } from "@features/meet/server/claude";
+import { createWatches } from "@features/meet/server/watches";
 
 const PRICING: BrainSource = {
   n: 1,
@@ -36,6 +37,7 @@ function harness(
     writeback?: boolean;
     work?: (r: { request: string; speaker: string }) => Promise<void>;
     eot?: (text: string, context: ["a" | "u", string][]) => Promise<number>;
+    ears?: "on" | "silent";
     screen?: string;
     mutedKinds?: string[];
     names?: readonly string[];
@@ -51,6 +53,7 @@ function harness(
     onStrike?: (from: number) => void;
     /** The team sync: its questions may wait for a later call. */
     carries?: boolean;
+    watches?: ReturnType<typeof createWatches>;
   } = {}
 ) {
   let t = 0;
@@ -175,6 +178,7 @@ function harness(
     writeback: o.writeback,
     work: o.work,
     eot: o.eot,
+    ears: o.ears,
     log: (e: Record<string, unknown>) => {
       logs.push(e);
     },
@@ -182,6 +186,7 @@ function harness(
     onFeedback: o.onFeedback,
     onStrike: o.onStrike,
     carries: o.carries,
+    watches: o.watches,
   });
   return {
     toAsk: () => agent.toAsk(),
@@ -199,6 +204,8 @@ function harness(
     logs,
     caption: (id: string, speaker: string, text: string) =>
       agent.onCaptions([{ id, speaker, text }], t),
+    /** What his own ears made of the last half second. */
+    hear: (text: string) => agent.onHeard(text, t - 500),
     join: (name: string) => agent.onJoined(name, t),
     advance: async (ms: number) => {
       const end = t + ms;
@@ -1570,6 +1577,65 @@ describe("meet agent: its face follows the call (visi, 20 Dec)", () => {
   });
 });
 
+describe("meet agent: a second opinion from his own ears (2 Jan 2027)", () => {
+  // what Meet's captions made of it, and what his ears heard of the same sound
+  const missed = ["Sam", "džus koliko smo izvještaja prodali prošlog mjeseca"] as const;
+  const heard = "Jarvis, koliko smo izvještaja prodali prošlog mjeseca?";
+
+  it("answers a question the captions wrote down without his name, once", async () => {
+    const h = harness({ ears: "on" });
+    h.caption("b1", ...missed);
+    h.hear(heard);
+    await h.advance(8000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ type: "second_opinion", missed: true })
+    );
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ type: "answer", speaker: "Sam", request: heard.slice(8) })
+    );
+  });
+
+  it("leaves it to the captions when they have his name too", async () => {
+    const h = harness({ ears: "on" });
+    h.caption("b1", "Sam", "Jarvis, how many reports did we sell last month?");
+    h.hear("Jarvis, how many reports did we sell last month?");
+    await h.advance(8000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ type: "second_opinion", missed: false })
+    );
+  });
+
+  it("puts his name and what follows a breath later together", async () => {
+    const h = harness({ ears: "on" });
+    h.caption("b1", "Sam", "Charlie's how many reports did we sell last month?");
+    h.hear("Jarvis.");
+    await h.advance(1200);
+    h.hear("How many reports did we sell last month?");
+    await h.advance(8000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({
+        type: "answer",
+        request: "How many reports did we sell last month?",
+      })
+    );
+  });
+
+  it("only compares while it is on trial, and says nothing to talk that isn't for him", async () => {
+    const h = harness({ ears: "silent" });
+    h.caption("b1", ...missed);
+    h.hear(heard);
+    h.hear("Let's look at the numbers tomorrow.");
+    await h.advance(8000);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    expect(h.logs.filter((l) => l.type === "second_opinion")).toEqual([
+      { type: "second_opinion", missed: true, acted: false },
+    ]);
+  });
+});
+
 describe("meet agent: chairs the meeting in the chat (20 Dec)", () => {
   it("names the agenda items not covered yet when 5 minutes are left", async () => {
     const h = harness({
@@ -1592,6 +1658,23 @@ describe("meet agent: chairs the meeting in the chat (20 Dec)", () => {
     await h.agenda("LoveIQ Sync", "brief");
     await h.advance(70_000);
     expect(h.chats).toContain("About 5 minutes left. Not covered yet: Landing page copy.");
+  });
+
+  it("looks again when the first look at a decision gets no answer, and says why it noted none", async () => {
+    const h = harness({ check: '{"decision": "Move the pricing test to January."}' });
+    const none = { text: "no answer in time", isError: true, ms: 10, firstTextMs: null };
+    h.checker.ask.mockResolvedValueOnce(none);
+    h.caption("b1", "Eman", "Okay, we agreed then: the pricing test moves to January.");
+    await h.advance(4500);
+    expect(h.chats).toContain("Decision noted: Move the pricing test to January.");
+    h.checker.ask.mockResolvedValueOnce(none).mockResolvedValueOnce(none);
+    h.caption("b2", "Mark", "And we decided on the blue button.");
+    await h.advance(4500);
+    expect(h.logs).toContainEqual({ type: "decision_missed", why: "no answer" });
+    h.checker.ask.mockResolvedValueOnce({ ...none, text: '{"decision": null}', isError: false });
+    h.caption("b3", "Mark", "Last month we agreed on something else.");
+    await h.advance(4500);
+    expect(h.logs).toContainEqual({ type: "decision_missed", why: "none heard" });
   });
 
   it("notes a decision in the chat as it is made, once", async () => {
@@ -5732,5 +5815,493 @@ describe("meet agent: the code review of 25 Dec", () => {
     const searched = h.brain.search.mock.calls.map(([q]) => String(q).split(" ").length);
     expect(searched.length).toBeGreaterThan(5);
     expect(Math.max(...searched)).toBeLessThanOrEqual(40);
+  });
+});
+
+describe("meet agent: tell me when… (2 Jan 2027)", () => {
+  const TUESDAY = Date.parse("2026-12-29T10:00:00Z");
+  const CONVERSION = { do: "watch", metric: "paid_conversion", comparison: "below", value: 3 };
+  const ASK = "Jarvis, tell me when paid conversion falls below 3%.";
+  const OFFER =
+    "Paid conversion is the share of finished surveys that paid. It's 10% for the last 30 days. I'll check the last 7 days every hour and message you below 3%. Save it?";
+  /** A call with the alarms' file in memory. `reads`: what the model makes of a request. */
+  const start = (
+    o: Parameters<typeof harness>[0] = {},
+    reads: (prompt: string) => object | string = () => CONVERSION
+  ) => {
+    let text = "[]";
+    const file = {
+      read: () => text,
+      write: vi.fn((next: string) => {
+        text = next;
+      }),
+    };
+    const watches = createWatches({ file, now: () => TUESDAY });
+    const h = harness({ watches, ...o });
+    h.checker.ask.mockImplementation((async (prompt: string) => {
+      const reply = prompt.startsWith("TASK: ALARM") ? reads(prompt) : "{}";
+      return {
+        text: typeof reply === "string" ? reply : JSON.stringify(reply),
+        isError: false,
+        ms: 10,
+        firstTextMs: 5,
+      };
+    }) as never);
+    h.brain.call.mockImplementation((async (name: string, p: { since?: string }) =>
+      name !== "get_business_numbers"
+        ? ""
+        : p.since === "2026-12-22"
+          ? "Survey submission CVR: 3% · 100 submissions - Payment CVR: 9.0% · of submissions · 9 paid so far"
+          : "Survey submission CVR: 3% · 400 submissions - Payment CVR: 10.0% · of submissions · 40 paid so far") as never);
+    let n = 0;
+    return {
+      ...h,
+      file,
+      watches,
+      /** Said by someone once he is quiet. */
+      hears: async (who: string, words: string, ms = 3_000) => {
+        h.stopTalking();
+        h.caption("w" + ++n, who, words);
+        await h.advance(ms);
+      },
+      saved: () => JSON.parse(text) as Record<string, unknown>[],
+      /** What he said since this many sentences, without the filler. */
+      since: (i: number) =>
+        h.said
+          .slice(i)
+          .filter((s) => !FILLERS.includes(s))
+          .join(" "),
+    };
+  };
+
+  it("says it back, and saves it on the same person's yes", async () => {
+    const h = start();
+    await h.hears("Ana Test", ASK);
+    expect(FILLERS).toContain(h.said[0]);
+    expect(h.since(0)).toBe(OFFER);
+    expect(h.saved()).toEqual([]);
+    await h.hears("Ana Test", "Yes.");
+    expect(h.said.at(-1)).toBe("Saved.");
+    expect(h.saved()).toEqual([
+      {
+        id: expect.any(String),
+        day: "2026-12-29",
+        who: "Ana Test",
+        metric: "paid_conversion",
+        comparison: "below",
+        value: 3,
+        window: "7 days",
+        said: "tell me when paid conversion falls below 3%.",
+        lang: "en",
+      },
+    ]);
+    // and it's neither looked up as a question nor answered as one
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+  });
+
+  it("waits for the words Meet is still writing, and his hello's question is over (2 Jan live)", async () => {
+    const h = start({ eot: async () => 0.98, mode: "correct" });
+    h.join("Ana Test");
+    await h.advance(3_000);
+    expect(h.said.join(" ")).toContain("How's your day going?");
+    const [said, asked] = [h.said.length, h.answerer.ask.mock.calls.length];
+    const read = h.checker.ask.getMockImplementation()!;
+    h.checker.ask.mockImplementation((async (prompt: string) => {
+      await new Promise((r) => setTimeout(r, 700));
+      return read(prompt);
+    }) as never);
+    h.stopTalking();
+    h.caption("a", "Ana Test", "Jarvis, tell me when paid conversion falls below 3.");
+    await h.advance(300);
+    h.caption("a", "Ana Test", "Jarvis, tell me when paid conversion falls below three percent.");
+    await h.advance(6_000);
+    expect(h.since(said)).toBe(OFFER);
+    h.stopTalking();
+    h.caption("b", "Ana Test", "Yes, save.");
+    await h.advance(400);
+    h.caption("b", "Ana Test", "Yes, save it.");
+    await h.advance(3_000);
+    expect(h.said.at(-1)).toBe("Saved.");
+    expect(h.saved()).toHaveLength(1);
+    expect(h.answerer.ask.mock.calls.length).toBe(asked);
+  });
+
+  it.each(["Save it.", "Yes, save it please.", "Jarvis, yes."])(
+    "takes %s for a yes",
+    async (yes) => {
+      const h = start();
+      await h.hears("Ana Test", ASK);
+      await h.hears("Ana Test", yes);
+      expect(h.saved()).toHaveLength(1);
+    }
+  );
+
+  it("asks for the number when there is none", async () => {
+    const h = start({}, (p) => ({ ...CONVERSION, value: /3 percent/.test(p) ? 3 : null }));
+    await h.hears("Ana Test", "Jarvis, tell me when paid conversion falls.");
+    expect(h.said).toEqual(["What number should I watch for?"]);
+    await h.hears("Ben Test", "Shall we go on?");
+    await h.hears("Ana Test", "3 percent.");
+    expect(h.since(1)).toBe(OFFER);
+    await h.hears("Ana Test", "Yes.");
+    expect(h.saved()).toMatchObject([
+      { value: 3, said: "tell me when paid conversion falls. 3 percent." },
+    ]);
+  });
+
+  it("asks only once", async () => {
+    const h = start({}, () => ({ ...CONVERSION, value: null }));
+    await h.hears("Ana Test", "Jarvis, tell me when paid conversion falls.");
+    await h.hears("Ana Test", "Hm, let me think about that.");
+    await h.hears("Ana Test", "Ben, what did we have last time?");
+    expect(h.said).toEqual(["What number should I watch for?"]);
+  });
+
+  it("says what he can watch when it's something else", async () => {
+    const h = start({}, () => ({ do: "watch", metric: "other", comparison: "above", value: 100 }));
+    await h.hears("Ana Test", "Jarvis, let me know when we have more than 100 followers.");
+    expect(h.said.join(" ")).toBe(
+      "I can't watch that yet. What I can watch: sales, revenue, visitors, finished surveys, ad spend, cost per buyer, paid conversion."
+    );
+    await h.hears("Ana Test", "Yes.");
+    expect(h.saved()).toEqual([]);
+  });
+
+  it("has nothing to save when it's so already", async () => {
+    const h = start({}, () => ({ ...CONVERSION, value: 12 }));
+    await h.hears("Ana Test", "Jarvis, tell me when paid conversion falls below 12%.");
+    expect(h.since(0)).toBe("That's so already. It's 9% for the last 7 days.");
+    await h.hears("Ana Test", "Yes.");
+    expect(h.saved()).toEqual([]);
+  });
+
+  it("saves nothing on a no, somebody else's yes, or after a minute's silence", async () => {
+    const no = start();
+    await no.hears("Ana Test", ASK);
+    await no.hears("Ana Test", "No, thanks.");
+    expect(no.said.at(-1)).toBe("Okay, not saved.");
+    await no.hears("Ana Test", "Yes.");
+    expect(no.saved()).toEqual([]);
+
+    const other = start();
+    await other.hears("Ana Test", ASK);
+    await other.hears("Ben Test", "Yes.");
+    expect(other.saved()).toEqual([]);
+
+    const silence = start();
+    await silence.hears("Ana Test", ASK);
+    await silence.advance(65_000);
+    await silence.hears("Ana Test", "Yes.");
+    expect(silence.saved()).toEqual([]);
+  });
+
+  it("takes another number after a no", async () => {
+    const h = start({}, (p) => ({ ...CONVERSION, value: /below 4%/.test(p) ? 4 : 3 }));
+    await h.hears("Ana Test", ASK);
+    const i = h.said.length;
+    await h.hears("Ana Test", "No, below 4%.");
+    expect(h.since(i)).toBe(OFFER.replace("3%", "4%"));
+    await h.hears("Ana Test", "Yes.");
+    expect(h.saved()).toMatchObject([{ value: 4 }]);
+  });
+
+  it("speaks the call's language", async () => {
+    const de = start();
+    await de.hears("Ana Test", "Jarvis, German please.");
+    const i = de.said.length;
+    await de.hears("Ana Test", "Jarvis, sag mir, wenn die Bezahlquote unter 3 % fällt.");
+    expect(de.said.slice(i).join(" ").replace(/\s/g, " ")).toMatch(
+      /^\S.* Bezahlquote ist der Anteil der beendeten Umfragen, nach denen bezahlt wurde\. .* melde mich bei weniger als 3 %\. Speichern\?$/
+    );
+    await de.hears("Ana Test", "Ja, speichern.");
+    expect(de.said.at(-1)).toBe("Gespeichert.");
+    expect(de.saved()).toMatchObject([{ lang: "de" }]);
+
+    for (const ask of ["javi mi kad", "reci mi kad"]) {
+      const bs = start();
+      await bs.hears("Ana Test", "Jarvis, Bosnian please.");
+      await bs.hears("Ana Test", `Džarvis, ${ask} stopa plaćanja padne ispod 3 posto`);
+      expect(bs.said.slice(-4).join(" ")).toMatch(
+        /zadnjih 7 dana svaki sat i javiti ti ako padne ispod 3%\. Da sačuvam\?$/
+      );
+      await bs.hears("Ana Test", "Da, sačuvaj");
+      expect(bs.said.at(-1)).toBe("Sačuvano.");
+      expect(bs.saved()).toMatchObject([{ lang: "bs" }]);
+    }
+  });
+
+  it("does none of it with someone from outside on the call", async () => {
+    const there = start({ guests: () => true });
+    await there.hears("Ana Test", ASK);
+    expect(there.said).toEqual([]);
+    expect(there.chats).toEqual([
+      "Someone on this call or its invite isn't on a LoveIQ account, so I'll leave alarms for later.",
+    ]);
+    expect(there.brain.call).not.toHaveBeenCalledWith("get_business_numbers", expect.anything());
+
+    let guest = false;
+    const comes = start({ guests: () => guest });
+    await comes.hears("Ana Test", ASK);
+    guest = true;
+    await comes.hears("Ana Test", "Yes.");
+    expect(comes.saved()).toEqual([]);
+    expect(comes.said).not.toContain("Saved.");
+  });
+
+  it("drops it when it's struck, and hears nothing of it in a pause", async () => {
+    const struck = start();
+    await struck.hears("Ana Test", ASK);
+    await struck.hears("Ana Test", "Jarvis, strike that.");
+    await struck.hears("Ana Test", "Yes.");
+    expect(struck.saved()).toEqual([]);
+
+    const paused = start();
+    await paused.hears("Ana Test", ASK);
+    await paused.hears("Ana Test", "Jarvis, pause.");
+    await paused.hears("Ana Test", "Yes.");
+    await paused.hears("Ana Test", ASK);
+    expect(paused.saved()).toEqual([]);
+    expect(paused.since(0)).toBe(OFFER);
+  });
+
+  it("saves nothing that was struck while he looked who is on the call", async () => {
+    const h = start({ guests: () => false });
+    await h.hears("Ana Test", ASK);
+    h.stopTalking();
+    const held = holds(h.io.hasOutsiders as never, /^$/);
+    h.caption("yes", "Ana Test", "Yes.");
+    for (let i = 0; i < 80 && !held.reached(); i++) await h.tickOnly(250);
+    h.caption("strike", "Ana Test", "Jarvis, strike that.");
+    await h.tickOnly(1_500);
+    held.go();
+    await h.advance(1_500);
+    expect(h.saved()).toEqual([]);
+  });
+
+  it("keeps an alarm asked for off the record without their words", async () => {
+    const h = start();
+    await h.hears("Ana Test", "Jarvis, off the record.");
+    await h.hears("Ana Test", ASK);
+    await h.hears("Ana Test", "Yes.");
+    expect(h.saved()).toMatchObject([{ metric: "paid_conversion", said: "" }]);
+    expect(JSON.stringify(h.logs)).not.toContain("falls below");
+  });
+
+  it("says so when he can't read the request, or can't save", async () => {
+    const unread = start({}, () => "I'd be glad to!");
+    await unread.hears("Ana Test", ASK);
+    expect(unread.said).toEqual(["Sorry, I couldn't set that alarm.", "Try again?"]);
+
+    const full = start();
+    await full.hears("Ana Test", ASK);
+    full.file.write.mockImplementation(() => {
+      throw new Error("ENOSPC: no space left on device");
+    });
+    await full.hears("Ana Test", "Yes.");
+    expect(full.said.slice(-2)).toEqual(["Sorry, I couldn't set that alarm.", "Try again?"]);
+  });
+
+  it("answers a question that only sounds like an alarm", async () => {
+    const h = start({}, () => ({ do: "none" }));
+    await h.hears("Ana Test", "Jarvis, tell me when we launched the new price.");
+    expect(String(h.answerer.ask.mock.calls.at(-1)![0])).toContain(
+      "Ana Test asks you: tell me when we launched the new price."
+    );
+    expect(h.said.join(" ")).toContain("We sold 29 reports in November.");
+  });
+
+  it("takes the rest of a request Meet cut in two", async () => {
+    const h = start({}, (p) => ({ ...CONVERSION, value: /below 3%/.test(p) ? 3 : null }));
+    h.caption("a", "Ana Test", "Jarvis, tell me when paid conversion falls?");
+    await h.tickOnly(750);
+    h.caption("b", "Ana Test", "below 3%.");
+    await h.advance(3_000);
+    await h.hears("Ana Test", "Yes.");
+    expect(h.saved()).toMatchObject([{ value: 3 }]);
+  });
+
+  it("stays in the chat for someone who typed it", async () => {
+    const h = start();
+    h.chatIn("Ana Test", ASK);
+    await h.advance(2_000);
+    expect(h.chats).toEqual([OFFER]);
+    h.chatIn("Ben Test", "yes");
+    await h.advance(1_000);
+    expect(h.saved()).toEqual([]);
+    h.chatIn("Ana Test", "yes");
+    await h.advance(1_000);
+    expect(h.chats.at(-1)).toBe("Saved.");
+    expect(h.saved()).toHaveLength(1);
+    expect(h.said).toEqual([]);
+  });
+
+  it("sets none for someone Meet gives no name for: nobody could be told", async () => {
+    const h = start();
+    h.chatIn("", ASK);
+    await h.advance(2_000);
+    h.chatIn("", "yes");
+    await h.advance(1_000);
+    expect(h.saved()).toEqual([]);
+    expect(h.chats.join(" ")).not.toContain("Save it?");
+  });
+
+  it("lists what he watches, the asker's own first, and stops what they name", async () => {
+    const h = start({}, () => ({ do: "stop", alarms: [1] }));
+    const mine = { who: "Ana Test", said: "", lang: "en" as const };
+    h.watches.add({
+      ...mine,
+      who: "Ben Test",
+      metric: "sales",
+      comparison: "reaches",
+      value: 50,
+      window: "this month",
+    });
+    h.watches.add({
+      ...mine,
+      metric: "paid_conversion",
+      comparison: "below",
+      value: 3,
+      window: "7 days",
+    });
+    await h.hears("Ana Test", "Jarvis, what are you watching?");
+    expect(h.said.join(" ")).toBe(
+      "Yours: paid conversion below 3% in 7 days. Ben: sales at 50 in a month."
+    );
+    // plain enough without the model
+    expect(h.checker.ask).not.toHaveBeenCalled();
+    await h.hears("Ana Test", "Jarvis, stop watching the conversion.");
+    expect(h.said.at(-1)).toBe("I've stopped watching paid conversion below 3% in 7 days.");
+    // the model was shown Ana's own alarms and nobody else's
+    const prompt = String((h.checker.ask.mock.calls as unknown[][]).at(-1)![0]);
+    expect(prompt).toContain("1. paid conversion below 3% in 7 days");
+    expect(prompt).not.toContain("2. ");
+    expect(h.saved()).toMatchObject([{ who: "Ben Test" }]);
+    await h.hears("Ana Test", "Jarvis, forget that alarm.");
+    expect(h.said.at(-1)).toBe("I'm not watching that for you.");
+    expect(h.saved()).toHaveLength(1);
+  });
+
+  it("isn't started over by an okay while he says it back", async () => {
+    const h = start();
+    const held = holds(h.io.say as never, /I'll check/);
+    h.caption("a", "Ana Test", ASK);
+    for (let i = 0; i < 20 && !held.reached(); i++) {
+      await h.tickOnly(250);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(held.reached()).toBe(true);
+    h.caption("b", "Ana Test", "Okay.");
+    await h.tickOnly(1_000);
+    held.go();
+    await h.advance(2_000);
+    expect(h.since(0)).toBe(OFFER);
+    expect(h.checker.ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("meet agent: an alarm their phone never got (2 Jan 2027)", () => {
+  const WORDS =
+    "Ana, the alarm you set on 29 December went off on 30 December, with paid conversion at 2.5% in the last 7 days. That alarm is done now.";
+  /** Ana's alarm went off the day after she set it, and she has no phone key. */
+  const rung = async () => {
+    let text = "[]";
+    let now = Date.parse("2026-12-29T10:00:00Z");
+    const file = {
+      read: () => text,
+      write: (next: string) => void (text = next),
+    };
+    const watches = createWatches({ file, now: () => now });
+    watches.add({
+      who: "Ana Test",
+      said: "",
+      lang: "en",
+      metric: "paid_conversion",
+      comparison: "below",
+      value: 3,
+      window: "7 days",
+    });
+    now = Date.parse("2026-12-30T10:00:00Z");
+    await watches.look({
+      numbers: async () =>
+        "CVR: 3% · 80 submissions - Payment CVR: 2.5% · of submissions · 2 paid so far",
+      keys: () => ({}),
+      push: async () => {},
+      log: () => {},
+    });
+    expect(watches.unheard()).toHaveLength(1);
+    return watches;
+  };
+  const told = (h: ReturnType<typeof harness>) => h.said.join(" ").split(WORDS).length - 1;
+
+  it("tells them right after his hello, once, and in no later call", async () => {
+    const watches = await rung();
+    const h = harness({ mode: "correct", watches });
+    h.join("Ana Test");
+    await h.advance(6_000);
+    expect(h.said.join(" ")).toMatch(
+      /^Evening, Ana! How's your day going\? Ana, the alarm you set/
+    );
+    expect(told(h)).toBe(1);
+    expect(h.chats).toContain(WORDS);
+    h.stopTalking();
+    await h.advance(60_000);
+    expect(told(h)).toBe(1);
+    expect(watches.unheard()).toEqual([]);
+    const next = harness({ mode: "correct", watches });
+    next.join("Ana Test");
+    await next.advance(6_000);
+    expect(told(next)).toBe(0);
+  });
+
+  it("tells nobody else, and keeps it while a guest is there", async () => {
+    const watches = await rung();
+    const other = harness({ mode: "correct", watches });
+    other.join("Ben Test");
+    await other.advance(20_000);
+    let guest = true;
+    const h = harness({ mode: "correct", watches, guests: () => guest });
+    h.join("Ana Test");
+    await h.advance(20_000);
+    expect([...other.said, ...other.chats, ...h.said, ...h.chats].join(" ")).not.toContain("alarm");
+    expect(watches.unheard()).toHaveLength(1);
+    guest = false;
+    await h.advance(20_000);
+    expect(told(h)).toBe(1);
+  });
+
+  it("waits until nobody is talking", async () => {
+    const h = harness({ mode: "correct", watches: await rung() });
+    h.join("Ana Test");
+    let words = "So the";
+    for (let i = 0; i < 20; i++) {
+      h.caption("b", "Ben Test", (words += " point" + i));
+      await h.advance(1_000);
+    }
+    expect(told(h)).toBe(0);
+    await h.advance(6_000);
+    expect(told(h)).toBe(1);
+  });
+
+  it("only writes it in quiet mode", async () => {
+    const h = harness({ mode: "quiet", watches: await rung() });
+    h.join("Ana Test");
+    await h.advance(6_000);
+    expect(h.said).toEqual([]);
+    expect(h.chats).toEqual([WORDS]);
+  });
+
+  it("is there for the call all the same when the alarms can't be read", async () => {
+    const watches = createWatches({
+      file: { read: () => "[{ half a file", write: () => {} },
+      now: () => 0,
+    });
+    const h = harness({ watches });
+    h.caption("b1", "Ana Test", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2_000);
+    expect(h.said.join(" ")).toContain("We sold 29 reports in November.");
+    h.stopTalking();
+    h.caption("b2", "Ana Test", "Jarvis, what are you watching?");
+    await h.advance(2_000);
+    expect(h.said.slice(-2)).toEqual(["Sorry, I couldn't set that alarm.", "Try again?"]);
   });
 });

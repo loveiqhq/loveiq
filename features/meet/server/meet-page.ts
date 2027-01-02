@@ -29,6 +29,8 @@ export interface MeetPageOptions {
   headless?: boolean;
   /** Faint room noise under its voice: the self-test speaker, so Meet hears a real-sounding mic. */
   roomNoise?: boolean;
+  /** Gets every sound Meet plays (16 kHz mono, 16 bit), for his own ears (ears.ts). Never stored. */
+  onSound?: (pcm: Buffer) => void;
   /** The face's page code (face.ts): drawn on the tile instead of the orb. */
   face?: string;
   /** A test's recording (webm, a piece every 2 s): what it hears of the others, or what it says. */
@@ -151,6 +153,11 @@ export async function openMeet(o: MeetPageOptions) {
     );
     await page.addInitScript(`window.__jmTape = "${tape.of}";`);
   }
+  const { onSound } = o;
+  if (onSound)
+    await page.exposeBinding("__jmEars", (_source, pcm: string) =>
+      onSound(Buffer.from(pcm, "base64"))
+    );
   if (o.face) await page.addInitScript(o.face);
   await page.addInitScript(PAGE_SCRIPT);
 
@@ -683,7 +690,7 @@ export async function openMeet(o: MeetPageOptions) {
         .evaluate(() => (window as unknown as { __jm: Jm }).__jm.clearCard())
         .catch(() => {});
     },
-    /** A feeling on the face (visi's names), for holdSeconds or until the next one. */
+    /** A feeling on the face (face.ts), for holdSeconds or until the next one. */
     async feel(name: string, holdSeconds?: number): Promise<void> {
       await page
         .evaluate(([n, h]) => (window as unknown as { __jm: Jm }).__jm.feel(n, h), [

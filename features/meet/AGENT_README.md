@@ -68,13 +68,28 @@ a JSON-lines log to `~/.local/share/jarvis-meet/`.
   filler ("One sec.") at once instead of after 0.45 s. It runs only on the Studio, which needs
   `npm install onnxruntime-node @huggingface/transformers` in `~/jarvis-meet` and the model's files in
   `~/.cache/jarvis-meet/eot/anyreach`. About 2 s to load, 0.1 to 0.3 s a turn.
-- `server/face.ts`: its face on the camera tile, a visi figure (github.com/joshkim456/visi, MIT, pinned
-  to 0.2.0). It listens, tilts its head while it thinks, moves with its own voice while it speaks, is
-  delighted to greet someone, warm at a thanks and unsure when it doesn't know, and nods along to a
-  longer point now and then. Only visi's renderer is used, not its React component. visi is installed
-  only on the Studio (`npm i visi-react@0.2.0 --ignore-scripts` in `~/jarvis-meet`): without it, or
-  without WebGL, the tile keeps its orb, so removing that folder turns the face off. Its frames are
-  drawn by the tile's own timer, because requestAnimationFrame stops while the Studio's screen sleeps.
+- `server/face.ts`: its face on the camera tile, a soft purple heart with two eyes, drawn by Open Bot
+  Avatar (github.com/DominikScholz/open-bot-avatar, MIT, pinned to 0.5.2; Eman's pick, 2 Jan 2027, in
+  place of visi). It leans in while it listens, turns into three dots when it thinks for longer than half
+  a second, stretches with its own voice, sleeps when paused, is at work while it makes a draft and
+  celebrates when one is ready. Another figure is one line, `HEART`: any outline in a 100 x 100 box with
+  its eyes (the project's gallery has 23). The package is installed only on the Studio (`npm i
+open-bot-avatar@0.5.2 --ignore-scripts` in `~/jarvis-meet`): without it the tile keeps its orb, so
+  removing that folder turns the face off; without WebGL2 the heart is flat. Its frames are drawn by the
+  tile's own timer, because requestAnimationFrame stops while the Studio's screen sleeps.
+- `server/ears.ts`, `scripts/jarvis-ears.ts`: his own ears (2 Jan 2027). Meet's captions spell his name a
+  new way almost every call, so a question to him could go unanswered. The page sends every sound Meet
+  plays to a child process, which cuts it into sentences and reads them with Whisper large-v3-turbo; a
+  line with his name that the captions don't have is a `second_opinion` in the log. `--ears silent` (the
+  default) only counts them, `--ears on` answers them, `--ears off` leaves them out. **No sound is stored
+  and none leaves the Mac:** it is in memory only, and the child runs in macOS's sandbox without network
+  and without the right to write files. The tile's "no audio" rests on this, so keep it that way.
+  On 210 test clips (2 Jan): the name in 78 of 78 English, 12 of 12 German and 15 of 15 Bosnian ones, and
+  in none of the 73 without it; the text is there about a second after the last word. Installed only on
+  the Studio, in `~/jarvis-meet/ears`: `npm i transcribe-cpp@0.6.0 --ignore-scripts` and the model file
+  `turbo-q8.gguf` (handy-computer/whisper-large-v3-turbo-gguf, Q8_0, sha256 257aa7ec…0220, both MIT).
+  Without them he listens through the captions alone. The nightly test can't try them: Meet plays no
+  sound from a second device on the same account.
 - `server/language.ts`: English, German and Bosnian (20 Dec). Meet's live captions follow one language at
   a time, chosen per viewer: "Jarvis, German" (spoken or typed; "auf Deutsch", "na bosanskom", "back to
   English" too) switches Jarvis's own captions, and a meeting titled "[DE]", "(BS)" or "auf Deutsch" starts
@@ -85,6 +100,23 @@ a JSON-lines log to `~/.local/share/jarvis-meet/`.
   needs the organiser's plan, each speaker's consent and stops after 90 minutes. Sources:
   `research_notes/Jarvis multilingual hearing` (Eman's machine).
 - **Batch of 20 Dec afternoon:** "Jarvis, park that" (or "park the …") keeps a topic for later: listed at the end and in the notes. "Jarvis, what did I miss?" posts what was said before the asker joined (never with a guest). "Note that as a decision" and "make that a task for …" now ask first and save only on the same person's yes, and never with someone from outside on the call. Its tile shows "Off the record" while it takes no notes, the dashboard and period under a number answer, the agenda when it's suggested and what isn't covered at 5 minutes left. The recap at the end is followed by its first two lines out loud.
+- `server/watches.ts`, "tell me when…" (2 Jan 2027): "Jarvis, tell me when paid conversion falls below 3%" sets an
+  alarm on a dashboard figure: sales, revenue, visitors, finished surveys, ad spend, cost per buyer or paid
+  conversion (sales per finished survey). He says what the figure means, where it is and what he'll check,
+  and saves it on the same person's yes; "what are you watching?" lists them, "stop watching the conversion"
+  ends one. Never with guests. A pattern (`WATCH_ASK`) picks the requests, the fast model reads them
+  (`alarmPrompt`), and code checks every field.
+  - The runner looks once an hour, never at :41 to :46 (the hourly imports), with one `get_business_numbers`
+    call a span. An alarm goes off once. What went off is saved before anyone is told.
+  - "7 days" and "30 days" are whole days up to yesterday, as the dashboard's. A count "below" something, and ad
+    spend, go by whole days: a day so far is low every morning. His day begins at 08:00 in Berlin: until then
+    he looks at the day before, so the last hour of a day or month counts and no phone buzzes for it at night.
+  - Paid conversion and cost per buyer need 20 finished surveys in the span.
+  - The message goes to their phone through the Bark app. Without a key, or after three failed hours, he says
+    it in their next call, right after his hello.
+  - Two 0600 files in `~/.config/jarvis-meet/`: `watches.json` (the alarms, with when and with which figures
+    each went off) and `bark.json` (`{"Ana Test": "<key>"}`, the name as Meet shows it, or the first name). The
+    `paused` file stops the looks too.
 - **A wrong record in the brain:** put its id (`decision/…`, `drive/doc:…`) on a line of `~/.config/jarvis-meet/ignored-records` and Jarvis leaves it out from the next call on, until someone removes the record itself.
 - **Claude seats:** every `~/.config/jarvis-meet/claude-token.*` file is another seat. A session whose seat is used up asks the same question again on the next one.
 - **A lost sign-in:** when Meet asks for a name, the bot's Google sign-in is gone: it stops and AP alerts ("its Google sign-in is gone"). After every passing self-test the profile is copied to `chrome-profile.backup`. To restore: stop `org.loveiq.jarvis-meet`, then `rm -rf ~/.config/jarvis-meet/chrome-profile && cp -R ~/.config/jarvis-meet/chrome-profile.backup ~/.config/jarvis-meet/chrome-profile`, and run the quick self-test from its LaunchAgent (never Chrome over SSH: the keychain isn't there).

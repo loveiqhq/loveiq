@@ -45,6 +45,7 @@ function harness(
   const state = { guests: o.guests ?? false };
   let t = 0;
   const said: string[] = [];
+  const feels: string[] = [];
   const chats: string[] = [];
   const boards: string[] = [];
   const events: string[] = [];
@@ -68,6 +69,9 @@ function harness(
     photo: vi.fn(async () => {
       if (o.photos === null) throw new Error("net::ERR_TIMED_OUT");
       return o.photos ?? ["AAA", "BBB", "CCC"];
+    }),
+    feel: vi.fn(async (name: string, hold: number) => {
+      feels.push(`${name} ${hold}`);
     }),
     present: vi.fn(async () => {
       events.push("present");
@@ -117,6 +121,7 @@ function harness(
     thinker,
     drafter,
     said,
+    feels,
     chats,
     boards,
     events,
@@ -246,6 +251,8 @@ describe("Jarvis drafts and shares its screen", () => {
     expect(h.drafter.ask.mock.calls[0]![0]).toMatch(/^DRAFT/);
     expect(h.boards).toHaveLength(1);
     expect(h.said.join(" ")).toContain("Done. May I share my screen?");
+    // at work on its face while it drafts, then a short celebration
+    expect(h.feels).toEqual(["busy 90", "busy 0", "delighted 4"]);
     expect(h.events).not.toContain("present");
     await h.say("Marcus", "Yes, go ahead");
     expect(h.events).toContain("present");

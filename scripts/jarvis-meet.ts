@@ -67,6 +67,8 @@ import { localVoice } from "@features/meet/server/local-voice";
 import { speakable } from "@features/meet/server/speakable";
 import { playUntil } from "@features/meet/server/speech";
 import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
+import { createEars, earsInstalled, type Heard } from "@features/meet/server/ears";
+import { createWatches, watchFile } from "@features/meet/server/watches";
 import { buildFace } from "@features/meet/server/face";
 import {
   CAPTION_LANGUAGE,
@@ -261,6 +263,8 @@ async function main() {
       name: { type: "string", default: "Jarvis (AI)" },
       topic: { type: "string" },
       voice: { type: "string", default: VOICE },
+      // his own ears: "silent" compares them with Meet's captions, "on" lets them answer, "off"
+      ears: { type: "string", default: "silent" },
       "no-voice": { type: "boolean", default: false },
       headless: { type: "boolean", default: false },
       admit: { type: "boolean", default: false },
@@ -372,9 +376,19 @@ async function main() {
   let onCaptions: (blocks: CaptionBlock[], at: number) => void = () => {};
   let onChat: (sender: string, text: string) => void = () => {};
   let onJoined: (name: string) => void = () => {};
-  // its face on the tile (visi, face.ts); the test speaker keeps the plain tile
+  // his own ears beside Meet's captions (ears.ts), when they are installed here
+  let onHeard: (h: Heard) => void = () => {};
+  const ears =
+    !tester && values.ears !== "off" && earsInstalled(process.cwd())
+      ? createEars({
+          dir: process.cwd(),
+          onHeard: (h) => onHeard(h),
+          log: ({ type, ...rest }) => say(`${type}: ${JSON.stringify(rest)}`),
+        })
+      : null;
+  // its face on the tile (face.ts); the test speaker keeps the plain tile
   const face = tester ? null : await buildFace(process.cwd());
-  if (face) say("face: " + ("code" in face ? "visi" : face.error));
+  if (face) say("face: " + ("code" in face ? "heart" : face.error));
   const meet = await openMeet({
     url,
     botName: values.name,
@@ -396,6 +410,7 @@ async function main() {
         }
       : undefined,
     face: face && "code" in face ? face.code : undefined,
+    onSound: ears ? (pcm) => ears.push(pcm) : undefined,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),
     onJoined: (n) => onJoined(n),
@@ -426,7 +441,7 @@ async function main() {
       await meet.play(pcm, SAMPLE_RATE);
       first?.();
       first = undefined;
-      // each sentence starts with a small movement of its face (visi picks: a nod, a glance…)
+      // each sentence starts with a small movement of its face (a nod)
       if (!moved) {
         moved = true;
         void meet.accent();
@@ -729,6 +744,7 @@ async function main() {
       tag: (t, s) => meet.tag(t, s),
       dismissLanguageNudge: () => meet.dismissLanguageNudge(),
       captionLanguage: async (l) => {
+        ears?.setLanguage(l);
         const ok = await meet.captionLanguage(CAPTION_LANGUAGE[l]);
         if (ok) speechLang = l;
         return ok;
@@ -773,6 +789,7 @@ async function main() {
     preferences: people(),
     writeback: values["write-back"],
     work: values.work ? queueWork : undefined,
+    ears: ears ? (values.ears === "on" ? "on" : "silent") : undefined,
     eot: eotModel
       ? (text, before) =>
           eotModel.then((f) => (f ? f(text, before) : Promise.reject(new Error("no model"))))
@@ -781,6 +798,7 @@ async function main() {
     onFeedback: noteFeedback,
     // by its exact title: "Sync with Ana" is someone's one-to-one (review, 24 Dec)
     carries: /^loveiq sync$/i.test((values.topic ?? "").trim()),
+    watches: createWatches({ file: watchFile(join(DIR, "watches.json")), now: Date.now }),
     onStrike: (from) => writeFileSync(logFile, trimLog(readFileSync(logFile, "utf8"), from)),
   });
   if (values.tour) agent.tour(values.tour);
@@ -789,6 +807,7 @@ async function main() {
   // it, so Jarvis hears and greets a person, not its own name (17 and 19 Dec).
   const own = (n: string) => /^(admin loveiq|jarvis \(ai\))$/i.test(n.trim());
   const who = (n: string) => (values["own-account-as"] && own(n) ? values["own-account-as"] : n);
+  onHeard = (h) => agent.onHeard(h.text, h.startedAt);
   onCaptions = (blocks, at) =>
     agent.onCaptions(
       values["own-account-as"] ? blocks.map((b) => ({ ...b, speaker: who(b.speaker) })) : blocks,
@@ -826,6 +845,7 @@ async function main() {
     answerer.close();
     guestAnswerer.close();
     checker.close();
+    ears?.close();
     translator.close();
     deep.close();
     thinker.close();
@@ -1041,6 +1061,7 @@ async function main() {
     answerer.close();
     guestAnswerer.close();
     checker.close();
+    ears?.close();
     translator.close();
     deep.close();
     thinker.close();

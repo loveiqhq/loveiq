@@ -75,6 +75,7 @@ import {
   draftPrompt,
   parseDraft,
   type Draft,
+  alarmPrompt,
 } from "./prompts";
 import { createSentenceSplitter } from "./speech";
 import { createTranscript, newWords, type Utterance } from "./transcript";
@@ -88,6 +89,19 @@ import {
   toLatin,
   type Lang,
 } from "./language";
+import {
+  cantWatch,
+  line,
+  LIST_ASK,
+  message,
+  parseAsked,
+  SAYS,
+  WATCH_ASK,
+  type Asked,
+  type Rule,
+  type Watch,
+  type Watches,
+} from "./watches";
 
 /**
  * Jarvis in a meeting: hears the captions, answers when its name is said, and in correct
@@ -147,7 +161,7 @@ export interface MeetIO {
     state: "listening" | "thinking" | "speaking" | "paused",
     card?: { title: string; lines: string[]; image?: string }
   ): Promise<void>;
-  /** A feeling on its face (visi's names: delighted, warm, curious, unsure…), when the tile has one. */
+  /** A feeling on its face (face.ts: delighted, warm, unsure, busy), when the tile has one. */
   feel?(name: string, holdSeconds?: number): Promise<void>;
   /** One gesture on its face (soft-nod, tilt…); none named: the face picks one while it speaks. */
   accent?(name?: string): Promise<void>;
@@ -201,6 +215,9 @@ export interface AgentOptions {
   }) => Promise<void>;
   /** The end-of-turn model's score for what someone said, given the turns before; shadow only (19 Dec). */
   eot?: (text: string, before: ["a" | "u", string][]) => Promise<number>;
+  /** His own ears (ears.ts) are listening too: "on" answers what the captions wrote down without his
+   *  name, "silent" only writes to the log how often that would have happened. */
+  ears?: "on" | "silent";
   /** Offer a draft, unasked, when the team talks through a design idea (correct mode only). */
   drafts?: boolean;
   mode: Mode;
@@ -233,6 +250,8 @@ export interface AgentOptions {
   onStrike?: (from: number) => void;
   /** The team sync: what the records can't answer here may wait for a later call (`toAsk`). */
   carries?: boolean;
+  /** The alarms people set in calls (watches.ts); off when unset. */
+  watches?: Watches;
   log?: (event: Record<string, unknown>) => void;
 }
 
@@ -509,7 +528,7 @@ const WORK_ASK =
 /** A yes and nothing else ("Yes, Jarvis.", "Jarvis, add them"), and a no: a remark that only starts
  *  with "okay" is neither (review, 19 Dec). Matched on the words without the name or punctuation. */
 const YES_ONLY =
-  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|of course|absolutely|ja|jawohl|genau|gerne|klar|mach das|da|može|moze|naravno|važi|vazi|dodaj ih)(?: (?:please|go ahead|do it|thanks|thank you|bitte|danke|molim|hvala))?$/i;
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|save(?: it)?|of course|absolutely|ja|jawohl|genau|gerne|klar|mach das|speichern|da|može|moze|naravno|važi|vazi|dodaj ih|sa[cč]uvaj)(?: (?:please|go ahead|do it|save(?: it)?|thanks|thank you|bitte|danke|speichern|molim|hvala|sa[cč]uvaj)){0,2}$/i;
 const NO_ONLY =
   /^(?:(?:no|nope)(?: (?:not now|not yet|thanks|thank you|leave (?:them|it)))?|not now|not yet|later|skip it|no thanks|leave (?:them|it)|nein(?: danke)?|nee|nicht jetzt|später|ne(?: hvala)?|nemoj|ne sada|kasnije)$/i;
 
@@ -583,7 +602,7 @@ const UNSURE =
 /** Every filler line, in every language: a filler is not the answer's first sentence. */
 const ALL_FILLERS = new Set<string>([...FILLERS, ...Object.values(FILLERS_BY_LANG).flat()]);
 const isFiller = (s: string) => ALL_FILLERS.has(s);
-/** Its face nods along to someone's longer point at most this often (visi, 20 Dec). */
+/** Its face nods along to someone's longer point at most this often (20 Dec). */
 const NOD_GAP_MS = 12_000;
 /** "Let's go with January", "machen wir", "dogovoreno": maybe a decision, so the model takes a look (20 Dec). */
 const DECISION_CUE =
@@ -594,6 +613,12 @@ const DECISION_WAIT_MS = 3_000;
 /** "Did the price change work?", "since we switched": what a decision or change did (20 Dec). */
 const EFFECT =
   /\b(?:did (?:it|that|this|the [\w-]+(?: [\w-]+){0,3}) (?:work|help|pay off|change anything|make a difference)|since we (?:decided|changed|switched|launched|started|moved)|after we (?:decided|changed|switched|launched|started|moved)|(?:effect|impact|result)s? of (?:the|our|that|this))\b/i;
+/** His ears' line with his name waits this long for the captions, which take a turn after about 1 s. */
+const HEARD_WAIT_MS = 900;
+/** "Jarvis." ... "show us the chart": a breath after the name makes two sentences of it. */
+const HEARD_JOIN_MS = 2_500;
+/** The captions' clock and the sound's differ by up to this much. */
+const HEARD_SLACK_MS = 1_500;
 /** Words still this long get an end-of-turn score. */
 const EOT_STILL_MS = 100;
 /** A word that means "stop talking", in the first two said over it (a third stops it anyway). */
@@ -1068,6 +1093,21 @@ export function createAgent(given: AgentOptions) {
   let pendingFollowUps: { f: FollowUps; until: number } | null = null;
   /** "Shall I record this?": saved only on its asker's yes (20 Dec). */
   let pendingWriteback: { speaker: string; item: Writeback; until: number } | null = null;
+  /** "Save it?": an alarm he said back, or one without a `rule` yet, whose number he asked for. */
+  let pendingWatch: {
+    speaker: string;
+    said: string;
+    typed: boolean;
+    rule?: Rule;
+    until: number;
+  } | null = null;
+  /** Alarms that went off for someone whose phone couldn't be reached: said to them here. */
+  let unheard: Watch[] = [];
+  try {
+    unheard = o.watches?.unheard() ?? [];
+  } catch (err) {
+    log({ type: "alarm_failed", error: String(err).slice(0, 200) });
+  }
   /** Topics parked for later ("Jarvis, park that"): listed at the end and in the notes. */
   const parked: string[] = [];
   /** When each person joined (Meet's notice), for "what did I miss?". */
@@ -1253,6 +1293,8 @@ export function createAgent(given: AgentOptions) {
   ) => {
     const stop = new AbortController();
     asking = { stop, speaker, request, at: now(), begun: false, nameless, chat };
+    // "How's your day going?" was passed over: what they say from here on doesn't answer it
+    if (engaged?.asked) engaged = { ...engaged, asked: false };
     later(
       async () => {
         try {
@@ -2213,6 +2255,11 @@ export function createAgent(given: AgentOptions) {
     const whenGone = new Promise<null>((r) => stop?.addEventListener("abort", () => r(null)));
     const drop = () => log({ type: "dropped", request: request.slice(0, 200) });
     if (CATCH_UP.test(request)) return void (await catchUp(speaker));
+    // whoever Meet gives no name for can't be told
+    if (o.watches && speaker !== "Someone" && WATCH_ASK.test(request)) {
+      const about = alarm(speaker, request, viaChat).catch(alarmFailed(viaChat));
+      if (await about) return;
+    }
     // Guests on the call: general questions get a general answer; company ones get nothing.
     const [guests, muted] = await Promise.all([
       o.io.hasOutsiders?.().catch(() => true) ?? false,
@@ -2589,18 +2636,21 @@ export function createAgent(given: AgentOptions) {
     const current = changing ? sharing!.draft.html : undefined;
     if (!proactive) await sayOrChat(changing ? "On it." : "On it. Give me a minute.");
     log({ type: "draft_started", proactive, changing });
+    feel("busy", 90);
     background(async () => {
       const job = (draftJob = inHand.getStore());
       try {
         const variants = !proactive && !changing && VARIANTS.test(request);
-        const r = await drafter.ask(
-          draftPrompt({
-            recent: recent(),
-            speaker,
-            request: variants ? request + VARIANTS_ASK : request,
-            current,
-          })
-        );
+        const r = await drafter
+          .ask(
+            draftPrompt({
+              recent: recent(),
+              speaker,
+              request: variants ? request + VARIANTS_ASK : request,
+              current,
+            })
+          )
+          .finally(() => feel("busy", 0));
         if (await unsaid()) {
           log({ type: "draft_withheld" });
           return;
@@ -2608,10 +2658,12 @@ export function createAgent(given: AgentOptions) {
         const d = r.isError ? null : parseDraft(r.text);
         if (!d) {
           log({ type: "draft_failed", detail: r.text.slice(0, 200) });
+          feel("unsure", 3);
           if (!proactive) later(() => o.io.chat("I couldn't put a draft together this time."));
           return;
         }
         await draw(d.html);
+        feel("delighted", 4);
         if (variants) variantDraft = d;
         if (changing && sharing) {
           sharing.draft = d;
@@ -2943,7 +2995,7 @@ export function createAgent(given: AgentOptions) {
     if (sharing && sharing.since >= from) background(() => stopSharing("struck"));
     policy.clear();
     if (floor) void o.io.raiseHand?.(false).catch(() => {});
-    floor = pendingFollowUps = pendingWriteback = pendingWork = pendingShare = null;
+    floor = pendingFollowUps = pendingWriteback = pendingWork = pendingShare = pendingWatch = null;
     counted = vote = null;
     lastAnswer = "";
     toReview.length = toTranslate.length = 0;
@@ -2982,13 +3034,19 @@ export function createAgent(given: AgentOptions) {
 
   /** A decision the meeting just made, noted in the chat once; never with guests (20 Dec). */
   async function noteDecision() {
-    if (paused || gone || (await o.io.hasOutsiders?.().catch(() => true))) return;
+    if (paused || gone) return;
+    // one went missing on 30 Dec without a trace in the log: every look that notes nothing says why
+    const missed = (why: string) => log({ type: "decision_missed", why });
+    if (await o.io.hasOutsiders?.().catch(() => true)) return missed("guests");
     if (onTable && (await noteAnswer(onTable))) return;
-    const a = await (o.checker ?? o.answerer)
-      .ask(decisionPrompt(history().slice(-12), noted))
-      .catch(() => null);
-    const d = a && !a.isError ? parseDecision(a.text) : null;
-    if (!d || (await unsaid())) return;
+    const look = () =>
+      (o.checker ?? o.answerer).ask(decisionPrompt(history().slice(-12), noted)).catch(() => null);
+    let a = await look();
+    if (!a || a.isError) a = await look();
+    if (!a || a.isError) return missed("no answer");
+    const d = parseDecision(a.text);
+    if (!d) return missed("none heard");
+    if (await unsaid()) return missed("guests");
     if (noted.some((x) => x.toLowerCase() === d.toLowerCase())) return;
     noted.push(d);
     cameAt.set(d, now());
@@ -3168,6 +3226,122 @@ export function createAgent(given: AgentOptions) {
       );
     }
     log({ type: "writeback", kind: item.kind });
+  }
+
+  /** What he says about an alarm: in the chat to someone who typed, else out loud. */
+  async function tellThem(typed: boolean, text: string): Promise<true> {
+    // an "okay" from here on answers him: it isn't the rest of their request
+    if (asking && asking.stop.signal === inHand.getStore()?.stop) asking.begun = true;
+    await (typed ? o.io.chat(text) : sayOrChat(text));
+    lastAnswer = text;
+    return true;
+  }
+  /** The alarms' file, most likely: they hear that it didn't work. */
+  const alarmFailed = (typed: boolean) => (err: unknown) => {
+    if (err === STALE) throw err;
+    log({ type: "alarm_failed", error: String(err).slice(0, 200) });
+    return tellThem(typed, SAYS[lang].failed);
+  };
+  /** Alarms are on our own figures: none with someone from outside there (fail closed). */
+  async function noAlarms() {
+    if (!(await o.io.hasOutsiders?.().catch(() => true))) return false;
+    await o.io.chat(`${outside()}, so I'll leave alarms for later.`);
+    return true;
+  }
+
+  /** "Tell me when…", "what are you watching?", "stop watching…". False when it was another question after
+   *  all ("tell me when we launched"). `more`: it goes on from his question for the number, which he
+   *  asks only once. */
+  async function alarm(speaker: string, request: string, typed: boolean, more = false) {
+    const [watches, says] = [o.watches!, SAYS[lang]];
+    const tell = (text: string) => tellThem(typed, text);
+    show("thinking");
+    const mine = watches.mine(speaker);
+    const prompt = alarmPrompt(
+      recent(),
+      request,
+      mine.map((w) => line(w, "en"))
+    );
+    let asked: Asked | null = LIST_ASK.test(request) ? { do: "list" } : null;
+    for (let i = 0; !asked && i < 2; i++) {
+      const a = await (o.checker ?? o.answerer).ask(prompt).catch(() => null);
+      if (a && !a.isError) asked = parseAsked(a.text);
+    }
+    log({ type: "alarm_asked", kind: asked?.do ?? "unread" });
+    if (asked?.do === "none") return false;
+    // Meet may still be writing their last words ("below 3." became "below three percent.", 2 Jan live):
+    // those join the request, and this look at it is dropped
+    for (let i = 0; i < 20 && !typed && transcript.live().some((l) => l.speaker === speaker); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    if (stale()) return true;
+    if (await noAlarms()) return true;
+    if (!asked) return tell(says.failed);
+    if (asked.do === "list") return tell(watches.listed(speaker, lang));
+    if (asked.do === "other") return tell(cantWatch(lang));
+    if (asked.do === "stop") {
+      if (stale()) return true;
+      const these = mine.filter((_, i) => asked.alarms.includes(i + 1));
+      return tell(watches.stop(these, lang));
+    }
+    let rule: Rule | undefined;
+    if (asked.do === "watch") {
+      if (voiced() && !typed) await sayAll((lastFiller = freshLine(fillers(), lastFiller)));
+      const { ok, text } = await watches.offer(asked.rule, lang, (p) =>
+        o.brain.call("get_business_numbers", p)
+      );
+      // a guest may have come in while the dashboard answered
+      if (await unsaid()) return true;
+      await tell(text);
+      if (!ok) return true;
+      rule = asked.rule;
+    } else if (more) return true;
+    else await tell(says.number);
+    const until = now() + WRITEBACK_YES_MS + (await o.io.speakingFor()) * 1000;
+    pendingWatch = { speaker, said: request, typed, rule, until };
+    return true;
+  }
+
+  /** What its asker says to "Save it?", or to his question for the number. */
+  function alarmReply(speaker: string, text: string, addressed: boolean): boolean {
+    if (pendingWatch && now() > pendingWatch.until) pendingWatch = null;
+    const p = pendingWatch;
+    if (!p || paused || p.speaker !== speaker) return false;
+    const reply = bare(text);
+    const no = NO_ONLY.test(reply) || /^(?:no|nope|nein|nee|ne)\b/i.test(reply);
+    const number = /\d/.test(text) && !/\?\s*$/.test(text);
+    if (p.rule && YES_ONLY.test(reply)) {
+      const rule = p.rule;
+      pendingWatch = null;
+      later(() => saveAlarm({ ...p, rule }).catch(alarmFailed(p.typed)));
+    } else if (no && !number) {
+      pendingWatch = null;
+      later(() => tellThem(p.typed, SAYS[lang].dropped));
+    } else if (no || (!p.rule && (addressed ? number : !toSomeoneElse(text)))) {
+      // "No, below 4%": what he said back isn't what they want
+      pendingWatch = { ...p, rule: undefined };
+      const all = `${p.said} ${text}`;
+      later(() => alarm(speaker, all, p.typed, true).catch(alarmFailed(p.typed)));
+    } else return false;
+    return true;
+  }
+
+  async function tellAlarm(w: Watch) {
+    if (await unsaid()) return;
+    unheard = unheard.filter((x) => x !== w);
+    const { call } = message(w, lang);
+    if (voiced()) await sayAll(call);
+    await o.io.chat(call).catch(() => {});
+    o.watches!.told(w.id);
+    log({ type: "alarm_told" });
+  }
+
+  async function saveAlarm(p: { speaker: string; said: string; typed: boolean; rule: Rule }) {
+    // a guest may have joined since the question
+    if ((await noAlarms()) || stale()) return;
+    o.watches!.add({ ...p.rule, who: p.speaker, said: offRecord ? "" : p.said, lang });
+    log({ type: "alarm_saved", metric: p.rule.metric });
+    feel("warm", 2);
+    await tellThem(p.typed, SAYS[lang].saved);
   }
 
   /** "What did I miss?": what was said before the asker joined; never with guests (20 Dec). */
@@ -3619,6 +3793,34 @@ export function createAgent(given: AgentOptions) {
     else handle({ ...u, grown: undefined, text: `${o.names[0]}, ${request}` }, voice);
   }
 
+  /** A line his own ears heard with his name in it, until we know whether the captions have it too. */
+  let heardCall: { text: string; from: number; at: number } | null = null;
+  /** When the captions last had a line for him. */
+  let addressedAt = -Infinity;
+
+  /** The captions missed his name and his ears did not: the line counts as said to him after all.
+   *  The captions still say who it was. */
+  function secondOpinion(t: number) {
+    if (!heardCall || t - heardCall.at < HEARD_WAIT_MS) return;
+    // his name alone: what he is asked usually follows a breath later
+    if (nameOnly(heardCall.text, o.names) && t - heardCall.at < HEARD_JOIN_MS) return;
+    const { text, from, at } = heardCall;
+    heardCall = null;
+    const around = transcript
+      .live()
+      .filter((l) => !isSelf(l.speaker) && l.changedAt >= from - HEARD_SLACK_MS);
+    const last = transcript.history().findLast((u) => !isSelf(u.speaker));
+    const missed =
+      addressedAt < from - HEARD_SLACK_MS &&
+      !around.some((l) => parseAddress(l.text, o.names).addressed);
+    const speaker =
+      around.at(-1)?.speaker ??
+      (last && last.endedAt >= from - HEARD_SLACK_MS ? last.speaker : undefined);
+    const acted = missed && o.ears === "on" && !!speaker;
+    log({ type: "second_opinion", missed, acted });
+    if (acted) handle({ speaker, text, startedAt: from, endedAt: at });
+  }
+
   function handle(u: Utterance, voice?: Voice | null) {
     if (o.debug && !isSelf(u.speaker))
       log({
@@ -3661,6 +3863,7 @@ export function createAgent(given: AgentOptions) {
       }
     }
     let addr = parseAddress(u.text, o.names);
+    if (addr.addressed) addressedAt = Math.max(addressedAt, u.endedAt);
     // on a tour he knows the line they're reading: what Meet leaves of it is that line, and so is his
     // name alone (25 Dec live: "Jarvis, what did we decide?", then "George.")
     const line = tour && !tour.tried && !paused ? tour.uses[tour.i]?.say : undefined;
@@ -3791,6 +3994,7 @@ export function createAgent(given: AgentOptions) {
         return;
       }
     }
+    if (alarmReply(u.speaker, u.text, addr.addressed)) return;
     if (sharing && !paused && STOP_SHARE.test(u.text)) {
       later(() => stopSharing("asked"), true);
       return;
@@ -4015,6 +4219,16 @@ export function createAgent(given: AgentOptions) {
         ));
       await setLanguage(l, false, `Meet hears ${LANGUAGE_NAME[l]}. `);
     },
+    /** One sentence as his own ears heard it (ears.ts), and when it began. Only a line with his name
+     *  is kept, and only until the captions have had their say. */
+    onHeard(text: string, startedAt: number) {
+      const t = now();
+      const call =
+        heardCall && nameOnly(heardCall.text, o.names) && t - heardCall.at < HEARD_JOIN_MS
+          ? { text: `${o.names[0]}, ${text}`, from: heardCall.from, at: t }
+          : { text, from: startedAt, at: t };
+      if (parseAddress(call.text, o.names).addressed) heardCall = call;
+    },
     /** A captions update from the page: every visible speaker turn and its text. */
     onCaptions(blocks: CaptionBlock[], at: number) {
       // Meet's Serbian captions (Jarvis's Bosnian) may come in Cyrillic: read them in Latin letters
@@ -4152,7 +4366,7 @@ export function createAgent(given: AgentOptions) {
         later(() => command(c, sender), c.kind !== "park");
         return;
       }
-      if (paused) return;
+      if (paused || alarmReply(sender || "Someone", text, addr.addressed)) return;
       const request = addr.addressed ? addr.request : null;
       if (!request) return;
       later(() => answer(sender || "Someone", request, true));
@@ -4260,6 +4474,7 @@ export function createAgent(given: AgentOptions) {
         }
         lookAhead(t, voice?.quietMs ?? 0);
         for (const u of transcript.tick(t, voice?.quietMs)) handle(u, voice);
+        secondOpinion(t);
         if (standup?.practice) standup.practice.span[1] = t;
         if (standup && !paused) standupTick(t);
         if (vote && (t >= vote.until || (vote.votes.size > 0 && vote.votes.size >= people.size))) {
@@ -4280,6 +4495,16 @@ export function createAgent(given: AgentOptions) {
         // a moment after the last arrival, so people who join together get one hello
         if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)
           await greetArrivals(t);
+        // and right after it, the alarm their phone never got
+        const rang = unheard.find((w) => isHere(w.who));
+        if (
+          rang &&
+          !arrivals.length &&
+          !queued &&
+          !(paused || guestNow || tour || standup) &&
+          t - lastHumanAt >= 2_000
+        )
+          later(() => tellAlarm(rang));
         if (
           !gathered &&
           !tour &&
