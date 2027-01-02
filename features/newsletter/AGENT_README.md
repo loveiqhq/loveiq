@@ -102,6 +102,9 @@ the series before goes on to email 5.
 | `email_nl_4`                | Email 4's one-off send (`server/one-off.ts`)                      |
 | `newsletter_backlog`        | Enrolling the earlier opt-ins in batches (needs `email_nl_1` too) |
 
+The newsletter went live on 14 December 2026 at 15:45 Berlin time, with emails 1, 2, 3 and 5 and the
+backlog. Emails 4 and 6 are off (2 January 2027).
+
 ## The backlog
 
 983 people said yes before the newsletter existed (4 Dec 2026). With `newsletter_backlog` on, each
