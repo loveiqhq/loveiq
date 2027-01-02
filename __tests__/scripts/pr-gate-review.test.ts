@@ -14,6 +14,8 @@ import {
   fitDiff,
   gitIn,
   judge,
+  partOf,
+  READERS,
   redact,
   shown,
   strangers,
@@ -34,6 +36,16 @@ describe("pr-gate review", () => {
   it("leaves a diff that fits as it is", () => {
     const diff = "diff --git a/x b/x\n+one\n";
     expect(fitDiff(diff, 2000)).toEqual({ diff, cut: [] });
+  });
+
+  it("gives every part of the checklist to exactly one reader", () => {
+    const checklist = readFileSync("scripts/pr-gate/checklist.md", "utf8");
+    const titles = [...checklist.matchAll(/^## (.+)$/gm)].map((match) => match[1]);
+    const shared = ["How to use", "Needs a run, not a read"];
+    expect([...READERS.flat(), ...shared].sort()).toEqual(titles.sort());
+    const own = partOf(checklist, READERS[0]);
+    expect(own).toContain("### T1.");
+    expect(own).not.toContain("### S1.");
   });
 
   it("drops a finding only on one clear no", () => {
