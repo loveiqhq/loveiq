@@ -392,22 +392,29 @@ const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}
 
 /** More numbered people than this under one heading are their data, no longer an example of it. */
 const MAX_NUMBERED_PEOPLE = 20;
+/** Longer than any id or column name, and than a row of a table: these files come from anyone. */
+const MAX_CELL = 64;
+const MAX_ROW = 50_000;
 const PERSON =
   "(?:person|user|respondent|participant|submission|response|customer|subscriber|visitor|session|reader)";
 /** A column that numbers people, or the one survey each of them filled in. */
-const PERSON_COLUMN = new RegExp(
-  `^"?(?:[a-z]+[ _-])?${PERSON}[ _-]?(?:id|uuid|no|number|key)"?$`,
-  "i"
-);
+const PERSON_COLUMN = new RegExp(`^(?:[a-z]+[ _-])?${PERSON}[ _-]?(?:id|uuid|no|number|key)$`, "i");
 /** The same in JSON: `"submission_id": 1041`. */
 const PERSON_KEY = new RegExp(
-  `"(?:[a-z]+_)?${PERSON}_?id"\\s*:\\s*"?([^",}\\s]*\\d[^",}\\s]*)`,
+  `"(?:[a-z]+_)?${PERSON}_?id"\\s*:\\s*"?([^",}\\s]{1,${MAX_CELL}})`,
   "gi"
 );
 /** A cell no header has: the line says what a field is, in a specification. */
 const ABOUT_A_FIELD = /^(?:string|integer|boolean|enum|—)$/i;
-/** One word with a digit in it. What stands under `user_id` in a specification is a field's name or a sentence. */
-const AN_ID = /^"?[\w.:@#/-]*\d[\w.:@#/-]*"?$/;
+/** One word with a digit in it. Under `user_id` in a specification stands a field's name or a sentence. */
+const isId = (c: string): boolean =>
+  c.length <= MAX_CELL && /\d/.test(c) && /^[\w.:@#/-]+$/.test(c);
+/** A line's cells, parted by commas, semicolons, tabs or bars. One inside quotes parts nothing. */
+const cellsOf = (line: string): string[] =>
+  line
+    .replace(/"[^"]*"/g, (q) => q.slice(1, -1).replace(/[,;\t|]/g, " "))
+    .split(/[,;\t|]/)
+    .map((c) => c.trim());
 
 /**
  * One row per person: answers or scores under numbered people, with no address in sight (2 Jan 2027).
@@ -415,22 +422,45 @@ const AN_ID = /^"?[\w.:@#/-]*\d[\w.:@#/-]*"?$/;
 function numbersPeople(text: string): boolean {
   const people = new Set<string>();
   for (const [, id] of text.matchAll(PERSON_KEY))
-    if (people.add(id!).size > MAX_NUMBERED_PEOPLE) return true;
+    if (isId(id!) && people.add(id!).size > MAX_NUMBERED_PEOPLE) return true;
   let column = -1;
+  let width = 0;
   for (const line of text.split("\n")) {
     // the next tab of a sheet, with columns of its own
     if (line.startsWith("## ")) column = -1;
-    const cells = line.split(/[,;\t|]/).map((c) => c.trim());
-    if (cells.length < 3) continue;
-    const found = cells.findIndex((c) => PERSON_COLUMN.test(c));
+    if (line.length > MAX_ROW) continue;
+    const cells = cellsOf(line);
+    if (cells.length < 2) continue;
+    const found = cells.findIndex((c) => c.length <= MAX_CELL && PERSON_COLUMN.test(c));
     if (found >= 0 && !cells.some((c) => ABOUT_A_FIELD.test(c))) {
-      column = found;
+      [column, width] = [found, cells.length];
       people.clear();
-    } else if (column >= 0 && AN_ID.test(cells[column] ?? "")) {
-      if (people.add(cells[column]!).size > MAX_NUMBERED_PEOPLE) return true;
+    } else if (column >= 0) {
+      // a comma in a cell before it moves the id to the right: a sheet's text has no quotes
+      const moved = Math.min(2, Math.max(0, cells.length - width));
+      const id = cells.slice(column, column + 1 + moved).find(isId);
+      if (id && people.add(id).size > MAX_NUMBERED_PEOPLE) return true;
     }
   }
   return false;
+}
+
+/**
+ * Strip the BOM and CRLFs that exports carry; both show up inside chunk bodies. And the zero
+ * bytes of a UTF-16 file: it is stored without them, so it has to be judged without them.
+ */
+export const cleanText = (t: string): string =>
+  t
+    .replaceAll("\0", "")
+    .replace(/^\ufeff/, "")
+    .replace(/\r\n/g, "\n")
+    .trim();
+
+/** A downloaded text file. Windows Notepad's "Unicode" is UTF-16, known by its first two bytes. */
+export function textOf(bytes: Uint8Array): string {
+  const mark = `${bytes[0]},${bytes[1]}`;
+  const encoding = mark === "255,254" ? "utf-16le" : mark === "254,255" ? "utf-16be" : "utf-8";
+  return cleanText(new TextDecoder(encoding).decode(bytes));
 }
 
 /**

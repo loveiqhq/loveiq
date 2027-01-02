@@ -6,6 +6,7 @@ import {
   isJobApplication,
   isLegalInstrument,
   isPersonalDataExport,
+  textOf,
   chunkPage,
   recordSweep,
   shouldSweep,
@@ -442,7 +443,7 @@ async function slackFileText(
       const mammoth = await import("mammoth");
       text = (await mammoth.extractRawText({ buffer: buf })).value;
     } else {
-      text = buf.toString("utf8");
+      text = textOf(buf);
     }
     // the same rule as Drive's and the mail's: a file with one row per person stays out
     if (isPersonalDataExport(text)) return "";

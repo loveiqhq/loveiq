@@ -269,6 +269,9 @@ describe("Excel workbooks attached to a mail", () => {
     ];
     files.set("c", new TextEncoder().encode(csv.join("\n")));
     expect(await read("me@loveiq.org", mail(attached("export.csv", "c", "text/csv")))).toBe("");
+    // Excel's "Unicode text" is UTF-16: judged as it will be stored, without its zero bytes
+    files.set("c", new Uint8Array(Buffer.from("\ufeff" + csv.join("\r\n"), "utf16le")));
+    expect(await read("me@loveiq.org", mail(attached("export.txt", "c", "text/plain")))).toBe("");
   });
 
   it("does not try an old binary .xls", async () => {

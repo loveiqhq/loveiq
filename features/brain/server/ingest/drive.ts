@@ -45,6 +45,8 @@ import {
   isJobApplication,
   isPersonalDataExport,
   isRecruitingConversation,
+  cleanText as clean,
+  textOf,
 } from "./upsert";
 
 /**
@@ -119,7 +121,9 @@ const MAX_PAGES = 20;
 // indexed, and did not record a document's part count on its first part, so a document left
 // with parts missing was never read again (2026-10-16). Bumped so every document is rebuilt
 // once with both; a rewrite of unchanged text keeps its embedding.
-export const DRIVE_BUILDER_VERSION = 6;
+// v7: a table with one row per person is refused, or that tab of a sheet. Files are judged when they
+// are read, so each is read once more.
+export const DRIVE_BUILDER_VERSION = 7;
 
 const DOC_MIME = "application/vnd.google-apps.document";
 const SHEET_MIME = "application/vnd.google-apps.spreadsheet";
@@ -714,24 +718,6 @@ async function resolveShortcuts(
 }
 
 /** A Google Doc as plain text. */
-/**
- * Strip the BOM and CRLFs Google exports carry; both show up inside chunk bodies. And the zero
- * bytes of a UTF-16 file: it is stored without them, so it has to be judged without them.
- */
-const clean = (t: string): string =>
-  t
-    .replaceAll("\0", "")
-    .replace(/^\ufeff/, "")
-    .replace(/\r\n/g, "\n")
-    .trim();
-
-/** A downloaded text file. Windows Notepad's "Unicode" is UTF-16, known by its first two bytes. */
-function textOf(bytes: Uint8Array): string {
-  const mark = `${bytes[0]},${bytes[1]}`;
-  const encoding = mark === "255,254" ? "utf-16le" : mark === "254,255" ? "utf-16be" : "utf-8";
-  return clean(new TextDecoder(encoding).decode(bytes));
-}
-
 const SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
 
 /**

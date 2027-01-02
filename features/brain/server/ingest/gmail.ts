@@ -16,6 +16,7 @@ import {
   isJobApplication,
   isLegalInstrument,
   isPersonalDataExport,
+  textOf,
   chunkPage,
   dayOfMoment,
   momentOf,
@@ -949,8 +950,7 @@ async function extract(mimeType: string, buf: Buffer, ms: number): Promise<strin
       const notes = tabs.length * (TAB_CUT.length + 3);
       return fitTabs(tabs, Math.max(0, MAX_ATTACHMENT_CHARS - notes));
     }
-    const text = buf.toString("utf8");
-    return isPersonalDataExport(text) ? "" : text;
+    return textOf(buf);
   })();
   try {
     return await withTimeout(work, ms);
@@ -1006,6 +1006,7 @@ async function attachmentText(
     if (buf.byteLength === 0) return "";
 
     const text = await extract(ref.mimeType, buf, PARSE_TIMEOUT_MS);
+    if (isPersonalDataExport(text)) return "";
     const clean = text.replace(/\r\n/g, "\n").trim();
     return clean.length > MAX_ATTACHMENT_CHARS
       ? `${clean.slice(0, MAX_ATTACHMENT_CHARS)}\n[truncated: this attachment is longer than the brain indexes]`

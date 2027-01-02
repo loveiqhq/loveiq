@@ -2212,8 +2212,23 @@ describe("personal-data exports are refused", () => {
       "date,survey_submission_id,user_id,question,answer",
     ])
       expect(isPersonalDataExport(answers(30, head))).toBe(true);
+    // two columns, a comma inside quotes, and one a sheet's text leaves without quotes
+    const two = Array.from({ length: 30 }, (_, i) => `p-${i},5`);
+    expect(isPersonalDataExport(["person_id,score", ...two].join("\n"))).toBe(true);
+    for (const city of ['"Berlin, Mitte"', "Berlin, Mitte"]) {
+      const rows = Array.from({ length: 30 }, (_, i) => `${city},p-${i},5`);
+      expect(isPersonalDataExport(["city,person_id,score", ...rows].join("\n"))).toBe(true);
+    }
     const json = Array.from({ length: 30 }, (_, i) => ({ submission_id: 1000 + i, answer: 5 }));
     expect(isPersonalDataExport(JSON.stringify(json))).toBe(true);
+  });
+
+  it("judges a file made to keep it busy at once", () => {
+    const started = Date.now();
+    const long = "1".repeat(3_000_000);
+    expect(isPersonalDataExport(`user_id,a\n${long}!,x\n"user_id": ${long}!`)).toBe(false);
+    expect(isPersonalDataExport("user_id," + "1,".repeat(3_000_000))).toBe(false);
+    expect(Date.now() - started).toBeLessThan(5_000);
   });
 
   it("leaves a specification, a short example and one person's log alone", () => {
