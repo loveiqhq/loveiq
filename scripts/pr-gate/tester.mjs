@@ -11,7 +11,7 @@
  * built. It works on a copy without .git: git reads its settings there, and some of those name a program to
  * run. Claude's only way in is the one tool of try-it.mjs.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";

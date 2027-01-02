@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
  * PR gate, the proof: the tests the tester wrote run again, without any AI, on the pull request and on the code
- * before it. Only a problem that shows twice is reported, and the report says if it was there before.
+ * before it. For each problem it says "new", "old" or nothing, if it does not show twice.
  *
  * USAGE  node scripts/pr-gate/prove.mjs --found tester.json --pr <checkout> --base <checkout> --out <file>
  *
- * It runs the pull request's code and tests an AI wrote about it, so its job must hold no secret.
+ * It runs the pull request's code and tests an AI wrote about it, so its job must hold no secret, and its answer
+ * is no more than those words: verdict.mjs takes the problems themselves from the tester.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -31,13 +32,10 @@ function main() {
   const options = Object.fromEntries(names.map((name) => [name, { type: "string" }]));
   const { found, out, ...dirs } = parseArgs({ options }).values;
   const [pr, base] = [resolve(dirs.pr), resolve(dirs.base)];
-  const { status, why, opened, findings } = JSON.parse(readFileSync(found, "utf8"));
+  const { findings } = JSON.parse(readFileSync(found, "utf8"));
+  const browsers = [...new Set(findings.map(({ project }) => BROWSER[project]).filter(Boolean))];
 
-  // What a stranger could use is not described in public, so its test is not run here either.
-  const open = findings.filter(({ secret, project }) => !secret && BROWSER[project]);
-  const browsers = [...new Set(open.map(({ project }) => BROWSER[project]))];
-  const run = (dir, n) => {
-    const { project, spec } = open[n];
+  const run = (dir, { project, spec }, n) => {
     const name = `e2e/zz-prove-${n}.spec.ts`;
     writeFileSync(join(dir, name), spec);
     try {
@@ -46,23 +44,16 @@ function main() {
       return [];
     }
   };
-  if (open.length) prepare(pr, ...browsers);
-  const here = open.map((_, n) => run(pr, n));
-  const real = open.map((finding, n) => ({ finding, n })).filter(({ n }) => judged(here[n], []));
-  if (real.length) prepare(base, ...browsers);
-  const proven = real.map(({ finding: { spec: _spec, project, ...finding }, n }) => ({
-    ...finding,
-    claim:
-      judged(here[n], run(base, n)) === "old"
-        ? `${finding.claim} (It was there before.)`
-        : finding.claim,
-    proof: `${project}: ${finding.proof}`,
-  }));
-  const secrets = findings.filter(({ secret }) => secret);
-  const counts = { opened: opened.length, unproven: open.length - real.length };
-  const result = { status, ...(why && { why }), findings: [...proven, ...secrets], ...counts };
-  writeFileSync(out, JSON.stringify(result, null, 2));
-  console.log(`${status}: ${JSON.stringify(counts)}, ${proven.length} proven`);
+  // What a stranger could use comes without its test, because this is public. So it stays unproven here.
+  if (browsers.length) prepare(pr, ...browsers);
+  const here = findings.map((finding, n) => (finding.spec ? run(pr, finding, n) : []));
+  const shown = here.map((runs) => judged(runs, []));
+  if (shown.some(Boolean)) prepare(base, ...browsers);
+  const words = findings.map((finding, n) => shown[n] && judged(here[n], run(base, finding, n)));
+  writeFileSync(out, JSON.stringify(words.map((word) => word ?? "")));
+  console.log(
+    `${findings.length} to prove: ${words.map((word) => word ?? "not repeated").join(", ")}`
+  );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

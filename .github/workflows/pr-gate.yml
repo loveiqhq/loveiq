@@ -153,8 +153,10 @@ jobs:
       - run: |
           mkdir -p lanes
           printf '%s' "$READ" > lanes/read.json
+          printf '%s' "$TESTER" > lanes/tester.json
           node gate/scripts/pr-gate/verdict.mjs --lanes lanes --head "$HEAD" ${PR:+--pr "$PR"}
         env:
           READ: ${{ needs.read.outputs.review }}
+          TESTER: ${{ needs.read.outputs.tester }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.head == '' && github.event.pull_request.number || '' }}

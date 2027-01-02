@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { judged } from "../../scripts/pr-gate/prove.mjs";
 import { answer } from "../../scripts/pr-gate/try-it.mjs";
-import { comment, joined } from "../../scripts/pr-gate/verdict.mjs";
+import { comment, joined, proven } from "../../scripts/pr-gate/verdict.mjs";
 
 describe("pr-gate try_it", () => {
   const ask = (method: string, params = {}) =>
@@ -53,10 +53,39 @@ describe("pr-gate proof", () => {
     ).toBe("new");
   });
 
-  it("says how much of the app it opened", () => {
-    const lanes = { use: joined([{ status: "ok", findings: [], opened: 7 }]) };
-    expect(comment(lanes, "abc")).toContain(
-      "| Claude used the app | nothing found, 7 screens opened |"
+  it("takes the problems from the tester and only yes or no from the proof", () => {
+    const finding = {
+      severity: "bug",
+      file: "a.tsx",
+      line: 1,
+      secret: false,
+      proof: "p",
+      project: "Mobile Safari",
+      spec: "s",
+    };
+    const tester = {
+      status: "ok",
+      opened: ["a", "b"],
+      findings: [
+        { ...finding, claim: "one" },
+        { ...finding, claim: "two" },
+        { ...finding, claim: "three" },
+        { ...finding, claim: "hidden", secret: true },
+      ],
+    };
+    const row = (words: unknown) => comment({ use: joined([proven(tester, words)]) }, "abc");
+    const text = row(["new", "old", "", ""]);
+    expect(text).toContain(
+      "| Claude used the app | 3 to look at, 2 screens opened, 1 more could not be repeated |"
     );
+    expect(text).toMatch(
+      /one \(Claude used the app\)[\s\S]*two \(It was there before\.\)[\s\S]*hidden/
+    );
+    expect(text).not.toContain("three");
+    // Without an answer from the proof nothing is quietly dropped.
+    expect(row(undefined)).toContain(
+      "its findings could not be repeated, 1 to look at, 2 screens opened, 3 more"
+    );
+    expect(row({ findings: [] })).toContain("its findings could not be repeated");
   });
 });

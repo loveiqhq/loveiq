@@ -46,17 +46,41 @@ export function joined(parts) {
   const missing = parts.length - ran.length;
   const some = ran.length ? `${missing} of ${parts.length} parts could not run` : "could not run";
   const status = missing ? some : (ran.find((part) => part.status !== "ok")?.status ?? "ok");
-  const counts = { tests: sum("ran"), stuck: sum("stuck"), screens: sum("opened") };
+  const counts = {
+    ...{ tests: sum("ran"), stuck: sum("stuck") },
+    ...{ screens: sum("screens"), unproven: sum("unproven") },
+  };
   return { status, findings: all("findings"), cut: all("cut"), skipped: all("skipped"), ...counts };
 }
 
+/**
+ * What the tester saw, as far as prove.mjs could repeat it. That job runs the pull request's code, so of its
+ * answer only the words "new" and "old" count, one for each finding.
+ */
+export function proven({ status, opened = [], findings }, words) {
+  const word = (n) => (Array.isArray(words) ? words[n] : undefined);
+  const kept = findings.flatMap(({ spec, project, ...finding }, n) => {
+    if (finding.secret) return [finding];
+    const proof = `${project}: ${finding.proof}`;
+    if (word(n) === "new") return [{ ...finding, proof }];
+    if (word(n) === "old")
+      return [{ ...finding, proof, claim: `${finding.claim} (It was there before.)` }];
+    return [];
+  });
+  const unproven = findings.length - kept.length;
+  const missing = unproven > 0 && !Array.isArray(words);
+  const ended = missing ? "its findings could not be repeated" : status;
+  return { status: ended, findings: kept, screens: opened.length, unproven };
+}
+
 /** What a lane says in one line: "nothing found" only if all of it ran. */
-function result({ status, findings, tests, stuck, screens }) {
+function result({ status, findings, tests, stuck, screens, unproven }) {
   const found = findings.length ? `${findings.length} to look at` : "nothing found";
   return [
     ...(status === "ok" ? [] : [asText(status)]),
     ...(status === "ok" || findings.length ? [found] : []),
     ...(screens ? [`${screens} screens opened`] : []),
+    ...(unproven ? [`${unproven} more could not be repeated`] : []),
     ...(tests ? [`${tests} tests`] : []),
     ...(stuck ? [`${stuck} of them fail here with and without this change`] : []),
   ].join(", ");
@@ -99,15 +123,18 @@ export function comment(lanes, head) {
   ].join("\n\n");
 }
 
-/** One part's result. The walks run the pull request's code, so their files can hold anything. */
-function part(path) {
+/** A file of a lane, or nothing. The walks and the proof run the pull request's code, so theirs can hold anything. */
+function read(path) {
   try {
-    const result = JSON.parse(readFileSync(path, "utf8"));
-    return Array.isArray(result.findings) ? result : undefined;
+    return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     return undefined;
   }
 }
+const part = (path) => {
+  const result = read(path);
+  return Array.isArray(result?.findings) ? result : undefined;
+};
 
 function main() {
   const options = Object.fromEntries(
@@ -122,6 +149,8 @@ function main() {
       joined(files(id, parts).map((name) => part(join(folder, name)))),
     ])
   );
+  const tester = part(join(folder, "tester.json"));
+  lanes.use = joined([tester && proven(tester, read(join(folder, "use.json")))]);
   const body = comment(lanes, head);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, body);
   if (!pr) return;
