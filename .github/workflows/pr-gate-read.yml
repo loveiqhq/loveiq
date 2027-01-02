@@ -28,7 +28,7 @@ jobs:
   read:
     name: Claude (${{ matrix.who }})
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -70,7 +70,7 @@ jobs:
               | jq -r .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.new"
             mv "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
           }
-          (for _ in {1..20}; do sleep 180; again; done) > /dev/null 2>&1 &
+          (for _ in {1..25}; do sleep 180; again; done) > /dev/null 2>&1 &
           trap "kill $! || true" EXIT
           node "gate/scripts/pr-gate/$WHO.mjs" --repo pr --base "$BASE" --head "$HEAD" --out said.json
           echo "$WHO=$(jq -c . said.json)" >> "$GITHUB_OUTPUT"

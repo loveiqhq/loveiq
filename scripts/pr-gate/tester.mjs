@@ -84,16 +84,20 @@ How to see it: save pictures as /tmp/shots/<name>.png and print what you measure
 1. List every screen, state, button, field and message this pull request adds or changes. Open each one.
 2. Do all of this with each of them, and look at a picture when it matters. Answer every point for every screen:
    - sizes: 320x568, 393x660, 568x320 and a laptop, also with the cookie banner not answered yet (without the cookie cookieyes-consent)
-   - scroll: to the very end and back up again, step by step. Nothing may be gone, blank or faded, cut off or covered, in either direction. The last lines stay clear of anything fixed at the bottom
+   - scroll: from where the page leaves a visitor first up, then down to the very end and back up, step by step. Nothing may be gone, blank or faded, cut off or covered, in either direction. The last lines stay clear of anything fixed at the bottom
    - results: after every press and every submit, see where the result appears, and whether that is on the screen. Then do it a second time
    - keyboard: Tab through all of it at 320x568 and on a laptop, arrow keys inside groups, Enter, Space, Escape. What has the focus is in view and not under a bar, it keeps what was chosen, and the focus goes somewhere sensible after something opens, closes or is sent
    - twice: a double tap, Back, Forward, reload, and leaving by a link and coming back in the same tab
    - input: empty, very long and odd input; a request that fails, and one that takes five seconds
    - motion: reduced motion, and text at twice its size
    - spoken: what a screen reader says. A name for every control, and what is locked, chosen or wrong
-   - events: every press, way in, way out, error and sent form leaves an event. e2e/fixtures/sheet-events.ts shows how to read them
+   - events: every press, way in, way out, error and sent form leaves an event that says what was pressed and what was showing. Set window.__loveiqEventTap = (name, details) => ... in page.addInitScript to catch them all. Where nothing arrives, look in the code that runs on that press
 3. Report what a visitor would notice or what makes a number wrong, and only what you saw happen yourself. It counts if this pull request causes it, or if it sits on the very screen part that it changes. For each, write a test file that says how it should be, so it fails because of this problem and would pass once it is fixed. Run that file with try_it before you report it. No style, no wishes. An empty list is a good answer.
 ${DATA}`;
+
+/** One sitting leaves things out, and says so. A second tester starts from those notes. */
+const REST = `
+A colleague has tested this pull request before you. Their notes are at the end of the data. Do what they left out or did only in part, on every screen, and open what they did not open. Report only problems that are not in their notes yet.`;
 
 /** Builds the app in a container and leaves it running in a second one without network. */
 function box(repo) {
@@ -169,13 +173,20 @@ export function tryOut({ repo, base, head }) {
       "--allowedTools",
       "mcp__app__try_it",
     ];
-    const change = markOff(dir, `EVERY CHANGED FILE:\n${names.join("\n")}\n\nTHE DIFF:\n${diff}`);
-    const { answer, cost } = ask(TRY, TRIED, dir, change, {
-      more: tools,
-      minutes: 40,
-      budget: "8",
-    });
-    return { status: "ok", ...answer, cost };
+    const change = `EVERY CHANGED FILE:\n${names.join("\n")}\n\nTHE DIFF:\n${diff}`;
+    const options = { more: tools, minutes: 30, budget: "6" };
+    const first = ask(TRY, TRIED, dir, markOff(dir, change), options);
+    const notes = markOff(
+      dir,
+      `${change}\n\nTHE COLLEAGUE'S NOTES:\n${JSON.stringify(first.answer)}`
+    );
+    const second = ask(TRY + REST, TRIED, dir, notes, options);
+    return {
+      status: "ok",
+      opened: [...first.answer.opened, ...second.answer.opened],
+      findings: [...first.answer.findings, ...second.answer.findings],
+      cost: first.cost + second.cost,
+    };
   } finally {
     spawnSync("docker", ["rm", "--force", BOX]);
     git("worktree", "remove", "--force", dir);
@@ -199,7 +210,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       findings: [],
     };
   }
-  writeFileSync(out, redact(JSON.stringify({ ...result, findings: result.findings.map(shown) })));
+  // Its notes could say how a stranger gets in, and they are public.
+  const secret = result.findings.some((finding) => finding.secret);
+  const notes = secret ? result.opened.map(() => "") : result.opened;
+  const told = { ...result, opened: notes, findings: result.findings.map(shown) };
+  writeFileSync(out, redact(JSON.stringify(told)));
   const { status, opened, findings, cost = 0, why = "" } = result;
   console.log(
     redact(
