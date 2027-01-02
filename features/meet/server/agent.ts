@@ -271,7 +271,7 @@ const ROUTES: [RegExp, string[]][] = [
     /\b(?:who is|who's|what does \p{L}+ (?:work on|do)|works? on|role of|responsible for|in charge of|wer ist|was macht|ko je|[šs]ta radi)\b/iu,
     ["people", "notion"],
   ],
-  [/\b(?:board|tasks?|to-?dos?|backlog|in progress|wip|aufgaben|zadac\w*|zadat\w*)\b/i, ["notion"]],
+  [/\b(?:board|tasks?|to-?dos?|backlog|in progress|wip|aufgaben|zadac\w*|zadat\w*)\b/i, ["plan", "notion"]],
   [/\bslack\b/i, ["slack"]],
   [CUSTOMER_VOICE, ["slack", "gmail"]],
   // "how would Marcus see this?": what that person said and wrote (100x #4, a first step, 20 Dec)

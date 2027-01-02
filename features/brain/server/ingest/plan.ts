@@ -1,4 +1,9 @@
-import { healthChunkBody, planHealth } from "@features/brain/server/plan";
+import {
+  healthChunkBody,
+  planHealth,
+  weekChunkBody,
+  type PlanItem,
+} from "@features/brain/server/plan";
 import { syncSource, type BrainRow, type IngestResult } from "./upsert";
 
 /**
@@ -21,6 +26,10 @@ import { syncSource, type BrainRow, type IngestResult } from "./upsert";
  */
 const SOURCE = "plan";
 
+const peopleOf = (items: PlanItem[]): string[] => [
+  ...new Set(items.flatMap((i) => i.assignee?.split(/,\s*/) ?? [])),
+];
+
 export async function ingestPlan(stampedAt: string): Promise<IngestResult> {
   const health = await planHealth();
   // A board that could not be READ must not sweep the last good answer away and leave
@@ -42,19 +51,21 @@ export async function ingestPlan(stampedAt: string): Promise<IngestResult> {
       stale: health.stale.length,
       overdue: health.overdue.length,
       // The person spine joins this to everything else they are named in.
-      people: [
-        ...new Set(
-          [...health.stale, ...health.overdue]
-            .map((i) => i.assignee)
-            .filter((a): a is string => Boolean(a))
-            .flatMap((a) => a.split(/,\s*/))
-        ),
-      ],
+      people: peopleOf([...health.stale, ...health.overdue]),
     },
     updated_at: stampedAt,
     // Describes now, not a past period — same as the roster.
     period_end: null,
   };
 
-  return { source: SOURCE, ...(await syncSource(SOURCE, [row])) };
+  const week: BrainRow = {
+    ...row,
+    source_id: "plan:board-week",
+    title:
+      "What is on the board this week and next week: what is due, and what is up for discussion",
+    body: weekChunkBody(health),
+    meta: { kind: "board-week", people: peopleOf(health.weeks.flatMap((w) => w.due)) },
+  };
+
+  return { source: SOURCE, ...(await syncSource(SOURCE, [row, week])) };
 }

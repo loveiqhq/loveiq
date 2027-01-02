@@ -487,7 +487,7 @@ export function taskToRow(
    * were written from the Board alone and the workspace is much wider:
    *   done  Done, Done TBD, Published, In use
    *   open  WIP (and the five `<name> - WIP`), Active, Current, Open, Planning,
-   *         To discuss, In Development, Editing
+   *         To discuss, In Development, Editing, Review, On staging
    *   idea  Backlog, Idea, Not Started, Draft, Missing, Needs check, Needs updates
    *
    * `In Development` and `Editing` were caught by that sweep sitting in `idea`, which
@@ -499,7 +499,7 @@ export function taskToRow(
   const TERMINAL =
     /\b(done|complete|completed|shipped|cancell?ed|archived|published|in use|won'?t do)\b/i;
   const ACTIVE =
-    /\b(wip|in progress|in development|in review|editing|current|active|open|planning|to discuss|doing)\b/i;
+    /\b(wip|in progress|in development|review|on staging|editing|current|active|open|planning|to discuss|doing)\b/i;
   const state: "open" | "done" | "idea" | null = !status
     ? null
     : TERMINAL.test(status)

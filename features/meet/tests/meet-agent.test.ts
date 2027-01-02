@@ -3138,6 +3138,8 @@ describe("meet agent: a question about people, the Board or Slack also searches 
     h.caption("b1", "Mark", "Jarvis, what's on the Board for this week?");
     await h.advance(3000);
     expect(routed(h).some((s) => s.includes("notion"))).toBe(true);
+    // the brain's own sheet of what is due this week (2 Jan 2027: he said nothing was)
+    expect(routed(h).some((s) => s.includes("plan"))).toBe(true);
     h.stopTalking();
     h.caption("b2", "Mark", "Jarvis, what was said in Slack about the migration?");
     await h.advance(3000);

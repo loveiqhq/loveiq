@@ -24,6 +24,7 @@ export interface PlanItem {
   assignee: string | null;
   idleDays?: number;
   due?: string;
+  status?: string;
   sourceId: string;
 }
 
@@ -31,6 +32,10 @@ export interface PlanHealth {
   openCount: number;
   stale: PlanItem[];
   overdue: PlanItem[];
+  /** This week and the next, Monday to Sunday, by due date. */
+  weeks: { from: string; until: string; due: PlanItem[] }[];
+  /** Up for discussion, with no date of its own. */
+  toDiscuss: PlanItem[];
   /** Set when the board could not be read. An empty board and an unreadable one are not
    *  the same state, and a health check that reports "all clear" for the second is worse
    *  than one that reports nothing. */
@@ -49,6 +54,15 @@ export function dueDate(raw: string | null | undefined): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(last) ? last : null;
 }
 
+/** The Monday of a day's week, or of the one `weeks` later. */
+function monday(day: string, weeks = 0): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + 7 * weeks);
+  return d.toISOString().slice(0, 10);
+}
+const dayBefore = (day: string): string =>
+  new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+
 interface TaskRow {
   source_id: string;
   title: string | null;
@@ -56,7 +70,13 @@ interface TaskRow {
 }
 
 export function assess(rows: TaskRow[], today: string, now: number): PlanHealth {
-  const open = rows.filter((r) => r.meta?.state === "open");
+  // A long task is stored in parts, "task:<id>#2" after the first. And a task in review is open work, also
+  // one stored before its state said so.
+  const open = rows.filter(
+    (r) =>
+      !r.source_id.includes("#") &&
+      (r.meta?.state === "open" || /\breview\b/i.test(String(r.meta?.status ?? "")))
+  );
   const item = (r: TaskRow, extra: Partial<PlanItem> = {}): PlanItem => ({
     title: String(r.title ?? "(untitled)")
       .replace(/^Notion task:\s*/i, "")
@@ -90,19 +110,37 @@ export function assess(rows: TaskRow[], today: string, now: number): PlanHealth 
     .filter((x): x is PlanItem => x !== null)
     .sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
 
-  return { openCount: open.length, stale, overdue };
+  const dated = open
+    .map((r) => ({ r, due: dueDate(typeof r.meta?.due === "string" ? r.meta.due : null) }))
+    .sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
+  const status = (r: TaskRow) => String(r.meta?.status ?? "");
+  const weeks = [0, 1].map((n) => {
+    const [from, end] = [monday(today, n), monday(today, n + 1)];
+    const due = dated.flatMap(({ r, due }) =>
+      due && due >= from && due < end ? [item(r, { due, status: status(r) })] : []
+    );
+    return { from, until: dayBefore(end), due };
+  });
+  const toDiscuss = dated.flatMap(({ r, due }) =>
+    !due && /\bdiscuss\b/i.test(status(r)) ? [item(r)] : []
+  );
+
+  return { openCount: open.length, stale, overdue, weeks, toDiscuss };
 }
 
 export async function planHealth(): Promise<PlanHealth> {
   const res = await supabaseFetch(
     `/rest/v1/brain_chunk?select=source_id,title,meta&source=eq.notion` +
-      `&meta->>kind=eq.task&meta->>database=eq.Board&limit=1000`
+      // done tasks are most of the board, and would soon fill the limit by themselves
+      `&meta->>kind=eq.task&meta->>database=eq.Board&meta->>state=neq.done&limit=1000`
   );
   if (!res.ok) {
     return {
       openCount: 0,
       stale: [],
       overdue: [],
+      weeks: [],
+      toDiscuss: [],
       unavailable: `the board could not be read (${res.status})`,
     };
   }
@@ -139,10 +177,6 @@ export function briefLine(h: PlanHealth): string | null {
  */
 export function healthChunkBody(h: PlanHealth): string {
   if (h.unavailable) return `The board could not be read: ${h.unavailable}.`;
-  const shown = (items: string[], n: number, empty: string[]) =>
-    items.length === 0
-      ? empty
-      : [...items.slice(0, n), ...(n < items.length ? [`  …and ${items.length - n} more`] : [])];
   const stale = h.stale.map(
     (s) => `  ${s.idleDays} days idle — ${s.title}${s.assignee ? ` (${s.assignee})` : ""}`
   );
@@ -164,15 +198,51 @@ export function healthChunkBody(h: PlanHealth): string {
       ...shown(overdue, nOverdue, ["  none"]),
     ].join("\n");
 
-  // Drop entries from whichever list is showing more until the whole body fits.
+  return fitted([stale.length, overdue.length], ([a, b]) => render(a!, b!));
+}
+
+/** A list's first `n` lines, and how many it left out. */
+const shown = (items: string[], n: number, empty: string[]): string[] =>
+  items.length === 0
+    ? empty
+    : [...items.slice(0, n), ...(n < items.length ? [`  …and ${items.length - n} more`] : [])];
+
+/** Drops entries from whichever list is showing most until the whole body fits. */
+function fitted(counts: number[], render: (counts: number[]) => string): string {
+  const n = [...counts];
+  let body = render(n);
   // ponytail: re-renders per dropped entry (O(n²) on a list of tens); fine at board size.
-  let nStale = stale.length;
-  let nOverdue = overdue.length;
-  let body = render(nStale, nOverdue);
-  while (body.length > MAX_BODY_CHARS && nStale + nOverdue > 0) {
-    if (nStale >= nOverdue) nStale--;
-    else nOverdue--;
-    body = render(nStale, nOverdue);
+  while (body.length > MAX_BODY_CHARS && n.some((x) => x > 0)) {
+    n[n.indexOf(Math.max(...n))]! -= 1;
+    body = render(n);
   }
   return body;
+}
+
+const weekday = (day: string): string =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
+
+/** "What is on the board this week?": what is due this week and next, by day, and what waits for a talk. */
+export function weekChunkBody(h: PlanHealth): string {
+  if (h.unavailable) return `The board could not be read: ${h.unavailable}.`;
+  const who = (i: PlanItem) => i.title + (i.assignee ? ` (${i.assignee})` : "");
+  const lists = [
+    ...h.weeks.map((w, i) => ({
+      head: `Due ${i ? "next" : "this"} week, ${w.from} to ${w.until}`,
+      lines: w.due.map((t) => `  ${weekday(t.due!)} ${t.due}: ${who(t)}, ${t.status}`),
+    })),
+    { head: "To discuss, without a date", lines: h.toDiscuss.map((t) => `  ${who(t)}`) },
+  ];
+  return fitted(
+    lists.map((l) => l.lines.length),
+    (n) =>
+      [
+        "The team's Notion board by due date, without what is done or not started.",
+        ...lists.flatMap((l, i) => [
+          "",
+          `${l.head} (${l.lines.length}):`,
+          ...shown(l.lines, n[i]!, ["  none"]),
+        ]),
+      ].join("\n")
+  );
 }

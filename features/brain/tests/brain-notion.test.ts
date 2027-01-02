@@ -116,6 +116,8 @@ describe("taskToRow", () => {
     ["Planning", "open"],
     ["In Development", "open"],
     ["Editing", "open"],
+    ["Review", "open"],
+    ["On staging", "open"],
     ["Done", "done"],
     ["Done TBD", "done"],
     ["Published", "done"],
