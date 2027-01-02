@@ -15,7 +15,7 @@ import { parseArgs } from "node:util";
 import { BROWSER, prepare, reason, walk } from "./walk.mjs";
 
 /** A test proves something only by what it expects. A typing error or a slow server fails it too. */
-const shows = (run) => run.status === "unexpected" && /\bexpect\b/.test(run.why);
+const shows = (run) => run.status === "unexpected" && /\bexpect\b/.test(reason(run.why));
 
 /**
  * What the runs say about one problem: undefined if it does not show every time, else whether it is old. The

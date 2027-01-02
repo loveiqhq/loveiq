@@ -24,14 +24,37 @@ import { APP, BROWSER } from "./walk.mjs";
 const SCREENS = /\.(tsx|css)$|\/ui\//;
 const BOX = "pr-gate-app";
 
+/** What people do with a screen. The tester answers each one, so that none is skipped quietly. */
+const STEPS = [
+  "sizes",
+  "scroll",
+  "results",
+  "keyboard",
+  "twice",
+  "input",
+  "motion",
+  "spoken",
+  "events",
+];
+
 const TRIED = {
   type: "object",
   required: ["opened", "findings"],
   properties: {
     opened: {
       type: "array",
-      items: { type: "string" },
-      description: "each screen or state you opened",
+      description:
+        "every screen or state you opened, and in a few words what you did there and what you saw",
+      items: {
+        type: "object",
+        required: ["screen", ...STEPS],
+        properties: {
+          screen: { type: "string" },
+          ...Object.fromEntries(
+            STEPS.map((step) => [step, { type: "string", description: 'or "does not apply"' }])
+          ),
+        },
+      },
     },
     findings: {
       type: "array",
@@ -59,16 +82,16 @@ How to open a screen: the app has no database. The fixtures in e2e/fixtures and 
 How to see it: save pictures as /tmp/shots/<name>.png and print what you measure. Put several sizes and steps into one test, so that each run tells you a lot.
 
 1. List every screen, state, button, field and message this pull request adds or changes. Open each one.
-2. Do with each what people do, and look at a picture when it matters:
-   - small, short and sideways screens (320x568, 393x660, 568x320) and a laptop, also with the cookie banner not answered yet (without the cookie cookieyes-consent)
-   - scroll to the end and back up again: nothing may be gone, blank, cut off or covered
-   - after every press and every submit, see where the result appears, and whether that is on the screen
-   - keyboard only: Tab through all of it, arrow keys inside groups, Enter, Space, Escape. What has the focus stays in view, keeps what was chosen, and the focus goes somewhere sensible after something opens, closes or is sent
-   - press twice, Back, Forward, reload, and come back to it later in the same tab
-   - empty, very long and odd input; a request that fails, and one that takes five seconds
-   - reduced motion, and text at twice its size
-   - what a screen reader says: a name for every control, and what is locked, chosen or wrong
-   - every press, way in and way out leaves an event: e2e/fixtures/sheet-events.ts shows how to read them
+2. Do all of this with each of them, and look at a picture when it matters. Answer every point for every screen:
+   - sizes: 320x568, 393x660, 568x320 and a laptop, also with the cookie banner not answered yet (without the cookie cookieyes-consent)
+   - scroll: to the very end and back up again, step by step. Nothing may be gone, blank or faded, cut off or covered, in either direction. The last lines stay clear of anything fixed at the bottom
+   - results: after every press and every submit, see where the result appears, and whether that is on the screen. Then do it a second time
+   - keyboard: Tab through all of it at 320x568 and on a laptop, arrow keys inside groups, Enter, Space, Escape. What has the focus is in view and not under a bar, it keeps what was chosen, and the focus goes somewhere sensible after something opens, closes or is sent
+   - twice: a double tap, Back, Forward, reload, and leaving by a link and coming back in the same tab
+   - input: empty, very long and odd input; a request that fails, and one that takes five seconds
+   - motion: reduced motion, and text at twice its size
+   - spoken: what a screen reader says. A name for every control, and what is locked, chosen or wrong
+   - events: every press, way in, way out, error and sent form leaves an event. e2e/fixtures/sheet-events.ts shows how to read them
 3. Report what a visitor would notice or what makes a number wrong, and only what you saw happen yourself. It counts if this pull request causes it, or if it sits on the very screen part that it changes. For each, write a test file that says how it should be, so it fails because of this problem and would pass once it is fixed. Run that file with try_it before you report it. No style, no wishes. An empty list is a good answer.
 ${DATA}`;
 
@@ -88,8 +111,8 @@ function box(repo) {
       "no-new-privileges",
       "--pids-limit",
       "4000",
-      "--ipc",
-      "host",
+      "--shm-size",
+      "2g",
     ],
     ...[
       "--user",
@@ -108,7 +131,9 @@ function box(repo) {
   // What the pull request's code prints stays out of this job's log: GitHub takes some lines there as commands.
   const docker = (...args) => {
     const { status, stderr } = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 2 ** 28 });
-    if (status !== 0) throw new Error(`the app did not start: ${stderr.trim().split("\n").at(-1)}`);
+    const last = stderr.trim().split("\n").at(-1);
+    if (status !== 0)
+      throw new Error(`the app did not start: ${last.replace(/[^\x20-\x7e]+|##\[/g, " ")}`);
   };
   docker("run", "--rm", ...common, "sh", "-c", "npm ci && npm run build");
   docker("run", "--detach", "--name", BOX, "--network", "none", ...common, "npm", "start");
