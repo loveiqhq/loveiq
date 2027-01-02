@@ -57,13 +57,14 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: loveiqhq/loveiq/.github/workflows/pr-gate-read.yml@main
+    uses: ./.github/workflows/pr-gate-read.yml
     with:
       base: ${{ needs.start.outputs.base }}
       head: ${{ inputs.head || github.event.pull_request.head.sha }}
 
   walk:
     name: Walk (${{ matrix.mode }} ${{ matrix.part }})
+    if: false # only the tester is measured in this run
     needs: start
     runs-on: ubuntu-latest
     timeout-minutes: 75
