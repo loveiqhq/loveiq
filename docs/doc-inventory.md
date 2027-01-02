@@ -58,6 +58,7 @@ This inventory tracks the canonical project documentation set. It excludes tool-
 | `docs/runbooks/SECURITY_AUDIT.md`     | Security audit snapshot         | Security posture at audit time                                                                                  | `CODEOWNERS` |
 | `docs/runbooks/DISASTER_RECOVERY.md`  | Disaster recovery runbook       | Database backups, deploy/rollback procedures                                                                    | `CODEOWNERS` |
 | `docs/runbooks/MIGRATION_ROLLBACK.md` | Migration rollback runbook      | `supabase/migrations/`, `supabase/ROLLBACK.md`                                                                  | `CODEOWNERS` |
+| `docs/runbooks/PHONE_ALARM.md`        | The phone alarm                 | `infra/lib/edge-stack.ts`, `infra/lambda/ring-phone.cjs`, `shared/observability/ring-phone.ts`                  | `CODEOWNERS` |
 
 ## docs/compliance/
 

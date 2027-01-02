@@ -34,6 +34,7 @@ import { verifyCsrfToken } from "@shared/http/csrf";
 import { publicUrl } from "@shared/http/public-url";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
+import { noteFailedCheckout } from "@shared/observability/ring-phone";
 import { escapeSlack, notifySlack } from "@shared/observability/slack";
 
 export const runtime = "nodejs";
@@ -240,6 +241,7 @@ export async function POST(request: Request) {
           }
         : { name: "UnknownError" };
     logger.error({ err: sanitized }, "guide purchase: checkout failed");
+    noteFailedCheckout();
     await alertCheckoutFailure(
       `${sanitized.name}${"message" in sanitized ? `: ${sanitized.message}` : ""}`
     );

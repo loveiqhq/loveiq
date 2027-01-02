@@ -1142,3 +1142,17 @@ describe("company sites (moved off Vercel, 6 Dec 2026)", () => {
     );
   });
 });
+
+describe("the phone alarm", () => {
+  it("hangs on the site-down alarm, in production only", () => {
+    prod.edge.hasResourceProperties("AWS::Lambda::Function", {
+      FunctionName: "loveiq-prod-ring-phone",
+      Timeout: 720,
+    });
+    const alarms = Object.values(prod.edge.findResources("AWS::CloudWatch::Alarm"));
+    const siteDown = alarms.find((a) => a.Properties.MetricName === "HealthCheckStatus");
+    // the email's topic, and the function that rings
+    expect(siteDown?.Properties.AlarmActions).toHaveLength(2);
+    staging.edge.resourceCountIs("AWS::Lambda::Function", 0);
+  });
+});

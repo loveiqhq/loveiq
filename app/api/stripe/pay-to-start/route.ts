@@ -43,6 +43,7 @@ import { isFeatureEnabled } from "@shared/flags/system-flags";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
+import { noteFailedCheckout } from "@shared/observability/ring-phone";
 import { escapeSlack, notifySlack } from "@shared/observability/slack";
 
 export const runtime = "nodejs";
@@ -299,6 +300,7 @@ export async function POST(request: Request) {
           }
         : { name: "UnknownError" };
     logger.error({ err: sanitized }, "pay-to-start: checkout failed");
+    noteFailedCheckout();
     await alertCheckoutFailure(
       `${sanitized.name}${"message" in sanitized ? `: ${sanitized.message}` : ""}`
     );

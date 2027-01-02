@@ -1,9 +1,14 @@
-import { CfnOutput, Duration, Stack, StackProps, Tags } from "aws-cdk-lib";
+import { readFileSync } from "node:fs";
+import * as path from "node:path";
+import { CfnOutput, Duration, RemovalPolicy, Stack, StackProps, Tags } from "aws-cdk-lib";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
 import * as route53 from "aws-cdk-lib/aws-route53";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as sns from "aws-cdk-lib/aws-sns";
@@ -271,22 +276,53 @@ export class EdgeStack extends Stack {
         },
         healthCheckTags: [{ key: "Name", value: `loveiq-${cfg.stage}-site` }],
       });
-      new cloudwatch.Metric({
+      const siteDown = new cloudwatch.Metric({
         namespace: "AWS/Route53",
         metricName: "HealthCheckStatus",
         statistic: "Minimum",
         period: Duration.minutes(1),
         dimensionsMap: { HealthCheckId: health.attrHealthCheckId },
-      })
-        .createAlarm(this, "SiteDown", {
-          threshold: 1,
-          comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
-          evaluationPeriods: 3,
-          datapointsToAlarm: 3,
-          treatMissingData: cloudwatch.TreatMissingData.BREACHING,
-          alarmDescription: `loveiq ${cfg.stage}: https://${canonical}/api/health failing from outside for 3 min`,
+      }).createAlarm(this, "SiteDown", {
+        threshold: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+        evaluationPeriods: 3,
+        datapointsToAlarm: 3,
+        treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+        alarmDescription: `loveiq ${cfg.stage}: https://${canonical}/api/health failing from outside for 3 min`,
+      });
+      siteDown.addAlarmAction(new cwActions.SnsAction(topic));
+
+      // And it rings the on-call phone (docs/runbooks/PHONE_ALARM.md). The key is the app's own
+      // setting in Frankfurt, so it is kept in one place; without it the function fails and the
+      // email above still goes out.
+      const key = { region: "eu-central-1", name: `/loveiq/${cfg.stage}/app/BARK_KEY` };
+      const ring = new lambda.Function(this, "RingPhone", {
+        functionName: `loveiq-${cfg.stage}-ring-phone`,
+        description: "Rings the on-call phone while the site is down",
+        runtime: lambda.Runtime.NODEJS_24_X,
+        handler: "index.handler",
+        code: lambda.Code.fromInline(
+          readFileSync(path.join(__dirname, "..", "lambda", "ring-phone.cjs"), "utf8")
+        ),
+        memorySize: 128,
+        timeout: Duration.minutes(12),
+        retryAttempts: 0,
+        environment: { KEY_PARAMETER: key.name, KEY_REGION: key.region },
+        logGroup: new logs.LogGroup(this, "RingPhoneLogs", {
+          retention: logs.RetentionDays.ONE_MONTH,
+          removalPolicy: RemovalPolicy.DESTROY,
+        }),
+      });
+      ring.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ["ssm:GetParameter"],
+          resources: [`arn:aws:ssm:${key.region}:${this.account}:parameter${key.name}`],
         })
-        .addAlarmAction(new cwActions.SnsAction(topic));
+      );
+      ring.addToRolePolicy(
+        new iam.PolicyStatement({ actions: ["cloudwatch:DescribeAlarms"], resources: ["*"] })
+      );
+      siteDown.addAlarmAction(new cwActions.LambdaAction(ring));
     }
 
     new CfnOutput(this, "SiteDomainName", { value: this.site.distributionDomainName });
