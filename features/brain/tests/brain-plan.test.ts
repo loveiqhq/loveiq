@@ -5,6 +5,7 @@ import {
   briefLine,
   dueDate,
   healthChunkBody,
+  weekChunkBody,
   type PlanItem,
 } from "@features/brain/server/plan";
 import { MAX_BODY_CHARS } from "@features/brain/server/ingest/upsert";
@@ -17,6 +18,60 @@ const task = (meta: Record<string, unknown>, title = "a task") => ({
   source_id: `task:${title}`,
   title: `Notion task: ${title}`,
   meta: { kind: "task", database: "Board", edited: daysAgo(1), ...meta },
+});
+
+/** 2 Jan 2027: asked what is on the board this week, Jarvis said nothing was, though tasks were due. */
+describe("the board by week", () => {
+  // 12 September 2026 is a Saturday
+  const rows = [
+    task(
+      { state: "open", status: "Mark - WIP", due: "2026-09-08", assignee: "Mark Test" },
+      "Launch"
+    ),
+    task({ state: "idea", status: "Review", due: "2026-09-13", assignee: "Ana Test" }, "Guide"),
+    task({ state: "open", status: "WIP", due: "2026-09-14 to 2026-09-16" }, "Next one"),
+    task({ state: "done", status: "Done", due: "2026-09-09" }, "Finished"),
+    task({ state: "idea", status: "Backlog", due: "2026-09-10" }, "Not started"),
+    task({ state: "open", status: "To discuss" }, "A question"),
+    {
+      ...task({ state: "open", status: "WIP", due: "2026-09-08" }, "Launch (part 2 of 2)"),
+      source_id: "task:Launch#2",
+    },
+  ];
+
+  it("lists what is due this week and next, what is in review too, each task once", () => {
+    expect(weekChunkBody(assess(rows, TODAY, NOW))).toBe(
+      [
+        "The team's Notion board by due date, without what is done or not started.",
+        "",
+        "Due this week, 2026-09-07 to 2026-09-13 (2):",
+        "  Tue 2026-09-08: Launch (Mark Test), Mark - WIP",
+        "  Sun 2026-09-13: Guide (Ana Test), Review",
+        "",
+        "Due next week, 2026-09-14 to 2026-09-20 (1):",
+        "  Wed 2026-09-16: Next one, WIP",
+        "",
+        "To discuss, without a date (1):",
+        "  A question",
+      ].join("\n")
+    );
+  });
+
+  it("counts a task in review as open, and a long task once", () => {
+    const h = assess(rows, "2026-09-20", NOW);
+    expect(h.openCount).toBe(4);
+    expect(h.overdue.map((i) => i.title)).toEqual(["Launch", "Guide", "Next one"]);
+  });
+
+  it("says none for an empty week, and fits under the write path's cut on a full one", () => {
+    expect(weekChunkBody(assess([], TODAY, NOW))).toContain("(0):\n  none");
+    const many = Array.from({ length: 60 }, (_, i) =>
+      task({ state: "open", status: "WIP", due: "2026-09-10" }, `A task with a longer name ${i}`)
+    );
+    const body = weekChunkBody(assess(many, TODAY, NOW));
+    expect(body.length).toBeLessThanOrEqual(MAX_BODY_CHARS);
+    expect(body).toMatch(/Due this week.*\(60\):[\s\S]*…and \d+ more[\s\S]*To discuss/);
+  });
 });
 
 describe("dueDate — a Notion date property is not always a date", () => {
