@@ -5,7 +5,8 @@
 # gate off.
 #
 # Never pull_request_target (see decision-guard.yml). The jobs here run the pull request's code, so they hold
-# no secret; pr-gate-read.yml, which reads it with Claude, never runs it. The gate's scripts come from main.
+# no secret; pr-gate-read.yml, where Claude reads it and tries it out, has its own. The gate's scripts come from
+# main.
 name: PR gate
 
 on:
@@ -79,12 +80,14 @@ jobs:
           path: gate
           sparse-checkout: scripts/pr-gate
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &pr
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.HEAD }}
           path: pr
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.start.outputs.base }}
           path: base
@@ -105,9 +108,32 @@ jobs:
           path: ${{ matrix.mode }}-${{ matrix.part }}.json
           if-no-files-found: ignore
 
+  prove:
+    name: Prove
+    needs: [start, read]
+    if: needs.read.outputs.tester != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - *gate
+      - *pr
+      - *base
+      - *node
+      - run: |
+          printf '%s' "$FOUND" > found.json
+          node gate/scripts/pr-gate/prove.mjs --found found.json --pr pr --base base --out use.json
+        continue-on-error: true
+        env:
+          FOUND: ${{ needs.read.outputs.tester }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-${{ env.HEAD }}-use
+          path: use.json
+          if-no-files-found: ignore
+
   verdict:
     name: Verdict
-    needs: [start, read, walk]
+    needs: [start, read, walk, prove]
     if: ${{ !cancelled() && needs.start.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -129,6 +155,6 @@ jobs:
           printf '%s' "$READ" > lanes/read.json
           node gate/scripts/pr-gate/verdict.mjs --lanes lanes --head "$HEAD" ${PR:+--pr "$PR"}
         env:
-          READ: ${{ needs.read.outputs.result }}
+          READ: ${{ needs.read.outputs.review }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.head == '' && github.event.pull_request.number || '' }}

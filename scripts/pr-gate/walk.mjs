@@ -24,9 +24,7 @@ import { parseArgs } from "node:util";
 const GATE = "scripts/pr-gate";
 
 /** No database and no keys, as in ci.yml's E2E job: an address nobody answers, which also beats a .env.local. */
-const ENV = {
-  ...process.env,
-  CI: "1",
+export const APP = {
   E2E_PREBUILT: "1",
   E2E_SKIP_TYPECHECK: "1",
   NEXT_PUBLIC_SITE_URL: "http://localhost:3000",
@@ -35,6 +33,16 @@ const ENV = {
   SUPABASE_SERVICE_ROLE_KEY: "no-database-in-e2e",
   NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:9",
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "no-database-in-e2e",
+};
+const ENV = { ...process.env, CI: "1", ...APP };
+
+/** The projects of playwright.config.ts, and the browser each one needs. */
+export const BROWSER = {
+  "Mobile Safari": "webkit",
+  "Desktop Safari": "webkit",
+  "Mobile Chrome": "chromium",
+  "Desktop Chrome": "chromium",
+  "Desktop Firefox": "firefox",
 };
 
 /** Every run of every test of a Playwright JSON report: its name, how it ended, why it failed, what it passed. */
@@ -92,14 +100,14 @@ export function reason(message) {
 }
 
 /** Installs and builds a checkout, and makes its tests take `test` from walk.fixture.ts. */
-function prepare(dir, browser) {
+export function prepare(dir, ...browsers) {
   const here = dirname(fileURLToPath(import.meta.url));
   const run = (...args) =>
     execFileSync(...args, { cwd: dir, env: ENV, stdio: ["ignore", "ignore", "inherit"] });
   run("npm", ["ci"]);
   run("npm", ["run", "build"]);
   const deps = process.platform === "linux" ? ["--with-deps"] : [];
-  run("npx", ["playwright", "install", ...deps, browser]);
+  run("npx", ["playwright", "install", ...deps, ...browsers]);
   for (const name of ["walk.config.ts", "walk.fixture.ts"])
     cpSync(join(here, name), join(dir, GATE, name));
   listen(dir);
@@ -113,30 +121,26 @@ function listen(dir) {
   }
 }
 
-/** Runs the tests of a checkout in one mode: all of this part, or those with the given titles, so many times. */
-function walk(dir, mode, browser, part, tests, times = 1) {
+/** Playwright's own arguments for just these tests. */
+const only = (tests) => [
+  "--grep",
+  tests.map((test) => test.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"),
+  ...new Set(tests.map((test) => test.file)),
+];
+
+/** Runs tests of a checkout in one mode and on one device, and returns how each run ended. */
+export function walk(dir, mode, device, which, { times = 1, retries = 0 } = {}) {
   const report = join(mkdtempSync(join(tmpdir(), "walk-")), "report.json");
-  const on = browser === "webkit" ? "Mobile Safari" : "Desktop Chrome";
-  // The first run asks once: what fails there is asked again anyway.
-  const gate = {
-    PR_GATE_MODE: mode,
-    PR_GATE_ON: on,
-    PR_GATE_RETRIES: tests && times === 1 ? "1" : "0",
-  };
+  const gate = { PR_GATE_MODE: mode, PR_GATE_ON: device, PR_GATE_RETRIES: String(retries) };
   const env = { ...ENV, ...gate, PLAYWRIGHT_JSON_OUTPUT_NAME: report };
   const args = [
     "playwright",
     "test",
     "-c",
     `${GATE}/walk.config.ts`,
-    "--grep-invert",
-    "Visual Regression",
+    `--repeat-each=${times}`,
+    ...which,
   ];
-  if (tests) {
-    const titles = tests.map((test) => test.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    args.push("--grep", titles.join("|"), ...new Set(tests.map((test) => test.file)));
-    if (times > 1) args.push(`--repeat-each=${times}`);
-  } else args.push(`--shard=${part}`);
   spawnSync("npx", args, { cwd: dir, env, stdio: ["ignore", "ignore", "inherit"] });
   const ended = JSON.parse(readFileSync(report, "utf8"));
   // A server that doesn't start or a file that doesn't load is no answer: nothing ran, so nothing was fine.
@@ -150,16 +154,17 @@ function main() {
   const options = Object.fromEntries(names.map((name) => [name, { type: "string" }]));
   const { mode, part, out, ...dirs } = parseArgs({ options }).values;
   const [pr, base] = [resolve(dirs.pr), resolve(dirs.base)];
-  const browser = mode === "zoom" ? "chromium" : "webkit";
+  const device = mode === "zoom" ? "Desktop Chrome" : "Mobile Safari";
 
+  // What failed or was seen once is asked again, with a second chance; what counts has to happen every time.
   const again = (dir, tests, { as = mode, times = 1 } = {}) =>
-    tests.length ? walk(dir, as, browser, part, tests, times) : [];
+    tests.length ? walk(dir, as, device, only(tests), { times, retries: times > 1 ? 0 : 1 }) : [];
 
-  prepare(pr, browser);
-  const now = walk(pr, mode, browser, part);
+  prepare(pr, BROWSER[device]);
+  const now = walk(pr, mode, device, [`--shard=${part}`, "--grep-invert", "Visual Regression"]);
   if (!now.length) throw new Error("no test ran");
   const odd = now.filter((test) => test.status === "unexpected" || test.notes.length);
-  if (odd.length) prepare(base, browser);
+  if (odd.length) prepare(base, BROWSER[device]);
   const before = again(base, odd);
   const isNew = odd.filter((test) => !byKey(before, test));
   const plain = again(

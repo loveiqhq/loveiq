@@ -1,7 +1,8 @@
 # The reading half of the PR gate (pr-gate.yml says what the gate is). A file of its own, because it is the
 # only one that gets access to Claude: the Console trusts exactly this file, as it is on main. So a pull
 # request can't change what happens with that access. No key is stored: GitHub vouches for the job, the
-# "PR gate" workspace has its own monthly limit, and the pull request's code is read here but never run.
+# "PR gate" workspace has its own monthly limit. The pull request's code runs here only inside a container
+# without network, which tester.mjs describes.
 name: PR gate read
 
 on:
@@ -10,8 +11,10 @@ on:
       base: { type: string, required: true }
       head: { type: string, required: true }
     outputs:
-      result:
-        value: ${{ jobs.read.outputs.result }}
+      review:
+        value: ${{ jobs.read.outputs.review }}
+      tester:
+        value: ${{ jobs.read.outputs.tester }}
 
 permissions:
   contents: read
@@ -23,11 +26,17 @@ env:
 
 jobs:
   read:
-    name: Claude
+    name: Claude (${{ matrix.who }})
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # review.mjs reads the code, tester.mjs uses the app.
+        who: [review, tester]
     outputs:
-      result: ${{ steps.review.outputs.result }}
+      review: ${{ steps.claude.outputs.review }}
+      tester: ${{ steps.claude.outputs.tester }}
     steps:
       # A push within these ten minutes cancels this run (pr-gate.yml), before it has cost anything.
       - run: sleep 600
@@ -51,9 +60,9 @@ jobs:
       - run: timeout 120 npm install -g @anthropic-ai/claude-code@2.1.358 || true
       # Handed on as the job's own output, not as a file: the walks run the pull request's code, which
       # could upload a file of the same name.
-      - id: review
+      - id: claude
         run: |
-          # review.mjs asks for GitHub's word before each pass. It is good for five minutes, so a longer pass
+          # The script asks for GitHub's word before each pass. It is good for five minutes, so a longer pass
           # finds a new one here.
           again() {
             curl -sSf -H @- "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" \
@@ -63,14 +72,15 @@ jobs:
           }
           (for _ in {1..20}; do sleep 180; again; done) > /dev/null 2>&1 &
           trap "kill $! || true" EXIT
-          node gate/scripts/pr-gate/review.mjs --repo pr --base "$BASE" --head "$HEAD" --out read.json
-          echo "result=$(jq -c . read.json)" >> "$GITHUB_OUTPUT"
+          node "gate/scripts/pr-gate/$WHO.mjs" --repo pr --base "$BASE" --head "$HEAD" --out said.json
+          echo "$WHO=$(jq -c . said.json)" >> "$GITHUB_OUTPUT"
         env:
+          WHO: ${{ matrix.who }}
           ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.PR_GATE_RULE_ID }}
           ANTHROPIC_ORGANIZATION_ID: ${{ vars.PR_GATE_ORG_ID }}
           ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/vouched
       # For a person who wants to know why a finding was dropped. The verdict doesn't read it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: read-${{ env.HEAD }}
-          path: read.json
+          name: ${{ matrix.who }}-${{ env.HEAD }}
+          path: said.json

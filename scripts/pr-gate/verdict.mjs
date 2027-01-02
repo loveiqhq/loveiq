@@ -15,6 +15,7 @@ import { parseArgs } from "node:util";
 const WALK = ["1", "2", "3"];
 const LANES = {
   read: { name: "Claude read the code", parts: [] },
+  use: { name: "Claude used the app", parts: [] },
   banner: { name: "Phone, cookie banner open", parts: WALK },
   small: { name: "Phone, 320px wide", parts: WALK },
   flat: { name: "Phone, held sideways", parts: WALK },
@@ -45,16 +46,17 @@ export function joined(parts) {
   const missing = parts.length - ran.length;
   const some = ran.length ? `${missing} of ${parts.length} parts could not run` : "could not run";
   const status = missing ? some : (ran.find((part) => part.status !== "ok")?.status ?? "ok");
-  const counts = { tests: sum("ran"), stuck: sum("stuck") };
+  const counts = { tests: sum("ran"), stuck: sum("stuck"), screens: sum("opened") };
   return { status, findings: all("findings"), cut: all("cut"), skipped: all("skipped"), ...counts };
 }
 
 /** What a lane says in one line: "nothing found" only if all of it ran. */
-function result({ status, findings, tests, stuck }) {
+function result({ status, findings, tests, stuck, screens }) {
   const found = findings.length ? `${findings.length} to look at` : "nothing found";
   return [
     ...(status === "ok" ? [] : [asText(status)]),
     ...(status === "ok" || findings.length ? [found] : []),
+    ...(screens ? [`${screens} screens opened`] : []),
     ...(tests ? [`${tests} tests`] : []),
     ...(stuck ? [`${stuck} of them fail here with and without this change`] : []),
   ].join(", ");
