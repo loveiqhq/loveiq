@@ -226,12 +226,24 @@ const weekday = (day: string): string =>
 export function weekChunkBody(h: PlanHealth): string {
   if (h.unavailable) return `The board could not be read: ${h.unavailable}.`;
   const who = (i: PlanItem) => i.title + (i.assignee ? ` (${i.assignee})` : "");
+  // counted here: read aloud from the list, three tasks of two people became one person's (2 Jan 2027)
+  const perPerson = (items: PlanItem[]) => {
+    const n = new Map<string, number>();
+    for (const p of items.flatMap((i) => i.assignee?.split(/,\s*/) ?? ["nobody"]))
+      n.set(p, (n.get(p) ?? 0) + 1);
+    return n.size ? ": " + [...n].map(([p, c]) => `${p} ${c}`).join(", ") : "";
+  };
   const lists = [
     ...h.weeks.map((w, i) => ({
       head: `Due ${i ? "next" : "this"} week, ${w.from} to ${w.until}`,
+      people: perPerson(w.due),
       lines: w.due.map((t) => `  ${weekday(t.due!)} ${t.due}: ${who(t)}, ${t.status}`),
     })),
-    { head: "To discuss, without a date", lines: h.toDiscuss.map((t) => `  ${who(t)}`) },
+    {
+      head: "To discuss, without a date",
+      people: "",
+      lines: h.toDiscuss.map((t) => `  ${who(t)}`),
+    },
   ];
   return fitted(
     lists.map((l) => l.lines.length),
@@ -240,7 +252,7 @@ export function weekChunkBody(h: PlanHealth): string {
         "The team's Notion board by due date, without what is done or not started.",
         ...lists.flatMap((l, i) => [
           "",
-          `${l.head} (${l.lines.length}):`,
+          `${l.head} (${l.lines.length}${l.people}):`,
           ...shown(l.lines, n[i]!, ["  none"]),
         ]),
       ].join("\n")

@@ -14,6 +14,8 @@ export interface BrainSource {
   date?: string;
   url?: string;
   body: string;
+  /** The question it was found for. */
+  about?: string;
 }
 
 export function parseSources(text: string): BrainSource[] {
@@ -40,6 +42,39 @@ export function parseSources(text: string): BrainSource[] {
   return out;
 }
 
+/** Words a question is asked with, not about. */
+const ASKING =
+  /^(?:what|when|where|which|while|does|have|with|from|this|that|about|there|were|will|would|could|should|been|jarvis|loveiq)$/;
+
+/**
+ * As much of a record as fits, from the stretch that holds most of the question's words: what was asked
+ * often stands after a record's first lines (2 Jan 2027: "when did the newsletter go live?" got the table
+ * of its README, not the date below it).
+ */
+function passage(body: string, max: number, about = ""): string {
+  if (body.length <= max) return body;
+  const words = [...new Set(about.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [])]
+    .filter((w) => !ASKING.test(w))
+    // without its ending: "running" finds "runs", "decided" finds "decision"
+    .map((w) => w.slice(0, Math.max(4, w.length - 3)));
+  const low = body.toLowerCase();
+  const places = words.map((w) =>
+    [...low.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${w}`, "gu"))].map((m) => m.index)
+  );
+  const look = (from: number) => {
+    const at = places.flatMap((ps) => ps.find((p) => p >= from && p < from + max) ?? []);
+    return { from, n: at.length, reach: Math.max(0, ...at.map((p) => p - from)) };
+  };
+  const top = look(0);
+  // from where a sentence or a table's cell begins: most of the words, and those soonest
+  const best = [...body.matchAll(/[.!?:|•] /g)]
+    .map((m) => look(m.index + 2))
+    .reduce((a, b) => (b.n > a.n || (b.n === a.n && b.reach < a.reach) ? b : a), top);
+  const { from } = top.n === best.n && top.reach < max / 2 ? top : best;
+  const part = body.slice(from, from + max);
+  return (from ? "…" : "") + (from + max < body.length ? part.replace(/\s\S*$/, "") + "…" : part);
+}
+
 /** One short line per source, for the model's prompt; with links when the answer is written. */
 export function snippetsForPrompt(sources: BrainSource[], maxBody = 300, withUrls = false): string {
   return sources
@@ -47,9 +82,10 @@ export function snippetsForPrompt(sources: BrainSource[], maxBody = 300, withUrl
       // the dashboard's numbers whole: cut to 300 like a search hit, its finished surveys and paid
       // rate never reached the model, which then said it had no count (20 Dec)
       // and what customers said whole too (20 Dec: cut to 300, it had the count but not the words),
-      // and the team's roster, whose roles come after a long introduction (22 Dec)
-      const cap = /^(?:numbers|feedback|people)$/.test(s.kind) ? Math.max(maxBody, 2_600) : maxBody;
-      const body = s.body.length > cap ? s.body.slice(0, cap).replace(/\s\S*$/, "") + "…" : s.body;
+      // and the team's roster, whose roles come after a long introduction (22 Dec),
+      // and the brain's sheet of what is due: next week comes after this one (2 Jan 2027)
+      const whole = /^(?:numbers|feedback|people|plan)$/.test(s.kind);
+      const body = passage(s.body, whole ? Math.max(maxBody, 2_600) : maxBody, s.about);
       return `[${s.n}] ${s.kind}${s.date ? ", " + s.date : ""}: ${s.title.slice(0, 90)}. ${body} (id ${s.id})${withUrls && s.url ? " url " + s.url : ""}`;
     })
     .join("\n");
@@ -120,9 +156,9 @@ export function createBrainClient(o: {
       if (opts.sources) args.sources = opts.sources;
       if (opts.since) args.since = opts.since;
       if (opts.meta) args.meta = opts.meta;
-      return parseSources(await call("search_company_context", args)).filter(
-        (s) => !o.ignore?.includes(s.id.split("#")[0]!)
-      );
+      return parseSources(await call("search_company_context", args))
+        .filter((s) => !o.ignore?.includes(s.id.split("#")[0]!))
+        .map((s) => ({ ...s, about: query }));
     },
   };
 }

@@ -44,11 +44,11 @@ describe("the board by week", () => {
       [
         "The team's Notion board by due date, without what is done or not started.",
         "",
-        "Due this week, 2026-09-07 to 2026-09-13 (2):",
+        "Due this week, 2026-09-07 to 2026-09-13 (2: Mark Test 1, Ana Test 1):",
         "  Tue 2026-09-08: Launch (Mark Test), Mark - WIP",
         "  Sun 2026-09-13: Guide (Ana Test), Review",
         "",
-        "Due next week, 2026-09-14 to 2026-09-20 (1):",
+        "Due next week, 2026-09-14 to 2026-09-20 (1: nobody 1):",
         "  Wed 2026-09-16: Next one, WIP",
         "",
         "To discuss, without a date (1):",
@@ -70,7 +70,7 @@ describe("the board by week", () => {
     );
     const body = weekChunkBody(assess(many, TODAY, NOW));
     expect(body.length).toBeLessThanOrEqual(MAX_BODY_CHARS);
-    expect(body).toMatch(/Due this week.*\(60\):[\s\S]*…and \d+ more[\s\S]*To discuss/);
+    expect(body).toMatch(/Due this week.*\(60: nobody 60\):[\s\S]*…and \d+ more[\s\S]*To discuss/);
   });
 });
 
