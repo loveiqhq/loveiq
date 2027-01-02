@@ -14,7 +14,7 @@ import { parseArgs } from "node:util";
 /** Each lane, and the files its parts leave (the matrix in pr-gate.yml). */
 const WALK = ["1", "2", "3"];
 const LANES = {
-  read: { name: "Claude read the code, twice", parts: [] },
+  read: { name: "Claude read the code", parts: [] },
   banner: { name: "Phone, cookie banner open", parts: WALK },
   small: { name: "Phone, 320px wide", parts: WALK },
   flat: { name: "Phone, held sideways", parts: WALK },
@@ -23,7 +23,7 @@ const LANES = {
 };
 const MARK = "<!-- pr-gate -->";
 
-/** Findings quote code and a model's words: shown as code, no name is notified and no link or tag works. */
+/** Findings quote code and a model's words, so nobody is notified by them and no link, tag or number works. */
 const asCode = (text) =>
   `\`${String(text)
     .replace(/[`\s]+/g, " ")
@@ -31,6 +31,8 @@ const asCode = (text) =>
 const asText = (text) =>
   String(text)
     .replace(/@/g, "(at)")
+    .replace(/#(?=\d)/g, "# ")
+    .replace(/:\/\//g, ": //")
     .replace(/[<>[\]`|*_\s]+/g, " ")
     .trim();
 
@@ -38,12 +40,23 @@ const asText = (text) =>
 export function joined(parts) {
   const ran = parts.filter(Boolean);
   const all = (key) => ran.flatMap((part) => part[key] ?? []);
-  const own = ran.find((part) => part.status !== "ok")?.status ?? "ok";
-  const missing = ran.length
-    ? `${parts.length - ran.length} of ${parts.length} parts could not run`
-    : "could not run";
-  const status = ran.length < parts.length ? missing : own;
-  return { status, findings: all("findings"), unread: [...all("skipped"), ...all("cut")] };
+  const sum = (key) => ran.reduce((total, part) => total + (part[key] ?? 0), 0);
+  const missing = parts.length - ran.length;
+  const some = ran.length ? `${missing} of ${parts.length} parts could not run` : "could not run";
+  const status = missing ? some : (ran.find((part) => part.status !== "ok")?.status ?? "ok");
+  const counts = { tests: sum("ran"), stuck: sum("stuck") };
+  return { status, findings: all("findings"), cut: all("cut"), skipped: all("skipped"), ...counts };
+}
+
+/** What a lane says in one line: "nothing found" only if all of it ran. */
+function result({ status, findings, tests, stuck }) {
+  const found = findings.length ? `${findings.length} to look at` : "nothing found";
+  return [
+    ...(status === "ok" ? [] : [asText(status)]),
+    ...(status === "ok" || findings.length ? [found] : []),
+    ...(tests ? [`${tests} tests`] : []),
+    ...(stuck ? [`${stuck} of them fail here with and without this change`] : []),
+  ].join(", ");
 }
 
 /** The comment, from each lane's result. */
@@ -52,10 +65,7 @@ export function comment(lanes, head) {
     name,
     ...(lanes[id] ?? joined([undefined])),
   }));
-  const rows = all.map(({ name, status, findings }) => {
-    const found = findings.length ? `${findings.length} to look at` : "nothing found";
-    return `| ${name} | ${status === "ok" ? found : `${asText(status)}, ${found}`} |`;
-  });
+  const rows = all.map((lane) => `| ${lane.name} | ${result(lane)} |`);
   // The same problem on several screens is one line.
   const groups = new Map();
   for (const { name, findings } of all)
@@ -68,14 +78,22 @@ export function comment(lanes, head) {
     (f, n) =>
       `${n + 1}. **${asText(f.severity)}** ${asCode(`${f.file}:${f.line}`)} ${asText(f.claim)} (${[...f.on].join("; ")})\n   ${asCode(f.proof || "-")}`
   );
-  const unread = all.flatMap((lane) => lane.unread);
-  return [
+  const unread = [
+    ...all.flatMap((lane) => lane.cut.map((name) => `${asCode(name)} (only in part)`)),
+    ...all.flatMap((lane) => lane.skipped.map(asCode)),
+  ];
+  const more = unread.length > 20 ? ` and ${unread.length - 20} more` : "";
+  const text = [
     MARK,
     `**PR gate, only watching.** It blocks nothing yet. Checked at ${asCode(head.slice(0, 9))}.`,
     ["| Check | Result |", "| --- | --- |", ...rows].join("\n"),
     ...(list.length ? [list.join("\n")] : []),
-    ...(unread.length ? [`Not read by Claude: ${unread.slice(0, 20).map(asCode).join(", ")}`] : []),
+    ...(unread.length ? [`Not read by Claude: ${unread.slice(0, 20).join(", ")}${more}`] : []),
   ].join("\n\n");
+  // GitHub refuses a comment over 65,536 characters.
+  return text.length > 65_000
+    ? `${text.slice(0, 65_000)}\n\nCut here: it got too long for one comment.`
+    : text;
 }
 
 /** One part's result. The walks run the pull request's code, so their files can hold anything. */

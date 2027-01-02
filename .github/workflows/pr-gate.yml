@@ -75,7 +75,7 @@ jobs:
       - &gate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.head != '' && github.sha || github.event.pull_request.base.sha }}
+          ref: ${{ inputs.head != '' && github.sha || 'main' }}
           path: gate
           sparse-checkout: scripts/pr-gate
           persist-credentials: false
@@ -108,7 +108,7 @@ jobs:
   verdict:
     name: Verdict
     needs: [start, read, walk]
-    if: always() && needs.start.result == 'success'
+    if: ${{ !cancelled() && needs.start.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -121,6 +121,8 @@ jobs:
           pattern: gate-${{ env.HEAD }}-*
           path: lanes
           merge-multiple: true
+        # What is missing then shows as "could not run".
+        continue-on-error: true
       - *node
       - run: |
           mkdir -p lanes

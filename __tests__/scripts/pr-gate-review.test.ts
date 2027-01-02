@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   copyOf,
@@ -17,6 +17,7 @@ import {
   partOf,
   READERS,
   redact,
+  review,
   shown,
   strangers,
   unanswered,
@@ -129,15 +130,58 @@ describe("pr-gate review", () => {
     const who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
     git(...who, "commit", "--quiet", "--message", "all");
     const copy = copyOf(repo, git("rev-parse", "HEAD").trim());
-    expect(readdirSync(copy, { recursive: true }).sort()).toEqual([
-      ".git",
+    const files = readdirSync(copy, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name !== ".git")
+      .map((entry) => relative(copy, join(entry.parentPath, entry.name)));
+    expect(files.sort()).toEqual([
       "a.ts",
+      "configuration/CLAUDE_md.txt",
+      "configuration/_mcp_json.txt",
+      "configuration/x/_claude/settings_json.txt",
+      "configuration/x/claude_md.txt",
       "out",
-      "x",
-      "x/.claude",
     ]);
     expect(readFileSync(join(copy, "out"), "utf8")).toBe("/etc/hosts");
     vi.unstubAllEnvs();
+  });
+
+  it("keeps what the readers found when the second opinion fails", () => {
+    const repo = mkdtempSync(join(tmpdir(), "pr-gate-test-"));
+    const git = gitIn(repo);
+    git("init", "--quiet");
+    const commits = ["one", "two"].map((text) => {
+      writeFileSync(join(repo, "a.ts"), text);
+      git("add", "--all");
+      git(
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "--quiet",
+        "--message",
+        text
+      );
+      return git("rev-parse", "HEAD").trim();
+    });
+    // A stand-in for Claude: as a reader it answers every item and finds one thing, as the judge it fails.
+    const bin = mkdtempSync(join(tmpdir(), "pr-gate-bin-"));
+    const claude = `#!/usr/bin/env node
+      const ids = [...require("fs").readFileSync(0, "utf8").matchAll(/^### (\\w+)\\./gm)].map((match) => match[1]);
+      const finding = { id: ids[0], file: "a.ts", line: 1, severity: "bug", secret: false, claim: ids[0], proof: "p" };
+      const items = ids.map((id) => ({ id, matches: id === ids[0], looked_at: "" }));
+      const failed = { is_error: true, subtype: "error_max_budget_usd" };
+      const read = { total_cost_usd: 1, structured_output: { items, findings: [finding] } };
+      console.log(JSON.stringify(process.argv.join().includes("verdicts") ? failed : read));`;
+    writeFileSync(join(bin, "claude"), claude, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    const result = review({ repo, base: commits[0], head: commits[1] });
+    vi.unstubAllEnvs();
+    // Three readers: the one for screens stays away from a change without any.
+    expect(result).toMatchObject({ status: "partial", cost: 3, checked: ["T1", "L1", "C1"] });
+    expect(result.findings.map((f: { claim: string }) => f.claim)).toEqual(["T1", "L1", "C1"]);
+    expect(result.why).toContain("second opinion: no answer: error_max_budget_usd");
+    expect(git("worktree", "list").trim().split("\n")).toHaveLength(1);
   });
 
   it("does not describe a security problem in public", () => {

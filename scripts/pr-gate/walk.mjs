@@ -10,6 +10,8 @@
  * fails there too, CI already says so. What was seen on the way is looked for again with the same steps on the
  * code before.
  *
+ * A test that got a new name or a new file counts as new. A test that sets its own screen size runs on that one.
+ *
  * It runs the pull request's code, so its job must hold no secret.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -35,18 +37,20 @@ const ENV = {
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "no-database-in-e2e",
 };
 
-/** Every test of a Playwright JSON report: its full name, how it ended, why it failed, what it passed. */
+/** Every run of every test of a Playwright JSON report: its name, how it ended, why it failed, what it passed. */
 export function results({ suites = [] }, above = []) {
   return suites.flatMap((suite) => [
-    ...(suite.specs ?? []).map((spec) => ({
-      key: [...above, suite.title, spec.title].join(" > "),
-      title: spec.title,
-      file: `e2e/${spec.file}`,
-      line: spec.line,
-      status: spec.tests[0]?.status ?? "skipped",
-      why: spec.tests[0]?.results.at(-1)?.error?.message ?? "",
-      notes: (spec.tests[0]?.annotations ?? []).filter(({ type }) => type.startsWith("gate ")),
-    })),
+    ...(suite.specs ?? []).flatMap((spec) =>
+      spec.tests.map((run) => ({
+        key: [...above, suite.title, spec.title].join(" > "),
+        title: spec.title,
+        file: `e2e/${spec.file}`,
+        line: spec.line,
+        status: run.status,
+        why: run.results.at(-1)?.error?.message ?? "",
+        notes: (run.annotations ?? []).filter(({ type }) => type.startsWith("gate ")),
+      }))
+    ),
     ...results(suite, [...above, suite.title]),
   ]);
 }
@@ -134,7 +138,11 @@ function walk(dir, mode, browser, part, tests, times = 1) {
     if (times > 1) args.push(`--repeat-each=${times}`);
   } else args.push(`--shard=${part}`);
   spawnSync("npx", args, { cwd: dir, env, stdio: ["ignore", "ignore", "inherit"] });
-  return results(JSON.parse(readFileSync(report, "utf8")));
+  const ended = JSON.parse(readFileSync(report, "utf8"));
+  // A server that doesn't start or a file that doesn't load is no answer: nothing ran, so nothing was fine.
+  const broke = ended.errors.find(({ message }) => !message?.includes("No tests found"));
+  if (broke) throw new Error(reason(broke.message ?? "the tests did not start"));
+  return results(ended);
 }
 
 function main() {
@@ -167,23 +175,30 @@ function main() {
   const oldFails = again(
     base,
     broken.filter((test) => test.old),
-    { times: 3 }
+    { times: 5 }
   );
 
   // The pull request's own steps, on the code before it: was this there already?
   cpSync(join(pr, "e2e"), join(base, "e2e"), { recursive: true });
-  const same = again(
-    base,
-    isNew.filter((test) => test.notes.length)
-  );
+  // File by file, because one can need code that only the pull request has. Then nobody can tell, and what its
+  // tests saw counts as old.
+  const backThen = (tests, options) =>
+    Object.values(Object.groupBy(tests, (test) => test.file)).flatMap((list) => {
+      try {
+        return again(base, list, options);
+      } catch {
+        return list;
+      }
+    });
+  const same = backThen(isNew.filter((test) => test.notes.length));
   const seen = noticed(now, before, same).map((test) => ({
     ...test,
     isBad: (run) => run.notes.some(({ type }) => type === test.note.type),
   }));
-  const oldSights = again(base, seen, { times: 3 });
+  const oldSights = backThen(seen, { times: 5 });
 
   // A slow machine fails a test now and then, and a look can come a moment early: what counts must happen
-  // again twice here, and in none of three runs before.
+  // again twice here, and in none of five runs before.
   const here = again(pr, [...broken, ...seen], { times: 2 });
   const runs = (list, { key }) => list.filter((run) => run.key === key);
   const real = (test, past) =>
@@ -210,9 +225,10 @@ function main() {
     proof,
   }));
 
+  const failing = odd.filter((test) => test.status === "unexpected").length;
   const count = {
     ran: now.length,
-    odd: odd.length,
+    stuck: failing - broken.length,
     unsure: broken.length + seen.length - findings.length,
   };
   writeFileSync(out, JSON.stringify({ status: "ok", findings, ...count }, null, 2));

@@ -25,7 +25,7 @@ jobs:
   read:
     name: Claude
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 75
     outputs:
       result: ${{ steps.review.outputs.result }}
     steps:
