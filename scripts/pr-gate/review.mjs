@@ -134,6 +134,9 @@ export function redact(text, env = process.env) {
     .replace(KEYS, "[removed]");
 }
 
+/** Where npm puts a package: no "..", and no other way out of node_modules. */
+const PLACE = /^(?:(?:^|\/)node_modules\/(?:@[\w.-]+\/)?\w[\w.-]*)+$/;
+
 /** A lock file is too long to read. What matters in it: each new package is the one of that name on npm. */
 export function strangers(file, before, after) {
   const finding = { id: "LOCK", file, line: 1, severity: "blocker", secret: false };
@@ -152,7 +155,8 @@ export function strangers(file, before, after) {
     const [folder, name] = [path.includes("node_modules/"), path.split("node_modules/").pop()];
     // Our own folders, links to them, and what a package brings along inside itself have no address.
     const inside = entry.inBundle && /node_modules\/.+\/node_modules\//.test(path);
-    if (!folder || entry.link || (inside && !entry.resolved)) return [];
+    const plain = PLACE.test(path) && !entry.resolved && !entry.name;
+    if (!folder || entry.link || (inside && plain)) return [];
     if (JSON.stringify(old[path]) === JSON.stringify(entry)) return [];
     const own = `https://registry.npmjs.org/${name}/-/${name.split("/").pop()}-${entry.version}.tgz`;
     if (entry.resolved === own) return [];

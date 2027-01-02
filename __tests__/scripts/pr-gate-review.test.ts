@@ -67,6 +67,12 @@ describe("pr-gate review", () => {
     expect(strangers("package-lock.json", "", alone)).toHaveLength(1);
     const inside = alone.replace("node_modules/zod", "node_modules/a/node_modules/zod");
     expect(strangers("package-lock.json", "", inside)).toEqual([]);
+    for (const trick of [
+      inside.replace('"inBundle"', '"name":"other","inBundle"'),
+      inside.replace("a/node_modules/zod", "a/node_modules/../../scripts/zod"),
+    ]) {
+      expect(strangers("package-lock.json", "", trick)).toHaveLength(1);
+    }
     for (const other of [
       "https://registry.npmjs.org.example.com/zod/-/zod-4.0.0.tgz",
       "https://registry.npmjs.org/z0d/-/z0d-4.0.0.tgz",
