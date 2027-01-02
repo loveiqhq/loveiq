@@ -375,9 +375,10 @@ export function review({ repo, base, head }) {
     });
     if (!answers.length) throw new Error(failed[0]);
     const findings = answers.flatMap(({ answer }) => answer.findings);
-    const checked = answers.flatMap(({ answer }) =>
-      answer.items.filter((item) => item.matches).map(({ id, looked_at }) => ({ id, looked_at }))
-    );
+    // Only the numbers: what a reader looked at could describe a security problem, and this is public.
+    const checked = answers
+      .flatMap(({ answer }) => answer.items.filter((item) => item.matches).map((item) => item.id))
+      .filter((id) => /^[A-Z]{1,2}\d{1,2}$/.test(id));
     const cost = answers.reduce((sum, answer) => sum + answer.cost, 0);
     const status = cut.length || failed.length ? "partial" : "ok";
     const read = {
