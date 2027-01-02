@@ -363,33 +363,9 @@ function thisOrLastMonth(now = new Date()): RegExp {
   return new RegExp(`${label(now)}|${label(last)}`);
 }
 
-/** Search counts every word of a question the same, so the one that says what it is about is lost
- *  among the common ones. Counting rare words for more fixed these in a replay of 24 Dec 2026 (228 to
- *  232 of 237 clean); it changes the live search function, so it has a PR of its own. */
-const RARE_WORDS =
-  "red since December 2026: a question's rare words count no more than its common ones";
-const KNOWN_RED: Record<string, string> = {
-  "decision-pivot":
-    "red again 2026-09-27, the same gauge as before: decision records went from 82 to 267, " +
-    "and two recorded 2026-09-26 (anonymous user totals, dropping subscriptions) rank #2-#3 " +
-    "at 2.37/2.35 with the full recency bonus, above the meeting summary this wants. The " +
-    "phrase 'what did we decide' favours decision records by design; fixing the crowding " +
-    "needs a measured ranking sweep, not a threshold.",
-  "dr-record-label":
-    "red since 2026-09-23, and it is the first-pass slot rule, not missing content: the " +
-    "answering meeting summary scores 2.52 behind a drive doc at 2.66, the drive bucket is " +
-    "taken, and weaker single-row sources keep reserved slots. FOUR ranking fixes are now " +
-    "measured and rejected; the latest, a relevance floor on reserved slots, fixed this and " +
-    "dc-env-purge but broke ga4-campaign, ga4-channels and decision-pricing, identically on " +
-    "two runs. The reservation protects which rows are CHOSEN, not where they SIT: the page " +
-    "is sorted by score, so any rule admitting a stronger second row from one source pushes " +
-    "the reserved rows down. The tool now names the held-back row by id and score instead.",
-  "decision-by-topic": RARE_WORDS,
-  "ga4-brand": RARE_WORDS,
-  "ca-sem": RARE_WORDS,
-  "false-b2b-neutral-2": RARE_WORDS,
-  "count-goes-live-bought": RARE_WORDS,
-};
+/** Probes that fail for a reason we know and have accepted, each with that reason. Empty since
+ *  2 January 2027, when rare words began to count for more in brain_search. */
+const KNOWN_RED: Record<string, string> = {};
 
 interface RetrievalProbe {
   kind: string;
