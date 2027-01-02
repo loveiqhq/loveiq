@@ -10,6 +10,7 @@ import {
   SLACK_BUILDER_VERSION,
   slackPermalink,
   tsDate,
+  messageFileText,
   readableFiles,
   MAX_SLACK_FILE_BYTES,
 } from "@features/brain/server/ingest/slack";
@@ -529,6 +530,39 @@ describe("uploads — a file-only message used to vanish entirely", () => {
   it("would not read a file too big to be prose", () => {
     const huge = file({ size: MAX_SLACK_FILE_BYTES + 1 });
     expect(readableFiles({ files: [huge] })).toHaveLength(0);
+  });
+
+  it("leaves out a csv with one row per person, and reads the file beside it", async () => {
+    const csv = [
+      "person_id,status,01002",
+      ...Array.from({ length: 30 }, (_, i) => `p-${i},done,5`),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async (url: unknown) =>
+          new Response(String(url).includes("export") ? csv.join("\n") : "Ready on Friday")
+      )
+    );
+    const text = await messageFileText("tok", {
+      ts: "1",
+      files: [
+        file({
+          name: "export.csv",
+          filetype: "csv",
+          url_private: "https://files.slack.com/export",
+        }),
+        file({
+          id: "F2",
+          name: "n.txt",
+          filetype: "text",
+          url_private: "https://files.slack.com/n",
+        }),
+      ],
+    });
+    vi.unstubAllGlobals();
+    expect(text).toContain("Ready on Friday");
+    expect(text).not.toContain("p-1");
   });
 
   it("would not try to read a file Slack gave no url for", () => {

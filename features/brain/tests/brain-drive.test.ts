@@ -297,6 +297,7 @@ import { fitTabs, sheetCell } from "@features/brain/server/ingest/spreadsheet";
 // The predicate lives in `upsert` rather than here: `drive` imports `gmail`, so the
 // mailbox walk cannot import it back, and the same contract arrives both ways.
 import { isLegalInstrument, isPersonalDataExport } from "@features/brain/server/ingest/upsert";
+import { tabsWithoutPeople } from "@features/brain/server/ingest/spreadsheet";
 import { COST_SHEET_ID } from "@features/brain/server/cost-sheet";
 import { cell, row, text, workbook } from "./workbook";
 
@@ -2193,6 +2194,94 @@ describe("personal-data exports are refused", () => {
     // The largest legitimate Drive document measured carries six addresses — a team page.
     expect(isPersonalDataExport(`Team:\n${addresses(6)}\n\nNotes about the project.`)).toBe(false);
     expect(isPersonalDataExport("A document with no addresses at all.")).toBe(false);
+  });
+
+  /** One row per person, as a survey export has them: numbered, with no address. */
+  const answers = (n: number, head = "row_id,person_id,status,01002,01003") =>
+    [
+      head,
+      ...Array.from({ length: n }, (_, i) => `${i + 1},8f3a${i}-41d4,done,${1 + (i % 7)},2`),
+    ].join("\n");
+
+  it("refuses one row per person without an address too", () => {
+    expect(isPersonalDataExport(answers(30))).toBe(true);
+    expect(isPersonalDataExport(answers(30).replace(/,/g, ", "))).toBe(true);
+    expect(isPersonalDataExport(answers(30).replace(/,/g, "\t"))).toBe(true);
+    for (const head of [
+      "Source File,Respondent ID,Top Archetype,a,b",
+      "date,survey_submission_id,user_id,question,answer",
+    ])
+      expect(isPersonalDataExport(answers(30, head))).toBe(true);
+    // two columns, a comma inside quotes, and one a sheet's text leaves without quotes
+    const two = Array.from({ length: 30 }, (_, i) => `p-${i},5`);
+    expect(isPersonalDataExport(["person_id,score", ...two].join("\n"))).toBe(true);
+    for (const city of ['"Berlin, Mitte"', "Berlin, Mitte"]) {
+      const rows = Array.from({ length: 30 }, (_, i) => `${city},p-${i},5`);
+      expect(isPersonalDataExport(["city,person_id,score", ...rows].join("\n"))).toBe(true);
+    }
+    // many commas before the id, and a quote that never closes
+    for (const note of [
+      "too long, too slow, too dull, too much",
+      'she said "no, and then, nothing',
+    ]) {
+      const rows = Array.from({ length: 30 }, (_, i) => `${note},p-${i},5`);
+      expect(isPersonalDataExport(["note,person_id,score", ...rows].join("\n"))).toBe(true);
+    }
+    // some rows with one comma more before the id, some with two
+    const mixed = Array.from({ length: 30 }, (_, i) => `fine${", fine".repeat(i % 3)},p-${i},5`);
+    expect(isPersonalDataExport(["note,person_id,score", ...mixed].join("\n"))).toBe(true);
+    for (const id of ["", "auth0|", "Zx+/="]) {
+      const json = Array.from({ length: 30 }, (_, i) => ({
+        submission_id: `${id}${i}`,
+        answer: 5,
+      }));
+      expect(isPersonalDataExport(JSON.stringify(json))).toBe(true);
+    }
+  });
+
+  it("judges a file made to keep it busy at once", () => {
+    const started = Date.now();
+    const long = "1".repeat(3_000_000);
+    expect(isPersonalDataExport(`user_id,a\n${long}!,x\n"user_id": ${long}!`)).toBe(false);
+    expect(isPersonalDataExport("user_id," + "1,".repeat(3_000_000))).toBe(false);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("leaves a specification, a short example and one person's log alone", () => {
+    const fields = Array.from(
+      { length: 60 },
+      (_, i) => `field_${"abcdefghij"[i % 10]}, What it holds, FK → app_user, UP-00${i}, —`
+    );
+    const spec = ["user_id, Who owns it, FK → user_profile, UP-001, —", ...fields].join("\n");
+    expect(isPersonalDataExport(spec)).toBe(false);
+    const steps = Array.from(
+      { length: 40 },
+      (_, i) => `${i + 1}. They tap, we save, step ${i} ends`
+    );
+    expect(isPersonalDataExport(["session_id, token_hash, made_at", ...steps].join("\n"))).toBe(
+      false
+    );
+    const codes = Array.from({ length: 40 }, (_, i) => `D${i}.1, integer, 1–7, required`);
+    expect(isPersonalDataExport(["respondent_id, string, system, —", ...codes].join("\n"))).toBe(
+      false
+    );
+    // two tabs of one file: the second's numbered items aren't the people of the first
+    const items = Array.from({ length: 40 }, (_, i) => `Q${i}, How was it?, 1 to 7`);
+    const sheet = ["## Example", "respondent_id, age, answer", "", "## Items", ...items];
+    expect(isPersonalDataExport(sheet.join("\n"))).toBe(false);
+    expect(isPersonalDataExport(answers(12))).toBe(false);
+    const log = Array.from({ length: 30 }, (_, i) => `u_1,view,${i}`);
+    expect(isPersonalDataExport(["user_id,event,at", ...log].join("\n"))).toBe(false);
+  });
+
+  it("keeps a sheet's other tabs, and only the name of the one with a row per person", () => {
+    const tabs = ["## Summary\nArchetype, Count\nExplorer, 41", `## Answers\n${answers(30)}`];
+    expect(tabsWithoutPeople(tabs)).toEqual([
+      tabs[0],
+      "## Answers\n[left out: this tab has one row per person]",
+    ]);
+    // a list of addresses still keeps the whole file out
+    expect(tabsWithoutPeople([tabs[0]!, `## List\n${addresses(30)}`])).toBeNull();
   });
 
   it("counts DISTINCT addresses, not mentions", () => {

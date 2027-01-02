@@ -11,11 +11,12 @@ import { decodeEntities } from "@shared/format/html-escape";
 import logger from "@shared/observability/logger";
 import { loadPeople } from "@features/brain/server/people";
 import { splitBody } from "./notion";
-import { fitTabs, TAB_CUT, workbookTabs, XLSX_MIME } from "./spreadsheet";
+import { fitTabs, TAB_CUT, tabsWithoutPeople, workbookTabs, XLSX_MIME } from "./spreadsheet";
 import {
   isJobApplication,
   isLegalInstrument,
   isPersonalDataExport,
+  textOf,
   chunkPage,
   dayOfMoment,
   momentOf,
@@ -114,7 +115,9 @@ const MAX_TOLERATED_THREAD_FAILURES = 25;
 // v10: mail from a "newsletter" address counts as bulk (see `machineSent`). A bump for the same
 // reason: the flag is stored, and the newsletters already here would keep the wrong one.
 // v11: Excel attachments are read. Bumped for v7's reason: an old thread is never read again.
-export const GMAIL_BUILDER_VERSION = 11;
+// v12: a table with one row per person stays out of a mail's files, as on Drive. Files are judged when
+// they are read, so each is read once more.
+export const GMAIL_BUILDER_VERSION = 12;
 
 /**
  * Mailboxes to read. `me` is whoever the credential belongs to.
@@ -941,15 +944,15 @@ async function extract(mimeType: string, buf: Buffer, ms: number): Promise<strin
       return (await mammoth.extractRawText({ buffer: buf })).value;
     }
     if (mimeType === XLSX_MIME) {
-      const tabs = await workbookTabs(buf);
-      // Drive refuses a list of people after reading it, so one sent by mail stays out too. Judged
-      // whole: long rows would hide it from the text below.
-      if (isPersonalDataExport(tabs.join("\n"))) return "";
+      // Drive refuses people's rows after reading them, so those sent by mail stay out too. Judged
+      // whole: long rows would hide them from the text below.
+      const tabs = tabsWithoutPeople(await workbookTabs(buf));
+      if (!tabs) return "";
       // Every tab its share, notes at the cuts included, or the caller's cut would take the last tab.
       const notes = tabs.length * (TAB_CUT.length + 3);
       return fitTabs(tabs, Math.max(0, MAX_ATTACHMENT_CHARS - notes));
     }
-    return buf.toString("utf8");
+    return textOf(buf);
   })();
   try {
     return await withTimeout(work, ms);
@@ -1005,6 +1008,7 @@ async function attachmentText(
     if (buf.byteLength === 0) return "";
 
     const text = await extract(ref.mimeType, buf, PARSE_TIMEOUT_MS);
+    if (isPersonalDataExport(text)) return "";
     const clean = text.replace(/\r\n/g, "\n").trim();
     return clean.length > MAX_ATTACHMENT_CHARS
       ? `${clean.slice(0, MAX_ATTACHMENT_CHARS)}\n[truncated: this attachment is longer than the brain indexes]`

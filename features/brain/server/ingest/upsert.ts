@@ -390,6 +390,88 @@ export const MAX_ADDRESSES_PER_DOC = 20;
 // Bounded (an address is at most 64@255), or one long line without an @ takes minutes.
 const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}/g;
 
+/** More numbered people than this under one heading are their data, no longer an example of it. */
+const MAX_NUMBERED_PEOPLE = 20;
+/** Longer than any id or column name, and than a row of a table: these files come from anyone. */
+const MAX_CELL = 64;
+const MAX_ROW = 50_000;
+const PERSON =
+  "(?:person|user|respondent|participant|submission|response|customer|subscriber|visitor|session|reader)";
+/** A column that numbers people, or the one survey each of them filled in. */
+const PERSON_COLUMN = new RegExp(`^(?:[a-z]+[ _-])?${PERSON}[ _-]?(?:id|uuid|no|number|key)$`, "i");
+/** The same in JSON: `"submission_id": 1041`. */
+const PERSON_KEY = new RegExp(
+  `"(?:[a-z]+_)?${PERSON}_?id"\\s*:\\s*"?([^",}\\s]{1,${MAX_CELL}})`,
+  "gi"
+);
+/** A cell no header has: the line says what a field is, in a specification. */
+const ABOUT_A_FIELD = /^(?:string|integer|boolean|enum|—)$/i;
+/** One word with a digit in it. Under `user_id` in a specification stands a field's name or a sentence. */
+const isId = (c: string): boolean =>
+  c.length <= MAX_CELL && /\d/.test(c) && /^[\w.:@#/+=-]+$/.test(c);
+
+/** More numbered people than MAX_NUMBERED_PEOPLE in a table, parted as `cellsOf` parts its lines. */
+function tableOfPeople(text: string, cellsOf: (line: string) => string[]): boolean {
+  let column = -1;
+  let width = 0;
+  let people: Set<string>[] = [];
+  for (const line of text.split("\n")) {
+    // the next tab of a sheet, with columns of its own
+    if (line.startsWith("## ")) column = -1;
+    if (line.length > MAX_ROW) continue;
+    const cells = cellsOf(line);
+    if (cells.length < 2) continue;
+    const found = cells.findIndex((c) => c.length <= MAX_CELL && PERSON_COLUMN.test(c));
+    if (found >= 0 && !cells.some((c) => ABOUT_A_FIELD.test(c))) {
+      [column, width, people] = [found, cells.length, []];
+      continue;
+    }
+    if (column < 0) continue;
+    // A comma in a cell before the id moves it to the right, each by one: as far as the row is too long.
+    // Counted over all rows as the first id in reach, and for each place on its own.
+    const reach = cells.slice(column, column + 1 + Math.max(0, cells.length - width));
+    for (const [i, id] of [reach.find(isId) ?? "", ...reach].entries())
+      if (isId(id) && (people[i] ??= new Set()).add(id).size > MAX_NUMBERED_PEOPLE) return true;
+  }
+  return false;
+}
+
+const SEPARATOR = /[,;\t|]/;
+const plainCells = (line: string): string[] =>
+  line.split(SEPARATOR).map((c) => c.trim().replace(/^"|"$/g, ""));
+/** A separator inside quotes parts nothing. */
+const quotedCells = (line: string): string[] =>
+  plainCells(line.replace(/"[^"]*"/g, (q) => q.slice(1, -1).replace(/[,;\t|]/g, " ")));
+
+/**
+ * One row per person: answers or scores under numbered people, with no address in sight (2 Jan 2027).
+ * Read both with and without its quotes: one stray quote would hide the rows from the first reading.
+ */
+function numbersPeople(text: string): boolean {
+  const people = new Set<string>();
+  for (const [, id] of text.matchAll(PERSON_KEY))
+    if (/\d/.test(id!) && people.add(id!).size > MAX_NUMBERED_PEOPLE) return true;
+  return tableOfPeople(text, quotedCells) || tableOfPeople(text, plainCells);
+}
+
+/**
+ * Strip the BOM and CRLFs that exports carry; both show up inside chunk bodies. And the zero
+ * bytes of a UTF-16 file: it is stored without them, so it has to be judged without them.
+ */
+export const cleanText = (t: string): string =>
+  t
+    .replaceAll("\0", "")
+    .replace(/^\ufeff/, "")
+    .replace(/\r\n/g, "\n")
+    .trim();
+
+/** A downloaded text file. Windows Notepad's "Unicode" is UTF-16, known by its first two bytes. */
+export function textOf(bytes: Uint8Array): string {
+  const mark = `${bytes[0]},${bytes[1]}`;
+  const encoding = mark === "255,254" ? "utf-16le" : mark === "254,255" ? "utf-16be" : "utf-8";
+  return cleanText(new TextDecoder(encoding).decode(bytes));
+}
+
 /**
  * Is this file a personal-data export?
  *
@@ -403,10 +485,13 @@ const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}
  * the only level where the signal exists. A 2,400-character chunk of a CSV holds five to
  * nine addresses — indistinguishable from a calendar invite with nine guests.
  *
- * Every Drive file is judged by it, and an Excel file attached to a mail too: what Drive refuses
- * must not come in by another door.
+ * Every Drive file is judged by it, and every file attached to a mail or posted in Slack too: what
+ * Drive refuses must not come in by another door.
  */
-export function isPersonalDataExport(text: string): boolean {
+export const isPersonalDataExport = (text: string): boolean =>
+  listsAddresses(text) || numbersPeople(text);
+
+export function listsAddresses(text: string): boolean {
   const seen = new Set<string>();
   for (const m of text.match(EMAIL_IN_TEXT) ?? []) {
     seen.add(m.toLowerCase());
