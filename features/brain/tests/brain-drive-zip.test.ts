@@ -25,6 +25,7 @@ async function engineZip(): Promise<Uint8Array> {
   const pem = ["-----BEGIN PRIVATE", "KEY-----never-index-this"].join(" ");
   zip.file("deploy/key.json", JSON.stringify({ type: "service_account", private_key: pem }));
   zip.file("dump.sql", "INSERT INTO users VALUES ('never-index-this');");
+  zip.file("answers.xlsx", "never-index-this");
   return zip.generateAsync({ type: "uint8array" });
 }
 
@@ -40,7 +41,7 @@ describe("zipText: the text files inside a Drive zip", () => {
     expect(at).toEqual([...at].sort((a, b) => a - b));
   });
 
-  it("leaves out images, SQL dumps, macOS metadata, hidden files and anything that is or holds a secret", async () => {
+  it("leaves out images, SQL dumps, Excel, macOS metadata, hidden files and anything that is or holds a secret", async () => {
     const text = await zipText(await engineZip());
     expect(text).not.toContain("cover.png");
     expect(text).not.toContain("__MACOSX");

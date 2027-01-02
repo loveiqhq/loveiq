@@ -594,7 +594,10 @@ export async function sheetTabReading(request: Request): Promise<Reading | null>
   // Built from parts rather than written out: the percent-encoded form of this filter
   // is high-entropy enough that `no-secrets` refuses the commit, and a literal that
   // trips a secret scanner is a literal somebody will eventually silence the scanner for.
-  const spreadsheetFilter = `url=ilike.*${encodeURIComponent("/spreadsheets/")}*`;
+  // Google's own sheets only: an Excel file on Drive has such a link too, and the Sheets API
+  // answers 400 for one, which fails the whole reading.
+  const spreadsheetFilter =
+    `url=ilike.*${encodeURIComponent("/spreadsheets/")}*` + `&meta->>format=is.null`;
 
   /**
    * IDS FIRST, PAGED — then every chunk of the three sampled documents.

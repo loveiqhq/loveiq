@@ -11,9 +11,11 @@ import { decodeEntities } from "@shared/format/html-escape";
 import logger from "@shared/observability/logger";
 import { loadPeople } from "@features/brain/server/people";
 import { splitBody } from "./notion";
+import { fitTabs, TAB_CUT, workbookTabs, XLSX_MIME } from "./spreadsheet";
 import {
   isJobApplication,
   isLegalInstrument,
+  isPersonalDataExport,
   chunkPage,
   dayOfMoment,
   momentOf,
@@ -111,7 +113,8 @@ const MAX_TOLERATED_THREAD_FAILURES = 25;
 // an unchanged thread is never re-read, so nothing already stored would be re-rendered.
 // v10: mail from a "newsletter" address counts as bulk (see `machineSent`). A bump for the same
 // reason: the flag is stored, and the newsletters already here would keep the wrong one.
-export const GMAIL_BUILDER_VERSION = 10;
+// v11: Excel attachments are read. Bumped for v7's reason: an old thread is never read again.
+export const GMAIL_BUILDER_VERSION = 11;
 
 /**
  * Mailboxes to read. `me` is whoever the credential belongs to.
@@ -787,14 +790,15 @@ export function withoutPay(text: string): string {
  * in the worst way, because the thread around it WAS indexed, so the conversation
  * read as complete while the thing it was about was missing.
  *
- * Deliberately narrow. Only formats there is already a reader for (`unpdf` and
- * `mammoth` are both dependencies for Drive), only files small enough to be prose
+ * Deliberately narrow. Only formats there is already a reader for (`unpdf`, `mammoth`
+ * and `spreadsheet.ts` all serve Drive), only files small enough to be prose
  * rather than data, and only a few per thread — a mailbox is not a file store and
  * this must not turn the hourly walk into one.
  */
 const ATTACHMENT_MIMES = new Set([
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  XLSX_MIME,
   "text/plain",
   "text/csv",
   "text/markdown",
@@ -887,6 +891,8 @@ export function attachmentRefs(thread: GmailThread, hiring = false): AttachmentR
       filename &&
       attachmentId &&
       ATTACHMENT_MIMES.has(mimeType) &&
+      // The hiring inbox, which anyone can write to, reads no more than before: named, not read.
+      !(hiring && mimeType === XLSX_MIME) &&
       size <= (largePdf ? MAX_HIRING_ATTACHMENT_BYTES : MAX_ATTACHMENT_BYTES) &&
       (!hiring || bytes + size <= MAX_HIRING_THREAD_BYTES) &&
       // The same rule the Drive walk applies, because the same contract arrives both
@@ -933,6 +939,15 @@ async function extract(mimeType: string, buf: Buffer, ms: number): Promise<strin
     if (mimeType.endsWith("wordprocessingml.document")) {
       const mammoth = await import("mammoth");
       return (await mammoth.extractRawText({ buffer: buf })).value;
+    }
+    if (mimeType === XLSX_MIME) {
+      const tabs = await workbookTabs(buf);
+      // Drive refuses a list of people after reading it, so one sent by mail stays out too. Judged
+      // whole: long rows would hide it from the text below.
+      if (isPersonalDataExport(tabs.join("\n"))) return "";
+      // Every tab its share, notes at the cuts included, or the caller's cut would take the last tab.
+      const notes = tabs.length * (TAB_CUT.length + 3);
+      return fitTabs(tabs, Math.max(0, MAX_ATTACHMENT_CHARS - notes));
     }
     return buf.toString("utf8");
   })();

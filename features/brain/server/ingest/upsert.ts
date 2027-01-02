@@ -374,6 +374,48 @@ export function isRecruitingConversation(text: string): boolean {
   return RECRUITING_CONVERSATION.test(text);
 }
 
+/**
+ * How many distinct email addresses make a document a LIST OF PEOPLE rather than a
+ * document that happens to mention some.
+ *
+ * Measured across every Drive document in the corpus on 2026-09-17, and the two groups do
+ * not overlap remotely. The largest ordinary document — a "Team Members" page — carries
+ * SIX. Everything above that is an export: 1,429 addresses in
+ * `loveiq_audience1_completers_all.csv`, 533 in its opt-in twin, 121 in
+ * `loveiq_audience2_abandoners.csv`, and 100 apiece in four `.json` fixtures. Twenty sits
+ * in the gap with a wide margin on both sides.
+ */
+export const MAX_ADDRESSES_PER_DOC = 20;
+
+// Bounded (an address is at most 64@255), or one long line without an @ takes minutes.
+const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}/g;
+
+/**
+ * Is this file a personal-data export?
+ *
+ * `brain_chunk` must never index user-level rows — survey answers, individual reports,
+ * email addresses. That rule was written for the ingesters and then not enforced anywhere:
+ * an audit on 2026-09-17 found three marketing audience exports sitting in Drive and fully
+ * indexed, putting 2,083 real people's addresses into a corpus any team member can search
+ * with one shared token.
+ *
+ * Counted on DISTINCT addresses across the whole document, not per chunk, because that is
+ * the only level where the signal exists. A 2,400-character chunk of a CSV holds five to
+ * nine addresses — indistinguishable from a calendar invite with nine guests.
+ *
+ * Every Drive file is judged by it, and an Excel file attached to a mail too: what Drive refuses
+ * must not come in by another door.
+ */
+export function isPersonalDataExport(text: string): boolean {
+  const seen = new Set<string>();
+  for (const m of text.match(EMAIL_IN_TEXT) ?? []) {
+    seen.add(m.toLowerCase());
+    // Stop early: a 1,429-address CSV need not be fully de-duplicated to be recognised.
+    if (seen.size > MAX_ADDRESSES_PER_DOC) return true;
+  }
+  return false;
+}
+
 /** The credential kind found in this text, or null. */
 export function credentialKind(text: string): string | null {
   for (const [kind, pattern] of CREDENTIAL_PATTERNS) {
