@@ -19,6 +19,7 @@ import {
   redact,
   shown,
   strangers,
+  unanswered,
 } from "../../scripts/pr-gate/review.mjs";
 
 describe("pr-gate review", () => {
@@ -46,6 +47,14 @@ describe("pr-gate review", () => {
     const own = partOf(checklist, READERS[0]);
     expect(own).toContain("### T1.");
     expect(own).not.toContain("### S1.");
+    const all = unanswered(own, []);
+    expect(all).toContain("T1");
+    expect(
+      unanswered(
+        own,
+        all.slice(1).map((id) => ({ id }))
+      )
+    ).toEqual(["T1"]);
   });
 
   it("drops a finding only on one clear no", () => {
