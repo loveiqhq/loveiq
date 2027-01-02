@@ -390,6 +390,49 @@ export const MAX_ADDRESSES_PER_DOC = 20;
 // Bounded (an address is at most 64@255), or one long line without an @ takes minutes.
 const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}/g;
 
+/** More numbered people than this under one heading are their data, no longer an example of it. */
+const MAX_NUMBERED_PEOPLE = 20;
+const PERSON =
+  "(?:person|user|respondent|participant|submission|response|customer|subscriber|visitor|session|reader)";
+/** A column that numbers people, or the one survey each of them filled in. */
+const PERSON_COLUMN = new RegExp(
+  `^"?(?:[a-z]+[ _-])?${PERSON}[ _-]?(?:id|uuid|no|number|key)"?$`,
+  "i"
+);
+/** The same in JSON: `"submission_id": 1041`. */
+const PERSON_KEY = new RegExp(
+  `"(?:[a-z]+_)?${PERSON}_?id"\\s*:\\s*"?([^",}\\s]*\\d[^",}\\s]*)`,
+  "gi"
+);
+/** A cell no header has: the line says what a field is, in a specification. */
+const ABOUT_A_FIELD = /^(?:string|integer|boolean|enum|—)$/i;
+/** One word with a digit in it. What stands under `user_id` in a specification is a field's name or a sentence. */
+const AN_ID = /^"?[\w.:@#/-]*\d[\w.:@#/-]*"?$/;
+
+/**
+ * One row per person: answers or scores under numbered people, with no address in sight (2 Jan 2027).
+ */
+function numbersPeople(text: string): boolean {
+  const people = new Set<string>();
+  for (const [, id] of text.matchAll(PERSON_KEY))
+    if (people.add(id!).size > MAX_NUMBERED_PEOPLE) return true;
+  let column = -1;
+  for (const line of text.split("\n")) {
+    // the next tab of a sheet, with columns of its own
+    if (line.startsWith("## ")) column = -1;
+    const cells = line.split(/[,;\t|]/).map((c) => c.trim());
+    if (cells.length < 3) continue;
+    const found = cells.findIndex((c) => PERSON_COLUMN.test(c));
+    if (found >= 0 && !cells.some((c) => ABOUT_A_FIELD.test(c))) {
+      column = found;
+      people.clear();
+    } else if (column >= 0 && AN_ID.test(cells[column] ?? "")) {
+      if (people.add(cells[column]!).size > MAX_NUMBERED_PEOPLE) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Is this file a personal-data export?
  *
@@ -403,10 +446,13 @@ const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}
  * the only level where the signal exists. A 2,400-character chunk of a CSV holds five to
  * nine addresses — indistinguishable from a calendar invite with nine guests.
  *
- * Every Drive file is judged by it, and an Excel file attached to a mail too: what Drive refuses
- * must not come in by another door.
+ * Every Drive file is judged by it, and every file attached to a mail or posted in Slack too: what
+ * Drive refuses must not come in by another door.
  */
-export function isPersonalDataExport(text: string): boolean {
+export const isPersonalDataExport = (text: string): boolean =>
+  listsAddresses(text) || numbersPeople(text);
+
+export function listsAddresses(text: string): boolean {
   const seen = new Set<string>();
   for (const m of text.match(EMAIL_IN_TEXT) ?? []) {
     seen.add(m.toLowerCase());

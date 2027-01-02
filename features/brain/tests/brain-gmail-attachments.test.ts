@@ -248,6 +248,29 @@ describe("Excel workbooks attached to a mail", () => {
     );
   });
 
+  it("leaves out one row per person: the tab of a workbook, and the whole of a csv", async () => {
+    const people = Array.from({ length: 30 }, (_, i) =>
+      row(words("A1", `p-${i}`), words("B1", "done"), cell("C1", 5))
+    );
+    const head = row(words("A1", "person_id"), words("B1", "status"), words("C1", "01002"));
+    files.set(
+      "x",
+      await workbook([
+        { name: "Summary", rows: row(words("A1", "Explorer"), cell("B1", 41)) },
+        { name: "Answers", rows: [head, ...people].join("") },
+      ])
+    );
+    expect(await read("me@loveiq.org", mail(attached("Scores.xlsx", "x")))).toBe(
+      "## Attachment: Scores.xlsx\n## Summary\nExplorer, 41\n\n## Answers\n[left out: this tab has one row per person]"
+    );
+    const csv = [
+      "person_id,status,01002",
+      ...Array.from({ length: 30 }, (_, i) => `p-${i},done,5`),
+    ];
+    files.set("c", new TextEncoder().encode(csv.join("\n")));
+    expect(await read("me@loveiq.org", mail(attached("export.csv", "c", "text/csv")))).toBe("");
+  });
+
   it("does not try an old binary .xls", async () => {
     const old = attached("Offer.xls", "x", "application/vnd.ms-excel");
     expect(await read("me@loveiq.org", mail(old))).toBe("");

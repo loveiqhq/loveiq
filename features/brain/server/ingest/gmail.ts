@@ -11,7 +11,7 @@ import { decodeEntities } from "@shared/format/html-escape";
 import logger from "@shared/observability/logger";
 import { loadPeople } from "@features/brain/server/people";
 import { splitBody } from "./notion";
-import { fitTabs, TAB_CUT, workbookTabs, XLSX_MIME } from "./spreadsheet";
+import { fitTabs, TAB_CUT, tabsWithoutPeople, workbookTabs, XLSX_MIME } from "./spreadsheet";
 import {
   isJobApplication,
   isLegalInstrument,
@@ -941,15 +941,16 @@ async function extract(mimeType: string, buf: Buffer, ms: number): Promise<strin
       return (await mammoth.extractRawText({ buffer: buf })).value;
     }
     if (mimeType === XLSX_MIME) {
-      const tabs = await workbookTabs(buf);
-      // Drive refuses a list of people after reading it, so one sent by mail stays out too. Judged
-      // whole: long rows would hide it from the text below.
-      if (isPersonalDataExport(tabs.join("\n"))) return "";
+      // Drive refuses people's rows after reading them, so those sent by mail stay out too. Judged
+      // whole: long rows would hide them from the text below.
+      const tabs = tabsWithoutPeople(await workbookTabs(buf));
+      if (!tabs) return "";
       // Every tab its share, notes at the cuts included, or the caller's cut would take the last tab.
       const notes = tabs.length * (TAB_CUT.length + 3);
       return fitTabs(tabs, Math.max(0, MAX_ATTACHMENT_CHARS - notes));
     }
-    return buf.toString("utf8");
+    const text = buf.toString("utf8");
+    return isPersonalDataExport(text) ? "" : text;
   })();
   try {
     return await withTimeout(work, ms);

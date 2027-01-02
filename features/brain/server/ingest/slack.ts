@@ -5,6 +5,7 @@ import { splitBody } from "./notion";
 import {
   isJobApplication,
   isLegalInstrument,
+  isPersonalDataExport,
   chunkPage,
   recordSweep,
   shouldSweep,
@@ -443,6 +444,8 @@ async function slackFileText(
     } else {
       text = buf.toString("utf8");
     }
+    // the same rule as Drive's and the mail's: a file with one row per person stays out
+    if (isPersonalDataExport(text)) return "";
     const cleaned = text.replace(/\r\n/g, "\n").trim();
     return cleaned.length > MAX_SLACK_FILE_CHARS
       ? `${cleaned.slice(0, MAX_SLACK_FILE_CHARS)}\n[truncated: this file is longer than the brain indexes]`

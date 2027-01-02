@@ -20,6 +20,7 @@ import {
   readCapped,
   SHEET_TEXT_LIMIT,
   sheetLine,
+  tabsWithoutPeople,
   tabText,
   workbookTabs,
   XLSX_MIME,
@@ -790,13 +791,13 @@ export async function sheetTabsWithRows(token: string, fileId: string): Promise<
 }
 
 /**
- * A spreadsheet's tabs as its text, cut to size. A list of people is judged before the cut: behind a long
- * tab its addresses would be cut away, and `refusalOf` would let the rest of the file in. So it stays
- * whole here, and is refused there.
+ * A spreadsheet's tabs as its text, cut to size. People are judged before the cut: behind a long tab their
+ * addresses would be cut away, and `refusalOf` would let the rest of the file in. So a list of addresses
+ * stays whole here, and is refused there.
  */
 function tabsText(tabs: string[]): string {
-  const whole = tabs.join("\n\n");
-  return clean(isPersonalDataExport(whole) ? whole : fitTabs(tabs));
+  const allowed = tabsWithoutPeople(tabs);
+  return clean(allowed ? fitTabs(allowed) : tabs.join("\n\n"));
 }
 
 async function sheetText(token: string, fileId: string): Promise<string> {

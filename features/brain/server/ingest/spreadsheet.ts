@@ -1,5 +1,6 @@
 import { decodeEntities } from "@shared/format/html-escape";
 import logger from "@shared/observability/logger";
+import { isPersonalDataExport, listsAddresses } from "./upsert";
 
 /**
  * A spreadsheet as text, the same whether it is a Google Sheet (drive.ts) or an Excel workbook
@@ -76,6 +77,20 @@ export function sheetLine(row: unknown[]): string {
  */
 export function tabText(title: string, lines: string[]): string {
   return lines.length > 0 ? `## ${title}\n${lines.join("\n")}` : "";
+}
+
+/**
+ * A spreadsheet's tabs as they may go in: null when it lists people's addresses, which keeps the whole file
+ * out, and only the name of a tab with one row per person. The tabs beside it, the totals and the method,
+ * are what the team looks for.
+ */
+export function tabsWithoutPeople(tabs: string[]): string[] | null {
+  if (listsAddresses(tabs.join("\n"))) return null;
+  return tabs.map((t) =>
+    isPersonalDataExport(t)
+      ? `${t.split("\n", 1)[0]}\n[left out: this tab has one row per person]`
+      : t
+  );
 }
 
 export type ZipEntry = {
