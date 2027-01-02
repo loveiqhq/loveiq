@@ -5823,7 +5823,7 @@ describe("meet agent: tell me when… (2 Jan 2027)", () => {
   const CONVERSION = { do: "watch", metric: "paid_conversion", comparison: "below", value: 3 };
   const ASK = "Jarvis, tell me when paid conversion falls below 3%.";
   const OFFER =
-    "Paid conversion is payments per finished survey. It's 10% for the last 30 days. I'll check the last 7 days every hour and message you below 3%. Save it?";
+    "Paid conversion is the share of finished surveys that paid. It's 10% for the last 30 days. I'll check the last 7 days every hour and message you below 3%. Save it?";
   /** A call with the alarms' file in memory. `reads`: what the model makes of a request. */
   const start = (
     o: Parameters<typeof harness>[0] = {},
@@ -5851,8 +5851,8 @@ describe("meet agent: tell me when… (2 Jan 2027)", () => {
       name !== "get_business_numbers"
         ? ""
         : p.since === "2026-12-22"
-          ? "Survey submission CVR: 3% · 100 submissions - Avg. payment: €1.99 · 9 sales"
-          : "Survey submission CVR: 3% · 400 submissions - Avg. payment: €1.99 · 40 sales") as never);
+          ? "Survey submission CVR: 3% · 100 submissions - Payment CVR: 9.0% · of submissions · 9 paid so far"
+          : "Survey submission CVR: 3% · 400 submissions - Payment CVR: 10.0% · of submissions · 40 paid so far") as never);
     let n = 0;
     return {
       ...h,
@@ -6011,7 +6011,7 @@ describe("meet agent: tell me when… (2 Jan 2027)", () => {
     const i = de.said.length;
     await de.hears("Ana Test", "Jarvis, sag mir, wenn die Bezahlquote unter 3 % fällt.");
     expect(de.said.slice(i).join(" ").replace(/\s/g, " ")).toMatch(
-      /^\S.* Bezahlquote heißt: Zahlungen pro beendeter Umfrage\. .* melde mich bei weniger als 3 %\. Speichern\?$/
+      /^\S.* Bezahlquote ist der Anteil der beendeten Umfragen, nach denen bezahlt wurde\. .* melde mich bei weniger als 3 %\. Speichern\?$/
     );
     await de.hears("Ana Test", "Ja, speichern.");
     expect(de.said.at(-1)).toBe("Gespeichert.");
@@ -6222,7 +6222,8 @@ describe("meet agent: an alarm their phone never got (2 Jan 2027)", () => {
     });
     now = Date.parse("2026-12-30T10:00:00Z");
     await watches.look({
-      numbers: async () => "CVR: 3% · 80 submissions - Avg. payment: €1.99 · 2 sales",
+      numbers: async () =>
+        "CVR: 3% · 80 submissions - Payment CVR: 2.5% · of submissions · 2 paid so far",
       keys: () => ({}),
       push: async () => {},
       log: () => {},

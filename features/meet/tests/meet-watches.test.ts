@@ -255,13 +255,14 @@ describe("alarms: what he watches", () => {
 
 /** The dashboard's summary for a period, as get_business_numbers writes it. */
 const summary = (
-  o: { sales?: number; surveys?: number; spend?: number; visitors?: number } = {}
+  o: { sales?: number; payers?: number; surveys?: number; spend?: number; visitors?: number } = {}
 ) => {
-  const { sales = 0, surveys = 0, spend = 0, visitors = 0 } = o;
+  const { sales = 0, payers = sales, surveys = 0, spend = 0, visitors = 0 } = o;
   const average = sales ? `€1.99 · ${sales} sale${sales === 1 ? "" : "s"}` : "— · 0 sales";
   return [
     `- Visitors: ${visitors.toLocaleString("en-US")} · Unique daily visits`,
     `- Survey submission CVR: 3.3% · ${surveys} submissions`,
+    `- Payment CVR: ${surveys ? ((100 * payers) / surveys).toFixed(1) + "%" : "—"} · of submissions · ${payers} paid so far`,
     `- Revenue: €${Number.isInteger(sales * 1.99) ? sales * 1.99 : (sales * 1.99).toFixed(2)}`,
     `- Avg. payment: ${average}`,
     `- CAC (paid): ${sales ? "€" + (spend / sales).toFixed(2) : "—"} · Google Ads spend ÷ paying customers`,
@@ -306,16 +307,16 @@ describe("alarms: what he says back before he saves one", () => {
     const o = await offer(CONVERSION, usual);
     expect(o.ok).toBe(true);
     expect(o.text).toBe(
-      "Paid conversion is payments per finished survey. It's 10% for the last 30 days. I'll check the last 7 days every hour and message you below 3%. Save it?"
+      "Paid conversion is the share of finished surveys that paid. It's 10% for the last 30 days. I'll check the last 7 days every hour and message you below 3%. Save it?"
     );
   });
 
   it("says it in German and Bosnian", async () => {
     expect((await offer(CONVERSION, usual, "de")).text).toBe(
-      "Bezahlquote heißt: Zahlungen pro beendeter Umfrage. In den letzten 30 Tagen sind es 10 %. Ich prüfe jede Stunde die letzten 7 Tage und melde mich bei weniger als 3 %. Speichern?"
+      "Bezahlquote ist der Anteil der beendeten Umfragen, nach denen bezahlt wurde. In den letzten 30 Tagen sind es 10 %. Ich prüfe jede Stunde die letzten 7 Tage und melde mich bei weniger als 3 %. Speichern?"
     );
     expect((await offer(CONVERSION, usual, "bs")).text).toBe(
-      "Stopa plaćanja je broj uplata po završenoj anketi. U zadnjih 30 dana je 10%. Provjeravat ću zadnjih 7 dana svaki sat i javiti ti ako padne ispod 3%. Da sačuvam?"
+      "Stopa plaćanja je udio završenih anketa nakon kojih je plaćeno. U zadnjih 30 dana je 10%. Provjeravat ću zadnjih 7 dana svaki sat i javiti ti ako padne ispod 3%. Da sačuvam?"
     );
   });
 
@@ -347,7 +348,7 @@ describe("alarms: what he says back before he saves one", () => {
     const day: Rule = { ...CONVERSION, window: "yesterday" };
     const o = await offer(day, { "2026-12-28 to 2026-12-28": summary({ sales: 1, surveys: 10 }) });
     expect(o.text).toBe(
-      "Paid conversion is payments per finished survey. It was 10% yesterday. I'll check each day once it's over and message you below 3%, if at least 20 surveys were finished. Save it?"
+      "Paid conversion is the share of finished surveys that paid. It was 10% yesterday. I'll check each day once it's over and message you below 3%, if at least 20 surveys were finished. Save it?"
     );
   });
 
@@ -375,7 +376,7 @@ describe("alarms: what he says back before he saves one", () => {
     const o = await offer(CONVERSION, {});
     expect(o.ok).toBe(true);
     expect(o.text).toBe(
-      "Paid conversion is payments per finished survey. I'll check the last 7 days every hour and message you below 3%. Save it?"
+      "Paid conversion is the share of finished surveys that paid. I'll check the last 7 days every hour and message you below 3%. Save it?"
     );
   });
 });
@@ -502,6 +503,18 @@ describe("alarms: the hourly look", () => {
     expect(h.asked).toEqual([WEEK, "2026-12-01 to 2026-12-29"]);
   });
 
+  it("counts a survey that paid twice once, as the dashboard's Payment CVR does", async () => {
+    const h = setup([{ ...CONVERSION, ...ana }], {
+      [WEEK]: summary({ sales: 4, payers: 2, surveys: 80 }),
+    });
+    await h.look();
+    expect(h.pushes[0]).toEqual([
+      "key-a",
+      "Paid conversion is 2.5%",
+      expect.stringContaining("2 of 80 finished surveys paid"),
+    ]);
+  });
+
   it("tells their phone once, with the figures, and then it's over", async () => {
     const h = setup([{ ...CONVERSION, ...ana }], { [WEEK]: LOW });
     await h.look();
@@ -522,7 +535,7 @@ describe("alarms: the hourly look", () => {
       since: "2026-12-22",
       until: "2026-12-28",
       value: 2.5,
-      sales: 2,
+      payers: 2,
       surveys: 80,
     });
   });

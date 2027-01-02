@@ -32,7 +32,7 @@ export const LIST_ASK = new RegExp(
   "iu"
 );
 
-/** What he can watch: the dashboard's figures, and sales per finished survey. */
+/** What he can watch: the dashboard's figures, and its Payment CVR. */
 export type Watched = Metric | "paid_conversion";
 const COMPARISONS = ["below", "above", "reaches"] as const;
 /** "today" is the day so far, "yesterday" the last whole day. */
@@ -62,7 +62,7 @@ export type Watch = Rule & {
   /** When they were told. */
   told?: string;
 };
-type Figures = { value: number; sales: number | null; surveys: number | null };
+type Figures = { value: number; payers: number | null; surveys: number | null };
 
 const RATES: ReadonlySet<Watched> = new Set(["paid_conversion", "cac"]);
 /** Google Analytics brings a day's ad cost in after the day, over some hours. */
@@ -86,7 +86,7 @@ export const SAYS: Record<
      *  last so many. */
     when: [day: string, month: string, last: string];
     /** Paid conversion's headline, and the counts behind it. */
-    paid: [headline: string, counts: (when: string, sales: number, surveys: number) => string];
+    paid: [headline: string, counts: (when: string, payers: number, surveys: number) => string];
     asked: (day: string, limit: string) => string;
     call: (
       who: string,
@@ -118,7 +118,7 @@ export const SAYS: Record<
       submissions: ["finished surveys", "are surveys filled in to the end"],
       ad_spend: ["ad spend", "is what we pay Google Ads"],
       cac: ["cost per buyer", "is ad spend per paying customer"],
-      paid_conversion: ["paid conversion", "is payments per finished survey"],
+      paid_conversion: ["paid conversion", "is the share of finished surveys that paid"],
     },
     spans: {
       today: ["It's # so far today.", "the day so far every hour", "in a day"],
@@ -135,7 +135,7 @@ export const SAYS: Record<
     when: ["on #", "in #", "in the last # days"],
     paid: [
       "Paid conversion is #",
-      (when, sales, surveys) => `${when}, ${sales} of ${surveys} finished surveys paid.`,
+      (when, payers, surveys) => `${when}, ${payers} of ${surveys} finished surveys paid.`,
     ],
     asked: (day, limit) => `You asked me on ${day} to tell you ${limit}.`,
     call: (who, asked, day, name, value, when) =>
@@ -160,7 +160,10 @@ export const SAYS: Record<
       submissions: ["beendete Umfragen", "sind bis zum Ende ausgefüllte Umfragen"],
       ad_spend: ["Werbeausgaben", "sind, was wir an Google Ads zahlen"],
       cac: ["Kosten pro Käufer", "sind die Werbeausgaben pro zahlendem Kunden"],
-      paid_conversion: ["Bezahlquote", "heißt: Zahlungen pro beendeter Umfrage"],
+      paid_conversion: [
+        "Bezahlquote",
+        "ist der Anteil der beendeten Umfragen, nach denen bezahlt wurde",
+      ],
     },
     spans: {
       today: ["Heute sind es bisher #.", "jede Stunde den laufenden Tag", "an einem Tag"],
@@ -194,8 +197,8 @@ export const SAYS: Record<
     when: ["am #", "im #", "in den letzten # Tagen"],
     paid: [
       "Bezahlquote: #",
-      (when, sales, surveys) =>
-        `${when} wurde nach ${sales} von ${surveys} beendeten Umfragen bezahlt.`,
+      (when, payers, surveys) =>
+        `${when} wurde nach ${payers} von ${surveys} beendeten Umfragen bezahlt.`,
     ],
     asked: (day, limit) => `Du wolltest am ${day}, dass ich mich ${limit} melde.`,
     call: (who, asked, day, name, value, when) =>
@@ -220,7 +223,7 @@ export const SAYS: Record<
       submissions: ["završene ankete", "su ankete popunjene do kraja"],
       ad_spend: ["trošak oglasa", "je ono što plaćamo Google Adsu"],
       cac: ["trošak po kupcu", "je trošak oglasa po osobi koja je platila"],
-      paid_conversion: ["stopa plaćanja", "je broj uplata po završenoj anketi"],
+      paid_conversion: ["stopa plaćanja", "je udio završenih anketa nakon kojih je plaćeno"],
     },
     spans: {
       today: ["Danas je zasad #.", "tekući dan svaki sat", "u danu"],
@@ -242,7 +245,8 @@ export const SAYS: Record<
     when: ["#", "u #", "u zadnjih # dana"],
     paid: [
       "Stopa plaćanja: #",
-      (when, sales, surveys) => `${when} plaćeno je nakon ${sales} od ${surveys} završenih anketa.`,
+      (when, payers, surveys) =>
+        `${when} plaćeno je nakon ${payers} od ${surveys} završenih anketa.`,
     ],
     asked: (day, limit) => `Dogovorili smo ${day} da ti javim ${limit}.`,
     call: (who, asked, day, name, value, when) =>
@@ -299,7 +303,7 @@ function dated(day: string, lang: Lang): { day: string; month: string } {
 /** What he tells them once it went off: on their phone, or in a call. */
 export function message(w: Watch, lang: Lang): { title: string; body: string; call: string } {
   const t = SAYS[lang];
-  const { value, sales, surveys, until, at } = w.rang!;
+  const { value, payers, surveys, until, at } = w.rang!;
   const { day, month } = dated(until, lang);
   const when = oneDay(w.window)
     ? fill(t.when[0], day)
@@ -314,7 +318,7 @@ export function message(w: Watch, lang: Lang): { title: string; body: string; ca
   const rang = dated(dayAt(Date.parse(at)), lang).day;
   return {
     title: paid ? fill(t.paid[0], figure) : `${capital(name)}: ${figure} ${when}`,
-    body: paid ? `${t.paid[1](capital(when), sales!, surveys!)} ${why}` : why,
+    body: paid ? `${t.paid[1](capital(when), payers!, surveys!)} ${why}` : why,
     call: `${t.call(w.who.split(" ")[0]!, asked, rang, name, figure, when)} ${t.done}`,
   };
 }
@@ -373,16 +377,19 @@ const periodOf = (window: Span, day: string): Period =>
       ? { since: day.slice(0, 8) + "01", until: day }
       : { since: back(day, window === "yesterday" ? 1 : parseInt(window)), until: back(day, 1) };
 
-/** An alarm's figure in the dashboard's summary, a rate to one decimal as it's said; null without one. */
+/** Paid conversion is the dashboard's Payment CVR: a survey that paid twice counts once. */
+const PAID = /Payment CVR: ([\d.]+)% · of submissions · ([\d,]+) paid/;
+/** An alarm's figure in the dashboard's summary; null without one. */
 function read(metric: Watched, summary: string): Figures | null {
-  const [sales, surveys] = [figure(summary, "sales"), figure(summary, "submissions")];
+  const [, rate, paid] = PAID.exec(summary) ?? [];
   const value =
     metric !== "paid_conversion"
       ? figure(summary, metric)
-      : sales !== null && surveys
-        ? Math.round((1000 * sales) / surveys) / 10
-        : null;
-  return value === null ? null : { value, sales, surveys };
+      : rate === undefined
+        ? null
+        : Number(rate);
+  const payers = paid === undefined ? null : Number(paid.replace(/,/g, ""));
+  return value === null ? null : { value, payers, surveys: figure(summary, "submissions") };
 }
 const passes = (r: Rule, { value, surveys }: Figures) =>
   !(RATES.has(r.metric) && (surveys ?? 0) < MIN_SURVEYS) &&
