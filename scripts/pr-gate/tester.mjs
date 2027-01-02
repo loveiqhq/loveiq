@@ -88,8 +88,8 @@ function box(repo) {
       "no-new-privileges",
       "--pids-limit",
       "4000",
-      "--ipc",
-      "host",
+      "--shm-size",
+      "2g",
     ],
     ...[
       "--user",
@@ -108,7 +108,9 @@ function box(repo) {
   // What the pull request's code prints stays out of this job's log: GitHub takes some lines there as commands.
   const docker = (...args) => {
     const { status, stderr } = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 2 ** 28 });
-    if (status !== 0) throw new Error(`the app did not start: ${stderr.trim().split("\n").at(-1)}`);
+    const last = stderr.trim().split("\n").at(-1);
+    if (status !== 0)
+      throw new Error(`the app did not start: ${last.replace(/[^\x20-\x7e]+|##\[/g, " ")}`);
   };
   docker("run", "--rm", ...common, "sh", "-c", "npm ci && npm run build");
   docker("run", "--detach", "--name", BOX, "--network", "none", ...common, "npm", "start");
