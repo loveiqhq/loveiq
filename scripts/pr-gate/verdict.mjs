@@ -63,8 +63,7 @@ export function proven({ status, opened = [], findings }, words) {
     if (finding.secret) return [finding];
     const proof = `${project}: ${finding.proof}`;
     if (word(n) === "new") return [{ ...finding, proof }];
-    if (word(n) === "old")
-      return [{ ...finding, proof, claim: `${finding.claim} (It was there before.)` }];
+    if (word(n) === "old") return [{ ...finding, proof, old: true }];
     return [];
   });
   const unproven = findings.length - kept.length;
@@ -75,10 +74,12 @@ export function proven({ status, opened = [], findings }, words) {
 
 /** What a lane says in one line: "nothing found" only if all of it ran. */
 function result({ status, findings, tests, stuck, screens, unproven }) {
-  const found = findings.length ? `${findings.length} to look at` : "nothing found";
+  const old = findings.filter((finding) => finding.old).length;
+  const now = findings.length - old;
   return [
     ...(status === "ok" ? [] : [asText(status)]),
-    ...(status === "ok" || findings.length ? [found] : []),
+    ...(status === "ok" || now ? [now ? `${now} to look at` : "nothing found"] : []),
+    ...(old ? [`${old} from before`] : []),
     ...(screens ? [`${screens} screens opened`] : []),
     ...(unproven ? [`${unproven} more could not be repeated`] : []),
     ...(tests ? [`${tests} tests`] : []),
@@ -88,26 +89,38 @@ function result({ status, findings, tests, stuck, screens, unproven }) {
 
 /** The comment, from each lane's result. */
 export function comment(lanes, head) {
-  const all = Object.entries(LANES).map(([id, { name }]) => ({
+  const all = Object.entries(LANES).map(([id, { name, parts }]) => ({
     name,
+    walk: parts.length > 0,
     ...(lanes[id] ?? joined([undefined])),
   }));
   const rows = all.map((lane) => `| ${lane.name} | ${result(lane)} |`);
-  // The same problem on several screens is one line.
+  // The same problem on several screens is one line. The worst stand first. A walk runs the pull request's code
+  // and could call itself anything, so what it reports comes after what Claude saw.
+  const worst = ["blocker", "bug", "polish"];
   const groups = new Map();
-  for (const { name, findings } of all)
+  for (const { name, findings, walk } of all)
     for (const finding of findings) {
       const key = [finding.file, finding.claim].join();
-      if (!groups.has(key)) groups.set(key, { ...finding, on: new Set() });
+      const rank = walk ? worst.length : worst.indexOf(finding.severity);
+      if (!groups.has(key)) groups.set(key, { ...finding, rank, on: new Set() });
       groups.get(key).on.add(name);
     }
-  const list = [...groups.values()].map(
-    (f, n) =>
-      `${n + 1}. **${asText(f.severity)}** ${asCode(`${f.file}:${f.line}`)} ${asText(f.claim)} (${[...f.on].join("; ")})\n   ${asCode(f.proof || "-")}`
-  );
+  const sorted = [...groups.values()].sort((a, b) => a.rank - b.rank);
   // GitHub refuses a comment over 65,536 characters, so a very long list ends with whole findings left out.
-  const fits = list.filter((_, n) => list.slice(0, n + 1).join("\n").length < 50_000);
-  const rest = list.length - fits.length;
+  const told = (findings, room) => {
+    const list = findings.map(
+      (f, n) =>
+        `${n + 1}. **${asText(f.severity)}** ${asCode(`${f.file}:${f.line}`)} ${asText(f.claim)} (${[...f.on].join("; ")})\n   ${asCode(f.proof || "-")}`
+    );
+    const fits = list.filter((_, n) => list.slice(0, n + 1).join("\n").length < room);
+    const rest = list.length - fits.length;
+    return [
+      ...(fits.length ? [fits.join("\n")] : []),
+      ...(rest ? [`And ${rest} more, too many for one comment.`] : []),
+    ];
+  };
+  const old = sorted.filter((finding) => finding.old);
   const unread = [
     ...all.flatMap((lane) => lane.cut.map((name) => `${asCode(name)} (only in part)`)),
     ...all.flatMap((lane) => lane.skipped.map(asCode)),
@@ -117,8 +130,17 @@ export function comment(lanes, head) {
     MARK,
     `**PR gate, only watching.** It blocks nothing yet. Checked at ${asCode(head.slice(0, 9))}.`,
     ["| Check | Result |", "| --- | --- |", ...rows].join("\n"),
-    ...(fits.length ? [fits.join("\n")] : []),
-    ...(rest ? [`And ${rest} more, too many for one comment.`] : []),
+    ...told(
+      sorted.filter((finding) => !finding.old),
+      40_000
+    ),
+    ...(old.length
+      ? [
+          `<details><summary>${old.length} on the same screens, from before this pull request</summary>`,
+          ...told(old, 12_000),
+          "</details>",
+        ]
+      : []),
     ...(unread.length ? [`Not read by Claude: ${unread.slice(0, 20).join(", ")}${more}`] : []),
   ].join("\n\n");
 }
