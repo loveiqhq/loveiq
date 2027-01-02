@@ -5899,6 +5899,33 @@ describe("meet agent: tell me when… (2 Jan 2027)", () => {
     expect(h.answerer.ask).not.toHaveBeenCalled();
   });
 
+  it("waits for the words Meet is still writing, and his hello's question is over (2 Jan live)", async () => {
+    const h = start({ eot: async () => 0.98, mode: "correct" });
+    h.join("Ana Test");
+    await h.advance(3_000);
+    expect(h.said.join(" ")).toContain("How's your day going?");
+    const [said, asked] = [h.said.length, h.answerer.ask.mock.calls.length];
+    const read = h.checker.ask.getMockImplementation()!;
+    h.checker.ask.mockImplementation((async (prompt: string) => {
+      await new Promise((r) => setTimeout(r, 700));
+      return read(prompt);
+    }) as never);
+    h.stopTalking();
+    h.caption("a", "Ana Test", "Jarvis, tell me when paid conversion falls below 3.");
+    await h.advance(300);
+    h.caption("a", "Ana Test", "Jarvis, tell me when paid conversion falls below three percent.");
+    await h.advance(6_000);
+    expect(h.since(said)).toBe(OFFER);
+    h.stopTalking();
+    h.caption("b", "Ana Test", "Yes, save.");
+    await h.advance(400);
+    h.caption("b", "Ana Test", "Yes, save it.");
+    await h.advance(3_000);
+    expect(h.said.at(-1)).toBe("Saved.");
+    expect(h.saved()).toHaveLength(1);
+    expect(h.answerer.ask.mock.calls.length).toBe(asked);
+  });
+
   it.each(["Save it.", "Yes, save it please.", "Jarvis, yes."])(
     "takes %s for a yes",
     async (yes) => {

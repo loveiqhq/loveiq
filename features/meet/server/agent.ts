@@ -528,7 +528,7 @@ const WORK_ASK =
 /** A yes and nothing else ("Yes, Jarvis.", "Jarvis, add them"), and a no: a remark that only starts
  *  with "okay" is neither (review, 19 Dec). Matched on the words without the name or punctuation. */
 const YES_ONLY =
-  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|save it|of course|absolutely|ja|jawohl|genau|gerne|klar|mach das|speichern|da|može|moze|naravno|važi|vazi|dodaj ih|sa[cč]uvaj)(?: (?:please|go ahead|do it|save it|thanks|thank you|bitte|danke|speichern|molim|hvala|sa[cč]uvaj)){0,2}$/i;
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|go for it|please do|do it|add them|add it|save(?: it)?|of course|absolutely|ja|jawohl|genau|gerne|klar|mach das|speichern|da|može|moze|naravno|važi|vazi|dodaj ih|sa[cč]uvaj)(?: (?:please|go ahead|do it|save(?: it)?|thanks|thank you|bitte|danke|speichern|molim|hvala|sa[cč]uvaj)){0,2}$/i;
 const NO_ONLY =
   /^(?:(?:no|nope)(?: (?:not now|not yet|thanks|thank you|leave (?:them|it)))?|not now|not yet|later|skip it|no thanks|leave (?:them|it)|nein(?: danke)?|nee|nicht jetzt|später|ne(?: hvala)?|nemoj|ne sada|kasnije)$/i;
 
@@ -1293,6 +1293,8 @@ export function createAgent(given: AgentOptions) {
   ) => {
     const stop = new AbortController();
     asking = { stop, speaker, request, at: now(), begun: false, nameless, chat };
+    // "How's your day going?" was passed over: what they say from here on doesn't answer it
+    if (engaged?.asked) engaged = { ...engaged, asked: false };
     later(
       async () => {
         try {
@@ -3267,6 +3269,11 @@ export function createAgent(given: AgentOptions) {
     }
     log({ type: "alarm_asked", kind: asked?.do ?? "unread" });
     if (asked?.do === "none") return false;
+    // Meet may still be writing their last words ("below 3." became "below three percent.", 2 Jan live):
+    // those join the request, and this look at it is dropped
+    for (let i = 0; i < 20 && !typed && transcript.live().some((l) => l.speaker === speaker); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    if (stale()) return true;
     if (await noAlarms()) return true;
     if (!asked) return tell(says.failed);
     if (asked.do === "list") return tell(watches.listed(speaker, lang));

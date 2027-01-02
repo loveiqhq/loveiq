@@ -11,15 +11,16 @@ import { dayName, jsonOf } from "./prompts";
  *  so the model takes a look. */
 export const WATCH_ASK = new RegExp(
   "(?<!\\p{L})(?:" +
-    "(?:tell|warn|alert|notify|message|ping|text) (?:me|us) (?:when|if|once|as soon as)|" +
-    "let (?:me|us) know (?:when|if|once|as soon as)|" +
+    // the captions also write "warned me when"
+    "(?:tell|warn|notif|messag|ping|text|remind)\\p{L}* (?:me|us) (?:when|if|once|as soon as)|" +
+    "(?:let (?:me|us)|(?:want|need|like) to) know (?:when|if|once|as soon as)|" +
     "^watch|keep an eye on|(?:stop|you(?:['’]re)?) watching|" +
     "(?:sag|gib|schreib|melde?|warne?) (?:mir|uns|mich|dich)(?: bitte)?(?: bescheid)?,? (?:wenn|sobald|falls)|" +
     "(?:mir|uns) (?:sagen|schreiben|bescheid (?:geben|sagen)),? (?:wenn|sobald|falls)|" +
     "(?:beobacht|überwach)\\p{L}*|" +
     "(?:javi(?:ti|š)?|re[cć]i|kaži) (?:(?:mi|nam) )?(?:kada?|ako|čim)|" +
     "(?:obav(?:ije|e)sti|upozori) (?:me|nas) (?:kada?|ako|čim)|prati\\p{L}*|" +
-    "alarm\\p{L}*" +
+    "(?:alarm|alert)\\p{L}*|heads[- ]up" +
     ")(?!\\p{L})",
   "iu"
 );
