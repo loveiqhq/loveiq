@@ -6,7 +6,7 @@
  * that is due: the welcome within the quarter hour, emails 2, 3, 5 and 6 on Tuesdays at 10:00 or
  * 20:00 in the reader's own time zone. Email 4 goes once, apart from the series, while its switch
  * is on (server/one-off.ts, Mark 8 Dec 2026). Each email has its own switch in system_flags
- * (email_nl_1 to email_nl_6, newsletter_backlog), all off until Mark approves the trials; with
+ * (email_nl_1 to email_nl_6, newsletter_backlog), on since 14 Dec 2026 but for emails 4 and 6; with
  * every switch off a run enrols nothing and sends nothing. Production only. Protected by
  * `Authorization: Bearer ${CRON_SECRET}`.
  */

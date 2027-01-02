@@ -286,6 +286,9 @@ const ROUTES: [RegExp, string[]][] = [
   [/\b(?:e-?mails?|inbox)\b/i, ["gmail"]],
   [/\b(?:calendar|kalender)\b/i, ["calendar"]],
 ];
+/** What is being tested now: the team's list of tests says it by status (2 Jan 2027). */
+const RUNNING_TESTS =
+  /\b(?:tests?|experiments?)\b.*\b(?:running|live|right now|current\w*|at the moment|l[äa]uf\w*|trenutno)\b|\b(?:running|live|current)\b.*\b(?:tests|experiments)\b/i;
 /** "Which country, device or channel": the dashboard's own split by it (20 Dec bench). */
 const SPLITS: [RegExp, string][] = [
   [/\b(?:countr(?:y|ies)|land|l[äa]nder\w*|zemlj\w*|dr[žz]av\w*)\b/i, "country_tier"],
@@ -1475,6 +1478,13 @@ export function createAgent(given: AgentOptions) {
 
   /** The source a question names (the people, the Board, Slack…), searched on its own; [] for none. */
   async function routedSearch(text: string): Promise<BrainSource[]> {
+    if (RUNNING_TESTS.test(text)) {
+      const meta = { database: "Test Repository", status: "Running" };
+      const tests = await o.brain
+        .search(text, { limit: 6, sources: ["notion"], meta })
+        .catch(() => [] as BrainSource[]);
+      if (tests.length) return tests;
+    }
     const sources = [...new Set(ROUTES.filter(([re]) => re.test(text)).flatMap(([, s]) => s))];
     if (!sources.length) return [];
     // "on the Board this week": that period's records too, with their status (20 Dec)
