@@ -129,7 +129,7 @@ const FIND = `You review one pull request of a web product (Next.js, Stripe, Pos
 
 1. Go through your part item by item, and answer for every item whether its "When" matches this diff. Do the "Check" of each one that matches, in the code, for every new path, button, field, message and number in the diff, not only for the first.
 2. Then look once for a real bug of the same kind that your part does not name: a changed path that fails for some visitor, a number that turns wrong, a promise the product does not keep.
-Report a problem only if this pull request causes it or leaves it out, and you can prove it from the code. No style, no wishes, no "consider". An empty list is a good answer.
+Report a problem only if this pull request causes it or leaves it out, or if it sits on the very form, button, text or page part that this pull request changes, and you can prove it from the code. No style, no wishes, no "consider". An empty list is a good answer.
 ${DATA}`;
 const JUDGE = `Another reviewer reported the problems below on a pull request, by the same checklist you get. Try to prove each one wrong by reading the code: a guard elsewhere, a caller that never does this, a test that covers it, a misread line.
 A finding stands only if you looked at the code, it is right, and it matters: it reaches a visitor, a payment, a number or someone's data, or it takes away a safety net such as a test, a rollback file or a privacy record.

@@ -109,12 +109,16 @@ function listen(dir) {
   }
 }
 
-/** Runs the tests of a checkout in one mode: all of this part, or those with the given titles. */
-function walk(dir, mode, browser, part, tests) {
+/** Runs the tests of a checkout in one mode: all of this part, or those with the given titles, so many times. */
+function walk(dir, mode, browser, part, tests, times = 1) {
   const report = join(mkdtempSync(join(tmpdir(), "walk-")), "report.json");
   const on = browser === "webkit" ? "Mobile Safari" : "Desktop Chrome";
   // The first run asks once: what fails there is asked again anyway.
-  const gate = { PR_GATE_MODE: mode, PR_GATE_ON: on, PR_GATE_RETRIES: tests ? "1" : "0" };
+  const gate = {
+    PR_GATE_MODE: mode,
+    PR_GATE_ON: on,
+    PR_GATE_RETRIES: tests && times === 1 ? "1" : "0",
+  };
   const env = { ...ENV, ...gate, PLAYWRIGHT_JSON_OUTPUT_NAME: report };
   const args = [
     "playwright",
@@ -127,6 +131,7 @@ function walk(dir, mode, browser, part, tests) {
   if (tests) {
     const titles = tests.map((test) => test.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     args.push("--grep", titles.join("|"), ...new Set(tests.map((test) => test.file)));
+    if (times > 1) args.push(`--repeat-each=${times}`);
   } else args.push(`--shard=${part}`);
   spawnSync("npx", args, { cwd: dir, env, stdio: ["ignore", "ignore", "inherit"] });
   return results(JSON.parse(readFileSync(report, "utf8")));
@@ -139,8 +144,8 @@ function main() {
   const [pr, base] = [resolve(dirs.pr), resolve(dirs.base)];
   const browser = mode === "zoom" ? "chromium" : "webkit";
 
-  const again = (dir, tests, as = mode) =>
-    tests.length ? walk(dir, as, browser, part, tests) : [];
+  const again = (dir, tests, { as = mode, times = 1 } = {}) =>
+    tests.length ? walk(dir, as, browser, part, tests, times) : [];
 
   prepare(pr, browser);
   const now = walk(pr, mode, browser, part);
@@ -152,29 +157,49 @@ function main() {
   const plain = again(
     pr,
     isNew.filter((test) => test.status === "unexpected"),
-    "plain"
+    { as: "plain" }
   );
-  // The pull request's own new steps, on the code before it: was this there already?
+  const broken = caused(now, before, plain).map((test) => ({
+    ...test,
+    old: Boolean(byKey(before, test)),
+    isBad: (run) => run.status === "unexpected",
+  }));
+  const oldFails = again(
+    base,
+    broken.filter((test) => test.old),
+    { times: 3 }
+  );
+
+  // The pull request's own steps, on the code before it: was this there already?
   cpSync(join(pr, "e2e"), join(base, "e2e"), { recursive: true });
   const same = again(
     base,
     isNew.filter((test) => test.notes.length)
   );
+  const seen = noticed(now, before, same).map((test) => ({
+    ...test,
+    isBad: (run) => run.notes.some(({ type }) => type === test.note.type),
+  }));
+  const oldSights = again(base, seen, { times: 3 });
 
-  const broken = caused(now, before, plain);
-  const seen = noticed(now, before, same);
-  // A slow machine fails a test now and then, and a look can catch a page half way: both must happen again.
-  const sure = again(pr, [...broken, ...seen]);
+  // A slow machine fails a test now and then, and a look can come a moment early: what counts must happen
+  // again twice here, and in none of three runs before.
+  const here = again(pr, [...broken, ...seen], { times: 2 });
+  const runs = (list, { key }) => list.filter((run) => run.key === key);
+  const real = (test, past) =>
+    runs(here, test).length > 0 &&
+    runs(here, test).every(test.isBad) &&
+    !runs(past, test).some(test.isBad);
   const findings = [
     ...broken
-      .filter((test) => byKey(sure, test)?.status === "unexpected")
+      .filter((test) => real(test, oldFails))
       .map((test) => ({
         ...test,
-        claim: `${byKey(before, test) ? "No longer works here" : "Works, but not here"}: ${test.title}`,
+        claim: `${test.old ? "No longer works here" : "Works, but not here"}: ${test.title}`,
         proof: reason(test.why),
       })),
     ...seen
-      .filter((test) => byKey(sure, test)?.notes.some(({ type }) => type === test.note.type))
+      .filter((test) => real(test, oldSights))
       .map((test) => ({ ...test, claim: test.note.description, proof: `seen in: ${test.title}` })),
   ].map(({ file, line, claim, proof }) => ({
     id: "WALK",
@@ -184,6 +209,7 @@ function main() {
     claim,
     proof,
   }));
+
   const count = {
     ran: now.length,
     odd: odd.length,

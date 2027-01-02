@@ -152,7 +152,7 @@ Words used below. A reader is a visitor or a customer. AP is AP-Analytics, the t
 ### C2. Facts written as text
 
 - **When:** the diff adds or changes a sentence, code comment, doc or skill that states a fact (a count, price, time or date, "once", "never", "anonymous", "delete any time"), or changes a constant behind such a fact.
-- **Check:** For each fact, find the line of code that makes it true. Where a constant exists, the text uses it, or a test holds the two together, as `features/landing/tests/faq-claims.test.ts` does. Then search for the old fact in `data/faqs.ts`, `app/llms.txt/route.ts`, `.claude/skills/` and the comments around the changed line. **Proof:** the sentence and the line of code that disagree.
+- **Check:** For each fact, find the line of code that makes it true. Where a constant exists, the text uses it, or a test holds the two together, as `features/landing/tests/faq-claims.test.ts` does. Then search for the old fact in the emails (`features/email-journeys/emails/`), `data/faqs.ts`, `app/llms.txt/route.ts`, `.claude/skills/` and the comments around the changed line. **Proof:** the sentence and the line of code that disagree.
 - **Because:** an FAQ answer said more than the code does, comments named other seconds than the code, and an AI skill quoted an old price.
 
 ### C3. Reading level

@@ -132,7 +132,9 @@ function look(phone: boolean) {
       const ends = [...sheet.querySelectorAll("button, a[href]")]
         .filter((el) => shows(el) && nameOf(el).length > 3 && !/^close/i.test(nameOf(el)))
         .map((el) => el.getBoundingClientRect().bottom);
-      if (ends.length && Math.min(...ends) > floor && Math.min(...ends) - box.top < 640)
+      // Only once it is on screen: a sheet waits below the edge before it slides in.
+      const open = floor - box.top > 120;
+      if (open && ends.length && Math.min(...ends) > floor && Math.min(...ends) - box.top < 640)
         note("hidden", sheet, `"${nameOf(sheet)}" opens with none of its buttons in view`);
     }
 
