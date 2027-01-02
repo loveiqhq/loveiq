@@ -151,7 +151,8 @@ export function strangers(file, before, after) {
   return Object.entries(now).flatMap(([path, entry]) => {
     const [folder, name] = [path.includes("node_modules/"), path.split("node_modules/").pop()];
     // Our own folders, links to them, and what a package brings along inside itself have no address.
-    if (!folder || entry.link || (entry.inBundle && !entry.resolved)) return [];
+    const inside = entry.inBundle && /node_modules\/.+\/node_modules\//.test(path);
+    if (!folder || entry.link || (inside && !entry.resolved)) return [];
     if (JSON.stringify(old[path]) === JSON.stringify(entry)) return [];
     const own = `https://registry.npmjs.org/${name}/-/${name.split("/").pop()}-${entry.version}.tgz`;
     if (entry.resolved === own) return [];

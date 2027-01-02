@@ -63,6 +63,10 @@ describe("pr-gate review", () => {
       '"inBundle":true,"version"'
     );
     expect(strangers("package-lock.json", "", bundled)).toHaveLength(1);
+    const alone = without.replace('"version"', '"inBundle":true,"version"');
+    expect(strangers("package-lock.json", "", alone)).toHaveLength(1);
+    const inside = alone.replace("node_modules/zod", "node_modules/a/node_modules/zod");
+    expect(strangers("package-lock.json", "", inside)).toEqual([]);
     for (const other of [
       "https://registry.npmjs.org.example.com/zod/-/zod-4.0.0.tgz",
       "https://registry.npmjs.org/z0d/-/z0d-4.0.0.tgz",
