@@ -1594,6 +1594,23 @@ describe("meet agent: chairs the meeting in the chat (20 Dec)", () => {
     expect(h.chats).toContain("About 5 minutes left. Not covered yet: Landing page copy.");
   });
 
+  it("looks again when the first look at a decision gets no answer, and says why it noted none", async () => {
+    const h = harness({ check: '{"decision": "Move the pricing test to January."}' });
+    const none = { text: "no answer in time", isError: true, ms: 10, firstTextMs: null };
+    h.checker.ask.mockResolvedValueOnce(none);
+    h.caption("b1", "Eman", "Okay, we agreed then: the pricing test moves to January.");
+    await h.advance(4500);
+    expect(h.chats).toContain("Decision noted: Move the pricing test to January.");
+    h.checker.ask.mockResolvedValueOnce(none).mockResolvedValueOnce(none);
+    h.caption("b2", "Mark", "And we decided on the blue button.");
+    await h.advance(4500);
+    expect(h.logs).toContainEqual({ type: "decision_missed", why: "no answer" });
+    h.checker.ask.mockResolvedValueOnce({ ...none, text: '{"decision": null}', isError: false });
+    h.caption("b3", "Mark", "Last month we agreed on something else.");
+    await h.advance(4500);
+    expect(h.logs).toContainEqual({ type: "decision_missed", why: "none heard" });
+  });
+
   it("notes a decision in the chat as it is made, once", async () => {
     const h = harness({ check: '{"decision": "Move the pricing test to January."}' });
     h.caption("b1", "Mark", "Should we move the pricing test to January?");

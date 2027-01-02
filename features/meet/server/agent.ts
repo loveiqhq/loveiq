@@ -2987,13 +2987,19 @@ export function createAgent(given: AgentOptions) {
 
   /** A decision the meeting just made, noted in the chat once; never with guests (20 Dec). */
   async function noteDecision() {
-    if (paused || gone || (await o.io.hasOutsiders?.().catch(() => true))) return;
+    if (paused || gone) return;
+    // one went missing on 30 Dec without a trace in the log: every look that notes nothing says why
+    const missed = (why: string) => log({ type: "decision_missed", why });
+    if (await o.io.hasOutsiders?.().catch(() => true)) return missed("guests");
     if (onTable && (await noteAnswer(onTable))) return;
-    const a = await (o.checker ?? o.answerer)
-      .ask(decisionPrompt(history().slice(-12), noted))
-      .catch(() => null);
-    const d = a && !a.isError ? parseDecision(a.text) : null;
-    if (!d || (await unsaid())) return;
+    const look = () =>
+      (o.checker ?? o.answerer).ask(decisionPrompt(history().slice(-12), noted)).catch(() => null);
+    let a = await look();
+    if (!a || a.isError) a = await look();
+    if (!a || a.isError) return missed("no answer");
+    const d = parseDecision(a.text);
+    if (!d) return missed("none heard");
+    if (await unsaid()) return missed("guests");
     if (noted.some((x) => x.toLowerCase() === d.toLowerCase())) return;
     noted.push(d);
     cameAt.set(d, now());
