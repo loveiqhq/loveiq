@@ -2,15 +2,19 @@
  * PR gate, the walking lane: what each browser test passes on its way, beside what it checks itself.
  * walk.mjs makes the tests of the checkout take `test` from here instead of from Playwright.
  *
- * LOOK, in every mode: ten times a second the page is looked at, and what is wrong is noted once it stands still. walk.mjs reports what was not there before the pull request.
+ * LOOK, in every mode: ten times a second and before every click the page is looked at, and what is wrong is
+ * noted once it stands still. walk.mjs reports what was not there before the pull request.
  * TWICE, in the mode of that name: a tap becomes a double tap whenever another control comes to lie under
  * the finger within 350 ms. Where a page guards against that, its test still passes.
  */
-import { test as plain } from "@playwright/test";
+import { test as plain, type Locator, type Page } from "@playwright/test";
 
 export * from "@playwright/test";
 
-type Page = typeof window & { __gateNote: (key: string, text: string) => void };
+type Seen = typeof window & {
+  __gateNote: (key: string, text: string) => void;
+  __gateLook?: () => void;
+};
 
 /** Runs in the page, so it can use nothing from outside itself. */
 function look(phone: boolean) {
@@ -74,7 +78,7 @@ function look(phone: boolean) {
   };
   const pen = document.createElement("canvas").getContext("2d");
 
-  setInterval(() => {
+  const glance = () => {
     if (document.readyState !== "complete") return;
     const now = new Map<string, string>();
     const at = location.pathname.replace(/^\/report\/[^/]+/, "/report/…");
@@ -83,7 +87,7 @@ function look(phone: boolean) {
       const { top, left, height } = el.getBoundingClientRect();
       const key = [kind, at, `${el.tagName} ${nameOf(el)}`].join(" | ").replace(/\d+/g, "#");
       const place = [top, left, height].map(Math.round).join();
-      if (last.get(key) === place) void (window as Page).__gateNote(key, `On ${at}, ${text}`);
+      if (last.get(key) === place) void (window as Seen).__gateNote(key, `On ${at}, ${text}`);
       now.set(key, place);
     };
 
@@ -137,7 +141,43 @@ function look(phone: boolean) {
     if (Math.min(...wide) > 1)
       note("wide", document.documentElement, `the page is ${wide[1]}px wider than the screen`);
     last = now;
-  }, 100);
+  };
+  setInterval(glance, 100);
+  (window as Seen).__gateLook = glance;
+}
+
+/** Runs in the page, too: waits until what moves has stopped, and looks. */
+async function calmLook() {
+  const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const moving = () =>
+    document
+      .getAnimations()
+      .some(
+        (a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity
+      );
+  for (let n = 0; n < 12 && moving(); n++) await pause(50);
+  (window as Seen).__gateLook?.();
+  await pause(30);
+  (window as Seen).__gateLook?.();
+}
+
+/** A test acts within milliseconds of what it waited for, so the page is also looked at before it does. */
+function lookFirst(page: Page) {
+  const locator = Object.getPrototypeOf(page.locator("html"));
+  if (locator.looksFirst) return;
+  locator.looksFirst = true;
+  for (const name of ["click", "tap", "check", "fill", "press"]) {
+    const act = locator[name];
+    locator[name] = async function (this: Locator, ...args: unknown[]) {
+      const look = async () => {
+        await this.waitFor({ timeout: 2_000 });
+        await this.page().evaluate(calmLook);
+      };
+      // Not every test lets a look end: some stop the page's clock. What fails here fails in the test itself.
+      await Promise.race([look().catch(() => {}), new Promise((done) => setTimeout(done, 3_000))]);
+      return act.apply(this, args);
+    };
+  }
 }
 
 /** Runs in the page, too. */
@@ -163,13 +203,14 @@ function twice() {
 
 export const test = plain.extend<{ walked: void }>({
   walked: [
-    async ({ context, isMobile }, use, info) => {
+    async ({ context, page, isMobile }, use, info) => {
       const notes = new Map<string, string>();
       await context.exposeFunction(
         "__gateNote",
         (key: string, text: string) => void notes.set(key, text)
       );
       await context.addInitScript(look, isMobile);
+      lookFirst(page);
       if (process.env.PR_GATE_MODE === "twice") await context.addInitScript(twice);
       await use();
       for (const [type, description] of notes)

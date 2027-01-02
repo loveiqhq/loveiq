@@ -226,7 +226,20 @@ export function copyOf(repo, head) {
   return dir;
 }
 
+/** GitHub's word for this job, new for every pass: Claude's side takes each only once. */
+function vouch() {
+  const { ACTIONS_ID_TOKEN_REQUEST_URL: url, ACTIONS_ID_TOKEN_REQUEST_TOKEN: token } = process.env;
+  if (!url) return;
+  const args = ["-sSf", "-H", "@-", `${url}&audience=https://api.anthropic.com`];
+  const word = execFileSync("curl", args, {
+    encoding: "utf8",
+    input: `Authorization: Bearer ${token}`,
+  });
+  writeFileSync(process.env.ANTHROPIC_IDENTITY_TOKEN_FILE, JSON.parse(word).value);
+}
+
 function ask(system, schema, repo, input) {
+  vouch();
   const access = Object.entries(process.env).filter(
     ([name, value]) => value && ACCESS.includes(name)
   );
