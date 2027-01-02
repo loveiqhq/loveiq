@@ -181,7 +181,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             }
             ${REPORT_ADDRESS_GUARD}
             window.gtag('config', 'G-QTYY69L46N', {
-              page_path: window.location.pathname.replace(/^\\/report\\/[^/]+/, '/report/[token]'),
+              page_path: window.location.pathname,
             });
           `}
           </Script>

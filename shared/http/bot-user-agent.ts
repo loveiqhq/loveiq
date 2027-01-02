@@ -24,14 +24,18 @@ export function isCrawler(userAgent: string | null | undefined): boolean {
   return BOT_UA_REGEX.test(userAgent ?? "") || NOT_A_BROWSER.test(userAgent ?? "");
 }
 
+/** A robot's own names and the "+https://" it signs with, where BOT_UA_REGEX has no word for it. */
+const NAMED_ROBOT = /\+https?:\/\/|-google\b|^google-|preview/i;
+
 /**
  * A robot that names itself: a search or ad crawler, an AI tool's, a link previewer. None of them
- * ever gets a report (GET /api/report). Cubot is a phone brand, so a person's browser can say
- * "bot"; headless browsers are left to isCrawler, since ours test the report that way.
+ * ever gets a report (GET /api/report, GET /api/report/share). Cubot is a phone brand, so its
+ * name is taken out before we look; headless browsers are left to isCrawler, since ours test the
+ * report that way.
  */
 export function isNamedRobot(userAgent: string | null | undefined): boolean {
-  const ua = userAgent ?? "";
-  return BOT_UA_REGEX.test(ua) && !/\bcubot\b/i.test(ua);
+  const agent = (userAgent ?? "").replace(/cubot/gi, "");
+  return BOT_UA_REGEX.test(agent) || NAMED_ROBOT.test(agent);
 }
 
 /**

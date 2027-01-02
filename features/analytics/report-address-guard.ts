@@ -1,48 +1,46 @@
 /**
- * Google Analytics gets a report's address without its key, since whoever has the address can open
- * the report. On a report, and on the page a reader goes to from one (its referrer), this tells
- * gtag which address to send, before anything is sent and before each navigation inside the app.
- * Every other page is left alone. Covers Google Analytics only.
+ * Keeps report keys out of everything Google's tags send. A report's address is its key: whoever
+ * has it can open the report (`rpt_`), a shared one (`rpts_`) or a prepaid one (`rpp_`). Google
+ * reads the page's address itself, so the guard wipes the keys from each request to Google as it
+ * leaves (fetch, sendBeacon, and the images and scripts Google Ads measures with), and nothing
+ * else: our own requests need the key. Requests that carry none go out unchanged.
  *
- * Inline in app/layout.tsx, ahead of GA's `config`. Tested in tests/report-address-guard.test.ts.
+ * Inline in app/layout.tsx, ahead of Google's script. Tested in tests/report-address-guard.test.ts.
  */
 export const REPORT_ADDRESS_GUARD = `(function () {
-  var KEY = /^\\/report\\/[^/]+/;
-  var guarded = false;
-  function clean(address) {
-    try {
-      var url = new URL(address, window.location.href);
-      if (url.origin !== window.location.origin || !KEY.test(url.pathname)) return null;
-      url.pathname = url.pathname.replace(KEY, "/report/[token]");
-      url.searchParams.delete("token");
-      return url.href;
-    } catch (e) {
-      return null;
-    }
+  var KEY = /rp(?:ts?|p)_[A-Za-z0-9]{8,}/g;
+  var GOOGLE = /^https:\\/\\/([^/]+\\.)?(google|google-analytics|googleadservices|doubleclick|googlesyndication)\\.[a-z.]+\\//;
+  function wipe(value) {
+    return typeof value === "string" ? value.replace(KEY, "[token]") : value;
   }
-  function tell(to, from) {
-    var page = clean(to);
-    var referrer = from ? clean(from) : null;
-    if (!guarded && !page && !referrer) return;
-    guarded = true;
-    var params = { page_location: page || new URL(to, window.location.href).href };
-    if (from) params.page_referrer = referrer || from;
-    window.gtag("set", params);
-  }
-  tell(window.location.href, document.referrer);
-  ["pushState", "replaceState"].forEach(function (name) {
-    var original = window.history[name];
-    window.history[name] = function (state, unused, address) {
-      try {
-        if (address) {
-          var next = new URL(address, window.location.href);
-          tell(next.href, next.pathname !== window.location.pathname ? window.location.href : "");
-        }
-      } catch (e) {}
-      return original.apply(this, arguments);
+  var send = window.fetch;
+  if (send)
+    window.fetch = function (url, init) {
+      var to = typeof url === "string" ? url : url instanceof URL ? url.href : "";
+      if (!GOOGLE.test(to)) return send.apply(window, arguments);
+      return send.call(
+        window,
+        wipe(to),
+        init && init.body ? Object.assign({}, init, { body: wipe(init.body) }) : init
+      );
     };
-  });
-  window.addEventListener("popstate", function () {
-    tell(window.location.href, "");
+  var beacon = navigator.sendBeacon;
+  if (beacon)
+    navigator.sendBeacon = function (url, body) {
+      return GOOGLE.test(url)
+        ? beacon.call(navigator, wipe(String(url)), wipe(body))
+        : beacon.apply(navigator, arguments);
+    };
+  [window.HTMLImageElement, window.HTMLScriptElement].forEach(function (Tag) {
+    var src = Tag && Object.getOwnPropertyDescriptor(Tag.prototype, "src");
+    if (!src || !src.set) return;
+    Object.defineProperty(Tag.prototype, "src", {
+      configurable: true,
+      enumerable: src.enumerable,
+      get: src.get,
+      set: function (value) {
+        src.set.call(this, GOOGLE.test(value) ? wipe(String(value)) : value);
+      },
+    });
   });
 })();`;

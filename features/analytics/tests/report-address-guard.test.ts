@@ -4,80 +4,100 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPORT_ADDRESS_GUARD } from "@features/analytics/report-address-guard";
 
-// A report's address is its key, so Google Analytics must get it without. It sends whatever `set`
-// last gave it for page_location and page_referrer, so what the guard sets is what it gets.
+// What leaves the page is what counts: Google's script puts the page's address in its requests by
+// itself, whatever it was told, so the guard is tested on the requests, not on gtag.
 const KEY = "rpt_a1b2c3d4e5f6g7h8i9j0";
-const ORIGIN = window.location.origin;
+const SHARE = "rpts_a1b2c3d4e5f6g7h8i9j0";
+const GA = "https://www.google-analytics.com/g/collect?v=2&dl=";
+const page = (path: string) => encodeURIComponent("https://www.loveiq.org" + path);
 
-const { pushState, replaceState } = window.history;
-let sent: unknown[][];
+const realFetch = window.fetch;
+const realSrc = [HTMLImageElement, HTMLScriptElement].map(
+  (Tag) => [Tag.prototype, Object.getOwnPropertyDescriptor(Tag.prototype, "src")!] as const
+);
+const realBeacon = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
+let left: string[];
 
 beforeEach(() => {
-  sent = [];
-  (window as unknown as { gtag: (...args: unknown[]) => void }).gtag = (...args) => sent.push(args);
+  left = [];
+  window.fetch = (async (url: unknown, init?: RequestInit) => {
+    left.push(String(url) + " " + String(init?.body ?? ""));
+    return new Response();
+  }) as typeof window.fetch;
+  Object.defineProperty(navigator, "sendBeacon", {
+    configurable: true,
+    writable: true,
+    value: (url: string, body?: unknown) => {
+      left.push(url + " " + String(body ?? ""));
+      return true;
+    },
+  });
+  new Function(REPORT_ADDRESS_GUARD)();
 });
 afterEach(() => {
-  window.history.pushState = pushState;
-  window.history.replaceState = replaceState;
+  window.fetch = realFetch;
+  for (const [proto, src] of realSrc) Object.defineProperty(proto, "src", src);
+  if (realBeacon) Object.defineProperty(navigator, "sendBeacon", realBeacon);
+  else delete (navigator as { sendBeacon?: unknown }).sendBeacon;
 });
 
-function open(path: string, referrer = "") {
-  replaceState.call(window.history, null, "", path);
-  Object.defineProperty(document, "referrer", { value: referrer, configurable: true });
-  new Function(REPORT_ADDRESS_GUARD)();
-}
-
-/** What gtag was last told, and never with the key anywhere. */
-function told() {
-  expect(JSON.stringify(sent)).not.toContain(KEY);
-  const sets = sent.filter(([command]) => command === "set");
-  return sets.length ? Object.assign({}, ...sets.map(([, params]) => params)) : null;
-}
-
-describe("the address Google Analytics gets", () => {
-  it("is a report's without its key", () => {
-    open(`/report/${KEY}?promo=LOVE50`, "https://www.google.com/");
-    expect(told()).toEqual({
-      page_location: `${ORIGIN}/report/[token]?promo=LOVE50`,
-      page_referrer: "https://www.google.com/",
-    });
+describe("report keys in what Google's tags send", () => {
+  it("are wiped from a request's address and body, on any Google host", async () => {
+    await window.fetch(
+      GA + page("/report/" + KEY) + "&dr=" + page("/checkout/return?token=" + KEY),
+      {
+        method: "POST",
+        body: "en=scroll_depth_50&ep.pathname=" + page("/report/" + KEY),
+      }
+    );
+    navigator.sendBeacon(
+      "https://www.google.ba/ads/ga-audiences?dl=" + page("/report/" + SHARE),
+      "top=" + page("/report/" + SHARE)
+    );
+    await window.fetch(
+      new URL(
+        "https://googleads.g.doubleclick.net/pagead/viewthroughconversion/1/?url=" +
+          page("/report/" + KEY)
+      )
+    );
+    expect(left).toHaveLength(3);
+    for (const request of left) {
+      expect(request).not.toMatch(/rpts?_/);
+      expect(request).toContain("[token]");
+    }
   });
 
-  it("is left alone on every other page", () => {
-    open("/survey", "https://www.google.com/");
-    expect(told()).toBeNull();
+  it("are wiped from the images and scripts Google Ads measures with, not from our own", () => {
+    for (const tag of ["img", "script"] as const) {
+      const ours = document.createElement(tag);
+      ours.src = "/media/a?token=" + KEY;
+      expect(ours.src, tag).toContain(KEY);
+      const ads = document.createElement(tag);
+      ads.src =
+        "https://googleads.g.doubleclick.net/pagead/viewthroughconversion/1/?url=" +
+        page("/report/" + KEY);
+      expect(ads.src, tag).toContain(
+        "url=" + page("/report/[token]").replace(/%5B/g, "[").replace(/%5D/g, "]")
+      );
+    }
   });
 
-  it("names no key as the page a reader came from", () => {
-    open("/mira", `${ORIGIN}/report/${KEY}`);
-    expect(told()).toEqual({
-      page_location: `${ORIGIN}/mira`,
-      page_referrer: `${ORIGIN}/report/[token]`,
-    });
+  it("stay in our own requests, which need them, and in a request to Google without one", async () => {
+    await window.fetch("/api/report?token=" + KEY);
+    navigator.sendBeacon("/api/report-session-end", "token=" + KEY);
+    await window.fetch(GA + page("/survey"));
+    expect(left).toEqual([
+      "/api/report?token=" + KEY + " ",
+      "/api/report-session-end token=" + KEY,
+      GA + page("/survey") + " ",
+    ]);
   });
 
-  it("is cleaned before a move inside the app to a report, and after one from it", () => {
-    open("/survey");
-    window.history.pushState(null, "", `/report/${KEY}`);
-    expect(told()).toEqual({
-      page_location: `${ORIGIN}/report/[token]`,
-      page_referrer: `${ORIGIN}/survey`,
-    });
-    window.history.pushState(null, "", "/glossary");
-    expect(told()).toEqual({
-      page_location: `${ORIGIN}/glossary`,
-      page_referrer: `${ORIGIN}/report/[token]`,
-    });
-    expect(window.location.pathname).toBe("/glossary");
-  });
-
-  it("is set before GA's config in the root layout", () => {
+  it("are wiped before Google's script runs: the guard comes first in the root layout", () => {
     const layout = readFileSync(join(process.cwd(), "app/layout.tsx"), "utf8");
     const guard = layout.indexOf("${REPORT_ADDRESS_GUARD}");
-    const config = layout.indexOf("window.gtag('config', 'G-QTYY69L46N'");
     expect(guard).toBeGreaterThan(0);
-    expect(config).toBeGreaterThan(guard);
-    // GA's own page_path named the key too.
-    expect(layout).not.toMatch(/page_path: window\.location\.pathname,/);
+    expect(guard).toBeLessThan(layout.indexOf("window.gtag('config', 'G-QTYY69L46N'"));
+    expect(guard).toBeLessThan(layout.indexOf("gtag/js?id=G-QTYY69L46N"));
   });
 });
