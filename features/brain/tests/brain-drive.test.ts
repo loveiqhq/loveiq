@@ -1459,6 +1459,16 @@ describe("Excel workbooks", () => {
     expect(written()).toEqual([]);
   });
 
+  it("sees a list of people behind a tab too long to keep whole", async () => {
+    // 30 rows of a whole cell each: past what one workbook keeps, so the addresses after them are cut
+    const filler = Array.from({ length: 30 }, () => row(text("A1", "x".repeat(32_000))));
+    const people = Array.from({ length: 25 }, (_, i) => row(text("A1", `person${i}@example.com`)));
+    pdfBytes = await workbook([{ name: "T", rows: [...filler, ...people].join("") }]);
+    const res = await ingestDrive(STAMP);
+    expect(res.detail).toContain(" refusedAsPeopleList=1");
+    expect(written()).toEqual([]);
+  });
+
   it("marks only the example tab's parts, as in a Google Sheet", () => {
     const tabs =
       "## Costs\nTool, 12\n\n## Goals\nKPI, Example, Formula / Calculation\nReaders, 4321";

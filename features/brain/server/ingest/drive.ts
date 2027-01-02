@@ -789,6 +789,16 @@ export async function sheetTabsWithRows(token: string, fileId: string): Promise<
   });
 }
 
+/**
+ * A spreadsheet's tabs as its text, cut to size. A list of people is judged before the cut: behind a long
+ * tab its addresses would be cut away, and `refusalOf` would let the rest of the file in. So it stays
+ * whole here, and is refused there.
+ */
+function tabsText(tabs: string[]): string {
+  const whole = tabs.join("\n\n");
+  return clean(isPersonalDataExport(whole) ? whole : fitTabs(tabs));
+}
+
 async function sheetText(token: string, fileId: string): Promise<string> {
   const titles = await sheetTabTitles(token, fileId);
   if (titles.length === 0) return "";
@@ -808,7 +818,7 @@ async function sheetText(token: string, fileId: string): Promise<string> {
   const tabs = (payload.valueRanges ?? []).map((vr, i) =>
     tabText(titles[i] ?? `Sheet ${i + 1}`, (vr.values ?? []).map(sheetLine).filter(Boolean))
   );
-  return clean(fitTabs(tabs.filter(Boolean)));
+  return tabsText(tabs.filter(Boolean));
 }
 
 async function docText(
@@ -876,7 +886,7 @@ async function docText(
 
   // A damaged or locked workbook has no tabs, so it counts with the other duds.
   if (mimeType === XLSX_MIME)
-    return clean(fitTabs(await workbookTabs(new Uint8Array(await res.arrayBuffer()))));
+    return tabsText(await workbookTabs(new Uint8Array(await res.arrayBuffer())));
 
   if (mimeType && ZIP_MIMES.has(mimeType))
     return zipText(new Uint8Array(await res.arrayBuffer()), isOutOfTime);
