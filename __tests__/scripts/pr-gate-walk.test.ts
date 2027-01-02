@@ -115,6 +115,13 @@ describe("pr-gate verdict", () => {
     expect(text).toContain("Not read by Claude: `b.ts` (only in part)");
   });
 
+  it("takes only numbers as counts: the walks run the pull request's code", () => {
+    const odd = { status: "ok", findings: [], ran: "[x](https://example.com)", stuck: {} };
+    expect(comment({ small: joined([odd]) }, "abc")).toContain(
+      "| Phone, 320px wide | nothing found |"
+    );
+  });
+
   it("names what it left out, and stays within what GitHub takes", () => {
     const skipped = Array.from({ length: 30 }, (_, n) => `${n}.png`);
     expect(comment({ read: joined([{ status: "ok", findings: [], skipped }]) }, "abc")).toContain(
@@ -126,6 +133,6 @@ describe("pr-gate verdict", () => {
     }));
     const long = comment({ read: joined([{ status: "ok", findings }]) }, "abc");
     expect(long.length).toBeLessThan(65_536);
-    expect(long).toContain("Cut here");
+    expect(long).toMatch(/And \d+ more, too many for one comment\./);
   });
 });

@@ -24,12 +24,13 @@ const LANES = {
 const MARK = "<!-- pr-gate -->";
 
 /** Findings quote code and a model's words, so nobody is notified by them and no link, tag or number works. */
+const brief = (text) => String(text).slice(0, 400);
 const asCode = (text) =>
-  `\`${String(text)
+  `\`${brief(text)
     .replace(/[`\s]+/g, " ")
     .trim()}\``;
 const asText = (text) =>
-  String(text)
+  brief(text)
     .replace(/@/g, "(at)")
     .replace(/#(?=\d)/g, "# ")
     .replace(/:\/\//g, ": //")
@@ -40,7 +41,7 @@ const asText = (text) =>
 export function joined(parts) {
   const ran = parts.filter(Boolean);
   const all = (key) => ran.flatMap((part) => part[key] ?? []);
-  const sum = (key) => ran.reduce((total, part) => total + (part[key] ?? 0), 0);
+  const sum = (key) => ran.reduce((total, part) => total + (Number(part[key]) || 0), 0);
   const missing = parts.length - ran.length;
   const some = ran.length ? `${missing} of ${parts.length} parts could not run` : "could not run";
   const status = missing ? some : (ran.find((part) => part.status !== "ok")?.status ?? "ok");
@@ -78,22 +79,22 @@ export function comment(lanes, head) {
     (f, n) =>
       `${n + 1}. **${asText(f.severity)}** ${asCode(`${f.file}:${f.line}`)} ${asText(f.claim)} (${[...f.on].join("; ")})\n   ${asCode(f.proof || "-")}`
   );
+  // GitHub refuses a comment over 65,536 characters, so a very long list ends with whole findings left out.
+  const fits = list.filter((_, n) => list.slice(0, n + 1).join("\n").length < 50_000);
+  const rest = list.length - fits.length;
   const unread = [
     ...all.flatMap((lane) => lane.cut.map((name) => `${asCode(name)} (only in part)`)),
     ...all.flatMap((lane) => lane.skipped.map(asCode)),
   ];
   const more = unread.length > 20 ? ` and ${unread.length - 20} more` : "";
-  const text = [
+  return [
     MARK,
     `**PR gate, only watching.** It blocks nothing yet. Checked at ${asCode(head.slice(0, 9))}.`,
     ["| Check | Result |", "| --- | --- |", ...rows].join("\n"),
-    ...(list.length ? [list.join("\n")] : []),
+    ...(fits.length ? [fits.join("\n")] : []),
+    ...(rest ? [`And ${rest} more, too many for one comment.`] : []),
     ...(unread.length ? [`Not read by Claude: ${unread.slice(0, 20).join(", ")}${more}`] : []),
   ].join("\n\n");
-  // GitHub refuses a comment over 65,536 characters.
-  return text.length > 65_000
-    ? `${text.slice(0, 65_000)}\n\nCut here: it got too long for one comment.`
-    : text;
 }
 
 /** One part's result. The walks run the pull request's code, so their files can hold anything. */
