@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -9,8 +8,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { copyOf, fitDiff, judge, redact, shown, strangers } from "../../scripts/pr-gate/review.mjs";
+import { describe, expect, it, vi } from "vitest";
+import {
+  copyOf,
+  fitDiff,
+  gitIn,
+  judge,
+  redact,
+  shown,
+  strangers,
+} from "../../scripts/pr-gate/review.mjs";
 
 describe("pr-gate review", () => {
   it("cuts only the files that don't fit, and keeps every file's name", () => {
@@ -51,6 +58,11 @@ describe("pr-gate review", () => {
     expect(strangers("package-lock.json", "", lock("zod", own))).toEqual([]);
     const without = lock("zod", own).replace(/,"resolved":"[^"]+"/, "");
     expect(strangers("package-lock.json", lock("zod", own), without)).toHaveLength(1);
+    const bundled = lock("zod", "https://example.com/zod.tgz").replace(
+      '"version"',
+      '"inBundle":true,"version"'
+    );
+    expect(strangers("package-lock.json", "", bundled)).toHaveLength(1);
     for (const other of [
       "https://registry.npmjs.org.example.com/zod/-/zod-4.0.0.tgz",
       "https://registry.npmjs.org/z0d/-/z0d-4.0.0.tgz",
@@ -65,9 +77,10 @@ describe("pr-gate review", () => {
   });
 
   it("gives Claude a copy without what would configure it, and without links", () => {
+    // As inside the pre-push hook, where git names the repository that is being pushed.
+    vi.stubEnv("GIT_DIR", "/nowhere");
     const repo = mkdtempSync(join(tmpdir(), "pr-gate-test-"));
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+    const git = gitIn(repo);
     git("init", "--quiet");
     for (const name of [
       "a.ts",
@@ -83,7 +96,7 @@ describe("pr-gate review", () => {
     git("add", "--all");
     const who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
     git(...who, "commit", "--quiet", "--message", "all");
-    const copy = copyOf(git, git("rev-parse", "HEAD").trim());
+    const copy = copyOf(repo, git("rev-parse", "HEAD").trim());
     expect(readdirSync(copy, { recursive: true }).sort()).toEqual([
       ".git",
       "a.ts",
@@ -92,6 +105,7 @@ describe("pr-gate review", () => {
       "x/.claude",
     ]);
     expect(readFileSync(join(copy, "out"), "utf8")).toBe("/etc/hosts");
+    vi.unstubAllEnvs();
   });
 
   it("does not describe a security problem in public", () => {
