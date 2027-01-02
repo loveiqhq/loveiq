@@ -105,8 +105,11 @@ function box(repo) {
     ]),
     image,
   ];
-  const docker = (...args) =>
-    execFileSync("docker", args, { stdio: ["ignore", "ignore", "inherit"] });
+  // What the pull request's code prints stays out of this job's log: GitHub takes some lines there as commands.
+  const docker = (...args) => {
+    const { status, stderr } = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 2 ** 28 });
+    if (status !== 0) throw new Error(`the app did not start: ${stderr.trim().split("\n").at(-1)}`);
+  };
   docker("run", "--rm", ...common, "sh", "-c", "npm ci && npm run build");
   docker("run", "--detach", "--name", BOX, "--network", "none", ...common, "npm", "start");
   const ask = 'fetch("http://localhost:3000").then(() => process.exit(0), () => process.exit(1))';
