@@ -41,11 +41,11 @@ Words used below. A reader is a visitor or a customer. AP is AP-Analytics, the t
 - **Check:** `git grep` the test's name and its date constants. AP's pages, `RUNNING_TESTS` in `features/admin/server/ap/state-check.ts`, `armReader` in `features/admin/server/experiment-readouts.ts` and `features/brain/server/experiments.ts` all have to follow. Each uses the shared constant, not a typed date, and leaves out rows from before the start and after the end. A change in the middle of a test is written on its info card in `features/admin/ui/ap/fields/`. A new A/B test has its number from the registry (`admin_experiment`) in `RUNNING_TESTS`, and the figure that decides it on an AP page. **Proof:** a row one minute after the end that still counts, a typed date, or a place that does not know the change.
 - **Because:** ended A/B tests kept counting payments, a restart reached one page and not the others, and a typed date went wrong when the release slipped.
 
-### T5. A new kind of row lands in the right count
+### T5. A new kind of row lands in the right count, under the right name
 
 - **When:** the diff adds a new value to something we already count: a plan, price, version, step, audience or status, a €0 or gifted row, a team account.
-- **Check:** Find every count that reads it: `git grep -n "<table, column or event>" -- features/admin app/api/admin supabase/migrations`. For each one, say which group the new value falls into. Look hardest at `else` branches and at filters that mean "everything except". Team accounts are out through `ap_team_user`. **Proof:** the filter or `else` line that puts the new value in the wrong group, with a row that shows it.
-- **Because:** runs of a new survey version, a new audience, sales without a pick and our own test accounts were counted as something else.
+- **Check:** Find every count and every text that reads it, in AP, Slack posts, alerts and emails: `git grep -n "<table, column, event or old value>" -- features shared app supabase/migrations`. For each one, say which group the new value falls into and what name it gets. Look hardest at `else` branches, at fixed names and at filters that mean "everything except". Files the diff does not touch are where it goes wrong. Team accounts are out through `ap_team_user`. **Proof:** the filter, `else` line or name that is wrong for the new value, with a row that shows it.
+- **Because:** runs of a new survey version, a new audience, sales without a pick and our own test accounts were counted as something else, and Slack gave a new price choice the name of the old one.
 
 ### T6. One number, worked out in several places
 
@@ -114,8 +114,8 @@ Words used below. A reader is a visitor or a customer. AP is AP-Analytics, the t
 ### L3. The reader who comes back
 
 - **When:** the diff decides what to show or ask from something saved (`localStorage`, `sessionStorage`, a cookie, a draft), or changes a flow that can be stopped, retaken or finished in another browser.
-- **Check:** Walk four cases: a finished tab that starts again, a draft saved before this change, a reload half way, and a new browser that comes back from Stripe or an email. One version decides the guide, the questions, the consent text and what is stored. Things meant for the first visit do not start again. **Proof:** the saved value and the line that reads it into the wrong version, or a test that shows the mix.
-- **Because:** starting again in a finished tab asked another survey version than the one agreed to, and paying in a new browser restarted the tour.
+- **Check:** Walk five cases: a finished tab that starts again, a draft saved before this change, a draft that stopped early, a reload half way, and a new browser that comes back from Stripe or an email. What tells two kinds of reader apart must be there from the start: an answer or a payment that comes late is missing for everyone who stopped before it, and reminders go to exactly those. One version decides the guide, the questions, the consent text and what is stored. Things meant for the first visit do not start again. **Proof:** the saved value and the line that reads it into the wrong version, or a test that shows the mix.
+- **Because:** starting again in a finished tab asked another survey version than the one agreed to, paying in a new browser restarted the tour, and reminders gave most paused readers the length of another survey.
 
 ### L4. Days, moving windows and alerts
 
@@ -140,6 +140,12 @@ Words used below. A reader is a visitor or a customer. AP is AP-Analytics, the t
 - **When:** the diff works out a new result, saves a new field, takes a request from a reader, or promises something such as a code, a call or an email.
 - **Check:** For each new export, column and saved value, find what reads it: `git grep -n "<name>"`. For each promise or request, find the code that keeps it and the person who is told. If a switch still hides it, name what is missing before the switch can go on. **Proof:** the name nothing reads, or the promise with no code behind it.
 - **Because:** results were worked out that nothing read, a code was offered before anything could send it, and call requests had nobody to hear about them.
+
+### L8. Something that grows
+
+- **When:** the diff puts a list, saved data or typed text into a web address, header, cookie, message or single request, or adds entries to one that already goes there.
+- **Check:** Add up its full length with the real amount of data, then with twice as much: more questions, weeks, arms or readers. The limits here: 8,192 characters for a web address with everything in it (CloudFront), 3,000 for a section of a Slack post, 4,096 for a cookie. Then find who hears about it when it does not fit. **Proof:** the length you added up, next to the limit.
+- **Because:** one more survey version made the address of a chart too long, and the chart stood still for a week.
 
 ## Copy and claims
 
