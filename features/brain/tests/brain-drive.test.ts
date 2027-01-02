@@ -2227,6 +2227,9 @@ describe("personal-data exports are refused", () => {
       const rows = Array.from({ length: 30 }, (_, i) => `${note},p-${i},5`);
       expect(isPersonalDataExport(["note,person_id,score", ...rows].join("\n"))).toBe(true);
     }
+    // some rows with one comma more before the id, some with two
+    const mixed = Array.from({ length: 30 }, (_, i) => `fine${", fine".repeat(i % 3)},p-${i},5`);
+    expect(isPersonalDataExport(["note,person_id,score", ...mixed].join("\n"))).toBe(true);
     for (const id of ["", "auth0|", "Zx+/="]) {
       const json = Array.from({ length: 30 }, (_, i) => ({
         submission_id: `${id}${i}`,

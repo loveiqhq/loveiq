@@ -427,11 +427,11 @@ function tableOfPeople(text: string, cellsOf: (line: string) => string[]): boole
       continue;
     }
     if (column < 0) continue;
-    // a comma in a cell before the id moves it to the right, each by one: as far as the row is too long
-    for (let by = 0; by <= Math.max(0, cells.length - width); by++) {
-      const id = cells[column + by] ?? "";
-      if (isId(id) && (people[by] ??= new Set()).add(id).size > MAX_NUMBERED_PEOPLE) return true;
-    }
+    // A comma in a cell before the id moves it to the right, each by one: as far as the row is too long.
+    // Counted over all rows as the first id in reach, and for each place on its own.
+    const reach = cells.slice(column, column + 1 + Math.max(0, cells.length - width));
+    for (const [i, id] of [reach.find(isId) ?? "", ...reach].entries())
+      if (isId(id) && (people[i] ??= new Set()).add(id).size > MAX_NUMBERED_PEOPLE) return true;
   }
   return false;
 }
