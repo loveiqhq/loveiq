@@ -77,6 +77,19 @@ a JSON-lines log to `~/.local/share/jarvis-meet/`.
 open-bot-avatar@0.5.2 --ignore-scripts` in `~/jarvis-meet`): without it the tile keeps its orb, so
   removing that folder turns the face off; without WebGL2 the heart is flat. Its frames are drawn by the
   tile's own timer, because requestAnimationFrame stops while the Studio's screen sleeps.
+- `server/ears.ts`, `scripts/jarvis-ears.ts`: his own ears (2 Jan 2027). Meet's captions spell his name a
+  new way almost every call, so a question to him could go unanswered. The page sends every sound Meet
+  plays to a child process, which cuts it into sentences and reads them with Whisper large-v3-turbo; a
+  line with his name that the captions don't have is a `second_opinion` in the log. `--ears silent` (the
+  default) only counts them, `--ears on` answers them, `--ears off` leaves them out. **No sound is stored
+  and none leaves the Mac:** it is in memory only, and the child runs in macOS's sandbox without network
+  and without the right to write files. The tile's "no audio" rests on this, so keep it that way.
+  On 210 test clips (2 Jan): the name in 78 of 78 English, 12 of 12 German and 15 of 15 Bosnian ones, and
+  in none of the 73 without it; the text is there about a second after the last word. Installed only on
+  the Studio, in `~/jarvis-meet/ears`: `npm i transcribe-cpp@0.6.0 --ignore-scripts` and the model file
+  `turbo-q8.gguf` (handy-computer/whisper-large-v3-turbo-gguf, Q8_0, sha256 257aa7ec…0220, both MIT).
+  Without them he listens through the captions alone. The nightly test can't try them: Meet plays no
+  sound from a second device on the same account.
 - `server/language.ts`: English, German and Bosnian (20 Dec). Meet's live captions follow one language at
   a time, chosen per viewer: "Jarvis, German" (spoken or typed; "auf Deutsch", "na bosanskom", "back to
   English" too) switches Jarvis's own captions, and a meeting titled "[DE]", "(BS)" or "auf Deutsch" starts

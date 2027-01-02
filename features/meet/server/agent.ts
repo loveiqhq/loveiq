@@ -147,7 +147,7 @@ export interface MeetIO {
     state: "listening" | "thinking" | "speaking" | "paused",
     card?: { title: string; lines: string[]; image?: string }
   ): Promise<void>;
-  /** A feeling on its face (visi's names: delighted, warm, curious, unsure…), when the tile has one. */
+  /** A feeling on its face (face.ts: delighted, warm, unsure, busy), when the tile has one. */
   feel?(name: string, holdSeconds?: number): Promise<void>;
   /** One gesture on its face (soft-nod, tilt…); none named: the face picks one while it speaks. */
   accent?(name?: string): Promise<void>;
@@ -201,6 +201,9 @@ export interface AgentOptions {
   }) => Promise<void>;
   /** The end-of-turn model's score for what someone said, given the turns before; shadow only (19 Dec). */
   eot?: (text: string, before: ["a" | "u", string][]) => Promise<number>;
+  /** His own ears (ears.ts) are listening too: "on" answers what the captions wrote down without his
+   *  name, "silent" only writes to the log how often that would have happened. */
+  ears?: "on" | "silent";
   /** Offer a draft, unasked, when the team talks through a design idea (correct mode only). */
   drafts?: boolean;
   mode: Mode;
@@ -583,7 +586,7 @@ const UNSURE =
 /** Every filler line, in every language: a filler is not the answer's first sentence. */
 const ALL_FILLERS = new Set<string>([...FILLERS, ...Object.values(FILLERS_BY_LANG).flat()]);
 const isFiller = (s: string) => ALL_FILLERS.has(s);
-/** Its face nods along to someone's longer point at most this often (visi, 20 Dec). */
+/** Its face nods along to someone's longer point at most this often (20 Dec). */
 const NOD_GAP_MS = 12_000;
 /** "Let's go with January", "machen wir", "dogovoreno": maybe a decision, so the model takes a look (20 Dec). */
 const DECISION_CUE =
@@ -594,6 +597,12 @@ const DECISION_WAIT_MS = 3_000;
 /** "Did the price change work?", "since we switched": what a decision or change did (20 Dec). */
 const EFFECT =
   /\b(?:did (?:it|that|this|the [\w-]+(?: [\w-]+){0,3}) (?:work|help|pay off|change anything|make a difference)|since we (?:decided|changed|switched|launched|started|moved)|after we (?:decided|changed|switched|launched|started|moved)|(?:effect|impact|result)s? of (?:the|our|that|this))\b/i;
+/** His ears' line with his name waits this long for the captions, which take a turn after about 1 s. */
+const HEARD_WAIT_MS = 900;
+/** "Jarvis." ... "show us the chart": a breath after the name makes two sentences of it. */
+const HEARD_JOIN_MS = 2_500;
+/** The captions' clock and the sound's differ by up to this much. */
+const HEARD_SLACK_MS = 1_500;
 /** Words still this long get an end-of-turn score. */
 const EOT_STILL_MS = 100;
 /** A word that means "stop talking", in the first two said over it (a third stops it anyway). */
@@ -3630,6 +3639,34 @@ export function createAgent(given: AgentOptions) {
     else handle({ ...u, grown: undefined, text: `${o.names[0]}, ${request}` }, voice);
   }
 
+  /** A line his own ears heard with his name in it, until we know whether the captions have it too. */
+  let heardCall: { text: string; from: number; at: number } | null = null;
+  /** When the captions last had a line for him. */
+  let addressedAt = -Infinity;
+
+  /** The captions missed his name and his ears did not: the line counts as said to him after all.
+   *  The captions still say who it was. */
+  function secondOpinion(t: number) {
+    if (!heardCall || t - heardCall.at < HEARD_WAIT_MS) return;
+    // his name alone: what he is asked usually follows a breath later
+    if (nameOnly(heardCall.text, o.names) && t - heardCall.at < HEARD_JOIN_MS) return;
+    const { text, from, at } = heardCall;
+    heardCall = null;
+    const around = transcript
+      .live()
+      .filter((l) => !isSelf(l.speaker) && l.changedAt >= from - HEARD_SLACK_MS);
+    const last = transcript.history().findLast((u) => !isSelf(u.speaker));
+    const missed =
+      addressedAt < from - HEARD_SLACK_MS &&
+      !around.some((l) => parseAddress(l.text, o.names).addressed);
+    const speaker =
+      around.at(-1)?.speaker ??
+      (last && last.endedAt >= from - HEARD_SLACK_MS ? last.speaker : undefined);
+    const acted = missed && o.ears === "on" && !!speaker;
+    log({ type: "second_opinion", missed, acted });
+    if (acted) handle({ speaker, text, startedAt: from, endedAt: at });
+  }
+
   function handle(u: Utterance, voice?: Voice | null) {
     if (o.debug && !isSelf(u.speaker))
       log({
@@ -3672,6 +3709,7 @@ export function createAgent(given: AgentOptions) {
       }
     }
     let addr = parseAddress(u.text, o.names);
+    if (addr.addressed) addressedAt = Math.max(addressedAt, u.endedAt);
     // on a tour he knows the line they're reading: what Meet leaves of it is that line, and so is his
     // name alone (25 Dec live: "Jarvis, what did we decide?", then "George.")
     const line = tour && !tour.tried && !paused ? tour.uses[tour.i]?.say : undefined;
@@ -4026,6 +4064,16 @@ export function createAgent(given: AgentOptions) {
         ));
       await setLanguage(l, false, `Meet hears ${LANGUAGE_NAME[l]}. `);
     },
+    /** One sentence as his own ears heard it (ears.ts), and when it began. Only a line with his name
+     *  is kept, and only until the captions have had their say. */
+    onHeard(text: string, startedAt: number) {
+      const t = now();
+      const call =
+        heardCall && nameOnly(heardCall.text, o.names) && t - heardCall.at < HEARD_JOIN_MS
+          ? { text: `${o.names[0]}, ${text}`, from: heardCall.from, at: t }
+          : { text, from: startedAt, at: t };
+      if (parseAddress(call.text, o.names).addressed) heardCall = call;
+    },
     /** A captions update from the page: every visible speaker turn and its text. */
     onCaptions(blocks: CaptionBlock[], at: number) {
       // Meet's Serbian captions (Jarvis's Bosnian) may come in Cyrillic: read them in Latin letters
@@ -4271,6 +4319,7 @@ export function createAgent(given: AgentOptions) {
         }
         lookAhead(t, voice?.quietMs ?? 0);
         for (const u of transcript.tick(t, voice?.quietMs)) handle(u, voice);
+        secondOpinion(t);
         if (standup?.practice) standup.practice.span[1] = t;
         if (standup && !paused) standupTick(t);
         if (vote && (t >= vote.until || (vote.votes.size > 0 && vote.votes.size >= people.size))) {

@@ -36,6 +36,7 @@ function harness(
     writeback?: boolean;
     work?: (r: { request: string; speaker: string }) => Promise<void>;
     eot?: (text: string, context: ["a" | "u", string][]) => Promise<number>;
+    ears?: "on" | "silent";
     screen?: string;
     mutedKinds?: string[];
     names?: readonly string[];
@@ -175,6 +176,7 @@ function harness(
     writeback: o.writeback,
     work: o.work,
     eot: o.eot,
+    ears: o.ears,
     log: (e: Record<string, unknown>) => {
       logs.push(e);
     },
@@ -199,6 +201,8 @@ function harness(
     logs,
     caption: (id: string, speaker: string, text: string) =>
       agent.onCaptions([{ id, speaker, text }], t),
+    /** What his own ears made of the last half second. */
+    hear: (text: string) => agent.onHeard(text, t - 500),
     join: (name: string) => agent.onJoined(name, t),
     advance: async (ms: number) => {
       const end = t + ms;
@@ -1567,6 +1571,65 @@ describe("meet agent: its face follows the call (visi, 20 Dec)", () => {
     await h.advance(2500);
     expect(h.said.join(" ")).toContain("I couldn't find");
     expect(h.events).toContain("feel unsure");
+  });
+});
+
+describe("meet agent: a second opinion from his own ears (2 Jan 2027)", () => {
+  // what Meet's captions made of it, and what his ears heard of the same sound
+  const missed = ["Sam", "džus koliko smo izvještaja prodali prošlog mjeseca"] as const;
+  const heard = "Jarvis, koliko smo izvještaja prodali prošlog mjeseca?";
+
+  it("answers a question the captions wrote down without his name, once", async () => {
+    const h = harness({ ears: "on" });
+    h.caption("b1", ...missed);
+    h.hear(heard);
+    await h.advance(8000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ type: "second_opinion", missed: true })
+    );
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ type: "answer", speaker: "Sam", request: heard.slice(8) })
+    );
+  });
+
+  it("leaves it to the captions when they have his name too", async () => {
+    const h = harness({ ears: "on" });
+    h.caption("b1", "Sam", "Jarvis, how many reports did we sell last month?");
+    h.hear("Jarvis, how many reports did we sell last month?");
+    await h.advance(8000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ type: "second_opinion", missed: false })
+    );
+  });
+
+  it("puts his name and what follows a breath later together", async () => {
+    const h = harness({ ears: "on" });
+    h.caption("b1", "Sam", "Charlie's how many reports did we sell last month?");
+    h.hear("Jarvis.");
+    await h.advance(1200);
+    h.hear("How many reports did we sell last month?");
+    await h.advance(8000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({
+        type: "answer",
+        request: "How many reports did we sell last month?",
+      })
+    );
+  });
+
+  it("only compares while it is on trial, and says nothing to talk that isn't for him", async () => {
+    const h = harness({ ears: "silent" });
+    h.caption("b1", ...missed);
+    h.hear(heard);
+    h.hear("Let's look at the numbers tomorrow.");
+    await h.advance(8000);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    expect(h.logs.filter((l) => l.type === "second_opinion")).toEqual([
+      { type: "second_opinion", missed: true, acted: false },
+    ]);
   });
 });
 
