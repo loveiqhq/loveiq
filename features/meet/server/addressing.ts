@@ -112,8 +112,8 @@ function editDistance(a: string, b: string): number {
   return d[a.length]![b.length]!;
 }
 
-/** "Džarvis" as Meet's Serbian captions spell it, a new way almost every call: džervis, đarvić, džerbi, đavić. */
-const SERBIAN_JARVIS = /^(?:dz|dj|đ)[ae]r?[vb]i[scz]?$/;
+/** "Džarvis" as Meet's Serbian captions spell it, a new way almost every call: džervis, đarvić, džerbi, đavić, džordvis. */
+const SERBIAN_JARVIS = /^(?:dz|dj|đ)[aeo]r?d?[vb]i[scz]?$/;
 
 /** The same name in pieces: "đar bi se Koliko smo …" (full test, 25 Dec). "đar" is no word of its own. */
 const IN_PIECES = /(?<!\p{L})(?:dž|dj|đ)[ae]r\s+[vb]i(?:\s+(?:se|s|z))?(?!\p{L})/giu;
@@ -181,7 +181,7 @@ const COMMANDS: [RegExp, Command][] = [
     { kind: "strike" },
   ],
   [
-    /^(park (it|that|this)( for later)?|let s park (it|that|this)|put (it|that|this) in the parking lot|park das|parken|parkiraj( to| ovo)?|ostavi (to )?za kasnije)$/,
+    /^(park(ed)? (it|that|this)( for later)?|let s park (it|that|this)|put (it|that|this) in the parking lot|park das|parken|parkiraj( to| ovo)?|ostavi (to )?za kasnije)$/,
     { kind: "park" },
   ],
   [
@@ -244,9 +244,9 @@ function commandOf(request: string): Command | undefined {
   if (play && (play[1] || play[2])) return { kind: "practice", as: PLAYS[play[2] ?? ""] };
   if (!r || r.split(" ").length > MAX_COMMAND_WORDS) return undefined;
   for (const [re, command] of COMMANDS) if (re.test(r)) return command;
-  // "park the Black Friday banner": the topic it names, as said (20 Dec)
+  // "park the Black Friday banner": the topic it names, as said (20 Dec); Meet also writes "parked"
   const pk =
-    /^\s*(?:let'?s\s+)?park[\s,:;.-]+(?!(?:it|that|this)\b)(.+?)(?:\s+for later)?[\s.!?…]*$/i.exec(
+    /^\s*(?:let'?s\s+)?park(?:ed)?[\s,:;.-]+(?!(?:it|that|this)\b)(.+?)(?:\s+for later)?[\s.!?…]*$/i.exec(
       request
     );
   if (pk) return { kind: "park", topic: pk[1]!.trim() };
