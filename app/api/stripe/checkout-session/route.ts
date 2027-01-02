@@ -52,6 +52,7 @@ import {
   type LandingVariant,
 } from "@shared/experiments/landingVariant";
 import logger from "@shared/observability/logger";
+import { noteFailedCheckout } from "@shared/observability/ring-phone";
 import {
   getReportPriceQuoteForContext,
   markReportPriceQuoteCheckoutStarted,
@@ -505,6 +506,7 @@ export async function POST(request: Request) {
     logger.error({ err: sanitized }, "Stripe checkout session creation failed");
     // The survey takes a few addresses Stripe refuses.
     if ((error as { code?: string }).code === "email_invalid") return cantPrepareCheckout(400);
+    noteFailedCheckout();
     return NextResponse.json({ error: "Unable to process request." }, { status: 500 });
   }
 }
