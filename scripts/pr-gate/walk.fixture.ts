@@ -2,7 +2,7 @@
  * PR gate, the walking lane: what each browser test passes on its way, beside what it checks itself.
  * walk.mjs makes the tests of the checkout take `test` from here instead of from Playwright.
  *
- * LOOK, in every mode: ten times a second and before every click the page is looked at, and what is wrong is
+ * LOOK, in every mode: ten times a second and before every click or key the page is looked at, and what is wrong is
  * noted once it stands still. walk.mjs reports what was not there before the pull request.
  * TWICE, in the mode of that name: a tap becomes a double tap whenever another control comes to lie under
  * the finger within 350 ms. Where a page guards against that, its test still passes.
@@ -133,7 +133,7 @@ function look(phone: boolean) {
         .filter((el) => shows(el) && nameOf(el).length > 3 && !/^close/i.test(nameOf(el)))
         .map((el) => el.getBoundingClientRect().bottom);
       // Only once it is on screen: a sheet waits below the edge before it slides in.
-      const open = floor - box.top > 120;
+      const open = innerHeight - box.top > 120;
       if (open && ends.length && Math.min(...ends) > floor && Math.min(...ends) - box.top < 640)
         note("hidden", sheet, `"${nameOf(sheet)}" opens with none of its buttons in view`);
     }
@@ -165,18 +165,34 @@ async function calmLook() {
 
 /** A test acts within milliseconds of what it waited for, so the page is also looked at before it does. */
 function lookFirst(page: Page) {
+  // Not every test lets a look end: some stop the page's clock. What fails here fails in the test itself.
+  const look = (of: Page, until?: Locator) =>
+    Promise.race([
+      (async () => {
+        await until?.waitFor({ timeout: 2_000 });
+        await of.evaluate(calmLook);
+      })().catch(() => {}),
+      new Promise((done) => setTimeout(done, 3_000)),
+    ]);
+
+  const keys = page.keyboard.press.bind(page.keyboard);
+  page.keyboard.press = async (...args) => {
+    await look(page);
+    return keys(...args);
+  };
+  const back = page.goBack.bind(page);
+  page.goBack = async (...args) => {
+    await look(page);
+    return back(...args);
+  };
+
   const locator = Object.getPrototypeOf(page.locator("html"));
   if (locator.looksFirst) return;
   locator.looksFirst = true;
   for (const name of ["click", "tap", "check", "fill", "press"]) {
     const act = locator[name];
     locator[name] = async function (this: Locator, ...args: unknown[]) {
-      const look = async () => {
-        await this.waitFor({ timeout: 2_000 });
-        await this.page().evaluate(calmLook);
-      };
-      // Not every test lets a look end: some stop the page's clock. What fails here fails in the test itself.
-      await Promise.race([look().catch(() => {}), new Promise((done) => setTimeout(done, 3_000))]);
+      await look(this.page(), this);
       return act.apply(this, args);
     };
   }
