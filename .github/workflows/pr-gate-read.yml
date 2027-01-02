@@ -33,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         # review.mjs reads the code, tester.mjs uses the app.
-        who: [tester]
+        who: [review]
     outputs:
       review: ${{ steps.claude.outputs.review }}
       tester: ${{ steps.claude.outputs.tester }}
