@@ -260,7 +260,7 @@ export function answerPrompt(o: {
       : []),
     ...(o.long
       ? [
-          "They asked for a fuller explanation: speak as long as it takes, up to about two minutes, easy to follow by ear.",
+          "They asked for a fuller explanation: this time all of it is spoken, not only the lead. Speak as long as it takes, up to about two minutes, easy to follow by ear: short paragraphs, no list.",
         ]
       : []),
     ...(o.opinion

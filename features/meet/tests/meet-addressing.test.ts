@@ -142,11 +142,25 @@ describe("meet addressing: the name as Meet's captions cut or spell it (20 Dec f
   });
 
   it("hears every spelling of Džarvis the Serbian captions have used (22 Dec: đavić, džerbi)", () => {
-    for (const name of ["Džarvis", "džervis", "Đarvić", "đarvis", "džerbi", "đavić", "Džervi"])
+    for (const name of [
+      "Džarvis",
+      "džervis",
+      "Đarvić",
+      "đarvis",
+      "džerbi",
+      "đavić",
+      "Džervi",
+      "džordvis",
+    ])
       expect(parseAddress(name + " Koliko smo prodali", BOT_NAMES), name).toMatchObject({
         request: "Koliko smo prodali",
       });
-    for (const other of ["Džabe smo čekali", "Javi mi koliko smo prodali", "Đavo će ga znati"])
+    for (const other of [
+      "Džabe smo čekali",
+      "Javi mi koliko smo prodali",
+      "Đavo će ga znati",
+      "Dževad, koliko smo prodali",
+    ])
       expect(parseAddress(other, BOT_NAMES), other).toEqual({ addressed: false });
   });
 
@@ -193,6 +207,10 @@ describe("meet addressing: park it (20 Dec batch 1)", () => {
     });
     expect(parseAddress("Džarvis, parkiraj to.", BOT_NAMES)).toMatchObject({
       command: { kind: "park" },
+    });
+    // Meet's "parked" for "park" (30 and 31 Dec full suites): he looked the topic up instead
+    expect(parseAddress("Jarvis parked the Black Friday banner.", BOT_NAMES)).toMatchObject({
+      command: { kind: "park", topic: "the Black Friday banner" },
     });
     // Meet's comma after "park" (20 Dec full suite)
     expect(parseAddress("Jarvis, Park, the Black Friday banner.", BOT_NAMES)).toMatchObject({

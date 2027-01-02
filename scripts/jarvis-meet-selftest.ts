@@ -109,7 +109,8 @@ const fullScript = (slide: string) =>
     "[sleep:25]",
     "[stop-present]",
     "Jarvis, can you sketch a simpler checkout?",
-    "[wait:share my screen]",
+    // "May I share my" and "screen?" can land on two caption lines with an old one between (1 Jan)
+    "[wait:may i share]",
     "Yes, go ahead.",
     "[sleep:12]",
     "[shot:draft]",
@@ -421,7 +422,7 @@ async function main() {
           ],
           ["the test speaker could share", /speaker presenting: true/.test(text)],
           ["the test speaker stopped presenting", /speaker stopped presenting: true/.test(text)],
-          ["it asked to share its draft", /waited for "share my screen": seen/.test(text)],
+          ["it asked to share its draft", /waited for "may i share": seen/.test(text)],
           [
             "its draft was on screen",
             existsSync(join(LOG_DIR, "selftest-shot-draft.jpg")) &&
