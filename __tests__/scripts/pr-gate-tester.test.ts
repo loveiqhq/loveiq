@@ -75,16 +75,17 @@ describe("pr-gate proof", () => {
         { ...finding, claim: "one" },
         { ...finding, claim: "two" },
         { ...finding, claim: "three" },
-        { ...finding, claim: "hidden", secret: true },
+        { ...finding, claim: "hidden", secret: true, severity: "blocker" },
       ],
     };
     const row = (words: unknown) => comment({ use: joined([proven(tester, words)]) }, "abc");
     const text = row(["new", "old", "", ""]);
     expect(text).toContain(
-      "| Claude used the app | 3 to look at, 2 screens opened, 1 more could not be repeated |"
+      "| Claude used the app | 2 to look at, 1 from before, 2 screens opened, 1 more could not be repeated |"
     );
+    // What this pull request did stands on top, the worst first. What was there before is folded away.
     expect(text).toMatch(
-      /one \(Claude used the app\)[\s\S]*two \(It was there before\.\)[\s\S]*hidden/
+      /1\. [^\n]*hidden[^]*2\. [^\n]*one[^]*<details>[^]*1\. [^\n]*two[^]*<\/details>/
     );
     expect(text).not.toContain("three");
     // Without an answer from the proof nothing is quietly dropped.
